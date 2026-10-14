@@ -6,13 +6,8 @@ import com.deltanexus.system.client.TradeSellIndex;
 import com.deltanexus.system.common.FormatUtil;
 import com.deltanexus.system.grid.GearConfig;
 import com.deltanexus.system.grid.GearKind;
-import com.deltanexus.system.grid.GridClassConfig;
-import com.deltanexus.system.grid.GridClientRendering;
 import com.deltanexus.system.grid.GridEntry;
-import com.deltanexus.system.grid.GridSize;
 import com.deltanexus.system.grid.GridStore;
-import com.deltanexus.system.grid.InventoryGridHandler;
-import com.deltanexus.system.grid.StoreContainer;
 import com.deltanexus.system.menu.WarehouseMenu;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SOpenGearPacket;
@@ -88,6 +83,12 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
     private long sellCacheKey = Long.MIN_VALUE;
     /** 仓库同步修订号（每次 SyncWarehousePacket 自增，用于失效匹配缓存）。 */
     private long syncRevision = 0;
+    /** P17 滑动选择：左键按下后进入的拖动选择状态。 */
+    private boolean sellDragging = false;
+    /** P17 拖动模式：true=框选（把经过的格加入选中），false=取消选（把经过的格移出选中）。 */
+    private boolean sellDragAdd = true;
+    /** P17 拖动中上次处理的格（避免同一格反复切换）。 */
+    private SellKey sellDragLast = null;
 
     public WarehouseScreen(WarehouseMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -232,7 +233,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         boolean bagEmpty = GearClientState.equipped(GearKind.BACKPACK).isEmpty();
         int rigH = gearRows(GearKind.RIG) * PlayerLayout.PITCH;
         int bagH = gearRows(GearKind.BACKPACK) * PlayerLayout.PITCH;
-        this.backpackLabelY = 64 + (rigEmpty ? 52 : rigH) + 14;
+        this.backpackLabelY = DnUiLayout.RIG_SLOTS_Y + (rigEmpty ? 52 : rigH) + 14;
         this.safeBoxLabelY = this.backpackLabelY + 14 + (bagEmpty ? 52 : bagH) + 14;
         boolean safe = SafeBoxOverlay.safeAllowed(SafeBoxOverlay.lastState());
         int contentBottom = safe
@@ -305,10 +306,8 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         if (itemViewport.maximum() == 0) {
             return;
         }
-        int x = clipRight();
-        gg.fill(x, itemViewport.top(), x + 4, itemViewport.bottom(), -2010105284);
-        gg.fill(x, itemViewport.thumbY(), x + 4, itemViewport.thumbY() + itemViewport.thumbHeight(),
-                draggingScrollbar ? -1853869 : -6978976);
+        DnUiTheme.drawScrollbar(gg, clipRight(), itemViewport.top(), itemViewport.bottom(),
+                itemViewport.thumbY(), itemViewport.thumbHeight(), draggingScrollbar);
     }
 
     /** 左面板生命 / 饥饿 / 护甲读数。 */
@@ -323,119 +322,51 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         DnUiTheme.drawPlayerPreview(gg, L.leftPanelX, L.topY, mouseX, mouseY);
     }
 
-    /** 胸挂 / 背包网格底框（未装备时画缺失块）。 */
+    /** 胸挂 / 背包网格底框（未装备时画缺失块）。绘制管线见 {@link GearGridRender}。 */
     private void drawStorageSection(GuiGraphics gg, GearKind kind, int offsetY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            DnUiTheme.drawMissingGear(gg, font,
-                    Component.translatable(kind == GearKind.RIG
-                            ? "gui.dn.gear.empty_rig" : "gui.dn.gear.empty_backpack"),
-                    mainSlotX(0), contentY(offsetY), sectionBarWidth());
-            return;
-        }
-        StoreContainer box = GearClientState.container(kind);
-        GridStore store = box.store();
-        int cols = Math.max(1, store.width());
-        for (int cell = 0; cell < store.size(); cell++) {
-            if (box.isCovered(cell)) {
-                continue;
-            }
-            int x = mainSlotX(cell % cols);
-            int y = contentY(offsetY + (cell / cols) * PlayerLayout.PITCH);
-            GridEntry entry = store.entryAt(cell);
-            if (entry != null && !entry.isEmpty()) {
-                DnUiTheme.drawRaritySlot(gg, x, y, entry.stack());
-            } else {
-                DnUiTheme.drawSlotBackdrop(gg, x, y);
-            }
-        }
+        GearGridRender.drawSection(gg, font, kind, offsetY, PlayerLayout.PITCH, storageXY());
     }
 
     /** 胸挂 / 背包网格物品本体。 */
     private void drawStorageItems(GuiGraphics gg, GearKind kind, int offsetY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        for (java.util.Map.Entry<Integer, GridEntry> e : store.entries().entrySet()) {
-            GridEntry entry = e.getValue();
-            if (entry == null || entry.isEmpty()) {
-                continue;
-            }
-            int anchor = e.getKey();
-            int x = mainSlotX(anchor % cols);
-            int y = contentY(offsetY + (anchor / cols) * PlayerLayout.PITCH);
-            GridSize size = entry.size();
-            InventoryGridHandler.ItemDim dim = new InventoryGridHandler.ItemDim(size.w(), size.h());
-            if (dim.is1x1()) {
-                if (GridClassConfig.isClassed(entry.stack())) {
-                    GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, false,
-                            GridClassConfig.bgOf(entry.stack()));
-                } else {
-                    gg.renderItem(entry.stack(), x, y);
-                    gg.renderItemDecorations(font, entry.stack(), x, y);
-                }
-            } else {
-                GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, entry.rotated());
-            }
-        }
+        GearGridRender.drawItems(gg, font, kind, offsetY, PlayerLayout.PITCH, storageXY());
     }
 
     private int storageCellAt(GearKind kind, int offsetY, double mouseX, double mouseY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            return -1;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        for (int cell = 0; cell < store.size(); cell++) {
-            int x = mainSlotX(cell % cols);
-            int y = contentY(offsetY + (cell / cols) * PlayerLayout.PITCH);
-            if (hit(mouseX, mouseY, x, y, PlayerLayout.PITCH, PlayerLayout.PITCH)) {
-                return cell;
-            }
-        }
-        return -1;
+        return GearGridRender.cellAt(kind, offsetY, PlayerLayout.PITCH, storageXY(), mouseX, mouseY, false);
     }
 
     private void drawStorageHover(GuiGraphics gg, GearKind kind, int offsetY, int mouseX, int mouseY) {
-        int cell = storageCellAt(kind, offsetY, mouseX, mouseY);
-        if (cell < 0) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        int anchor = store.anchorAt(cell);
-        int show = anchor >= 0 ? anchor : cell;
-        DnUiTheme.drawSlotHover(gg, mainSlotX(show % cols), contentY(offsetY + (show / cols) * PlayerLayout.PITCH));
+        GearGridRender.showHover(gg, kind, offsetY, PlayerLayout.PITCH, storageXY(), mouseX, mouseY, false);
     }
 
     private void drawStorageTooltip(GuiGraphics gg, GearKind kind, int offsetY, int mouseX, int mouseY) {
-        int cell = storageCellAt(kind, offsetY, mouseX, mouseY);
-        if (cell < 0) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int anchor = store.anchorAt(cell);
-        int show = anchor >= 0 ? anchor : cell;
-        GridEntry entry = store.entryAt(show);
-        if (entry != null && !entry.isEmpty()) {
-            gg.renderTooltip(font, entry.stack(), mouseX, mouseY);
-        }
+        GearGridRender.showTooltip(gg, font, kind, offsetY, PlayerLayout.PITCH, storageXY(), mouseX, mouseY, false);
+    }
+
+    /**
+     * 内嵌网格几何：列 → {@code mainSlotX}（{@code L.midX + n * PITCH}，与背包界面的
+     * {@code mainPanelX + CONTENT_INSET + n * PITCH} 同值），行 → {@code contentY}。
+     *
+     * <p>本界面<b>不</b>做 {@code uiScale} 缩放，传入的鼠标已经是屏幕坐标——几何里不嵌缩放。</p>
+     */
+    private GearGridRender.SlotXY storageXY() {
+        return new GearGridRender.SlotXY() {
+            @Override
+            public int x(int col) {
+                return mainSlotX(col);
+            }
+
+            @Override
+            public int y(int row) {
+                return contentY(row);
+            }
+        };
     }
 
     /** 客户端侧把足迹格重定向到锚点格后发送（服务端另有权威归一）；右键点击装备物品请求打开其窗口。 */
     private void clickGear(int target, int cell, int button, boolean shift) {
-        GearKind kind = target == C2SOverlayClickPacket.TARGET_RIG ? GearKind.RIG : GearKind.BACKPACK;
-        GridStore store = GearClientState.container(kind).store();
-        int anchor = store.anchorAt(cell);
-        int at = anchor >= 0 ? anchor : cell;
-        GridEntry entry = store.entryAt(at);
-        if (button == 1 && !shift && entry != null && !entry.isEmpty() && GearConfig.isGear(entry.stack())) {
-            PacketHandler.sendToServer(new C2SOpenGearWindowPacket(
-                    C2SOpenGearWindowPacket.ROOT_EQUIPPED, kind.ordinal(), new int[]{at}));
-            return;
-        }
-        PacketHandler.sendToServer(new C2SOverlayClickPacket(target, at, button, shift));
+        GearOverlayClick.clickGear(target, cell, button, shift);
     }
 
     @Override
@@ -463,7 +394,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 mainSlotX(0) - 1, contentY(50), sectionBarWidth());
         DnUiTheme.drawTacticalLabel(gg, font, Component.translatable("gui.dn.gear.backpack"),
                 mainSlotX(0) - 1, contentY(backpackLabelY), sectionBarWidth());
-        drawStorageSection(gg, GearKind.RIG, 64);
+        drawStorageSection(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y);
         drawStorageSection(gg, GearKind.BACKPACK, backpackLabelY + 14);
         // 安全箱标签（与胸挂 / 背包同列下方）
         SyncSafeBoxPacket safeSt = SafeBoxOverlay.lastState();
@@ -606,11 +537,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         if (sync == null) {
             return "";
         }
-        String type = sync.currencyType;
-        if ("scoreboard".equals(type) || "vault".equals(type) || "playerpoints".equals(type)) {
-            return Component.translatable("gui.dn.currency." + type).getString();
-        }
-        return Component.translatable("gui.dn.currency.item").getString();
+        return DnUiTheme.currencyLabel(sync.currencyType);
     }
 
     @Override
@@ -625,13 +552,21 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         super.render(gg, mouseX, mouseY, partialTick);
         // 胸挂 / 背包网格物品（裁剪在视口内）
         beginItemClip(gg);
-        drawStorageItems(gg, GearKind.RIG, 64);
+        drawStorageItems(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y);
         drawStorageItems(gg, GearKind.BACKPACK, backpackLabelY + 14);
-        drawStorageHover(gg, GearKind.RIG, 64, mouseX, mouseY);
+        drawStorageHover(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mouseX, mouseY);
         drawStorageHover(gg, GearKind.BACKPACK, backpackLabelY + 14, mouseX, mouseY);
         gg.disableScissor();
-        // 出售高亮改由 GridClientRendering 在网格渲染之后调用 renderSellHighlight（否则被 class 背景墙盖住）
+        // 菜单槽位悬停金框（仓库视口 / 口袋 / 快捷栏 / 安全箱 / 盔甲）：与内嵌网格同一套（见 DnUiTheme）
+        DnUiTheme.drawHoveredSlot(gg, this.hoveredSlot, 0, 0);
+        // 出售高亮改由 GridClientRendering.renderSellHighlight 在网格渲染之后调用（否则被 class 背景墙盖住）
         // 提示不在这里画：原版时机早于网格渲染，会被跨格物品的大图标盖住（见 dnRenderTooltips）
+    }
+
+    /** 原版槽位高亮置空（改用统一的悬停金框，见 render 末尾的 {@code drawHoveredSlot}）。 */
+    @Override
+    public int getSlotColor(int index) {
+        return 0;
     }
 
     /**
@@ -654,7 +589,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         DnUiTheme.redrawCarriedItem(gg, this.font, this.menu.getCarried(), mouseX, mouseY);
         renderSlotTooltip(gg, mouseX, mouseY);
         renderGearTooltip(gg, mouseX, mouseY);
-        drawStorageTooltip(gg, GearKind.RIG, 64, mouseX, mouseY);
+        drawStorageTooltip(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mouseX, mouseY);
         drawStorageTooltip(gg, GearKind.BACKPACK, backpackLabelY + 14, mouseX, mouseY);
         gg.pose().popPose();
     }
@@ -803,8 +738,16 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         return source < 0 ? null : new SellKey(source, sellIndexOf(slot, source));
     }
 
-    /** 按（来源, 索引）取当前菜单内的物品。 */
+    /** 按（来源, 索引）取当前物品：装备网格读客户端影子容器，其余读菜单槽。 */
     private ItemStack stackAt(SellKey key) {
+        GearKind kind = gearKindOf(key.source);
+        if (kind != null) {
+            if (GearClientState.equipped(kind).isEmpty()) {
+                return ItemStack.EMPTY;
+            }
+            GridEntry en = GearClientState.container(kind).store().entryAt(key.index);
+            return en == null || en.isEmpty() ? ItemStack.EMPTY : en.stack();
+        }
         for (var slot : menu.slots) {
             int source = sellSourceOf(slot);
             if (source == key.source && sellIndexOf(slot, source) == key.index) {
@@ -812,6 +755,38 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    /** 装备网格来源（胸挂 / 背包）对应的种类；非装备来源返回 null。 */
+    private static GearKind gearKindOf(int source) {
+        if (source == C2STradeSellPacket.SOURCE_RIG) {
+            return GearKind.RIG;
+        }
+        return source == C2STradeSellPacket.SOURCE_BACKPACK ? GearKind.BACKPACK : null;
+    }
+
+    /** 出售模式：点击胸挂 / 背包网格格 → 以锚点格为单位切换选中（覆盖格重定向到锚点）。 */
+    private void toggleGearSell(GearKind kind, int cell, boolean rightClick) {
+        SellKey key = gearSellKey(kind, cell);
+        if (key == null) {
+            return;
+        }
+        GridStore store = GearClientState.container(kind).store();
+        toggleSellSelection(key, rightClick, store.entryAt(key.index).stack().getCount());
+    }
+
+    /** 胸挂 / 背包网格格对应的选中 key（覆盖格重定向到锚点；空格返回 null）。 */
+    private SellKey gearSellKey(GearKind kind, int cell) {
+        GridStore store = GearClientState.container(kind).store();
+        int anchor = store.anchorAt(cell);
+        int at = anchor >= 0 ? anchor : cell;
+        GridEntry en = store.entryAt(at);
+        if (en == null || en.isEmpty()) {
+            return null;
+        }
+        int source = kind == GearKind.RIG
+                ? C2STradeSellPacket.SOURCE_RIG : C2STradeSellPacket.SOURCE_BACKPACK;
+        return new SellKey(source, at);
     }
 
     /** 该槽位匹配的回收商品（按目录/同步修订号缓存；覆盖仓库/背包/安全箱）。 */
@@ -880,6 +855,8 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         sellConfirm = false;
         sellSelection.clear();
         sellMatchCache.clear();
+        sellDragging = false;
+        sellDragLast = null;
         if (wasSellMode) {
             sendSellMode(false);
         }
@@ -1022,6 +999,51 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18, 0x806BD47A);
             }
         }
+        renderGearSellHighlight(gg);
+    }
+
+    /** 胸挂 / 背包网格（非菜单槽）的回收高亮：按锚点物品的可回收/选中状态，逐格画边框。 */
+    private void renderGearSellHighlight(GuiGraphics gg) {
+        for (GearKind kind : new GearKind[]{GearKind.RIG, GearKind.BACKPACK}) {
+            if (GearClientState.equipped(kind).isEmpty()) {
+                continue;
+            }
+            int offsetY = kind == GearKind.RIG ? DnUiLayout.RIG_SLOTS_Y : backpackLabelY + 14;
+            int source = kind == GearKind.RIG
+                    ? C2STradeSellPacket.SOURCE_RIG : C2STradeSellPacket.SOURCE_BACKPACK;
+            GridStore store = GearClientState.container(kind).store();
+            int cols = Math.max(1, store.width());
+            for (int cellI = 0; cellI < store.size(); cellI++) {
+                int anchor = store.anchorAt(cellI);
+                if (anchor < 0) {
+                    continue;
+                }
+                GridEntry en = store.entryAt(anchor);
+                if (en == null || en.isEmpty()) {
+                    continue;
+                }
+                SellKey key = new SellKey(source, anchor);
+                if (matchAt(key) == null) {
+                    continue;
+                }
+                int x = mainSlotX(cellI % cols);
+                int y = contentY(offsetY + (cellI / cols) * PlayerLayout.PITCH);
+                SellSel sel = sellSelection.get(key);
+                if (sel != null) {
+                    gg.fill(x, y, x + 16, y + 16, 0x55FFD700);
+                    gg.renderOutline(x - 1, y - 1, 18, 18, 0xFFFFD700);
+                    gg.renderOutline(x, y, 16, 16, 0xFFFFD700);
+                    String badge = sel.qty >= en.stack().getCount() ? "堆" : String.valueOf(sel.qty);
+                    gg.pose().pushPose();
+                    gg.pose().translate(x + 1, y + 9, 200);
+                    gg.pose().scale(0.5f, 0.5f, 1f);
+                    gg.drawString(font, badge, 0, 0, 0xFFFFF0A0, true);
+                    gg.pose().popPose();
+                } else {
+                    gg.renderOutline(x - 1, y - 1, 18, 18, 0x806BD47A);
+                }
+            }
+        }
     }
 
     @Override
@@ -1072,6 +1094,24 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 sellConfirm = false;      // 点别处 = 取消确认，但绝不触碰物品
                 return true;
             }
+            // P17：左键按下开始滑动选择（拖动时按起点模式批量框选 / 取消选）
+            if (button == 0) {
+                sellDragging = true;
+                sellDragLast = null;
+            }
+            // 胸挂 / 背包网格：装备内容同样参与回收（装备网格不在菜单槽里，需单独命中）
+            int rigCell = storageCellAt(GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mx, my);
+            if (rigCell >= 0) {
+                beginDragSell(gearSellKey(GearKind.RIG, rigCell), button);
+                toggleGearSell(GearKind.RIG, rigCell, button == 1);
+                return true;
+            }
+            int bagCell = storageCellAt(GearKind.BACKPACK, backpackLabelY + 14, mx, my);
+            if (bagCell >= 0) {
+                beginDragSell(gearSellKey(GearKind.BACKPACK, bagCell), button);
+                toggleGearSell(GearKind.BACKPACK, bagCell, button == 1);
+                return true;
+            }
             var slot = this.getSlotUnderMouse();
             if (slot != null) {
                 // 问题4修复：点到的可能是跨格物品的覆盖格（那里是空的）——先按服务端布局重定向到锚点，
@@ -1082,6 +1122,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 }
                 SellKey key = sellKeyOf(slot);
                 if (key != null && !slot.getItem().isEmpty() && matchAt(key) != null) {
+                    beginDragSell(key, button);
                     toggleSellSelection(key, button == 1, slot.getItem().getCount());
                 }
                 // 不可回收的物品 / 盔甲副手等来源：点击同样被吞掉，不改动任何槽位
@@ -1101,7 +1142,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             refreshMainLayout();
             return true;
         }
-        int rig = storageCellAt(GearKind.RIG, 64, mx, my);
+        int rig = storageCellAt(GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mx, my);
         if (rig >= 0) {
             clickGear(C2SOverlayClickPacket.TARGET_RIG, rig, button, hasShiftDown());
             return true;
@@ -1141,6 +1182,13 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dragX, double dragY) {
+        if (sellMode) {
+            // P17：出售模式下左键拖动 = 滑动选择，绝不移动物品
+            if (sellDragging && button == 0) {
+                dragSellOver(mx, my);
+            }
+            return true;
+        }
         if (draggingScrollbar) {
             itemViewport.dragThumb(my, scrollbarGrab);
             refreshMainLayout();
@@ -1149,14 +1197,70 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         return super.mouseDragged(mx, my, button, dragX, dragY);
     }
 
+    /** P17：左键按下时记录拖动模式——起点未选中则后续为「框选」，已选中则为「取消选」。 */
+    private void beginDragSell(SellKey key, int button) {
+        if (button != 0 || key == null) {
+            return;
+        }
+        sellDragAdd = !sellSelection.containsKey(key);
+        sellDragLast = key;
+    }
+
+    /** P17：把拖动经过的可回收格按起点模式逐格加入 / 移出选中。 */
+    private void dragSellOver(double mx, double my) {
+        int rigCell = storageCellAt(GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mx, my);
+        if (rigCell >= 0) {
+            applyDragSell(gearSellKey(GearKind.RIG, rigCell));
+            return;
+        }
+        int bagCell = storageCellAt(GearKind.BACKPACK, backpackLabelY + 14, mx, my);
+        if (bagCell >= 0) {
+            applyDragSell(gearSellKey(GearKind.BACKPACK, bagCell));
+            return;
+        }
+        net.minecraft.world.inventory.Slot slot = this.getSlotUnderMouse();
+        if (slot == null) {
+            return;
+        }
+        int anchorSlotIndex = com.deltanexus.system.client.GridLayoutClient.anchorOf(slot.index);
+        if (anchorSlotIndex >= 0 && anchorSlotIndex != slot.index && anchorSlotIndex < menu.slots.size()) {
+            slot = menu.slots.get(anchorSlotIndex);
+        }
+        if (!slot.getItem().isEmpty()) {
+            applyDragSell(sellKeyOf(slot));
+        }
+    }
+
+    /** P17：对一个经过的格应用滑动选择（同一格只处理一次；不可回收的格忽略）。 */
+    private void applyDragSell(SellKey key) {
+        if (key == null || key.equals(sellDragLast)) {
+            return;
+        }
+        sellDragLast = key;
+        TradeSellIndex.Match m = matchAt(key);
+        if (m == null) {
+            return;
+        }
+        if (sellDragAdd) {
+            if (!sellSelection.containsKey(key)) {
+                ItemStack st = stackAt(key);
+                sellSelection.put(key, new SellSel(st.isEmpty() ? 1 : st.getCount(), m.unitPrice, m.goodId));
+            }
+        } else {
+            sellSelection.remove(key);
+        }
+    }
+
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         draggingScrollbar = false;
+        sellDragging = false;
+        sellDragLast = null;
         return super.mouseReleased(mx, my, button);
     }
 
     private static boolean hit(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        return DnUiTheme.inRect(mx, my, x, y, w, h);
     }
 
     @Override
@@ -1220,7 +1324,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
     /** 整数矩形热区。 */
     private record BtnRect(int x, int y, int w, int h) {
         boolean contains(double px, double py) {
-            return px >= x && px < x + w && py >= y && py < y + h;
+            return DnUiTheme.inRect(px, py, x, y, w, h);
         }
     }
 

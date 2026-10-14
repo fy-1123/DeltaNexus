@@ -1,6 +1,7 @@
 package com.deltanexus.system.server;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -25,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   "default_workbench": true,     // 全局默认：是否允许打开配方工作台
  *   "default_special": true,       // 全局默认：是否允许打开特勤处
  *   "default_safe_box": true,      // 全局默认：是否允许打开安全箱
+ *   "default_trade": true,         // 全局默认：是否允许使用交易行
+ *   "default_gear": true,          // 全局默认：是否允许打开胸挂/背包装备容器
  *   "players": {                   // 按玩家覆盖（键名为小写玩家名）
  *     "steve": { "warehouse": false, "workbench": true, "special": false, "safe_box": false, "features": false }
  *   }
@@ -59,21 +62,19 @@ public final class PermissionManager {
     /** OP（权限等级 4）是否豁免权限判定（2.1Alpha：默认豁免；关闭后 OP 同样受权限限制）。 */
     private static volatile boolean opExempt = true;
 
-    private static volatile boolean defaultWarehouse = true;
-    private static volatile boolean defaultWorkbench = true;
-    private static volatile boolean defaultSpecial = true;
-    /** 安全箱。 */
-    private static volatile boolean defaultSafeBox = true;
-    /** 交易行。 */
-    private static volatile boolean defaultTrade = true;
-    /** 胸挂/背包装备容器。 */
-    private static volatile boolean defaultGear = true;
+    /** 全局默认（下标 = {@code TYPE_*}，全部默认允许）；写操作均在 synchronized 方法内，读取为 volatile 数组引用。 */
+    private static volatile boolean[] DEFAULTS = new boolean[TYPE_COUNT];
+
     /** 玩家名（小写） -> {warehouse, workbench, special, safe_box, trade, gear}；null = 跟随全局默认（部分覆盖不冻结另一项）。 */
     private static final Map<String, Boolean[]> OVERRIDES = new ConcurrentHashMap<>();
     /** 禁用 mod 功能的玩家名（小写）（2.1Alpha：禁用后无法使用任何 mod 功能，UI 恢复原版）。 */
     private static final Set<String> FEATURES_DISABLED = ConcurrentHashMap.newKeySet();
 
     private PermissionManager() {
+    }
+
+    static {
+        java.util.Arrays.fill(DEFAULTS, true);
     }
 
     // ------------------------------------------------------------------
@@ -86,21 +87,13 @@ public final class PermissionManager {
         JsonObject root = JsonConfigWriter.readJson(PATH);
         if (root == null) {
             opExempt = true;
-            defaultWarehouse = true;
-            defaultWorkbench = true;
-            defaultSpecial = true;
-            defaultSafeBox = true;
-            defaultTrade = true;
-            defaultGear = true;
+            java.util.Arrays.fill(DEFAULTS, true);
             return;
         }
-        opExempt = root.has("op_exempt") ? root.get("op_exempt").getAsBoolean() : true;
-        defaultWarehouse = boolOf(root, "default_warehouse", true);
-        defaultWorkbench = boolOf(root, "default_workbench", true);
-        defaultSpecial = boolOf(root, "default_special", true);
-        defaultSafeBox = boolOf(root, "default_safe_box", true);
-        defaultTrade = boolOf(root, "default_trade", true);
-        defaultGear = boolOf(root, "default_gear", true);
+        opExempt = JsonReads.boolOr(root, "op_exempt", true);
+        for (int i = 0; i < TYPE_COUNT; i++) {
+            DEFAULTS[i] = boolOf(root, "default_" + TYPE_KEYS[i], true);
+        }
         if (root.has("players") && root.get("players").isJsonObject()) {
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("players").entrySet()) {
                 JsonElement v = e.getValue();
@@ -108,20 +101,19 @@ public final class PermissionManager {
                     continue;
                 }
                 JsonObject o = v.getAsJsonObject();
-                OVERRIDES.put(e.getKey().toLowerCase(Locale.ROOT), new Boolean[]{
-                        o.has("warehouse") ? o.get("warehouse").getAsBoolean() : null,
-                        o.has("workbench") ? o.get("workbench").getAsBoolean() : null,
-                        o.has("special") ? o.get("special").getAsBoolean() : null,
-                        o.has("safe_box") ? o.get("safe_box").getAsBoolean() : null,
-                        o.has("trade") ? o.get("trade").getAsBoolean() : null,
-                        o.has("gear") ? o.get("gear").getAsBoolean() : null});
+                Boolean[] row = new Boolean[TYPE_COUNT];
+                for (int i = 0; i < TYPE_COUNT; i++) {
+                    row[i] = o.has(TYPE_KEYS[i]) ? o.get(TYPE_KEYS[i]).getAsBoolean() : null;
+                }
+                OVERRIDES.put(e.getKey().toLowerCase(Locale.ROOT), row);
                 if (o.has("features") && !o.get("features").getAsBoolean()) {
                     FEATURES_DISABLED.add(e.getKey().toLowerCase(Locale.ROOT));
                 }
             }
         }
         DeltaNexus.LOGGER.info("[DN] 权限配置热加载完成：OP豁免={} 默认 仓库={} 工作台={} 特勤处={} 安全箱={} 交易行={} 胸挂背包={}，覆盖 {} 人，禁用功能 {} 人",
-                opExempt, defaultWarehouse, defaultWorkbench, defaultSpecial, defaultSafeBox, defaultTrade, defaultGear,
+                opExempt, DEFAULTS[TYPE_WAREHOUSE], DEFAULTS[TYPE_WORKBENCH], DEFAULTS[TYPE_SPECIAL],
+                DEFAULTS[TYPE_SAFE_BOX], DEFAULTS[TYPE_TRADE], DEFAULTS[TYPE_GEAR],
                 OVERRIDES.size(), FEATURES_DISABLED.size());
     }
 
@@ -146,33 +138,18 @@ public final class PermissionManager {
     public static JsonObject toJson() {
         JsonObject root = new JsonObject();
         root.addProperty("op_exempt", opExempt);
-        root.addProperty("default_warehouse", defaultWarehouse);
-        root.addProperty("default_workbench", defaultWorkbench);
-        root.addProperty("default_special", defaultSpecial);
-        root.addProperty("default_safe_box", defaultSafeBox);
-        root.addProperty("default_trade", defaultTrade);
-        root.addProperty("default_gear", defaultGear);
+        boolean[] defaults = DEFAULTS;
+        for (int i = 0; i < TYPE_COUNT; i++) {
+            root.addProperty("default_" + TYPE_KEYS[i], defaults[i]);
+        }
         JsonObject players = new JsonObject();
         for (Map.Entry<String, Boolean[]> e : OVERRIDES.entrySet()) {
             JsonObject o = new JsonObject();
             Boolean[] v = e.getValue();
-            if (v.length > TYPE_WAREHOUSE && v[TYPE_WAREHOUSE] != null) {
-                o.addProperty("warehouse", v[TYPE_WAREHOUSE]);
-            }
-            if (v.length > TYPE_WORKBENCH && v[TYPE_WORKBENCH] != null) {
-                o.addProperty("workbench", v[TYPE_WORKBENCH]);
-            }
-            if (v.length > TYPE_SPECIAL && v[TYPE_SPECIAL] != null) {
-                o.addProperty("special", v[TYPE_SPECIAL]);
-            }
-            if (v.length > TYPE_SAFE_BOX && v[TYPE_SAFE_BOX] != null) {
-                o.addProperty("safe_box", v[TYPE_SAFE_BOX]);
-            }
-            if (v.length > TYPE_TRADE && v[TYPE_TRADE] != null) {
-                o.addProperty("trade", v[TYPE_TRADE]);
-            }
-            if (v.length > TYPE_GEAR && v[TYPE_GEAR] != null) {
-                o.addProperty("gear", v[TYPE_GEAR]);
+            for (int i = 0; i < TYPE_COUNT; i++) {
+                if (v.length > i && v[i] != null) {
+                    o.addProperty(TYPE_KEYS[i], v[i]);
+                }
             }
             // 2.1Alpha：禁用 mod 功能的玩家标记 features=false
             if (FEATURES_DISABLED.contains(e.getKey())) {
@@ -215,56 +192,44 @@ public final class PermissionManager {
         return player != null && opExempt && player.hasPermissions(4);
     }
 
-    public static boolean canOpenWarehouse(ServerPlayer player) {
+    /**
+     * 按类型索引判定玩家能否打开对应功能：玩家为 {@code null} 或 OP 豁免时放行，
+     * 否则先查玩家覆盖、再回退全局默认。
+     */
+    public static boolean canOpen(int type, ServerPlayer player) {
         if (player == null || opAllowed(player)) {
             return true;
         }
-        Boolean v = overrideOf(player, TYPE_WAREHOUSE);
-        return v != null ? v : defaultWarehouse;
+        Boolean v = overrideOf(player, type);
+        return v != null ? v : defaultOf(type);
+    }
+
+    public static boolean canOpenWarehouse(ServerPlayer player) {
+        return canOpen(TYPE_WAREHOUSE, player);
     }
 
     public static boolean canOpenWorkbench(ServerPlayer player) {
-        if (player == null || opAllowed(player)) {
-            return true;
-        }
-        Boolean v = overrideOf(player, TYPE_WORKBENCH);
-        return v != null ? v : defaultWorkbench;
+        return canOpen(TYPE_WORKBENCH, player);
     }
 
     /** 特勤处：独立权限，默认允许。 */
     public static boolean canOpenSpecial(ServerPlayer player) {
-        if (player == null || opAllowed(player)) {
-            return true;
-        }
-        Boolean v = overrideOf(player, TYPE_SPECIAL);
-        return v != null ? v : defaultSpecial;
+        return canOpen(TYPE_SPECIAL, player);
     }
 
     /** 安全箱：独立权限，默认允许（不再跟随仓库权限）。 */
     public static boolean canOpenSafeBox(ServerPlayer player) {
-        if (player == null || opAllowed(player)) {
-            return true;
-        }
-        Boolean v = overrideOf(player, TYPE_SAFE_BOX);
-        return v != null ? v : defaultSafeBox;
+        return canOpen(TYPE_SAFE_BOX, player);
     }
 
     /** 交易行：独立权限，默认允许（与仓库权限同策略，可被 /dn perm 覆盖）。 */
     public static boolean canOpenTrade(ServerPlayer player) {
-        if (player == null || opAllowed(player)) {
-            return true;
-        }
-        Boolean v = overrideOf(player, TYPE_TRADE);
-        return v != null ? v : defaultTrade;
+        return canOpen(TYPE_TRADE, player);
     }
 
     /** 胸挂/背包装备容器：独立权限，默认允许（0.5.0Beta）。 */
     public static boolean canOpenGear(ServerPlayer player) {
-        if (player == null || opAllowed(player)) {
-            return true;
-        }
-        Boolean v = overrideOf(player, TYPE_GEAR);
-        return v != null ? v : defaultGear;
+        return canOpen(TYPE_GEAR, player);
     }
 
     /**
@@ -326,23 +291,10 @@ public final class PermissionManager {
             v = java.util.Arrays.copyOf(v, TYPE_COUNT);
             OVERRIDES.put(key, v);
         }
-        if (type == TYPE_WAREHOUSE || type < 0) {
-            v[TYPE_WAREHOUSE] = allow;
-        }
-        if (type == TYPE_WORKBENCH || type < 0) {
-            v[TYPE_WORKBENCH] = allow;
-        }
-        if (type == TYPE_SPECIAL || type < 0) {
-            v[TYPE_SPECIAL] = allow;
-        }
-        if (type == TYPE_SAFE_BOX || type < 0) {
-            v[TYPE_SAFE_BOX] = allow;
-        }
-        if (type == TYPE_TRADE || type < 0) {
-            v[TYPE_TRADE] = allow;
-        }
-        if (type == TYPE_GEAR || type < 0) {
-            v[TYPE_GEAR] = allow;
+        for (int i = 0; i < TYPE_COUNT; i++) {
+            if (type == i || type < 0) {
+                v[i] = allow;
+            }
         }
         saveNow();
     }
@@ -358,63 +310,47 @@ public final class PermissionManager {
 
     /** 设置全局默认（type = TYPE_WAREHOUSE / TYPE_WORKBENCH / TYPE_SPECIAL / TYPE_SAFE_BOX / TYPE_TRADE / TYPE_GEAR / -1 表示全部）。 */
     public static synchronized void setDefault(int type, boolean allow) {
-        if (type == TYPE_WAREHOUSE || type < 0) {
-            defaultWarehouse = allow;
-        }
-        if (type == TYPE_WORKBENCH || type < 0) {
-            defaultWorkbench = allow;
-        }
-        if (type == TYPE_SPECIAL || type < 0) {
-            defaultSpecial = allow;
-        }
-        if (type == TYPE_SAFE_BOX || type < 0) {
-            defaultSafeBox = allow;
-        }
-        if (type == TYPE_TRADE || type < 0) {
-            defaultTrade = allow;
-        }
-        if (type == TYPE_GEAR || type < 0) {
-            defaultGear = allow;
+        for (int i = 0; i < TYPE_COUNT; i++) {
+            if (type == i || type < 0) {
+                DEFAULTS[i] = allow;
+            }
         }
         saveNow();
     }
 
+    /** 按类型索引取全局默认；索引越界时回退配方工作台（与既有 switch 的 default 分支一致）。 */
     public static boolean defaultOf(int type) {
-        return switch (type) {
-            case TYPE_WAREHOUSE -> defaultWarehouse;
-            case TYPE_SPECIAL -> defaultSpecial;
-            case TYPE_SAFE_BOX -> defaultSafeBox;
-            case TYPE_TRADE -> defaultTrade;
-            case TYPE_GEAR -> defaultGear;
-            default -> defaultWorkbench;
-        };
+        if (type < 0 || type >= TYPE_COUNT) {
+            return DEFAULTS[TYPE_WORKBENCH];
+        }
+        return DEFAULTS[type];
     }
 
     public static boolean defaultWarehouse() {
-        return defaultWarehouse;
+        return DEFAULTS[TYPE_WAREHOUSE];
     }
 
     public static boolean defaultWorkbench() {
-        return defaultWorkbench;
+        return DEFAULTS[TYPE_WORKBENCH];
     }
 
     public static boolean defaultSpecial() {
-        return defaultSpecial;
+        return DEFAULTS[TYPE_SPECIAL];
     }
 
     /** 安全箱。 */
     public static boolean defaultSafeBox() {
-        return defaultSafeBox;
+        return DEFAULTS[TYPE_SAFE_BOX];
     }
 
     /** 交易行。 */
     public static boolean defaultTrade() {
-        return defaultTrade;
+        return DEFAULTS[TYPE_TRADE];
     }
 
     /** 胸挂/背包装备容器。 */
     public static boolean defaultGear() {
-        return defaultGear;
+        return DEFAULTS[TYPE_GEAR];
     }
 
     /** 覆盖玩家名集合（小写）。 */

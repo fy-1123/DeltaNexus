@@ -28,13 +28,6 @@ public class C2SWarehouseScrollPacket {
     }
 
     public static void handle(C2SWarehouseScrollPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.scrollWarehouse(player, msg.scrollRow);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> ManufacturingService.scrollWarehouse(player, msg.scrollRow));
     }
 }

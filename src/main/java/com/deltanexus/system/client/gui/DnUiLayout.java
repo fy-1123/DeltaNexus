@@ -71,6 +71,14 @@ public final class DnUiLayout {
     /** 盔甲行步距（照抄 sakura：32px）。 */
     public static final int ARMOR_STEP = 32;
 
+    /**
+     * 装备格视觉修正（右移 / 下移）：格子以装备图标为中心，不是以槽位左上角对齐。
+     *
+     * <p>盔甲列与装备列、{@code PlayerLayout} 与 {@link DnInventoryScreen} 都用同一个 2——
+     * 这是「同一视觉决定」而非巧合，故提为常量，避免三处各写一个 2 后各自漂移。</p>
+     */
+    public static final int NUDGE = 2;
+
     // ---- 左面板：装备（胸挂 / 背包）列 ----
     /** 装备列 x（相对面板左）。 */
     public static final int GEAR_X = 104;

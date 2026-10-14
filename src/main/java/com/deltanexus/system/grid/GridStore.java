@@ -1,5 +1,6 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.grid.core.GridGeometry;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -27,7 +28,8 @@ import java.util.TreeMap;
  * </ol>
  *
  * <p>本层<b>不</b>碰玩家/菜单/网络/配置，也<b>不</b>自动重排：整体移动只允许显式 {@link #compact()}。
- * 解锁语义由 {@code usable} 掩码承载：未解锁格既不可落位、也不可被跨格物品跨越。</p>
+ * 解锁语义由 {@code usable} 掩码承载：未解锁格既不可落位、也不可被跨格物品跨越。
+ * 格号 ↔ (列, 行) 的换算与足迹展开统一由 {@link GridGeometry} 提供。</p>
  *
  * <p>线程约束：与旧内核一致，<b>只在主线程访问</b>，不提供内部锁。</p>
  */
@@ -133,6 +135,17 @@ public final class GridStore {
     /** 覆盖该格的锚点格号（-1 = 空格）。 */
     public int anchorAt(int cell) {
         return anchorIn(entries, cell);
+    }
+
+    /**
+     * 该格是否被<b>别的</b>锚点的足迹覆盖（自身是锚点、或空格时为 false）。
+     *
+     * <p>「足迹内非锚点格 = 属于另一个物品」这一判断此前在写入层、桥接层、菜单适配层
+     * 各写了一遍（{@code anchor >= 0 && anchor != cell}），统一到这里。</p>
+     */
+    public boolean coversOther(int cell) {
+        int anchor = anchorAt(cell);
+        return anchor >= 0 && anchor != cell;
     }
 
     /** 锚点的足迹格号（含锚点自身，按「行优先、逐行向右」展开）。 */
@@ -515,9 +528,7 @@ public final class GridStore {
         if (cell < 0 || cell >= size || dim == null) {
             return false;
         }
-        int col = cell % width;
-        int row = cell / width;
-        if (col + dim.w() > width || row + dim.h() > rows) {
+        if (!GridGeometry.fits(cell, dim.w(), dim.h(), width, rows)) {
             return false;
         }
         for (int target : footprintOf(cell, dim)) {
@@ -536,13 +547,13 @@ public final class GridStore {
         if (map.containsKey(cell)) {
             return cell;
         }
-        int col = cell % width;
-        int row = cell / width;
+        int col = GridGeometry.col(cell, width);
+        int row = GridGeometry.row(cell, width);
         for (Map.Entry<Integer, GridEntry> e : map.entrySet()) {
             int anchor = e.getKey();
             GridSize dim = e.getValue().size();
-            int aCol = anchor % width;
-            int aRow = anchor / width;
+            int aCol = GridGeometry.col(anchor, width);
+            int aRow = GridGeometry.row(anchor, width);
             if (col >= aCol && col < aCol + dim.w() && row >= aRow && row < aRow + dim.h()) {
                 return anchor;
             }
@@ -550,18 +561,9 @@ public final class GridStore {
         return -1;
     }
 
-    /** 由锚点与尺寸展开足迹格号。 */
+    /** 由锚点与尺寸展开足迹格号（几何实现见 {@link GridGeometry}）。 */
     private int[] footprintOf(int anchor, GridSize dim) {
         GridSize d = dim == null ? GridSize.SINGLE : dim;
-        int[] cells = new int[d.w() * d.h()];
-        int col = anchor % width;
-        int row = anchor / width;
-        int k = 0;
-        for (int dy = 0; dy < d.h(); dy++) {
-            for (int dx = 0; dx < d.w(); dx++) {
-                cells[k++] = (row + dy) * width + col + dx;
-            }
-        }
-        return cells;
+        return GridGeometry.footprint(anchor, d.w(), d.h(), width);
     }
 }

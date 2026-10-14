@@ -1,5 +1,6 @@
 package com.deltanexus.system.config;
 
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.common.NbtMatcher;
 import com.deltanexus.system.common.NbtSpec;
 import com.deltanexus.system.DeltaNexus;
@@ -44,16 +45,29 @@ public class Recipe {
             return obj;
         }
 
+        /**
+         * 序列化；{@code includeEmptyNbt} 为 true 时空 NBT 也写出 {@code "nbt": ""}。
+         *
+         * <p>Web 编辑器沿用旧输出口径：只写非空 NBT，故传 {@code false}。</p>
+         */
+        public JsonObject toJson(boolean includeEmptyNbt) {
+            JsonObject obj = toJson();
+            if (includeEmptyNbt && !obj.has("nbt")) {
+                obj.addProperty("nbt", "");
+            }
+            return obj;
+        }
+
         public static Ingredient fromJson(JsonObject obj) {
             Ingredient ing = new Ingredient();
-            ing.item = obj.has("item") ? obj.get("item").getAsString() : "minecraft:air";
+            ing.item = JsonReads.rawStr(obj, "item", "minecraft:air");
             ing.count = obj.has("count") ? Math.max(1, obj.get("count").getAsInt()) : 1;
             if (obj.has("nbt") && obj.get("nbt").isJsonObject()) {
                 // 旧格式：nbt: { match_type, nbt } —— 读取时自动迁移
                 JsonObject nbtObj = obj.getAsJsonObject("nbt");
-                ing.nbt = nbtObj.has("nbt") ? nbtObj.get("nbt").getAsString() : "";
+                ing.nbt = JsonReads.rawStr(nbtObj, "nbt", "");
                 ing.matchMode = MatchMode.parse(
-                        nbtObj.has("match_type") ? nbtObj.get("match_type").getAsString() : null);
+                        JsonReads.rawStr(nbtObj, "match_type", null));
                 ing.normalizeMatch();
             } else {
                 ing.readNbtJson(obj);
@@ -77,27 +91,33 @@ public class Recipe {
             return obj;
         }
 
+        /**
+         * 序列化；{@code includeEmptyNbt} 为 false 时省略空 NBT 字段（Web 编辑器沿用旧口径：总是写出）。
+         */
+        public JsonObject toJson(boolean includeEmptyNbt) {
+            if (includeEmptyNbt) {
+                return toJson();
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("item", item);
+            obj.addProperty("count", count);
+            if (nbt != null && !nbt.isBlank()) {
+                obj.addProperty("nbt", nbt);
+            }
+            return obj;
+        }
+
         public static Output fromJson(JsonObject obj) {
             Output out = new Output();
-            out.item = obj.has("item") ? obj.get("item").getAsString() : "minecraft:air";
+            out.item = JsonReads.rawStr(obj, "item", "minecraft:air");
             out.count = obj.has("count") ? Math.max(1, obj.get("count").getAsInt()) : 1;
-            out.nbt = obj.has("nbt") ? obj.get("nbt").getAsString() : "";
+            out.nbt = JsonReads.rawStr(obj, "nbt", "");
             return out;
         }
 
         /** 构造输出物品栈（含 NBT 解析，非法 NBT 返回无 NBT 物品）。 */
         public ItemStack toItemStack() {
-            var itemObj = net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(
-                    net.minecraft.resources.ResourceLocation.tryParse(this.item));
-            if (itemObj == null) {
-                return ItemStack.EMPTY;
-            }
-            ItemStack stack = new ItemStack(itemObj, Math.max(1, count));
-            var tag = NbtMatcher.parseTag(nbt);
-            if (tag != null) {
-                stack.setTag(tag);
-            }
-            return stack;
+            return NbtMatcher.buildStack(item, count, nbt);
         }
     }
 
@@ -178,12 +198,12 @@ public class Recipe {
         if (obj == null) {
             return r;
         }
-        r.type = obj.has("type") ? obj.get("type").getAsString() : "armor_workbench";
-        r.recipeId = obj.has("recipe_id") ? obj.get("recipe_id").getAsString() : "";
-        r.displayName = obj.has("display_name") ? obj.get("display_name").getAsString() : "";
+        r.type = JsonReads.rawStr(obj, "type", "armor_workbench");
+        r.recipeId = JsonReads.rawStr(obj, "recipe_id", "");
+        r.displayName = JsonReads.rawStr(obj, "display_name", "");
         r.requiredLevel = obj.has("required_level") ? Math.max(0, obj.get("required_level").getAsInt()) : 0;
         r.baseDuration = obj.has("base_duration") ? Math.max(1, obj.get("base_duration").getAsLong()) : 30;
-        r.maxParallel = obj.has("max_parallel") ? Math.max(1, Math.min(100, obj.get("max_parallel").getAsInt())) : 1;
+        r.maxParallel = JsonReads.intClamped(obj, "max_parallel", 1, 1, 100);
         if (obj.has("input") && obj.get("input").isJsonArray()) {
             for (JsonElement el : obj.getAsJsonArray("input")) {
                 if (el.isJsonObject()) {

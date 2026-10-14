@@ -17,7 +17,7 @@ import java.util.Map;
  * <p>ctx 结构与变量：</p>
  * <pre>{@code
  * ctx.good        { id, displayName, stock, stockMin, stockMax, unitCount }
- * ctx.limits      { stockMin, stockMax }          // 库存上下限（0 = 不限）
+ * ctx.limits      { stockMin, stockMax }          // 库存上下限（-1 = 不限）
  * ctx.qty         本次购买数量（unit）
  * ctx.direction   "buy"（v1 仅买入；sell/market 供展示与后续版本）
  * ctx.time        { hour, weekday(1-7), day }
@@ -49,7 +49,8 @@ public final class PriceEngine {
         public String displayName = "";
         public int stock = 0;
         public int stockMin = 0;
-        public int stockMax = 0;
+        /** 库存上限（-1 = 不限，与 {@link com.deltanexus.system.trade.TradeGood#stockMax} 同口径）。 */
+        public int stockMax = -1;
         public int unitCount = 1;
         public int qty = 1;
         /** "buy"（v1 执行方向）。 */

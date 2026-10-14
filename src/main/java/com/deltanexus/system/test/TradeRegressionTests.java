@@ -156,7 +156,7 @@ public class TradeRegressionTests {
         in.qty = 2;
         in.stock = 10;
         in.stockMin = 2;
-        in.stockMax = 0;
+        in.stockMax = -1;
         in.direction = "buy";
         try {
             double v = PriceEngine.eval(formula, in, null, 50);
@@ -286,6 +286,119 @@ public class TradeRegressionTests {
             helper.fail("无耐久属性的物品不应满足耐久要求");
         }
         helper.succeed();
+    }
+
+    /**
+     * 0.5.1Beta：库存上下限的“不限”哨兵由 0 改为 -1（上限默认 -1、下限默认 0）；
+     * 上限 0 已不允许（读入时把旧文件里显式的 0 迁移为 -1，校验层直接拒绝 0）。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void stockLimitSentinel(GameTestHelper helper) {
+        // 1) 默认值
+        TradeGood def = new TradeGood();
+        if (def.stockMax != -1 || def.stockMin != 0) {
+            helper.fail("默认上下限应为 min=0 max=-1，实际 min=" + def.stockMin + " max=" + def.stockMax);
+        }
+        // 2) 旧存档（无 stock_limits）→ 不限，且默认值不回写文件
+        TradeGood parsed = TradeGood.fromJson(new com.google.gson.JsonParser().parse("{}").getAsJsonObject());
+        if (parsed.stockMax != -1 || parsed.stockMin != 0) {
+            helper.fail("缺省 JSON 应为 min=0 max=-1，实际 min=" + parsed.stockMin + " max=" + parsed.stockMax);
+        }
+        if (parsed.toJson().has("stock_limits")) {
+            helper.fail("默认上下限不应写 stock_limits（文件应保持精简）");
+        }
+        // 3) 旧文件里显式的 max=0（旧语义“不限”）读入时迁移为 -1，不再原样保留
+        TradeGood zero = TradeGood.fromJson(new com.google.gson.JsonParser()
+                .parse("{\"stock_limits\":{\"max\":0}}").getAsJsonObject());
+        if (zero.stockMax != -1) {
+            helper.fail("max=0 应迁移为 -1（旧语义不限），实际 " + zero.stockMax);
+        }
+        if (zero.toJson().has("stock_limits")) {
+            helper.fail("迁移回默认值后不应再写 stock_limits");
+        }
+        // 4) min=-1（不限）保留；max=-1 视为默认，不落盘
+        TradeGood unlimited = TradeGood.fromJson(new com.google.gson.JsonParser()
+                .parse("{\"stock_limits\":{\"min\":-1,\"max\":-1}}").getAsJsonObject());
+        if (unlimited.stockMin != -1 || unlimited.stockMax != -1) {
+            helper.fail("min=-1/max=-1 应原样读入，实际 min=" + unlimited.stockMin + " max=" + unlimited.stockMax);
+        }
+        JsonObject unlimitedJson = unlimited.toJson().getAsJsonObject("stock_limits");
+        if (unlimitedJson == null || unlimitedJson.get("min").getAsInt() != -1 || unlimitedJson.has("max")) {
+            helper.fail("min=-1 应落盘、max=-1 应省略（默认值）");
+        }
+        // 5) 校验：小于 -1 非法、上限 0 非法；上限 > 0 时下限不能大于上限
+        TradeGood bad = new TradeGood();
+        bad.id = "x";
+        bad.buyable = false;
+        bad.spec.item = "minecraft:iron_ingot";
+        bad.spec.matchMode = ItemSpec.MatchMode.ID;
+        bad.stockMax = -2;
+        if (bad.validate(null) == null) {
+            helper.fail("上限 -2 应判为非法");
+        }
+        bad.stockMax = 0;
+        bad.stockMin = 0;
+        if (bad.validate(null) == null) {
+            helper.fail("上限 0 应判为非法（-1 = 不限）");
+        }
+        bad.stockMax = 3;
+        bad.stockMin = 5;
+        if (bad.validate(null) == null) {
+            helper.fail("下限大于上限应判为非法");
+        }
+        bad.stockMin = -1;
+        if (bad.validate(null) != null) {
+            helper.fail("min=-1 / max=3 应通过校验，实际: " + bad.validate(null));
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 0.5.1Beta：补货核心 —— 上限 -1 不限、上限 &gt; 0 夹取、已达上限跳过，且批量只落盘一次。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void refillRespectsStockMax(GameTestHelper helper) {
+        String free = "__dn_regression_refill_free__";
+        String capped = "__dn_regression_refill_capped__";
+        String full = "__dn_regression_refill_full__";
+        TradeStockStore.set(free, 0);
+        TradeStockStore.set(capped, 2);
+        TradeStockStore.set(full, 4);
+
+        TradeService.RefillReport r = TradeService.refill(java.util.List.of(
+                refillGood(free, -1), refillGood(capped, 3), refillGood(full, 4)), 5);
+
+        if (TradeStockStore.get(free) != 5) {
+            helper.fail("上限 -1 应补到 5，实际 " + TradeStockStore.get(free));
+        }
+        if (TradeStockStore.get(capped) != 3) {
+            helper.fail("上限 3 应夹到 3，实际 " + TradeStockStore.get(capped));
+        }
+        if (TradeStockStore.get(full) != 4) {
+            helper.fail("已达上限（4/4）不应变动，实际 " + TradeStockStore.get(full));
+        }
+        if (r.goods() != 2 || r.units() != 6L || r.capped() != 1) {
+            helper.fail("统计应为 goods=2 / units=6 / capped=1，实际 " + r.describe());
+        }
+        TradeStockStore.load(); // 批量补货只落盘一次：重载后应保持
+        if (TradeStockStore.get(free) != 5 || TradeStockStore.get(capped) != 3) {
+            helper.fail("补货应已落盘，重载后 " + TradeStockStore.get(free) + "/" + TradeStockStore.get(capped));
+        }
+        TradeStockStore.set(free, 0);
+        TradeStockStore.set(capped, 0);
+        TradeStockStore.set(full, 0);
+        helper.succeed();
+    }
+
+    /** 补货测试用商品：id/规格合法，只关心 {@code stockMax}。 */
+    private static TradeGood refillGood(String id, int stockMax) {
+        TradeGood g = new TradeGood();
+        g.id = id;
+        g.categoryId = "c";
+        g.spec.item = "minecraft:iron_ingot";
+        g.spec.matchMode = ItemSpec.MatchMode.ID;
+        g.stockMax = stockMax;
+        return g;
     }
 
     private static TradeGood sellGood(String id, ItemSpec.MatchMode mode, String nbt) {

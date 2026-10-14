@@ -73,12 +73,14 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
     /**
      * 安全箱存储（0.3.0Beta 重写：同样由网格内核 v2 持有）。
      *
-     * <p>几何：宽度 = 解锁列数（1~3），行数 = ⌈9 / 宽度⌉；可用格由解锁数决定，
-     * 物品准入额外受 {@code SafeBoxRestrictions} 限制（迁移旧数据时不走准入，绝不丢已有物品）。</p>
+     * <p>几何（0.5.1Beta 修正）：存储固定为 <b>3x3 网格</b>——解锁形状
+     * （{@link #isSafeSlotUnlocked} 按「行 x 列」在 3 列网格左上角排布，索引一律按 3 列换算）
+     * 与 UI 索引口径一致。旧实现用配置宽度（默认 1）建 1x9 列，大于 1x1 的物品在网格中
+     * 找不到落点，点击放入时被清空光标「消失」。物品准入额外受 {@code SafeBoxRestrictions} 限制。</p>
      */
     private static com.deltanexus.system.grid.GridHandlerBridge createSafeBox(PlayerDataImpl owner) {
-        int width = Math.max(1, Math.min(3, ModConfig.safeBoxWidth()));
-        int rows = Math.max(1, (9 + width - 1) / width);
+        int width = 3;
+        int rows = 3;
         return new com.deltanexus.system.grid.GridHandlerBridge(width, rows,
                 new com.deltanexus.system.grid.GridHandlerBridge.Access() {
                     @Override
@@ -220,27 +222,30 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
     /** 安全箱显示宽度（1 ~ 3 列；2.0.1Alpha 起按升级树解锁列数，0 级 = 配置默认宽度）。 */
     @Override
     public int getSafeBoxWidth() {
-        if (safeBoxLevel <= 0) {
-            return ModConfig.safeBoxWidth();
-        }
-        int[] dims = com.deltanexus.system.config.UpgradeConfig.get().safeDimsForLevel(safeBoxLevel);
-        if (dims == null) {
-            return ModConfig.safeBoxWidth();
-        }
-        return Math.max(1, Math.min(3, dims[0]));
+        return safeDim(0, ModConfig::safeBoxWidth);
     }
 
     /** 安全箱显示高度（1 ~ 3 行；2.0.1Alpha 起按升级树解锁行数，0 级 = 配置默认高度）。 */
     @Override
     public int getSafeBoxHeight() {
+        return safeDim(1, ModConfig::safeBoxHeight);
+    }
+
+    /**
+     * 安全箱某一维度（0 = 宽 / 1 = 高）的解锁尺寸。
+     *
+     * <p>0 级或升级树未给出尺寸时用 {@code configDefault}（配置默认值）；
+     * 否则取升级树 {@code safeDimsForLevel} 对应轴并钳到 1 ~ 3。</p>
+     */
+    private int safeDim(int axis, java.util.function.IntSupplier configDefault) {
         if (safeBoxLevel <= 0) {
-            return ModConfig.safeBoxHeight();
+            return configDefault.getAsInt();
         }
         int[] dims = com.deltanexus.system.config.UpgradeConfig.get().safeDimsForLevel(safeBoxLevel);
         if (dims == null) {
-            return ModConfig.safeBoxHeight();
+            return configDefault.getAsInt();
         }
-        return Math.max(1, Math.min(3, dims[1]));
+        return Math.max(1, Math.min(3, dims[axis]));
     }
 
     /**
@@ -300,6 +305,26 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
     /** 装备槽（0.5.0Beta）：{@code { <kind>: <ItemStack NBT> }}，空槽不写。 */
     private static final String KEY_EQUIPMENT = "equipment";
 
+    /**
+     * 任务 NBT 键清单（写入与读取共用，杜绝读写键名漂移）。
+     *
+     * <p>NBT 按键取值，写入顺序与读取顺序无关；此处按构造 {@link Task} 的参数顺序排列：</p>
+     * <ol>
+     *   <li>{@link #TASK_ID}     —— 任务 id（int，全局唯一）</li>
+     *   <li>{@link #TASK_RECIPE} —— 配方 id（string）</li>
+     *   <li>{@link #TASK_START}  —— 开始时间（long）</li>
+     *   <li>{@link #TASK_ACC}    —— 已累计毫秒（long）</li>
+     *   <li>{@link #TASK_DUR}    —— 缓存总时长毫秒（long）</li>
+     *   <li>{@link #TASK_STATUS} —— 状态 id（int）</li>
+     * </ol>
+     */
+    private static final String TASK_ID = "id";
+    private static final String TASK_RECIPE = "recipe";
+    private static final String TASK_START = "start";
+    private static final String TASK_ACC = "acc";
+    private static final String TASK_DUR = "dur";
+    private static final String TASK_STATUS = "status";
+
     @Override
     public CompoundTag serializeNBT() {
         return buildTag();
@@ -350,12 +375,12 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
             ListTag list = new ListTag();
             for (Task t : e.getValue()) {
                 CompoundTag taskTag = new CompoundTag();
-                taskTag.putInt("id", t.taskId);
-                taskTag.putString("recipe", t.recipeId);
-                taskTag.putLong("start", t.startTime);
-                taskTag.putLong("dur", t.cachedDurationMs);
-                taskTag.putLong("acc", t.accumulatedMs);
-                taskTag.putInt("status", t.status.id());
+                taskTag.putInt(TASK_ID, t.taskId);
+                taskTag.putString(TASK_RECIPE, t.recipeId);
+                taskTag.putLong(TASK_START, t.startTime);
+                taskTag.putLong(TASK_DUR, t.cachedDurationMs);
+                taskTag.putLong(TASK_ACC, t.accumulatedMs);
+                taskTag.putInt(TASK_STATUS, t.status.id());
                 list.add(taskTag);
             }
             tasksTag.put(e.getKey(), list);
@@ -389,14 +414,7 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
                 }
             }
             if (wh.contains(KEY_ITEMS)) {
-                CompoundTag itemsTag = wh.getCompound(KEY_ITEMS);
-                if (itemsTag.getInt("Size") <= getCapacity()) {
-                    warehouse.deserializeNBT(itemsTag);
-                } else {
-                    com.deltanexus.system.DeltaNexus.LOGGER.warn(
-                            "[DN] 玩家仓库容量不匹配，存档 {} > 当前 {}，跳过物品加载，等级保留",
-                            itemsTag.getInt("Size"), getCapacity());
-                }
+                loadIfFits(wh.getCompound(KEY_ITEMS), getCapacity(), "仓库", warehouse);
             }
             // 安全箱（1.1.0Alpha；旧存档无此段则保持默认等级 0 + 空物品）
             if (tag.contains(KEY_SAFE_BOX)) {
@@ -405,14 +423,7 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
                     safeBoxLevel = Math.max(0, safe.getInt(KEY_SAFE_LEVEL));
                 }
                 if (safe.contains(KEY_ITEMS)) {
-                    CompoundTag itemsTag = safe.getCompound(KEY_ITEMS);
-                    if (itemsTag.getInt("Size") <= 9) {
-                        safeBox.deserializeNBT(itemsTag);
-                    } else {
-                        com.deltanexus.system.DeltaNexus.LOGGER.warn(
-                                "[DN] 玩家安全箱容量不匹配，存档 {} > 9，跳过物品加载，等级保留",
-                                itemsTag.getInt("Size"));
-                    }
+                    loadIfFits(safe.getCompound(KEY_ITEMS), 9, "安全箱", safeBox);
                 }
             }
             // 装备（0.5.0Beta；旧存档无此段则保持空装备）
@@ -445,17 +456,40 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
         }
     }
 
+    /**
+     * 容量守卫加载：存档网格的 {@code Size} 不超过当前容量时反序列化，
+     * 否则跳过物品加载（保留等级/解锁）并告警。
+     *
+     * <p>仓库与安全箱共用；{@code label} 只用于告警文案（运维 grep 依赖）。</p>
+     *
+     * @param itemsTag 存档中的网格 NBT
+     * @param limit    当前容量上限
+     * @param label    告警中的容器名（{@code 仓库} / {@code 安全箱}）
+     * @param target   目标网格处理器
+     */
+    private static void loadIfFits(CompoundTag itemsTag, int limit, String label,
+                                   com.deltanexus.system.grid.GridHandlerBridge target) {
+        int stored = itemsTag.getInt("Size");
+        if (stored <= limit) {
+            target.deserializeNBT(itemsTag);
+        } else {
+            com.deltanexus.system.DeltaNexus.LOGGER.warn(
+                    "[DN] 玩家{}容量不匹配，存档 {} > 当前 {}，跳过物品加载，等级保留",
+                    label, stored, limit);
+        }
+    }
+
     /** 加载任务列表（按 taskId 去重：taskId 全局唯一，自愈历史双载 bug 造成的重复任务）。 */
     private void loadTasksInto(Deque<Task> deque, ListTag list) {
         for (int i = 0; i < list.size(); i++) {
             CompoundTag taskTag = list.getCompound(i);
             Task task = new Task(
-                    taskTag.getInt("id"),
-                    taskTag.getString("recipe"),
-                    taskTag.getLong("start"),
-                    taskTag.getLong("acc"),
-                    taskTag.getLong("dur"),
-                    TaskStatus.fromId(taskTag.getInt("status")));
+                    taskTag.getInt(TASK_ID),
+                    taskTag.getString(TASK_RECIPE),
+                    taskTag.getLong(TASK_START),
+                    taskTag.getLong(TASK_ACC),
+                    taskTag.getLong(TASK_DUR),
+                    TaskStatus.fromId(taskTag.getInt(TASK_STATUS)));
             boolean duplicate = false;
             for (Task t : deque) {
                 if (t.taskId == task.taskId) {

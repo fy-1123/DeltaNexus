@@ -4,13 +4,7 @@ import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.client.GearWindowState;
 import com.deltanexus.system.grid.GearConfig;
 import com.deltanexus.system.grid.GearKind;
-import com.deltanexus.system.grid.GridClassConfig;
-import com.deltanexus.system.grid.GridClientRendering;
-import com.deltanexus.system.grid.GridEntry;
-import com.deltanexus.system.grid.GridSize;
-import com.deltanexus.system.grid.GridStore;
 import com.deltanexus.system.grid.InventoryGridHandler;
-import com.deltanexus.system.grid.StoreContainer;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SOverlayClickPacket;
 import com.deltanexus.system.network.packet.C2SSafeBoxClickPacket;
@@ -30,7 +24,6 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 类塔克夫容器界面基类（0.5.0Beta）。
@@ -45,7 +38,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>纵向位置
- * {@code backpackLabelY = 64 + (胸挂未装备 ? 52 : 胸挂高) + 14}，
+ * {@code backpackLabelY = RIG_SLOTS_Y(64) + (胸挂未装备 ? 52 : 胸挂高) + 14}，
  * {@code safeBoxLabelY = backpackLabelY + 14 + (背包未装备 ? 52 : 背包高) + 14}；
  * 内容超出可视区时由 {@link Viewport}滚动。</p>
  *
@@ -65,6 +58,8 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
      */
     private static final int TOOLTIP_Z = 1000;
 
+    // 面板几何全部取自 DnUiLayout（与 PlayerLayout 同一做法）：
+    // 影子常量表会让「真源在 DnUiLayout、副本在这里」的两份值静默漂移，故一律直接引用。
     private static final int LEFT_W = DnUiLayout.LEFT_PANEL_W;
     private static final int MAIN_W = DnUiLayout.MAIN_PANEL_W;
     private static final int CONTAINER_W = DnUiLayout.CONTAINER_PANEL_W;
@@ -77,23 +72,8 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     private static final int TOTAL_W = LEFT_W + GAP + MAIN_W;
     private static final int TOTAL_W_CONTAINER = TOTAL_W + GAP + CONTAINER_W;
 
-    /** 左面板盔甲列 x（相对面板左）。 */
-    private static final int ARMOR_X = 10;
-    /** 左面板盔甲 / 装备首行 y（相对面板顶）。 */
-    private static final int GEAR_TOP_Y = 116;
-    /** 左面板装备列 / 盔甲行步距。 */
-    private static final int GEAR_STEP = 32;
-    /** 左面板装备（胸挂 / 背包本体）列 x（相对面板左）。 */
-    private static final int GEAR_X = 104;
-
-    /** 盔甲格右移修正：格子以装备图标为中心（视觉居中）。 */
-    private static final int ARMOR_NUDGE_X = 2;
-    /** 装备（胸挂 / 背包本体）格右移 / 下移修正：格子以装备图标为中心。 */
-    private static final int GEAR_NUDGE_X = 2;
-    private static final int GEAR_NUDGE_Y = 2;
-
     /** 主面板内容内缩（getMainSlotX：+6）。 */
-    private static final int CONTENT_INSET = 6;
+    private static final int CONTENT_INSET = DnUiLayout.CONTENT_INSET;
 
     /** 玩家背包引用（原版 AbstractContainerScreen 不保存该字段，各子类各自保存，故自行持有）。 */
     protected final Inventory playerInv;
@@ -204,7 +184,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         int rigH = gearRows(GearKind.RIG) * PITCH;
         int bagH = gearRows(GearKind.BACKPACK) * PITCH;
 
-        this.backpackLabelY = 64 + (rigEmpty ? 52 : rigH) + 14;
+        this.backpackLabelY = DnUiLayout.RIG_SLOTS_Y + (rigEmpty ? 52 : rigH) + 14;
         this.safeBoxLabelY = this.backpackLabelY + 14 + (bagEmpty ? 52 : bagH) + 14;
 
         SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
@@ -398,7 +378,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         drawSection(gg, Component.translatable("gui.dn.gear.rig"), 50);
         drawSection(gg, Component.translatable("gui.dn.gear.backpack"), backpackLabelY);
         drawMenuSlotFrames(gg, pocketSlots);
-        drawStorageSection(gg, GearKind.RIG, 64);
+        drawStorageSection(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y);
         drawStorageSection(gg, GearKind.BACKPACK, backpackLabelY + 14);
 
         SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
@@ -458,7 +438,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         // 提示不在这里画：原版时机早于网格渲染，会被跨格物品的大图标盖住（见 dnRenderTooltips）
         // 内嵌网格物品（超出可视区被裁剪）
         beginItemClip(gg);
-        drawStorageItems(gg, GearKind.RIG, 64);
+        drawStorageItems(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y);
         drawStorageItems(gg, GearKind.BACKPACK, backpackLabelY + 14);
         SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
         if (SafeBoxOverlay.safeAllowed(st)) {
@@ -466,9 +446,15 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
                     SafeBoxOverlay.safeWidth(st), SafeBoxOverlay.safeHeight(st), sx, sy);
         }
         // 悬停框（物品之上）
-        drawStorageHover(gg, GearKind.RIG, 64, sx, sy);
+        drawStorageHover(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, sx, sy);
         drawStorageHover(gg, GearKind.BACKPACK, backpackLabelY + 14, sx, sy);
+        if (SafeBoxOverlay.safeAllowed(st)) {
+            SafeBoxOverlay.renderSafeBoxHover(gg, getMainSlotX(0), getSafeBoxLabelY() + 16,
+                    SafeBoxOverlay.safeWidth(st), SafeBoxOverlay.safeHeight(st), sx, sy);
+        }
         gg.disableScissor();
+        // 菜单槽位悬停金框（口袋 / 快捷栏 / 容器列 / 背包模式盔甲）：与内嵌网格同一套（见 DnUiTheme）
+        DnUiTheme.drawHoveredSlot(gg, this.hoveredSlot, 0, 0);
         gg.pose().popPose();
     }
 
@@ -506,7 +492,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         drawSlotTooltip(gg, sx, sy);
         drawEquippedGearTooltip(gg, sx, sy);
         drawArmorTooltip(gg, sx, sy);
-        drawStorageTooltip(gg, GearKind.RIG, 64, sx, sy);
+        drawStorageTooltip(gg, GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, sx, sy);
         drawStorageTooltip(gg, GearKind.BACKPACK, backpackLabelY + 14, sx, sy);
         SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
         if (SafeBoxOverlay.safeAllowed(st)) {
@@ -558,108 +544,63 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
 
     /** 盔甲格 x（头盔 / 胸甲）。 */
     private int armorSlotX() {
-        return leftPanelX + ARMOR_X + ARMOR_NUDGE_X;
+        return leftPanelX + DnUiLayout.ARMOR_X + DnUiLayout.NUDGE;
     }
 
     /** 盔甲格 y（0 = 头盔，1 = 胸甲）。 */
     private int armorSlotY(int index) {
-        return panelsTopY + GEAR_TOP_Y + index * GEAR_STEP;
+        return panelsTopY + DnUiLayout.GEAR_TOP_Y + index * DnUiLayout.GEAR_STEP;
     }
 
     /** 装备（胸挂 / 背包本体）格 x。 */
     private int gearSlotX() {
-        return leftPanelX + GEAR_X + GEAR_NUDGE_X;
+        return leftPanelX + DnUiLayout.GEAR_X + DnUiLayout.NUDGE;
     }
 
     /** 装备（胸挂 / 背包本体）格 y。 */
     private int gearSlotY(GearKind kind) {
-        return panelsTopY + GEAR_TOP_Y + GEAR_NUDGE_Y + (kind == GearKind.RIG ? 0 : GEAR_STEP);
+        return panelsTopY + DnUiLayout.GEAR_TOP_Y + DnUiLayout.NUDGE
+                + (kind == GearKind.RIG ? 0 : DnUiLayout.GEAR_STEP);
     }
 
-    /** 胸挂 / 背包网格：底框 + 物品（drawStorageSection；未装备时画缺失块）。 */
+    /** 胸挂 / 背包网格：底框 + 物品（未装备时画缺失块）。绘制管线见 {@link GearGridRender}。 */
     private void drawStorageSection(GuiGraphics gg, GearKind kind, int offsetY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            DnUiTheme.drawMissingGear(gg, this.font,
-                    Component.translatable(kind == GearKind.RIG
-                            ? "gui.dn.gear.empty_rig" : "gui.dn.gear.empty_backpack"),
-                    getMainSlotX(0), contentY(offsetY), sectionBarWidth());
-            return;
-        }
-        StoreContainer box = GearClientState.container(kind);
-        GridStore store = box.store();
-        int cols = Math.max(1, store.width());
-        for (int cell = 0; cell < store.size(); cell++) {
-            if (box.isCovered(cell)) {
-                continue;
-            }
-            int x = getMainSlotX(cell % cols);
-            int y = contentY(offsetY + (cell / cols) * PITCH);
-            GridEntry entry = store.entryAt(cell);
-            if (entry != null && !entry.isEmpty()) {
-                DnUiTheme.drawRaritySlot(gg, x, y, entry.stack());
-            } else {
-                DnUiTheme.drawSlotBackdrop(gg, x, y);
-            }
-        }
+        GearGridRender.drawSection(gg, this.font, kind, offsetY, PITCH, storageXY());
     }
 
     /** 胸挂 / 背包网格物品本体（1x1 或 NxN 跨格）。 */
     private void drawStorageItems(GuiGraphics gg, GearKind kind, int offsetY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        for (Map.Entry<Integer, GridEntry> e : store.entries().entrySet()) {
-            GridEntry entry = e.getValue();
-            if (entry == null || entry.isEmpty()) {
-                continue;
-            }
-            int anchor = e.getKey();
-            int x = getMainSlotX(anchor % cols);
-            int y = contentY(offsetY + (anchor / cols) * PITCH);
-            GridSize size = entry.size();
-            InventoryGridHandler.ItemDim dim = new InventoryGridHandler.ItemDim(size.w(), size.h());
-            if (dim.is1x1()) {
-                if (GridClassConfig.isClassed(entry.stack())) {
-                    GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, false,
-                            GridClassConfig.bgOf(entry.stack()));
-                } else {
-                    gg.renderItem(entry.stack(), x, y);
-                    gg.renderItemDecorations(this.font, entry.stack(), x, y);
-                }
-            } else {
-                GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, entry.rotated());
-            }
-        }
+        GearGridRender.drawItems(gg, this.font, kind, offsetY, PITCH, storageXY());
     }
 
     /** 内嵌网格悬停金框（锚点格）。 */
     private void drawStorageHover(GuiGraphics gg, GearKind kind, int offsetY, int mouseX, int mouseY) {
-        int cell = storageCellAt(kind, offsetY, mouseX, mouseY);
-        if (cell < 0) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        int anchor = store.anchorAt(cell);
-        int show = anchor >= 0 ? anchor : cell;
-        DnUiTheme.drawSlotHover(gg, getMainSlotX(show % cols), contentY(offsetY + (show / cols) * PITCH));
+        GearGridRender.showHover(gg, kind, offsetY, PITCH, storageXY(), mouseX, mouseY, false);
     }
 
     /** 内嵌网格悬停提示。 */
     private void drawStorageTooltip(GuiGraphics gg, GearKind kind, int offsetY, int mouseX, int mouseY) {
-        int cell = storageCellAt(kind, offsetY, mouseX, mouseY);
-        if (cell < 0) {
-            return;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int anchor = store.anchorAt(cell);
-        int show = anchor >= 0 ? anchor : cell;
-        GridEntry entry = store.entryAt(show);
-        if (entry != null && !entry.isEmpty()) {
-            gg.renderTooltip(this.font, entry.stack(), mouseX, mouseY);
-        }
+        GearGridRender.showTooltip(gg, this.font, kind, offsetY, PITCH, storageXY(), mouseX, mouseY, false);
+    }
+
+    /**
+     * 内嵌网格几何：列 → {@code getMainSlotX}，行 → {@code contentY}（含滚动偏移）。
+     *
+     * <p>本界面在 {@link #uiScale} 缩放下绘制，调用方传进来的鼠标也是已除过 scale 的逻辑坐标，因此
+     * 几何回调里不再做任何缩放。</p>
+     */
+    private GearGridRender.SlotXY storageXY() {
+        return new GearGridRender.SlotXY() {
+            @Override
+            public int x(int col) {
+                return getMainSlotX(col);
+            }
+
+            @Override
+            public int y(int row) {
+                return contentY(row);
+            }
+        };
     }
 
     /** 装备本体图标（胸挂 / 背包）+ 悬停金框；提示由 {@link #drawEquippedGearTooltip} 统一绘制。 */
@@ -758,10 +699,8 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         if (itemViewport.maximum() == 0) {
             return;
         }
-        int x = scrollbarX();
-        gg.fill(x, itemViewport.top(), x + 4, itemViewport.bottom(), -2010105284);
-        gg.fill(x, itemViewport.thumbY(), x + 4, itemViewport.thumbY() + itemViewport.thumbHeight(),
-                draggingScrollbar ? -1853869 : -6978976);
+        DnUiTheme.drawScrollbar(gg, scrollbarX(), itemViewport.top(), itemViewport.bottom(),
+                itemViewport.thumbY(), itemViewport.thumbHeight(), draggingScrollbar);
     }
 
     /** 左面板生命 / 饥饿 / 护甲读数。 */
@@ -784,19 +723,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     // ==================================================================
 
     private int storageCellAt(GearKind kind, int offsetY, double mouseX, double mouseY) {
-        if (GearClientState.equipped(kind).isEmpty()) {
-            return -1;
-        }
-        GridStore store = GearClientState.container(kind).store();
-        int cols = Math.max(1, store.width());
-        for (int cell = 0; cell < store.size(); cell++) {
-            int x = getMainSlotX(cell % cols);
-            int y = contentY(offsetY + (cell / cols) * PITCH);
-            if (hit(mouseX, mouseY, x, y)) {
-                return cell;
-            }
-        }
-        return -1;
+        return GearGridRender.cellAt(kind, offsetY, PITCH, storageXY(), mouseX, mouseY, false);
     }
 
     private GearKind gearBodyAt(double mouseX, double mouseY) {
@@ -814,7 +741,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     }
 
     protected static boolean hit(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        return DnUiTheme.inRect(mx, my, x, y, w, h);
     }
 
     // ==================================================================
@@ -854,7 +781,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
             }
         }
         // 内嵌装备网格（胸挂 / 背包）
-        int rig = storageCellAt(GearKind.RIG, 64, mx, my);
+        int rig = storageCellAt(GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mx, my);
         if (rig >= 0) {
             clickGear(C2SOverlayClickPacket.TARGET_RIG, rig, button, shift);
             return true;
@@ -867,9 +794,16 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         // 安全箱（服务端权威）
         SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
         if (SafeBoxOverlay.safeAllowed(st)) {
+            int safeW = SafeBoxOverlay.safeWidth(st);
             int idx = SafeBoxOverlay.safeSlotAt(mx, my, getMainSlotX(0), getSafeBoxLabelY() + 16,
-                    SafeBoxOverlay.safeWidth(st), SafeBoxOverlay.safeHeight(st));
+                    safeW, SafeBoxOverlay.safeHeight(st));
             if (idx >= 0) {
+                // 被物品视口裁剪（滚动后压在快捷栏上）的安全箱格不接收点击——
+                // 否则看不见的格子会「隔空」抢走快捷栏的点击，拿错物品。
+                int cellY = getSafeBoxLabelY() + 16 + (idx / safeW) * PITCH;
+                if (!itemViewport.fullyVisible(cellY, CELL)) {
+                    return super.mouseClicked(mx, my, button);
+                }
                 int action = shift ? C2SSafeBoxClickPacket.ACTION_SHIFT : C2SSafeBoxClickPacket.ACTION_CLICK;
                 PacketHandler.sendToServer(new C2SSafeBoxClickPacket(idx, action));
                 return true;
@@ -924,17 +858,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
      * <p><b>右键</b>点击胸挂 / 背包等装备物品改为请求打开其窗口；其余点击照常派发（拾取 / 放下 / 取半）。</p>
      */
     private void clickGear(int target, int cell, int button, boolean shift) {
-        GearKind kind = target == C2SOverlayClickPacket.TARGET_RIG ? GearKind.RIG : GearKind.BACKPACK;
-        GridStore store = GearClientState.container(kind).store();
-        int anchor = store.anchorAt(cell);
-        int at = anchor >= 0 ? anchor : cell;
-        GridEntry entry = store.entryAt(at);
-        if (button == 1 && !shift && entry != null && !entry.isEmpty() && GearConfig.isGear(entry.stack())) {
-            PacketHandler.sendToServer(new C2SOpenGearWindowPacket(
-                    C2SOpenGearWindowPacket.ROOT_EQUIPPED, kind.ordinal(), new int[]{at}));
-            return;
-        }
-        PacketHandler.sendToServer(new C2SOverlayClickPacket(target, at, button, shift));
+        GearOverlayClick.clickGear(target, cell, button, shift);
     }
 
     @Override
@@ -1013,12 +937,11 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         }
 
         int thumbHeight() {
-            return Math.min(height(), Math.max(18, height() * height() / Math.max(height(), contentHeight)));
+            return DnUiTheme.thumbHeight(height(), contentHeight, 18);
         }
 
         int thumbY() {
-            return top + (maximum() == 0 ? 0
-                    : (int) Math.round((double) offset / (double) maximum() * (double) (height() - thumbHeight())));
+            return DnUiTheme.thumbY(top, height(), thumbHeight(), offset, maximum());
         }
 
         void dragThumb(double mouseY, double grabOffset) {

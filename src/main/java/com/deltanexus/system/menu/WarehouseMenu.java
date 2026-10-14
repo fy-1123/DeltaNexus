@@ -41,6 +41,15 @@ public class WarehouseMenu extends GridAwareMenu {
     public static final int PLAYER_START = WAREHOUSE_SLOTS;
     public static final int PLAYER_COUNT = 41;
 
+    /** 口袋槽位数（玩家区开头的 5 格 = inv 9..13），快捷移动的次优先落点（物品栏之后）。 */
+    public static final int POCKET_SLOTS = 5;
+
+    /** 快捷栏槽位数（inv 0..8），快捷移动的首选落点（即「物品栏」）。 */
+    public static final int HOTBAR_SLOTS = 9;
+
+    /** 快捷栏槽位起点（玩家背包 27 格之后 = {@code PLAYER_START + 27}）。 */
+    public static final int HOTBAR_START = PLAYER_START + 27;
+
     /** 安全箱最大槽位数（3x3，1.1.0Alpha）。 */
     public static final int SAFE_SLOTS = 9;
 
@@ -260,24 +269,24 @@ public class WarehouseMenu extends GridAwareMenu {
                 return ItemStack.EMPTY;
             }
             itemstack = stack1.copy();
-            int totalSlots = this.slots.size();
             if (index < WAREHOUSE_SLOTS) {
-                // 仓库 -> 玩家区（背包/快捷/盔甲/副手）
-                if (!this.moveItemStackTo(stack1, PLAYER_START, totalSlots, true)) {
-                    return ItemStack.EMPTY;
+                // 仓库 -> 玩家存储：快捷栏（物品栏）→ 口袋 → 胸挂 → 背包 → 安全箱（顺序即优先级）。
+                // 绝不进副手/盔甲：除原版交换副手按键外，模组操作不代玩家决定这些位置。
+                // 与 vanilla 一致：能放多少放多少，剩余留在原槽；不做「全有或全无」的早退——
+                // 早退会跳过底部的 set / setChanged / onTake，导致源槽数量与服务端失同步。
+                this.moveItemStackTo(stack1, HOTBAR_START, HOTBAR_START + HOTBAR_SLOTS, false);
+                if (!stack1.isEmpty()) {
+                    this.moveItemStackTo(stack1, PLAYER_START, PLAYER_START + POCKET_SLOTS, false);
                 }
-            } else if (index >= safeStart) {
-                // 安全箱 -> 玩家区（不进入仓库）
-                if (!this.moveItemStackTo(stack1, PLAYER_START, safeStart, true)) {
-                    return ItemStack.EMPTY;
+                if (!stack1.isEmpty()) {
+                    stack1.setCount(com.deltanexus.system.server.GearService.insertIntoGear(player, stack1));
+                }
+                if (!stack1.isEmpty()) {
+                    this.moveItemStackTo(stack1, safeStart, safeStart + safeCount, false);
                 }
             } else {
-                // 玩家区 -> 仓库；仓库满时 -> 安全箱（按解锁槽位数，未解锁槽位不进菜单）
-                if (!this.moveItemStackTo(stack1, 0, WAREHOUSE_SLOTS, false)) {
-                    if (!this.moveItemStackTo(stack1, safeStart, safeStart + safeCount, false)) {
-                        return ItemStack.EMPTY;
-                    }
-                }
+                // 玩家存储 / 安全箱 -> 仓库（仓库满则留在原地；partial 由 moveItemStackTo 处理）
+                this.moveItemStackTo(stack1, 0, WAREHOUSE_SLOTS, false);
             }
             if (stack1.isEmpty()) {
                 slot.set(ItemStack.EMPTY);

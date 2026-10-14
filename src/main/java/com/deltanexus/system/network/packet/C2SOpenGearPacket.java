@@ -34,16 +34,10 @@ public class C2SOpenGearPacket {
     }
 
     public static void handle(C2SOpenGearPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
+        DnPacket.runOnServer(ctx, player -> {
             GearKind kind = GearKind.values()[msg.kindOrdinal];
             // 左键点装备槽：装上去（不打开独立界面）
             GearService.equipFromCursor(player, kind);
         });
-        context.setPacketHandled(true);
     }
 }

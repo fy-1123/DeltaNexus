@@ -26,13 +26,6 @@ public class C2SUpgradeSafeBoxPacket {
     }
 
     public static void handle(C2SUpgradeSafeBoxPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.upgradeSafeBox(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::upgradeSafeBox);
     }
 }

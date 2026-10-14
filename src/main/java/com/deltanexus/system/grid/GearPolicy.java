@@ -1,5 +1,8 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.config.ClientUiConfig;
+import com.deltanexus.system.server.PermissionManager;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
@@ -18,7 +21,8 @@ import net.minecraft.world.inventory.Slot;
  * <p>被屏蔽的区间为 {@code containerSlot 14..35}（共 22 格）。</p>
  *
  * <p><b>创造/旁观者模式一律不受限</b>（与 sakura 的 {@code restricted()} 一致）：管理员在创造模式里
- * 仍可自由摆放物品，否则调试与建筑会被自己的模组挡住。</p>
+ * 仍可自由摆放物品，否则调试与建筑会被自己的模组挡住。<b>被禁用 mod 功能的玩家同样不受限</b>
+ * （整套装备化是否生效见 {@link #restricted(Player)}）。</p>
  *
  * <p>本类只回答「能不能用」，不做任何物品搬运：搬运见
  * {@code com.deltanexus.system.server.GearService}。</p>
@@ -33,9 +37,30 @@ public final class GearPolicy {
     private GearPolicy() {
     }
 
-    /** 是否受装备策略限制（创造/旁观者不受限）。 */
+    /** 是否受装备策略限制（创造/旁观者、或已禁用 mod 功能的玩家不受限）。 */
     public static boolean restricted(Player player) {
-        return player != null && !player.isCreative() && !player.isSpectator();
+        if (player == null || player.isCreative() || player.isSpectator()) {
+            return false;
+        }
+        return featuresActive(player);
+    }
+
+    /**
+     * 玩家是否启用了 mod 功能。
+     *
+     * <p>功能被禁用时整套「胸挂/背包装备化」关闭、原版背包界面恢复原版，
+     * 此时必须停止屏蔽 {@code containerSlot 14..35}，否则会出现
+     * 「原版背包界面仅左上角前 5 格（口袋）可交互」的残缺界面。</p>
+     *
+     * <p>服务端以 {@link PermissionManager#canUseFeatures} 为权威；
+     * 客户端跟随服务端同步的标志（{@code SyncServerUiPacket}）。</p>
+     */
+    private static boolean featuresActive(Player player) {
+        if (player.level().isClientSide()) {
+            return ClientUiConfig.featuresEnabled();
+        }
+        return !(player instanceof ServerPlayer serverPlayer)
+                || PermissionManager.canUseFeatures(serverPlayer);
     }
 
     /** 玩家背包容器槽位是否被装备取代。 */

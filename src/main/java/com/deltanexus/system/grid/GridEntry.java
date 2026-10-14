@@ -1,5 +1,6 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.grid.core.GridTags;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -14,6 +15,11 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p>位置不存在条目里：锚点由 {@link GridStore} 的键记录，足迹一律现算（{@link GridStore#footprint(int)}）。
  * 与旧设计相比，这里<b>没有</b>占位物、没有派生标记、没有槽位侧表。</p>
+ *
+ * <p><b>姿态镜像</b>：构造时把 {@code rotated} 同步写进物品 NBT（{@link GridTags#setRotated}），
+ * 使「条目姿态」与「物品 NBT 姿态」永远一致。这样才能保证菜单槽位/光标从网格里<b>读出</b>物品时
+ * 看得到当前姿态——否则 R 键每次都从「未旋转」翻起，表现为「能转一次、转不回来」。
+ * 存档写出时会剥离该键（容器存档里 {@code rotated} 才是唯一真相），只在内存中期镜像。</p>
  */
 public record GridEntry(ItemStack stack, GridSize size, boolean rotated) {
 
@@ -23,6 +29,9 @@ public record GridEntry(ItemStack stack, GridSize size, boolean rotated) {
         }
         if (size == null) {
             size = GridSize.SINGLE;
+        }
+        if (!stack.isEmpty()) {
+            GridTags.setRotated(stack, rotated);
         }
     }
 
@@ -90,12 +99,12 @@ public record GridEntry(ItemStack stack, GridSize size, boolean rotated) {
         return new GridEntry(stackForWrite(count), size, rotated);
     }
 
-    /** 切换姿态（宽高互换；同姿态返回自身）。 */
+    /** 切换姿态（宽高互换；同姿态返回自身）。取拷贝，避免构造器镜像姿态时改动共享引用。 */
     public GridEntry withRotated(boolean value) {
         if (value == rotated) {
             return this;
         }
-        return new GridEntry(stack, size.swapped(), value);
+        return new GridEntry(stackForWrite(), size.swapped(), value);
     }
 
     @Override

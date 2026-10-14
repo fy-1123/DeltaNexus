@@ -23,13 +23,6 @@ public class C2SRequestWorkbenchDataPacket {
     }
 
     public static void handle(C2SRequestWorkbenchDataPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.sendWorkbenchData(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::sendWorkbenchData);
     }
 }

@@ -1,6 +1,7 @@
 package com.deltanexus.system.config;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.common.NbtSpec;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -51,7 +52,7 @@ public class UpgradeConfig {
 
         public static RequiredItem fromJson(JsonObject o) {
             RequiredItem r = new RequiredItem();
-            r.item = o.has("item") ? o.get("item").getAsString() : "minecraft:air";
+            r.item = JsonReads.rawStr(o, "item", "minecraft:air");
             r.count = o.has("count") ? Math.max(1, o.get("count").getAsInt()) : 1;
             r.readNbtJson(o);
             return r;

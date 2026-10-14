@@ -10,6 +10,10 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import javax.annotation.Nullable;
 import java.util.LinkedHashMap;
@@ -128,6 +132,14 @@ public class NbtSpec {
     public MatchMode matchMode = MatchMode.ID;
     /** partial_nbt：指定键 -> 规则（exact / contains / specified）。 */
     public final Map<String, KeyRule> matchKeys = new LinkedHashMap<>();
+    /**
+     * JSON 读取时是否显式声明过旧版 {@code ignore} 键（仅运行时标记，不参与序列化）。
+     *
+     * <p>旧写法 {@code "nbt":"{Damage:0}","match_keys":{"Damage":"ignore"}} 的语义是「Damage 不参与匹配」；
+     * 若此时仍按 NBT 模板自动迁移出 {@code Damage=0} 的 exact 规则（{@link #normalizeMatch()}），
+     * ignore 会被反向抵消。此标记用于抑制这类迁移。</p>
+     */
+    private transient boolean declaredLegacyIgnore;
 
     public NbtSpec() {
     }
@@ -159,6 +171,26 @@ public class NbtSpec {
             case FULL_NBT -> fullEquals(actual, expected);
             case PARTIAL_NBT -> partialMatches(actual, expected);
         };
+    }
+
+    /**
+     * 物品 id + 物品栈的基础比对（不涉及 NBT 口径）。
+     *
+     * <p>覆盖三处重复的「id → Item → {@code stack.is(item)}」样板。
+     * <b>空 item 的决策留在调用点</b>：{@code GlobalLoreConfig} 把空 item 当作必须匹配
+     * （{@code tryParse("")} 得到 null → 本方法返回 false），而 {@code SafeBoxRestrictions}
+     * 在 item 为空时直接跳过物品检查（不调用本方法）。</p>
+     *
+     * @param itemId 物品注册 id，可为 null / 空串（不可解析 → false）
+     * @param stack  待比对的物品栈，null / 空栈视为不匹配
+     * @return id 可解析且与栈的物品一致时 true
+     */
+    public final boolean matchesItem(@Nullable String itemId, @Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(itemId));
+        return item != null && stack.is(item);
     }
 
     /** 期望 NBT 的「剥离网格键」副本（不改动缓存，不修改配置本体）。 */
@@ -308,20 +340,23 @@ public class NbtSpec {
                 : (obj.has("match_type") ? obj.get("match_type").getAsString() : null);
         matchMode = MatchMode.parse(modeStr);
         matchKeys.clear();
+        declaredLegacyIgnore = false;
         if (obj.has("match_keys") && obj.get("match_keys").isJsonObject()) {
             for (Map.Entry<String, JsonElement> e : obj.getAsJsonObject("match_keys").entrySet()) {
                 JsonElement v = e.getValue();
                 if (v.isJsonObject()) {
                     JsonObject ro = v.getAsJsonObject();
-                    String opStr = ro.has("op") ? ro.get("op").getAsString() : "exact";
+                    String opStr = JsonReads.rawStr(ro, "op", "exact");
                     if (KeyOp.isLegacyIgnore(opStr)) {
+                        declaredLegacyIgnore = true;
                         continue;
                     }
                     matchKeys.put(e.getKey(), new KeyRule(KeyOp.parse(opStr),
-                            ro.has("value") ? ro.get("value").getAsString() : ""));
+                            JsonReads.rawStr(ro, "value", "")));
                 } else if (v.isJsonPrimitive()) {
                     String opStr = v.getAsString();
                     if (KeyOp.isLegacyIgnore(opStr)) {
+                        declaredLegacyIgnore = true;
                         continue;
                     }
                     matchKeys.put(e.getKey(), new KeyRule(KeyOp.parse(opStr), ""));
@@ -338,7 +373,8 @@ public class NbtSpec {
      * 若已填了 match_keys，则确保模式为 partial_nbt。
      */
     public void normalizeMatch() {
-        if (matchMode == MatchMode.PARTIAL_NBT && matchKeys.isEmpty() && nbt != null && !nbt.isBlank()) {
+        if (matchMode == MatchMode.PARTIAL_NBT && matchKeys.isEmpty() && !declaredLegacyIgnore
+                && nbt != null && !nbt.isBlank()) {
             CompoundTag tpl = NbtMatcher.parseTag(nbt);
             if (tpl != null) {
                 for (String k : tpl.getAllKeys()) {

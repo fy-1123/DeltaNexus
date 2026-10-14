@@ -95,13 +95,12 @@ public final class GridSizes {
 
     /** 是否属于玩家快捷栏（containerSlot 0-8）。 */
     public static boolean isHotbarSlot(Slot slot) {
-        return slot != null && slot.container instanceof Inventory && slot.getContainerSlot() < 9;
+        return SlotZones.isHotbarSlot(slot);
     }
 
     /** 口袋区（主背包前 5 格 = containerSlot 9..13，即 UI 的 pockets）：仅 1x1 留存。 */
     public static boolean isPocketSlot(Slot slot) {
-        return slot != null && slot.container instanceof Inventory
-                && slot.getContainerSlot() >= 9 && slot.getContainerSlot() <= 13;
+        return SlotZones.isPocketSlot(slot);
     }
 
     /** 快捷栏分级规则：ANY = 1x1；FOOD = 食物或本就 1x1 则 1x1，否则 base；GRID = base。 */

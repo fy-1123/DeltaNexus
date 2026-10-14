@@ -32,14 +32,6 @@ public class C2SCancelTaskPacket {
     }
 
     public static void handle(C2SCancelTaskPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
-            ManufacturingService.cancelTask(player, msg.workbenchId, msg.taskId);
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> ManufacturingService.cancelTask(player, msg.workbenchId, msg.taskId));
     }
 }

@@ -30,14 +30,6 @@ public class C2SStartTaskPacket {
     }
 
     public static void handle(C2SStartTaskPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
-            ManufacturingService.startTask(player, msg.workbenchId, msg.recipeId);
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> ManufacturingService.startTask(player, msg.workbenchId, msg.recipeId));
     }
 }

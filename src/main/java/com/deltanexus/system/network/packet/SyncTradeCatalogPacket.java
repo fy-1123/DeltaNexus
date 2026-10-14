@@ -194,9 +194,7 @@ public class SyncTradeCatalogPacket {
     }
 
     public static void handle(SyncTradeCatalogPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHandler.handle(msg)));
-        context.setPacketHandled(true);
+        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
     }
 
     /** 客户端处理（专用服务器不加载）。 */

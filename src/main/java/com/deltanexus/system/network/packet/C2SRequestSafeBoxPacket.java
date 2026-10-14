@@ -26,13 +26,6 @@ public class C2SRequestSafeBoxPacket {
     }
 
     public static void handle(C2SRequestSafeBoxPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.syncSafeBox(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::syncSafeBox);
     }
 }

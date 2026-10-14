@@ -29,7 +29,7 @@ import java.util.List;
  *
  * <p>滚轮分区：只有鼠标所在竖列才滚动。</p>
  */
-public class WorkbenchScreen extends Screen {
+public class WorkbenchScreen extends Screen implements DnScreenFeedback {
 
     /** 服务端总览数据（到达时缓存；屏幕已打开则直接刷新）。 */
     private static volatile SyncWorkbenchDataPacket data;
@@ -349,14 +349,11 @@ public class WorkbenchScreen extends Screen {
     }
 
     private static boolean inRegion(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        return DnUiTheme.inRect(mx, my, x, y, w, h);
     }
 
     private static String truncate(String s, int max) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() <= max ? s : s.substring(0, max);
+        return DnUiTheme.truncateChar(s, max);
     }
 
     @Override

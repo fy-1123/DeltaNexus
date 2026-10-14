@@ -1,5 +1,6 @@
 package com.deltanexus.system.spawner;
 
+import com.deltanexus.system.common.JsonReads;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -54,11 +55,11 @@ public class Spawner {
 
         public static SpawnerPoint fromJson(JsonObject obj) {
             SpawnerPoint p = new SpawnerPoint();
-            p.x = obj.has("x") ? obj.get("x").getAsDouble() : 0;
-            p.y = obj.has("y") ? obj.get("y").getAsDouble() : 64;
-            p.z = obj.has("z") ? obj.get("z").getAsDouble() : 0;
+            p.x = JsonReads.doubleOr(obj, "x", 0);
+            p.y = JsonReads.doubleOr(obj, "y", 64);
+            p.z = JsonReads.doubleOr(obj, "z", 0);
             p.radius = obj.has("radius") ? Math.max(0, obj.get("radius").getAsDouble()) : 0;
-            p.enabled = !obj.has("enabled") || obj.get("enabled").getAsBoolean();
+            p.enabled = JsonReads.boolDefaultTrue(obj, "enabled");
             return p;
         }
 
@@ -126,9 +127,9 @@ public class Spawner {
             if (obj == null) {
                 return s;
             }
-            s.requireSolidGround = !obj.has("require_solid_ground") || obj.get("require_solid_ground").getAsBoolean();
-            s.avoidLava = !obj.has("avoid_lava") || obj.get("avoid_lava").getAsBoolean();
-            s.avoidWater = !obj.has("avoid_water") || obj.get("avoid_water").getAsBoolean();
+            s.requireSolidGround = JsonReads.boolDefaultTrue(obj, "require_solid_ground");
+            s.avoidLava = JsonReads.boolDefaultTrue(obj, "avoid_lava");
+            s.avoidWater = JsonReads.boolDefaultTrue(obj, "avoid_water");
             s.maxAttemptsPerEntity = obj.has("max_attempts_per_entity")
                     ? Math.max(1, obj.get("max_attempts_per_entity").getAsInt()) : 5;
             return s;
@@ -209,7 +210,7 @@ public class Spawner {
                 }
             }
             b.glowing = obj.has("glowing") && obj.get("glowing").getAsBoolean();
-            b.persistent = !obj.has("persistent") || obj.get("persistent").getAsBoolean();
+            b.persistent = JsonReads.boolDefaultTrue(obj, "persistent");
             b.silent = obj.has("silent") && obj.get("silent").getAsBoolean();
             b.noAi = obj.has("no_ai") && obj.get("no_ai").getAsBoolean();
             return b;

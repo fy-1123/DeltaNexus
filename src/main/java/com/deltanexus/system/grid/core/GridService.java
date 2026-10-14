@@ -141,7 +141,7 @@ public final class GridService {
         long fingerprint = 31L * menu.containerId + 7L;
         for (MenuGridAdapter group : MenuGridAdapter.groups(sp, menu)) {
             // v2 内核持有的容器：直接按内核条目下发布局（旋转/尺寸的真相在条目上，不在物品 NBT）
-            if (isV2Backed(group)) {
+            if (isKernelBacked(group)) {
                 var grid = ((com.deltanexus.system.grid.GridHandlerBridge) group.container()).grid();
                 for (var e : grid.entries().entrySet()) {
                     com.deltanexus.system.grid.GridEntry entry = e.getValue();
@@ -153,11 +153,11 @@ public final class GridService {
                     if (menuSlot < 0) {
                         continue;
                     }
+                    int entryW = entry.size().w();
+                    int entryH = entry.size().h();
                     entries.add(new com.deltanexus.system.network.packet.SyncGridLayoutPacket.Entry(
-                            menuSlot, entry.size().w(), entry.size().h(), entry.rotated(), group.context().width()));
-                    fingerprint = fingerprint * 31 + menuSlot;
-                    fingerprint = fingerprint * 31 + entry.size().w() * 7 + entry.size().h() * 13;
-                    fingerprint = fingerprint * 31 + (entry.rotated() ? 1 : 0);
+                            menuSlot, entryW, entryH, entry.rotated(), group.context().width()));
+                    fingerprint = mix(fingerprint, menuSlot, entryW, entryH, entry.rotated());
                 }
                 continue;
             }
@@ -171,11 +171,11 @@ public final class GridService {
                 if (menuSlot < 0) {
                     continue;
                 }
+                int placeW = p.dim().w();
+                int placeH = p.dim().h();
                 entries.add(new com.deltanexus.system.network.packet.SyncGridLayoutPacket.Entry(
-                        menuSlot, p.dim().w(), p.dim().h(), p.rotated(), ctx.width()));
-                fingerprint = fingerprint * 31 + menuSlot;
-                fingerprint = fingerprint * 31 + p.dim().w() * 7 + p.dim().h() * 13;
-                fingerprint = fingerprint * 31 + (p.rotated() ? 1 : 0);
+                        menuSlot, placeW, placeH, p.rotated(), ctx.width()));
+                fingerprint = mix(fingerprint, menuSlot, placeW, placeH, p.rotated());
             }
         }
         Long last = LAST_LAYOUT.get(sp.getUUID());
@@ -189,10 +189,19 @@ public final class GridService {
                         menu.containerId, revision, entries));
     }
 
-    /** 该组是否需要收敛：v2 内核持有的容器永不需要（内核自带不变式）；其余做只读布局校验。 */
+    /**
+     * 布局指纹累积（两条分支共用）：任一字段变化都必须改变指纹，否则客户端会漏掉这次布局更新。
+     */
+    private static long mix(long fingerprint, int menuSlot, int w, int h, boolean rotated) {
+        long out = fingerprint * 31 + menuSlot;
+        out = out * 31 + w * 7 + h * 13;
+        return out * 31 + (rotated ? 1 : 0);
+    }
+
+    /** 该组是否需要收敛：{@link com.deltanexus.system.grid.GridHandlerBridge} 持有的容器永不需要（内核自带不变式）；其余做只读布局校验。 */
     private static boolean needsConverge(Player player, MenuGridAdapter group) {
-        if (isV2Backed(group)) {
-            // 仓库 / 安全箱已由 grid.v2 的 GridInventory 直接持有：占用派生、唯一入口事务、
+        if (isKernelBacked(group)) {
+            // 仓库 / 安全箱由 GridStore（经 GridHandlerBridge 持有）：占用派生、唯一入口事务、
             // 每次提交都校验不变式——因此这里只做一次体检，绝不产生任何写入（消除双几何引擎）。
             String violation = ((com.deltanexus.system.grid.GridHandlerBridge) group.container())
                     .grid().validate();
@@ -216,8 +225,8 @@ public final class GridService {
         return false;
     }
 
-    /** 该组背后的容器是否由 v2 网格内核持有（仓库 / 安全箱）。 */
-    private static boolean isV2Backed(MenuGridAdapter group) {
+    /** 该组背后的容器是否由网格内核 {@link com.deltanexus.system.grid.GridHandlerBridge}/{@code GridStore} 持有（仓库 / 安全箱）。 */
+    private static boolean isKernelBacked(MenuGridAdapter group) {
         return group != null && group.container() instanceof com.deltanexus.system.grid.GridHandlerBridge;
     }
 
@@ -357,13 +366,13 @@ public final class GridService {
         return changed;
     }
 
-    /** 收敛一个网格组：v2 容器由内核自持（不会走到这里）；其余（玩家背包）走派生 + 合法位移。 */
+    /** 收敛一个网格组：内核自持的容器不会走到写入路径；其余（玩家背包）走派生 + 合法位移。 */
     private static boolean solveGroup(Player player, MenuGridAdapter group) {
         if (!group.needsSolve()) {
             return false;
         }
-        if (isV2Backed(group)) {
-            // 双保险：v2 容器内核自持不变式，这里只体检、不写入
+        if (isKernelBacked(group)) {
+            // 双保险：内核自持不变式，这里只体检、不写入
             String violation = ((com.deltanexus.system.grid.GridHandlerBridge) group.container())
                     .grid().validate();
             if (violation != null) {
@@ -379,7 +388,7 @@ public final class GridService {
         if (player == null || handler == null) {
             return false;
         }
-        // v2 容器由内核自持：无需“整理”（占用派生、条目自洽），只做体检
+        // 内核自持的容器：无需“整理”（占用派生、条目自洽），只做体检
         if (handler instanceof com.deltanexus.system.grid.GridHandlerBridge bridge) {
             String violation = bridge.grid().validate();
             if (violation != null) {
@@ -418,8 +427,8 @@ public final class GridService {
             return incoming == null ? ItemStack.EMPTY : incoming.copy();
         }
         try (GridLockManager.LockSet ignored = GridLockManager.acquire(GridLockManager.player(player.getUUID()))) {
-            // 0.3.0Beta v2：自有容器（仓库/安全箱）交付直接走内核——
-            // 旧路径会为足迹写占位物，而 v2 没有占位物，那些标记会被当成普通物品落位、污染仓库
+            // 0.3.0Beta 内核：自有容器（仓库/安全箱）交付直接走 GridStore——
+            // 旧路径会为足迹写占位物，而内核没有占位物，那些标记会被当成普通物品落位、污染仓库
             if (handler instanceof com.deltanexus.system.grid.GridHandlerBridge bridge) {
                 ItemStack left = bridge.insertIntoGrid(incoming, simulate);
                 if (!simulate) {
@@ -532,6 +541,10 @@ public final class GridService {
      * <p>用与下发布局完全相同的 {@link GridLayout#derive} 推导，因此服务端与客户端对「哪一格属于哪件物品」
      * 的认知永远一致；占位物不再参与判定（历史残留由收敛清理）。</p>
      *
+     * <p>两种后端共用同一段「哪个格属于哪件物品」的换算，差别只在取 owner 的来源：
+     * v2 内核（{@link com.deltanexus.system.grid.GridHandlerBridge}）直接读条目锚点，
+     * 其余走 {@link GridLayout#derive} 的推导结果。</p>
+     *
      * @return 锚点的菜单槽位索引；该格不属于任何跨格物品时返回 {@code slotId}
      */
     public static int anchorSlotOf(AbstractContainerMenu menu, int slotId) {
@@ -547,31 +560,23 @@ public final class GridService {
             if (local < 0) {
                 continue;
             }
-            // v2 内核持有的容器：锚点由内核条目直接给出（旋转/尺寸的真相在条目上，不在物品 NBT）
-            if (isV2Backed(group)) {
-                var grid = ((com.deltanexus.system.grid.GridHandlerBridge) group.container()).grid();
-                int anchorCell = grid.anchorAt(group.containerIndex(local));
-                if (anchorCell >= 0 && anchorCell != group.containerIndex(local)) {
-                    int anchorLocal = group.localIndexOfContainerIndex(anchorCell);
-                    int menuSlot = anchorLocal < 0 ? -1 : group.menuSlotIndex(anchorLocal);
-                    if (menuSlot >= 0) {
-                        return menuSlot;
-                    }
-                }
-                return slotId;
-            }
-            GridContext ctx = group.context();
-            int[] owner = GridLayout.derive(ctx, group.snapshots()).owner();
-            int anchor = local < owner.length ? owner[local] : -1;
-            if (anchor >= 0 && anchor != local) {
-                int menuSlot = group.menuSlotIndex(anchor);
-                if (menuSlot >= 0) {
-                    return menuSlot;
-                }
-            }
-            return slotId;
+            int menuSlot = group.anchorMenuSlot(local, anchorOwnerOf(group, local));
+            return menuSlot >= 0 ? menuSlot : slotId;
         }
         return slotId;
+    }
+
+    /** 组内下标 → 覆盖该格的主格组内下标（-1 = 不属于任何跨格物品）。 */
+    private static int anchorOwnerOf(MenuGridAdapter group, int local) {
+        if (isKernelBacked(group)) {
+            // v2 内核持有的容器：锚点由内核条目直接给出（旋转/尺寸的真相在条目上，不在物品 NBT）
+            var grid = ((com.deltanexus.system.grid.GridHandlerBridge) group.container()).grid();
+            int cell = group.containerIndex(local);
+            return group.localIndexOfContainerIndex(grid.anchorAt(cell));
+        }
+        GridContext ctx = group.context();
+        int[] owner = GridLayout.derive(ctx, group.snapshots()).owner();
+        return local < owner.length ? owner[local] : -1;
     }
 
     /** 容器现状占用：非空格（含存活占位物）+ 主格足迹（孤立占位物视为空位）。 */
@@ -604,34 +609,34 @@ public final class GridService {
     // 占位物清理与内容哈希
     // ------------------------------------------------------------------
 
-    /** 清除处理器中的全部占位物，返回清除数量。 */
-    public static int cleanSlaves(ItemStackHandler handler) {
-        if (handler == null) {
+    /**
+     * 清除目标里的全部占位物，返回清除数量。
+     *
+     * <p>{@link ItemStackHandler} 与 {@link Container} 两条入口此前各写了一遍循环，
+     * {@link GridMutation} 里还有第三份——现在三处共用这一份。</p>
+     */
+    public static int cleanSlaves(GridTarget target) {
+        if (target == null) {
             return 0;
         }
         int cleaned = 0;
-        for (int i = 0; i < handler.getSlots(); i++) {
-            if (GridTags.isSlave(handler.getStackInSlot(i))) {
-                handler.setStackInSlot(i, ItemStack.EMPTY);
+        for (int i = 0; i < target.size(); i++) {
+            if (GridTags.isSlave(target.get(i))) {
+                target.set(i, ItemStack.EMPTY);
                 cleaned++;
             }
         }
         return cleaned;
     }
 
+    /** 清除处理器中的全部占位物，返回清除数量。 */
+    public static int cleanSlaves(ItemStackHandler handler) {
+        return cleanSlaves(GridTarget.of(handler));
+    }
+
     /** 清除容器中的全部占位物，返回清除数量。 */
     public static int cleanSlaves(Container container) {
-        if (container == null) {
-            return 0;
-        }
-        int cleaned = 0;
-        for (int i = 0; i < container.getContainerSize(); i++) {
-            if (GridTags.isSlave(container.getItem(i))) {
-                container.setItem(i, ItemStack.EMPTY);
-                cleaned++;
-            }
-        }
-        return cleaned;
+        return cleanSlaves(GridTarget.of(container));
     }
 
     /** 仅保留真实物品的内容哈希（占位物不参与，避免占位物抖动触发无谓求解）。 */

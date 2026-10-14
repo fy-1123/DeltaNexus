@@ -1,8 +1,10 @@
 package com.deltanexus.system.network;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.grid.network.RotationPacket;
 import com.deltanexus.system.network.packet.C2SCancelTaskPacket;
 import com.deltanexus.system.network.packet.C2SClaimTaskPacket;
+import com.deltanexus.system.network.packet.C2SCompleteMissingItemsPacket;
 import com.deltanexus.system.network.packet.C2SOpenGearPacket;
 import com.deltanexus.system.network.packet.C2SOpenGearWindowPacket;
 import com.deltanexus.system.network.packet.C2SOpenSpecialOpsPacket;
@@ -31,9 +33,11 @@ import com.deltanexus.system.network.packet.SyncManufacturePacket;
 import com.deltanexus.system.network.packet.SyncSafeBoxPacket;
 import com.deltanexus.system.network.packet.SyncServerUiPacket;
 import com.deltanexus.system.network.packet.SyncGridLayoutPacket;
+import com.deltanexus.system.network.packet.SyncLoreRulesPacket;
 import com.deltanexus.system.network.packet.SyncTradeCatalogPacket;
 import com.deltanexus.system.network.packet.SyncWarehousePacket;
 import com.deltanexus.system.network.packet.SyncWorkbenchDataPacket;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkDirection;
@@ -82,127 +86,96 @@ public final class PacketHandler {
     public static void register() {
         registeredCount = 0;
         // 客户端 -> 服务端
-        register(C2SOpenWarehousePacket.class,
-                C2SOpenWarehousePacket::encode, C2SOpenWarehousePacket::decode, C2SOpenWarehousePacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SOpenWarehousePacket.class,
+                C2SOpenWarehousePacket::encode, C2SOpenWarehousePacket::decode, C2SOpenWarehousePacket::handle);
         // 特勤处（2.0.2Alpha）：打开仓库/安全箱升级独立界面
-        register(C2SOpenSpecialOpsPacket.class,
-                C2SOpenSpecialOpsPacket::encode, C2SOpenSpecialOpsPacket::decode, C2SOpenSpecialOpsPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SStartTaskPacket.class,
-                C2SStartTaskPacket::encode, C2SStartTaskPacket::decode, C2SStartTaskPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SClaimTaskPacket.class,
-                C2SClaimTaskPacket::encode, C2SClaimTaskPacket::decode, C2SClaimTaskPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SCancelTaskPacket.class,
-                C2SCancelTaskPacket::encode, C2SCancelTaskPacket::decode, C2SCancelTaskPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SRefreshTasksPacket.class,
-                C2SRefreshTasksPacket::encode, C2SRefreshTasksPacket::decode, C2SRefreshTasksPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SUpgradeWarehousePacket.class,
-                C2SUpgradeWarehousePacket::encode, C2SUpgradeWarehousePacket::decode, C2SUpgradeWarehousePacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SWarehouseScrollPacket.class,
-                C2SWarehouseScrollPacket::encode, C2SWarehouseScrollPacket::decode, C2SWarehouseScrollPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SRequestWorkbenchDataPacket.class,
-                C2SRequestWorkbenchDataPacket::encode, C2SRequestWorkbenchDataPacket::decode, C2SRequestWorkbenchDataPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SUpgradeSafeBoxPacket.class,
-                C2SUpgradeSafeBoxPacket::encode, C2SUpgradeSafeBoxPacket::decode, C2SUpgradeSafeBoxPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SRequestSafeBoxPacket.class,
-                C2SRequestSafeBoxPacket::encode, C2SRequestSafeBoxPacket::decode, C2SRequestSafeBoxPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SSafeBoxClickPacket.class,
-                C2SSafeBoxClickPacket::encode, C2SSafeBoxClickPacket::decode, C2SSafeBoxClickPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SOpenSpecialOpsPacket.class,
+                C2SOpenSpecialOpsPacket::encode, C2SOpenSpecialOpsPacket::decode, C2SOpenSpecialOpsPacket::handle);
+        // 特勤处（0.5.1Beta / P12）：从交易行补全下一级升级的缺失材料
+        c2s(C2SCompleteMissingItemsPacket.class,
+                C2SCompleteMissingItemsPacket::encode, C2SCompleteMissingItemsPacket::decode,
+                C2SCompleteMissingItemsPacket::handle);
+        c2s(C2SStartTaskPacket.class,
+                C2SStartTaskPacket::encode, C2SStartTaskPacket::decode, C2SStartTaskPacket::handle);
+        c2s(C2SClaimTaskPacket.class,
+                C2SClaimTaskPacket::encode, C2SClaimTaskPacket::decode, C2SClaimTaskPacket::handle);
+        c2s(C2SCancelTaskPacket.class,
+                C2SCancelTaskPacket::encode, C2SCancelTaskPacket::decode, C2SCancelTaskPacket::handle);
+        c2s(C2SRefreshTasksPacket.class,
+                C2SRefreshTasksPacket::encode, C2SRefreshTasksPacket::decode, C2SRefreshTasksPacket::handle);
+        c2s(C2SUpgradeWarehousePacket.class,
+                C2SUpgradeWarehousePacket::encode, C2SUpgradeWarehousePacket::decode, C2SUpgradeWarehousePacket::handle);
+        c2s(C2SWarehouseScrollPacket.class,
+                C2SWarehouseScrollPacket::encode, C2SWarehouseScrollPacket::decode, C2SWarehouseScrollPacket::handle);
+        c2s(C2SRequestWorkbenchDataPacket.class,
+                C2SRequestWorkbenchDataPacket::encode, C2SRequestWorkbenchDataPacket::decode,
+                C2SRequestWorkbenchDataPacket::handle);
+        c2s(C2SUpgradeSafeBoxPacket.class,
+                C2SUpgradeSafeBoxPacket::encode, C2SUpgradeSafeBoxPacket::decode, C2SUpgradeSafeBoxPacket::handle);
+        c2s(C2SRequestSafeBoxPacket.class,
+                C2SRequestSafeBoxPacket::encode, C2SRequestSafeBoxPacket::decode, C2SRequestSafeBoxPacket::handle);
+        c2s(C2SSafeBoxClickPacket.class,
+                C2SSafeBoxClickPacket::encode, C2SSafeBoxClickPacket::decode, C2SSafeBoxClickPacket::handle);
         // 格式背包（2.0.0Alpha）：旋转光标物品（R 键）
-        register(com.deltanexus.system.grid.network.RotationPacket.class,
-                com.deltanexus.system.grid.network.RotationPacket::encode,
-                com.deltanexus.system.grid.network.RotationPacket::decode,
-                com.deltanexus.system.grid.network.RotationPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(RotationPacket.class, RotationPacket::encode, RotationPacket::decode, RotationPacket::handle);
         // 格式背包（2.0.3Alpha）：点击跨格物品非左上角格 -> 捡起整件到光标
-        register(C2SPickupGridStackPacket.class,
-                C2SPickupGridStackPacket::encode, C2SPickupGridStackPacket::decode, C2SPickupGridStackPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SPickupGridStackPacket.class,
+                C2SPickupGridStackPacket::encode, C2SPickupGridStackPacket::decode, C2SPickupGridStackPacket::handle);
         // 交易行（0.2.0Beta）：打开 / 买入
-        register(C2STradeOpenPacket.class,
-                C2STradeOpenPacket::encode, C2STradeOpenPacket::decode, C2STradeOpenPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2STradeBuyPacket.class,
-                C2STradeBuyPacket::encode, C2STradeBuyPacket::decode, C2STradeBuyPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2STradeOpenPacket.class,
+                C2STradeOpenPacket::encode, C2STradeOpenPacket::decode, C2STradeOpenPacket::handle);
+        c2s(C2STradeBuyPacket.class,
+                C2STradeBuyPacket::encode, C2STradeBuyPacket::decode, C2STradeBuyPacket::handle);
         // 交易行（0.2.0Beta）：仓库界面卖出（多槽位）
-        register(C2STradeSellPacket.class,
-                C2STradeSellPacket::encode, C2STradeSellPacket::decode, C2STradeSellPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2STradeSellPacket.class,
+                C2STradeSellPacket::encode, C2STradeSellPacket::decode, C2STradeSellPacket::handle);
         // 仓库出售模式开关（0.3.0Beta：服务端权威化，协议 dn3 新增）
-        register(C2SSellModePacket.class,
-                C2SSellModePacket::encode, C2SSellModePacket::decode, C2SSellModePacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SSellModePacket.class,
+                C2SSellModePacket::encode, C2SSellModePacket::decode, C2SSellModePacket::handle);
         // 装备容器（0.5.0Beta）：请求打开背包/胸挂格子容器
-        register(C2SOpenGearPacket.class,
-                C2SOpenGearPacket::encode, C2SOpenGearPacket::decode, C2SOpenGearPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SOpenGearPacket.class,
+                C2SOpenGearPacket::encode, C2SOpenGearPacket::decode, C2SOpenGearPacket::handle);
         // 非菜单槽点击（0.5.0Beta 类塔克夫界面）：内嵌的胸挂/背包网格 + 容器界面下的盔甲/副手
-        register(C2SOverlayClickPacket.class,
-                C2SOverlayClickPacket::encode, C2SOverlayClickPacket::decode, C2SOverlayClickPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SOverlayClickPacket.class,
+                C2SOverlayClickPacket::encode, C2SOverlayClickPacket::decode, C2SOverlayClickPacket::handle);
         // 装备窗口（0.5.0Beta 嵌套补丁）：打开任意一层装备 / 窗口内网格点击
-        register(C2SOpenGearWindowPacket.class,
-                C2SOpenGearWindowPacket::encode, C2SOpenGearWindowPacket::decode, C2SOpenGearWindowPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
-        register(C2SGearWindowClickPacket.class,
-                C2SGearWindowClickPacket::encode, C2SGearWindowClickPacket::decode, C2SGearWindowClickPacket::handle,
-                NetworkDirection.PLAY_TO_SERVER);
+        c2s(C2SOpenGearWindowPacket.class,
+                C2SOpenGearWindowPacket::encode, C2SOpenGearWindowPacket::decode, C2SOpenGearWindowPacket::handle);
+        c2s(C2SGearWindowClickPacket.class,
+                C2SGearWindowClickPacket::encode, C2SGearWindowClickPacket::decode, C2SGearWindowClickPacket::handle);
 
         // 服务端 -> 客户端
-        register(OpenScreenPacket.class,
-                OpenScreenPacket::encode, OpenScreenPacket::decode, OpenScreenPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
-        register(SyncWarehousePacket.class,
-                SyncWarehousePacket::encode, SyncWarehousePacket::decode, SyncWarehousePacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
-        register(SyncManufacturePacket.class,
-                SyncManufacturePacket::encode, SyncManufacturePacket::decode, SyncManufacturePacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
-        register(SyncWorkbenchDataPacket.class,
-                SyncWorkbenchDataPacket::encode, SyncWorkbenchDataPacket::decode, SyncWorkbenchDataPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
-        register(GiveItemPacket.class,
-                GiveItemPacket::encode, GiveItemPacket::decode, GiveItemPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
-        register(SyncSafeBoxPacket.class,
-                SyncSafeBoxPacket::encode, SyncSafeBoxPacket::decode, SyncSafeBoxPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(OpenScreenPacket.class, OpenScreenPacket::encode, OpenScreenPacket::decode, OpenScreenPacket::handle);
+        s2c(SyncWarehousePacket.class,
+                SyncWarehousePacket::encode, SyncWarehousePacket::decode, SyncWarehousePacket::handle);
+        s2c(SyncManufacturePacket.class,
+                SyncManufacturePacket::encode, SyncManufacturePacket::decode, SyncManufacturePacket::handle);
+        s2c(SyncWorkbenchDataPacket.class,
+                SyncWorkbenchDataPacket::encode, SyncWorkbenchDataPacket::decode, SyncWorkbenchDataPacket::handle);
+        s2c(GiveItemPacket.class, GiveItemPacket::encode, GiveItemPacket::decode, GiveItemPacket::handle);
+        s2c(SyncSafeBoxPacket.class,
+                SyncSafeBoxPacket::encode, SyncSafeBoxPacket::decode, SyncSafeBoxPacket::handle);
         // 格式背包配置同步（2.0.2Alpha：物品尺寸 + 快捷栏规则，登录与修改后推送）
-        register(SyncGridSizesPacket.class,
-                SyncGridSizesPacket::encode, SyncGridSizesPacket::decode, SyncGridSizesPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncGridSizesPacket.class,
+                SyncGridSizesPacket::encode, SyncGridSizesPacket::decode, SyncGridSizesPacket::handle);
         // 服务端 GUI 白名单同步（2.0.9Alpha：登录与热重载时推送，与客户端白名单取并集）
-        register(SyncServerUiPacket.class,
-                SyncServerUiPacket::encode, SyncServerUiPacket::decode, SyncServerUiPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncServerUiPacket.class,
+                SyncServerUiPacket::encode, SyncServerUiPacket::decode, SyncServerUiPacket::handle);
         // 交易行目录（0.2.0Beta：打开前/成交后/补货后下发）
-        register(SyncTradeCatalogPacket.class,
-                SyncTradeCatalogPacket::encode, SyncTradeCatalogPacket::decode, SyncTradeCatalogPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncTradeCatalogPacket.class,
+                SyncTradeCatalogPacket::encode, SyncTradeCatalogPacket::decode, SyncTradeCatalogPacket::handle);
         // 网格布局（0.3.0Beta：服务端唯一的几何真相下发；与 C2SSellModePacket 同属 dn3 变更）
-        register(SyncGridLayoutPacket.class,
-                SyncGridLayoutPacket::encode, SyncGridLayoutPacket::decode, SyncGridLayoutPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncGridLayoutPacket.class,
+                SyncGridLayoutPacket::encode, SyncGridLayoutPacket::decode, SyncGridLayoutPacket::handle);
         // 装备几何（0.5.0Beta：多格占用的锚点/姿态只有服务端算得出来，开菜单前与几何变化后下发）
-        register(SyncGearPacket.class,
-                SyncGearPacket::encode, SyncGearPacket::decode, SyncGearPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncGearPacket.class,
+                SyncGearPacket::encode, SyncGearPacket::decode, SyncGearPacket::handle);
         // 装备窗口内容（0.5.0Beta 嵌套补丁：任意一层装备的几何整份下发）
-        register(SyncGearWindowPacket.class,
-                SyncGearWindowPacket::encode, SyncGearWindowPacket::decode, SyncGearWindowPacket::handle,
-                NetworkDirection.PLAY_TO_CLIENT);
+        s2c(SyncGearWindowPacket.class,
+                SyncGearWindowPacket::encode, SyncGearWindowPacket::decode, SyncGearWindowPacket::handle);
+        // lore 渲染规则（0.5.1Beta 虚 lore：价格开关 + 全局 lore 规则，登录/变更后下发）
+        s2c(SyncLoreRulesPacket.class,
+                SyncLoreRulesPacket::encode, SyncLoreRulesPacket::decode, SyncLoreRulesPacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);
@@ -213,9 +186,25 @@ public final class PacketHandler {
         return PROTOCOL;
     }
 
+    /** 注册客户端 -> 服务端包（等价于 {@code register(..., NetworkDirection.PLAY_TO_SERVER)}）。 */
+    private static <MSG> void c2s(Class<MSG> clazz,
+                                  BiConsumer<MSG, FriendlyByteBuf> encoder,
+                                  Function<FriendlyByteBuf, MSG> decoder,
+                                  BiConsumer<MSG, Supplier<NetworkEvent.Context>> handler) {
+        register(clazz, encoder, decoder, handler, NetworkDirection.PLAY_TO_SERVER);
+    }
+
+    /** 注册服务端 -> 客户端包（等价于 {@code register(..., NetworkDirection.PLAY_TO_CLIENT)}）。 */
+    private static <MSG> void s2c(Class<MSG> clazz,
+                                  BiConsumer<MSG, FriendlyByteBuf> encoder,
+                                  Function<FriendlyByteBuf, MSG> decoder,
+                                  BiConsumer<MSG, Supplier<NetworkEvent.Context>> handler) {
+        register(clazz, encoder, decoder, handler, NetworkDirection.PLAY_TO_CLIENT);
+    }
+
     private static <MSG> void register(Class<MSG> clazz,
-                                       BiConsumer<MSG, net.minecraft.network.FriendlyByteBuf> encoder,
-                                       Function<net.minecraft.network.FriendlyByteBuf, MSG> decoder,
+                                       BiConsumer<MSG, FriendlyByteBuf> encoder,
+                                       Function<FriendlyByteBuf, MSG> decoder,
                                        BiConsumer<MSG, Supplier<NetworkEvent.Context>> handler,
                                        NetworkDirection direction) {
         registeredCount++;

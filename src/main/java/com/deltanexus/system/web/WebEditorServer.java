@@ -2,6 +2,7 @@ package com.deltanexus.system.web;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.api.IPlayerData;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.common.WorkbenchRegistry;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.deltanexus.system.config.ModConfig;
@@ -552,6 +553,7 @@ public final class WebEditorServer {
             case "/api/trade/good/save" -> onServer(() -> tradeGoodSave(body));
             case "/api/trade/good/remove" -> onServer(() -> tradeGoodRemove(body));
             case "/api/trade/stock" -> onServer(() -> tradeStock(body));
+            case "/api/trade/refill" -> onServer(() -> tradeRefill(body));
             case "/api/trade/feed/refresh" -> onServer(() -> tradeFeedRefresh());
             // 刷兵系统（0.4.0Beta；Web 配置见 0.5.0Beta）
             case "/api/spawner/global" -> onServer(() -> spawnerGlobal(body));
@@ -559,6 +561,9 @@ public final class WebEditorServer {
             case "/api/spawner/world/save" -> onServer(() -> spawnerWorldSave(body));
             case "/api/spawner/action" -> onServer(() -> spawnerAction(body));
             case "/api/spawner/reload" -> onServer(() -> spawnerReload());
+            case "/api/lore/add" -> onServer(() -> loreAdd(body));
+            case "/api/lore/remove" -> onServer(() -> loreRemove(body));
+            case "/api/lore/update" -> onServer(() -> loreUpdate(body));
             default -> err("未知接口: " + path);
         };
     }
@@ -603,10 +608,14 @@ public final class WebEditorServer {
         settings.addProperty("hotbar_rules", String.join(",", com.deltanexus.system.grid.GridConfig.rules()));
         JsonObject gridClasses = new JsonObject();
         for (java.util.Map.Entry<String, int[]> e : com.deltanexus.system.grid.GridClassConfig.allClasses().entrySet()) {
+            int[] v = e.getValue();
             JsonArray c = new JsonArray();
-            c.add(e.getValue()[0]);
-            c.add(e.getValue()[1]);
-            c.add(e.getValue()[2]);
+            c.add(v[0]);
+            c.add(v[1]);
+            c.add(v[2]);
+            if (v.length >= 4) {
+                c.add(v[3]);
+            }
             gridClasses.add(e.getKey(), c);
         }
         settings.add("grid_classes", gridClasses);
@@ -761,6 +770,8 @@ public final class WebEditorServer {
         root.add("trade", tradeJson());
         // 刷兵系统（0.4.0Beta；Web 配置页数据源）
         root.add("spawner", spawnerJson());
+        // 全局 lore 规则（0.5.1Beta，P8）
+        root.add("lore", loreJson());
         return root;
     }
 
@@ -927,6 +938,13 @@ public final class WebEditorServer {
         settings.addProperty("timeout", s.evalTimeoutMs);
         settings.addProperty("sell_enabled", s.sellEnabled);
         settings.addProperty("spread_guard", s.sellSpreadGuard);
+        settings.addProperty("refill_amount", s.refillAmount);
+        settings.addProperty("empty_refill_enabled", s.emptyRefillEnabled);
+        settings.addProperty("empty_refill_amount", s.emptyRefillAmount);
+        settings.addProperty("empty_refill_interval_s", s.emptyRefillIntervalS);
+        settings.addProperty("timer_refill_enabled", s.timerRefillEnabled);
+        settings.addProperty("timer_refill_amount", s.timerRefillAmount);
+        settings.addProperty("timer_refill_interval_s", s.timerRefillIntervalS);
         trade.add("settings", settings);
 
         JsonArray cats = new JsonArray();
@@ -993,20 +1011,12 @@ public final class WebEditorServer {
         o.addProperty("max_parallel", r.maxParallel);
         JsonArray in = new JsonArray();
         for (Recipe.Ingredient ing : r.input) {
-            JsonObject io = new JsonObject();
-            io.addProperty("item", ing.item);
-            io.addProperty("count", ing.count);
-            ing.writeNbtJson(io);
-            in.add(io);
+            in.add(ing.toJson(false));
         }
         o.add("input", in);
         JsonArray out = new JsonArray();
         for (Recipe.Output ou : r.output) {
-            JsonObject oo = new JsonObject();
-            oo.addProperty("item", ou.item);
-            oo.addProperty("count", ou.count);
-            oo.addProperty("nbt", ou.nbt == null ? "" : ou.nbt);
-            out.add(oo);
+            out.add(ou.toJson(true));
         }
         o.add("output", out);
         return o;
@@ -1032,8 +1042,13 @@ public final class WebEditorServer {
         }
         com.deltanexus.system.server.TradeService.sendSyncToAll(currentServer);
         return ok(msg("msg.dn.reload.done", RecipeCache.get().size(), UpgradeConfig.get().maxLevel(), WorkbenchRegistry.get().size())
-                + (expanded ? "；" + msg("msg.dn.tree.rows_expanded", UpgradeConfig.get().maxUnlockSlots(),
-                ModConfig.warehouseRows(), ModConfig.warehouseRows() * 9) : ""));
+                + (expanded ? "；" + rowsExpandedSuffix() : ""));
+    }
+
+    /** {@code msg.dn.tree.rows_expanded} 的消息文本（3 处共用；只共享文本，分支逻辑各自保留）。 */
+    private static String rowsExpandedSuffix() {
+        return msg("msg.dn.tree.rows_expanded", UpgradeConfig.get().maxUnlockSlots(),
+                ModConfig.warehouseRows(), ModConfig.warehouseRows() * 9);
     }
 
     private static JsonObject doExport() {
@@ -1052,7 +1067,7 @@ public final class WebEditorServer {
             return err(msg("msg.dn.workbench.exists", lower));
         }
         WorkbenchRegistry.get().add(new WorkbenchRegistry.Workbench(lower, display.isEmpty() ? lower : display, lower));
-        JsonConfigWriter.saveJsonDebounced(WorkbenchRegistry.get().path(), WorkbenchRegistry.get().toJson(), ModConfig.saveDebounceMs());
+        WorkbenchRegistry.get().save();
         try {
             java.nio.file.Files.createDirectories(RecipeCache.get().recipesDir().resolve(lower));
         } catch (Exception ignored) {
@@ -1066,7 +1081,7 @@ public final class WebEditorServer {
         if (WorkbenchRegistry.get().remove(id) == null) {
             return err(msg("msg.dn.workbench.not_found", id));
         }
-        JsonConfigWriter.saveJsonDebounced(WorkbenchRegistry.get().path(), WorkbenchRegistry.get().toJson(), ModConfig.saveDebounceMs());
+        WorkbenchRegistry.get().save();
         return ok(msg("msg.dn.workbench.removed", id));
     }
 
@@ -1077,7 +1092,7 @@ public final class WebEditorServer {
             return err(msg("msg.dn.workbench.not_found", id));
         }
         wb.display = str(body, "display");
-        JsonConfigWriter.saveJsonDebounced(WorkbenchRegistry.get().path(), WorkbenchRegistry.get().toJson(), ModConfig.saveDebounceMs());
+        WorkbenchRegistry.get().save();
         return ok(msg("msg.dn.workbench.renamed", id, wb.display));
     }
 
@@ -1133,7 +1148,7 @@ public final class WebEditorServer {
 
     private static JsonObject recipeInputRemove(JsonObject body) {
         String id = str(body, "recipe_id");
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
+        int index = JsonReads.intOr(body, "index", -1);
         Recipe r = RecipeCache.get().get(id);
         if (r == null || index < 0 || index >= r.input.size()) {
             return err(msg("msg.dn.recipe.del_failed", id, index));
@@ -1155,7 +1170,7 @@ public final class WebEditorServer {
         Recipe.Output out = new Recipe.Output();
         out.item = item;
         out.count = Math.max(1, body.has("count") ? body.get("count").getAsInt() : 1);
-        out.nbt = body.has("nbt") ? body.get("nbt").getAsString() : "";
+        out.nbt = JsonReads.rawStr(body, "nbt", "");
         r.output.add(out);
         RecipeCache.get().saveSingleRecipe(r);
         return ok(msg("msg.dn.recipe.add_output_ok", r.recipeId));
@@ -1163,7 +1178,7 @@ public final class WebEditorServer {
 
     private static JsonObject recipeOutputRemove(JsonObject body) {
         String id = str(body, "recipe_id");
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
+        int index = JsonReads.intOr(body, "index", -1);
         Recipe r = RecipeCache.get().get(id);
         if (r == null || index < 0 || index >= r.output.size()) {
             return err(msg("msg.dn.recipe.del_failed", id, index));
@@ -1176,8 +1191,8 @@ public final class WebEditorServer {
     /** 修改配方原料数量（按索引，1.0.4）。 */
     private static JsonObject recipeInputUpdate(JsonObject body) {
         String id = str(body, "recipe_id");
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
-        int count = body.has("count") ? body.get("count").getAsInt() : -1;
+        int index = JsonReads.intOr(body, "index", -1);
+        int count = JsonReads.intOr(body, "count", -1);
         if (!ManufacturingService.setRecipeInputCount(id, index, count)) {
             return err(msg("msg.dn.recipe.set_failed", id, index));
         }
@@ -1187,8 +1202,8 @@ public final class WebEditorServer {
     /** 修改配方产物数量（按索引，1.0.4）。 */
     private static JsonObject recipeOutputUpdate(JsonObject body) {
         String id = str(body, "recipe_id");
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
-        int count = body.has("count") ? body.get("count").getAsInt() : -1;
+        int index = JsonReads.intOr(body, "index", -1);
+        int count = JsonReads.intOr(body, "count", -1);
         if (!ManufacturingService.setRecipeOutputCount(id, index, count)) {
             return err(msg("msg.dn.recipe.set_failed", id, index));
         }
@@ -1197,7 +1212,7 @@ public final class WebEditorServer {
 
     private static JsonObject recipeTime(JsonObject body) {
         String id = str(body, "recipe_id");
-        long seconds = body.has("seconds") ? body.get("seconds").getAsLong() : -1;
+        long seconds = JsonReads.longOr(body, "seconds", -1);
         if (!ManufacturingService.setRecipeTime(id, seconds)) {
             return err(msg("msg.dn.recipe.not_found"));
         }
@@ -1206,7 +1221,7 @@ public final class WebEditorServer {
 
     private static JsonObject recipeLevel(JsonObject body) {
         String id = str(body, "recipe_id");
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         if (!ManufacturingService.setRecipeLevel(id, level)) {
             return err(msg("msg.dn.recipe.not_found"));
         }
@@ -1215,7 +1230,7 @@ public final class WebEditorServer {
 
     private static JsonObject recipeParallel(JsonObject body) {
         String id = str(body, "recipe_id");
-        int limit = body.has("limit") ? body.get("limit").getAsInt() : -1;
+        int limit = JsonReads.intOr(body, "limit", -1);
         if (!ManufacturingService.setRecipeParallel(id, limit)) {
             return err(msg("msg.dn.recipe.not_found"));
         }
@@ -1304,17 +1319,76 @@ public final class WebEditorServer {
     }
 
     private static JsonObject treeAdd(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        if (level < 1) {
-            return err("等级必须 >= 1");
-        }
-        UpgradeConfig.get().getOrCreate(level);
-        UpgradeConfig.get().saveNow();
-        return ok(msg("msg.dn.tree.added", level));
+        return treeAdd(body, false, "msg.dn.tree.added");
     }
 
     private static JsonObject treeRemove(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        return treeRemove(body, false, "msg.dn.tree.level_not_found", "msg.dn.tree.saved");
+    }
+
+    private static JsonObject treeCost(JsonObject body) {
+        return treeCost(body, false, "msg.dn.tree.cost_set");
+    }
+
+    private static JsonObject treeSlots(JsonObject body) {
+        int level = JsonReads.intOr(body, "level", -1);
+        int slots = JsonReads.intOr(body, "slots", -1);
+        if (level < 1 || slots < 1) {
+            return err("参数不合法");
+        }
+        ManufacturingService.setTreeSlots(level, slots);
+        boolean expanded = ManufacturingService.autoExpandRows();
+        if (expanded) {
+            ManufacturingService.applyRowsToOnline(currentServer);
+            return ok(msg("msg.dn.tree.slots_set", level, slots) + "；" + rowsExpandedSuffix());
+        }
+        return ok(msg("msg.dn.tree.slots_set", level, slots));
+    }
+
+    private static JsonObject treeItemAdd(JsonObject body) {
+        return treeItemAdd(body, false, "msg.dn.tree.add_item_ok");
+    }
+
+    private static JsonObject treeItemRemove(JsonObject body) {
+        return treeItemRemove(body, false, "msg.dn.tree.del_item_failed", "msg.dn.tree.del_item_ok");
+    }
+
+    /** 修改升级所需材料数量（按索引，1.0.4）。 */
+    private static JsonObject treeItemUpdate(JsonObject body) {
+        return treeItemUpdate(body, false, "msg.dn.tree.item_set_failed", "msg.dn.tree.item_set_ok");
+    }
+
+    // ------------------------------------------------------------------
+    // 升级树共享实现（仓库 / 安全箱两套 handler 逐字同构，此处参数化）
+    //
+    // 约定：所有消息键都由调用方显式传入，<b>不能</b>由 safe 推导——安全箱有两处刻意复用
+    // 仓库的消息键（材料删除失败、材料数量设置失败/成功），推导会改变对外文案。
+    // ------------------------------------------------------------------
+
+    private static JsonObject treeAdd(JsonObject body, boolean safe, String addedKey) {
+        int level = JsonReads.intOr(body, "level", -1);
+        if (level < 1) {
+            return err("等级必须 >= 1");
+        }
+        if (safe) {
+            UpgradeConfig.get().safeGetOrCreate(level);
+        } else {
+            UpgradeConfig.get().getOrCreate(level);
+        }
+        UpgradeConfig.get().saveNow();
+        return ok(msg(addedKey, level));
+    }
+
+    private static JsonObject treeRemove(JsonObject body, boolean safe, String notFoundKey, String savedKey) {
+        int level = JsonReads.intOr(body, "level", -1);
+        if (safe) {
+            // 安全箱：交由 ManufacturingService.removeSafeLevel 处理（它会重写安全箱文件）
+            if (!ManufacturingService.removeSafeLevel(level)) {
+                return err(msg(notFoundKey, level));
+            }
+            return ok(msg(savedKey));
+        }
+        // 仓库：内联 JsonArray 迭代器删除后把整份树交回 ManufacturingService.saveUpgradeTree
         JsonObject tree = UpgradeConfig.get().toJson();
         JsonArray arr = tree.has("warehouse_upgrades") ? tree.getAsJsonArray("warehouse_upgrades") : new JsonArray();
         boolean removed = false;
@@ -1327,40 +1401,28 @@ public final class WebEditorServer {
             }
         }
         if (!removed) {
-            return err(msg("msg.dn.tree.level_not_found", level));
+            return err(msg(notFoundKey, level));
         }
         ManufacturingService.saveUpgradeTree(tree.toString());
-        return ok(msg("msg.dn.tree.saved"));
+        return ok(msg(savedKey));
     }
 
-    private static JsonObject treeCost(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int cost = body.has("cost") ? body.get("cost").getAsInt() : -1;
+    private static JsonObject treeCost(JsonObject body, boolean safe, String costSetKey) {
+        int level = JsonReads.intOr(body, "level", -1);
+        int cost = JsonReads.intOr(body, "cost", -1);
         if (level < 1 || cost < 0) {
             return err("参数不合法");
         }
-        ManufacturingService.setTreeCost(level, cost);
-        return ok(msg("msg.dn.tree.cost_set", level, cost));
+        if (safe) {
+            ManufacturingService.setSafeTreeCost(level, cost);
+        } else {
+            ManufacturingService.setTreeCost(level, cost);
+        }
+        return ok(msg(costSetKey, level, cost));
     }
 
-    private static JsonObject treeSlots(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int slots = body.has("slots") ? body.get("slots").getAsInt() : -1;
-        if (level < 1 || slots < 1) {
-            return err("参数不合法");
-        }
-        ManufacturingService.setTreeSlots(level, slots);
-        boolean expanded = ManufacturingService.autoExpandRows();
-        if (expanded) {
-            ManufacturingService.applyRowsToOnline(currentServer);
-            return ok(msg("msg.dn.tree.slots_set", level, slots) + "；" + msg("msg.dn.tree.rows_expanded",
-                    UpgradeConfig.get().maxUnlockSlots(), ModConfig.warehouseRows(), ModConfig.warehouseRows() * 9));
-        }
-        return ok(msg("msg.dn.tree.slots_set", level, slots));
-    }
-
-    private static JsonObject treeItemAdd(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+    private static JsonObject treeItemAdd(JsonObject body, boolean safe, String okKey) {
+        int level = JsonReads.intOr(body, "level", -1);
         String item = str(body, "item");
         if (level < 1 || ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item)) == null) {
             return err("参数不合法或物品不存在: " + item);
@@ -1370,47 +1432,54 @@ public final class WebEditorServer {
         req.item = item;
         req.count = count;
         req.readNbtJson(body);
-        UpgradeConfig.get().addRequiredItem(level, req);
-        return ok(msg("msg.dn.tree.add_item_ok", level));
+        if (safe) {
+            UpgradeConfig.get().safeAddRequiredItem(level, req);
+        } else {
+            UpgradeConfig.get().addRequiredItem(level, req);
+        }
+        return ok(msg(okKey, level));
     }
 
-    private static JsonObject treeItemRemove(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
-        if (!UpgradeConfig.get().removeRequiredItem(level, index)) {
-            return err(msg("msg.dn.tree.del_item_failed", level, index));
+    private static JsonObject treeItemRemove(JsonObject body, boolean safe, String failKey, String okKey) {
+        int level = JsonReads.intOr(body, "level", -1);
+        int index = JsonReads.intOr(body, "index", -1);
+        boolean removed = safe
+                ? UpgradeConfig.get().safeRemoveRequiredItem(level, index)
+                : UpgradeConfig.get().removeRequiredItem(level, index);
+        if (!removed) {
+            return err(msg(failKey, level, index));
         }
-        return ok(msg("msg.dn.tree.del_item_ok", level, index));
+        return ok(msg(okKey, level, index));
     }
 
-    /** 修改升级所需材料数量（按索引，1.0.4）。 */
-    private static JsonObject treeItemUpdate(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
-        int count = body.has("count") ? body.get("count").getAsInt() : -1;
-        if (!ManufacturingService.setTreeItemCount(level, index, count)) {
-            return err(msg("msg.dn.tree.item_set_failed", level, index));
+    private static JsonObject treeItemUpdate(JsonObject body, boolean safe, String failKey, String okKey) {
+        int level = JsonReads.intOr(body, "level", -1);
+        int index = JsonReads.intOr(body, "index", -1);
+        int count = JsonReads.intOr(body, "count", -1);
+        boolean applied = safe
+                ? ManufacturingService.setSafeTreeItemCount(level, index, count)
+                : ManufacturingService.setTreeItemCount(level, index, count);
+        if (!applied) {
+            return err(msg(failKey, level, index));
         }
-        return ok(msg("msg.dn.tree.item_set_ok", level, index, count));
+        return ok(msg(okKey, level, index, count));
     }
 
     private static JsonObject settingSpeed(JsonObject body) {
-        double v = body.has("multiplier") ? body.get("multiplier").getAsDouble() : -1;
+        double v = JsonReads.doubleOr(body, "multiplier", -1);
         if (v < 0.01 || v > 100.0) {
             return err("倍率范围 0.01 ~ 100");
         }
-        ModConfig.TIME_MULTIPLIER.set(v);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.setAndSave(ModConfig.TIME_MULTIPLIER, v);
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.speed"), v));
     }
 
     private static JsonObject settingQueue(JsonObject body) {
-        int v = body.has("size") ? body.get("size").getAsInt() : -1;
+        int v = JsonReads.intOr(body, "size", -1);
         if (v < 1 || v > 100) {
             return err("队列范围 1 ~ 100");
         }
-        ModConfig.MAX_QUEUE_SIZE.set(v);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.setAndSave(ModConfig.MAX_QUEUE_SIZE, v);
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.queue"), v));
     }
 
@@ -1419,8 +1488,7 @@ public final class WebEditorServer {
         if (!mode.equals("offline") && !mode.equals("online")) {
             return err("mode 仅支持 offline/online");
         }
-        ModConfig.MANUFACTURE_MODE.set(mode);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.setAndSave(ModConfig.MANUFACTURE_MODE, mode);
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.mode"), msg("gui.dn.config.mode_" + mode)));
     }
 
@@ -1433,8 +1501,7 @@ public final class WebEditorServer {
                     return err("缺少计分板目标名");
                 }
                 ModConfig.CURRENCY_TYPE.set("scoreboard");
-                ModConfig.CURRENCY_SCOREBOARD.set(obj);
-                ModConfig.SERVER_SPEC.save();
+                ModConfig.setAndSave(ModConfig.CURRENCY_SCOREBOARD, obj);
                 return ok(msg("msg.dn.config.set", msg("gui.dn.config.currency"), "scoreboard:" + obj));
             }
             case "vault" -> {
@@ -1442,16 +1509,14 @@ public final class WebEditorServer {
                     return err(CurrencyManager.isVaultApiPresent()
                             ? msg("msg.dn.config.vault_no_provider") : msg("msg.dn.config.vault_missing"));
                 }
-                ModConfig.CURRENCY_TYPE.set("vault");
-                ModConfig.SERVER_SPEC.save();
+                ModConfig.setAndSave(ModConfig.CURRENCY_TYPE, "vault");
                 return ok(msg("msg.dn.config.set", msg("gui.dn.config.currency"), "vault"));
             }
             case "playerpoints" -> {
                 if (!CurrencyManager.isPlayerPointsAvailable()) {
                     return err(msg("msg.dn.config.playerpoints_missing"));
                 }
-                ModConfig.CURRENCY_TYPE.set("playerpoints");
-                ModConfig.SERVER_SPEC.save();
+                ModConfig.setAndSave(ModConfig.CURRENCY_TYPE, "playerpoints");
                 return ok(msg("msg.dn.config.set", msg("gui.dn.config.currency"), "playerpoints"));
             }
             default -> {
@@ -1461,41 +1526,38 @@ public final class WebEditorServer {
     }
 
     private static JsonObject settingRows(JsonObject body) {
-        int v = body.has("rows") ? body.get("rows").getAsInt() : -1;
+        int v = JsonReads.intOr(body, "rows", -1);
         if (v < 1 || v > ModConfig.WAREHOUSE_ROWS_MAX) {
             return err("行数范围 1 ~ " + ModConfig.WAREHOUSE_ROWS_MAX);
         }
-        ModConfig.WAREHOUSE_ROWS.set(v);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.setAndSave(ModConfig.WAREHOUSE_ROWS, v);
         boolean expanded = ManufacturingService.autoExpandRows();
         ManufacturingService.applyRowsToOnline(currentServer);
         if (expanded) {
-            return ok(msg("msg.dn.tree.rows_expanded", UpgradeConfig.get().maxUnlockSlots(),
-                    ModConfig.warehouseRows(), ModConfig.warehouseRows() * 9));
+            return ok(rowsExpandedSuffix());
         }
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.wh_rows"), v));
     }
 
     private static JsonObject settingSlots(JsonObject body) {
-        int v = body.has("slots") ? body.get("slots").getAsInt() : -1;
+        int v = JsonReads.intOr(body, "slots", -1);
         if (v < 0 || v > 576) {
             return err("槽位范围 0 ~ 576");
         }
-        ModConfig.BASE_SLOTS.set(v);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.setAndSave(ModConfig.BASE_SLOTS, v);
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.wh_slots"), v));
     }
 
     /** 设置安全箱默认尺寸（1 ~ 3 x 1 ~ 3，1.1.0Alpha）。 */
     private static JsonObject settingSafeSize(JsonObject body) {
-        int w = body.has("width") ? body.get("width").getAsInt() : -1;
-        int h = body.has("height") ? body.get("height").getAsInt() : -1;
+        int w = JsonReads.intOr(body, "width", -1);
+        int h = JsonReads.intOr(body, "height", -1);
         if (w < 1 || w > 3 || h < 1 || h > 3) {
             return err("尺寸范围：宽 x 高各为 1 ~ 3");
         }
         ModConfig.SAFE_BOX_WIDTH.set(w);
         ModConfig.SAFE_BOX_HEIGHT.set(h);
-        ModConfig.SERVER_SPEC.save();
+        ModConfig.saveSpec();
         return ok(msg("msg.dn.config.set", msg("gui.dn.config.safe_size"), w + "x" + h));
     }
 
@@ -1505,8 +1567,8 @@ public final class WebEditorServer {
 
     private static JsonObject gridSizeSet(JsonObject body) {
         String item = str(body, "item");
-        int w = body.has("w") ? body.get("w").getAsInt() : -1;
-        int h = body.has("h") ? body.get("h").getAsInt() : -1;
+        int w = JsonReads.intOr(body, "w", -1);
+        int h = JsonReads.intOr(body, "h", -1);
         if (item.isEmpty() || ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item)) == null
                 || w < 1 || w > 9 || h < 1 || h > 9) {
             return err("参数不合法或物品不存在: " + item);
@@ -1543,8 +1605,8 @@ public final class WebEditorServer {
     private static JsonObject gearSet(JsonObject body) {
         String item = str(body, "item");
         String kind = str(body, "kind");
-        int w = body.has("w") ? body.get("w").getAsInt() : -1;
-        int h = body.has("h") ? body.get("h").getAsInt() : -1;
+        int w = JsonReads.intOr(body, "w", -1);
+        int h = JsonReads.intOr(body, "h", -1);
         if (item.isEmpty() || kind.isEmpty() || w < 1 || w > 9 || h < 1 || h > 9) {
             return err("参数不合法: " + item);
         }
@@ -1568,18 +1630,124 @@ public final class WebEditorServer {
     }
 
     // ------------------------------------------------------------------
-    // 格式背包类配置（2.0.3Alpha）
+    // 全局 lore（0.5.1Beta，P8）
     // ------------------------------------------------------------------
+
+    /** 全局 lore 规则快照：Web 编辑器「全局 lore」页数据源。 */
+    private static JsonArray loreJson() {
+        JsonArray arr = new JsonArray();
+        for (com.deltanexus.system.config.GlobalLoreConfig.Rule r
+                : com.deltanexus.system.config.GlobalLoreConfig.get().rules()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", r.id);
+            o.addProperty("enabled", r.enabled);
+            o.addProperty("item", r.item);
+            o.addProperty("match_mode", (r.matchMode == null
+                    ? com.deltanexus.system.common.NbtSpec.MatchMode.ID : r.matchMode).key);
+            if (r.nbt != null && !r.nbt.isBlank()) {
+                o.addProperty("nbt", r.nbt);
+            }
+            JsonArray lore = new JsonArray();
+            for (String line : r.lore) {
+                lore.add(line == null ? "" : line);
+            }
+            o.add("lore", lore);
+            arr.add(o);
+        }
+        return arr;
+    }
+
+    private static JsonObject loreAdd(JsonObject body) {
+        String id = str(body, "id").toLowerCase(java.util.Locale.ROOT);
+        String item = str(body, "item").toLowerCase(java.util.Locale.ROOT);
+        if (!validLoreId(id)) {
+            return err("规则 id 只能包含小写字母、数字、下划线、点、连字符");
+        }
+        if (ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item)) == null) {
+            return err("未知物品 ID: " + item);
+        }
+        com.deltanexus.system.config.GlobalLoreConfig cfg =
+                com.deltanexus.system.config.GlobalLoreConfig.get();
+        if (cfg.idTaken(id)) {
+            return err("规则 id 已存在: " + id);
+        }
+        com.deltanexus.system.config.GlobalLoreConfig.Rule r =
+                new com.deltanexus.system.config.GlobalLoreConfig.Rule();
+        r.id = id;
+        r.enabled = true;
+        r.item = item;
+        r.matchMode = com.deltanexus.system.common.NbtSpec.MatchMode.parse(str(body, "match_mode"));
+        r.nbt = body.has("nbt") ? body.get("nbt").getAsString() : "";
+        r.normalizeMatch();
+        cfg.add(r);
+        cfg.save();
+        refreshLoreOnline();
+        return ok("已新增全局 lore 规则 " + id);
+    }
+
+    private static JsonObject loreRemove(JsonObject body) {
+        String id = str(body, "id");
+        com.deltanexus.system.config.GlobalLoreConfig cfg =
+                com.deltanexus.system.config.GlobalLoreConfig.get();
+        if (!cfg.remove(id)) {
+            return err("规则不存在: " + id);
+        }
+        cfg.save();
+        refreshLoreOnline();
+        return ok("已删除全局 lore 规则 " + id);
+    }
+
+    private static JsonObject loreUpdate(JsonObject body) {
+        String id = str(body, "id");
+        com.deltanexus.system.config.GlobalLoreConfig.Rule r =
+                com.deltanexus.system.config.GlobalLoreConfig.get().byId(id);
+        if (r == null) {
+            return err("规则不存在: " + id);
+        }
+        String item = str(body, "item").toLowerCase(java.util.Locale.ROOT);
+        if (ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item)) == null) {
+            return err("未知物品 ID: " + item);
+        }
+        r.item = item;
+        r.enabled = !body.has("enabled") || body.get("enabled").getAsBoolean();
+        r.matchMode = com.deltanexus.system.common.NbtSpec.MatchMode.parse(str(body, "match_mode"));
+        r.nbt = body.has("nbt") ? body.get("nbt").getAsString() : "";
+        r.matchKeys.clear();
+        r.normalizeMatch();
+        r.lore.clear();
+        if (body.has("lore") && body.get("lore").isJsonArray()) {
+            for (com.google.gson.JsonElement e : body.getAsJsonArray("lore")) {
+                r.lore.add(e.isJsonNull() ? "" : e.getAsString());
+            }
+        }
+        com.deltanexus.system.config.GlobalLoreConfig.get().save();
+        refreshLoreOnline();
+        return ok("已保存规则 " + id);
+    }
+
+    private static boolean validLoreId(String id) {
+        return id != null && id.matches("[a-z0-9_.-]+");
+    }
+
+    /** lore 规则变更后对在线玩家重下发（与 {@code /dn lore} 指令同一时机）。 */
+    private static void refreshLoreOnline() {
+        if (currentServer == null) {
+            return;
+        }
+        com.deltanexus.system.server.LoreRuleService.sendToAll(currentServer);
+    }
 
     private static JsonObject gridClassSet(JsonObject body) {
         String name = str(body, "name");
-        int r = body.has("r") ? body.get("r").getAsInt() : -1;
-        int g = body.has("g") ? body.get("g").getAsInt() : -1;
-        int b = body.has("b") ? body.get("b").getAsInt() : -1;
-        if (name.isEmpty() || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+        int r = JsonReads.intOr(body, "r", -1);
+        int g = JsonReads.intOr(body, "g", -1);
+        int b = JsonReads.intOr(body, "b", -1);
+        int a = JsonReads.intOr(body, "a", 255);
+        if (name.isEmpty() || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255
+                || a < 0 || a > 255) {
             return err(msg("msg.dn.class.invalid"));
         }
-        if (!com.deltanexus.system.grid.GridClassConfig.setClass(name, r, g, b)) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setClass(name, r, g, b, a)) {
             return err(msg("msg.dn.class.invalid"));
         }
         ManufacturingService.broadcastGridConfig();
@@ -1619,7 +1787,7 @@ public final class WebEditorServer {
     // ------------------------------------------------------------------
 
     private static JsonObject safeTreeAdd(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         if (level < 1) {
             return err("等级必须 >= 1");
         }
@@ -1629,7 +1797,7 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeRemove(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         if (!ManufacturingService.removeSafeLevel(level)) {
             return err(msg("msg.dn.safe.tree.level_not_found", level));
         }
@@ -1637,8 +1805,8 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeCost(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int cost = body.has("cost") ? body.get("cost").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
+        int cost = JsonReads.intOr(body, "cost", -1);
         if (level < 1 || cost < 0) {
             return err("参数不合法");
         }
@@ -1647,9 +1815,9 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeDims(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int rows = body.has("rows") ? body.get("rows").getAsInt() : -1;
-        int cols = body.has("cols") ? body.get("cols").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
+        int rows = JsonReads.intOr(body, "rows", -1);
+        int cols = JsonReads.intOr(body, "cols", -1);
         if (level < 1 || rows < 1 || rows > 3 || cols < 1 || cols > 3) {
             return err("参数不合法：行/列各为 1 ~ 3");
         }
@@ -1658,7 +1826,7 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeItemAdd(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         String item = str(body, "item");
         if (level < 1 || ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item)) == null) {
             return err("参数不合法或物品不存在: " + item);
@@ -1673,8 +1841,8 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeItemRemove(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
+        int index = JsonReads.intOr(body, "index", -1);
         if (!UpgradeConfig.get().safeRemoveRequiredItem(level, index)) {
             return err(msg("msg.dn.tree.del_item_failed", level, index));
         }
@@ -1682,9 +1850,9 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeTreeItemUpdate(JsonObject body) {
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
-        int count = body.has("count") ? body.get("count").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
+        int index = JsonReads.intOr(body, "index", -1);
+        int count = JsonReads.intOr(body, "count", -1);
         if (!ManufacturingService.setSafeTreeItemCount(level, index, count)) {
             return err(msg("msg.dn.tree.item_set_failed", level, index));
         }
@@ -1716,7 +1884,7 @@ public final class WebEditorServer {
     }
 
     private static JsonObject safeRestrictRemove(JsonObject body) {
-        int index = body.has("index") ? body.get("index").getAsInt() : -1;
+        int index = JsonReads.intOr(body, "index", -1);
         if (!SafeBoxRestrictions.remove(index)) {
             return err(msg("msg.dn.safe.restrict.not_found", index));
         }
@@ -1820,7 +1988,7 @@ public final class WebEditorServer {
 
     private static JsonObject playerLevel(JsonObject body) {
         String name = str(body, "name");
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         ServerPlayer p = findPlayer(name);
         if (p == null) {
             return err(msg("msg.dn.data.not_found", name));
@@ -1843,7 +2011,7 @@ public final class WebEditorServer {
     /** 设置玩家安全箱等级（0 ~ 安全箱升级树最大等级；尺寸随等级联动，1.1.0Alpha）。 */
     private static JsonObject playerSafeLevel(JsonObject body) {
         String name = str(body, "name");
-        int level = body.has("level") ? body.get("level").getAsInt() : -1;
+        int level = JsonReads.intOr(body, "level", -1);
         ServerPlayer p = findPlayer(name);
         if (p == null) {
             return err(msg("msg.dn.data.not_found", name));
@@ -1911,11 +2079,38 @@ public final class WebEditorServer {
                 s.sellSpreadGuard = m;
             }
         }
+        // 补货设置（0.5.1Beta）：数量 < 1 一律夹到 1；间隔秒数同理
+        if (body.has("refill_amount")) {
+            s.refillAmount = Math.max(1, body.get("refill_amount").getAsInt());
+        }
+        if (body.has("empty_refill_enabled")) {
+            s.emptyRefillEnabled = body.get("empty_refill_enabled").getAsBoolean();
+        }
+        if (body.has("empty_refill_amount")) {
+            s.emptyRefillAmount = Math.max(1, body.get("empty_refill_amount").getAsInt());
+        }
+        if (body.has("empty_refill_interval_s")) {
+            s.emptyRefillIntervalS = Math.max(1, body.get("empty_refill_interval_s").getAsInt());
+        }
+        if (body.has("timer_refill_enabled")) {
+            s.timerRefillEnabled = body.get("timer_refill_enabled").getAsBoolean();
+        }
+        if (body.has("timer_refill_amount")) {
+            s.timerRefillAmount = Math.max(1, body.get("timer_refill_amount").getAsInt());
+        }
+        if (body.has("timer_refill_interval_s")) {
+            s.timerRefillIntervalS = Math.max(1, body.get("timer_refill_interval_s").getAsInt());
+        }
         cfg.saveDebounced();
         tradeBroadcast();
         return ok("交易行全局设置已保存（倍率 " + s.multiplier + " / feed " + s.feedRefreshIntervalS
                 + "s / 超时 " + s.evalTimeoutMs + "ms / 回收 " + (s.sellEnabled ? "开" : "关")
-                + " / 价差保护 " + s.sellSpreadGuard + "）");
+                + " / 价差保护 " + s.sellSpreadGuard
+                + " / 默认补货 " + s.refillAmount
+                + " / 空货补货 " + (s.emptyRefillEnabled ? "开" : "关") + "（" + s.emptyRefillAmount
+                + " 每 " + s.emptyRefillIntervalS + "s）"
+                + " / 定时补货 " + (s.timerRefillEnabled ? "开" : "关") + "（" + s.timerRefillAmount
+                + " 每 " + s.timerRefillIntervalS + "s））");
     }
 
     private static JsonObject tradeCategoryAdd(JsonObject body) {
@@ -2015,6 +2210,39 @@ public final class WebEditorServer {
         return ok("商品 " + id + " 库存现为 " + after);
     }
 
+    /**
+     * 手动补货（0.5.1Beta）：{@code mode = all | category | empty}，{@code amount} 省略时用设置里的默认补货量。
+     * 与服务端指令同源（都走 {@code TradeService.refill*}，受各商品上限夹取）。
+     */
+    private static JsonObject tradeRefill(JsonObject body) {
+        com.deltanexus.system.trade.TradeConfig.Settings s =
+                com.deltanexus.system.trade.TradeConfig.get().settings();
+        String mode = str(body, "mode").trim().toLowerCase(java.util.Locale.ROOT);
+        int amount = body.has("amount") ? Math.max(1, body.get("amount").getAsInt()) : s.refillAmount;
+        com.deltanexus.system.server.TradeService.RefillReport r;
+        switch (mode) {
+            case "", "all" -> r = com.deltanexus.system.server.TradeService.refillAll(amount);
+            case "category" -> {
+                String cat = str(body, "category");
+                if (cat.isEmpty()) {
+                    return err("缺少分类 id");
+                }
+                if (!com.deltanexus.system.trade.TradeConfig.get().hasCategory(cat)) {
+                    return err("分类 " + cat + " 不存在");
+                }
+                r = com.deltanexus.system.server.TradeService.refillCategory(cat, amount);
+            }
+            case "empty" -> r = com.deltanexus.system.server.TradeService.refillEmpty(amount);
+            default -> {
+                return err("未知补货模式: " + mode);
+            }
+        }
+        if (r.units() > 0) {
+            tradeBroadcast();
+        }
+        return ok("补货完成（每件 " + amount + "）：" + r.describe());
+    }
+
     private static JsonObject tradeFeedRefresh() {
         int n = 0;
         for (com.deltanexus.system.trade.MarketFeed f : com.deltanexus.system.trade.TradeFeedRegistry.all()) {
@@ -2029,33 +2257,19 @@ public final class WebEditorServer {
     }
 
     private static String str(JsonObject body, String key) {
-        return body.has(key) && body.get(key).isJsonPrimitive() ? body.get(key).getAsString().trim() : "";
+        return JsonReads.strPrimitive(body, key, "");
     }
 
     private static boolean boolOf(JsonObject body, String key, boolean dflt) {
-        return body.has(key) && body.get(key).isJsonPrimitive() ? body.get(key).getAsBoolean() : dflt;
+        return JsonReads.boolPrimitive(body, key, dflt);
     }
 
     private static int intOf(JsonObject body, String key, int dflt, int min, int max) {
-        if (!body.has(key) || !body.get(key).isJsonPrimitive()) {
-            return dflt;
-        }
-        try {
-            return Math.max(min, Math.min(max, body.get(key).getAsInt()));
-        } catch (Exception e) {
-            return dflt;
-        }
+        return JsonReads.intClampedPrimitive(body, key, dflt, min, max);
     }
 
     private static double doubleOf(JsonObject body, String key, double dflt, double min, double max) {
-        if (!body.has(key) || !body.get(key).isJsonPrimitive()) {
-            return dflt;
-        }
-        try {
-            return Math.max(min, Math.min(max, body.get(key).getAsDouble()));
-        } catch (Exception e) {
-            return dflt;
-        }
+        return JsonReads.doubleClampedPrimitive(body, key, dflt, min, max);
     }
 
     // ------------------------------------------------------------------

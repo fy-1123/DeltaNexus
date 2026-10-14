@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`，兼容 Mohist 混合服务端。  
-当前版本 `0.5.0Beta`；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn3`。  
+当前版本 `0.5.1Beta`；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn3`。  
 核心设计：配置热加载、时间戳驱动、增量网络包。
 
 ## 功能总览
@@ -15,7 +15,8 @@ Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`
 - **装备物品化**：胸挂 `rig` 默认 4x3，背包 `backpack` 默认 6x4；内容随物品 NBT 携带；在内嵌网格中**右键**胸挂 / 背包可打开浮动窗口（Windows 风格，按住标题栏拖动、右上角关闭）查看与操作其内容，或用 `/dn gear` 管理；装备仅在**递归地**内部为空时可被放入另一件装备（装着一个空背包的背包同样算空），最多嵌套 7 层；套包（嵌套层）只接受胸挂/背包，普通物品一律拒绝；原版背包部分格由装备取代。
 - **Web 网页编辑器**：`/dn web` 管理配置、工作台、配方、升级树、安全箱、玩家数据、权限、格式背包、交易行、刷兵系统（含从在线玩家取点位坐标）。
 - **货币三类型**：`scoreboard`（默认，目标 `dn_money`）/ `vault` / `playerpoints`；物品货币已移除。
-- **交易行**：系统商店，不新增物品；商品目录默认为空，管理员逐件上架并自定价格；卖出在仓库界面完成。
+- **交易行**：系统商店，不新增物品；商品目录默认为空，管理员逐件上架并自定价格；卖出在仓库界面完成，可回收来源含已装备的胸挂/背包内部。
+- **物品 Lore（虚 lore）**：不改动物品 NBT，全部由客户端 `ItemTooltipEvent` 实时渲染——价格行在 `dnPriceLore` 开启时按交易行现价追加（关键字可配）；全局 lore 由 `global_lore.json` 按物品 ID + NBT 规则追加，可用 `/dn lore` 或 Web 编辑器「全局 lore」页管理。服务端登录/规则变更时下发规则快照（`SyncLoreRulesPacket`），客户端渲染，仅装本 mod 的客户端可见。
 - **刷兵系统**：零活动设计，不监听事件、不自动刷兵，仅 `/dn spawner run` 按请求刷一次。
 
 ## 按键
@@ -81,18 +82,21 @@ trade item fromhand <id>|unit <id> <n>|mode <id> <id|full_nbt|partial_nbt>
 trade item key add <id> <键> [exact|contains|specified] [值]|list|remove <…>
 trade item durability <id> <on|off> [op] [值]   耐久度要求（= / < / > / <= / >=，默认关）
 trade price <id> <buy|sell|market> fixed|formula|unset <…>
-trade limits <id> <min> <max> [block]         库存上下限
-trade stock <id> add <n>|set <n>              查看 / 补货
-trade feed list|refresh|setting get|multiplier|feed_interval|timeout|sell_enabled|spread_guard|reload
+trade limits <id> <min> <max> [block]         库存上下限（-1 = 不限，上限不能为 0）
+trade refill all [n]|category <分类> [n]      全局 / 分类补货（省略 n 用默认补货量）
+trade refill empty <on|off> [n] [间隔秒]      空货补货（库存为 0 时自动补）
+trade refill timer <on|off> [n] [间隔秒]      定时补货（每间隔给在售商品补）
+trade refill status|stock <id> add <n>|set <n>  补货设置 / 单商品库存直改
+trade feed list|refresh|setting get|multiplier|feed_interval|timeout|sell_enabled|spread_guard|refill_amount|reload
 trade setting sell_enabled false              关闭回收
 trade setting spread_guard warn|block|off     价差保护
 
 grid list|size <宽> <高>|remove <物品ID>|hotbar <规则>
-grid setclass <物品ID> <类名>|unsetclass <物品ID>
-class list|set <类名> <R> <G> <B>|remove <类名>|setclass <物品ID> <类名>|unsetclass <物品ID>
+grid setclass <类名> [物品ID]|unsetclass [物品ID]   类名前移，物品 ID 可缺省（用主手物品）
+class list|set <类名> <R> <G> <B>|remove <类名>|setclass <类名> [物品ID]|unsetclass [物品ID]
 grid containers|register|unregister <类名>    容器注册管理
 
-gear set <backpack|rig> <宽> <高>         手持物品登记为该类装备（上限 9×6）
+gear set <backpack|rig> <宽> <高>         手持物品登记为该类装备（上限 9×12）
 gear remove|list                        取消手持物品登记 / 列出全部登记项
 gear equip                              手持装备穿上并打开容器
 gear unequip <backpack|rig>|open <backpack|rig>   卸下并放回背包 / 打开已装备容器
@@ -115,9 +119,10 @@ help                                    指令帮助
 | `ModConfig.toml` | 仓库行数 / 0 级槽位 / 制造倍率与队列 / 货币类型 / 计时模式 / 安全箱默认尺寸 / GUI 白名单 |
 | `client-ui.toml` | 客户端界面白名单与背包/容器界面替换开关 |
 | `common.toml` | 快捷栏规则、网格容器注册、兼容开关 |
-| `deltanexus-sizes.json`（config/ 根） | 物品占用尺寸 |
+| `deltanexus-sizes.json` | 物品占用尺寸 |
 | `grid_classes.json` | 物品类颜色与归属 |
 | `upgrade_tree.json` | 仓库 + 安全箱升级树 |
+| `global_lore.json` | 全局物品 lore 规则（物品 ID + 匹配模式 + NBT 规格 → 追加说明行） |
 | `workbenches.json` | 工作台注册表 |
 | `recipes/<workbench>/` | 配方 JSON |
 | `permissions.json` | 全局默认 + 玩家覆盖权限，玩家功能开关 |
@@ -193,6 +198,9 @@ help                                    指令帮助
 - 按行 x 列形状动态渲染；默认尺寸 `/dn safe size` 修改。
 - 升级树存于 `config/deltanexus/upgrade_tree.json` 的 `safe_box_upgrades`。
 - NBT 限制存于 `config/deltanexus/safe_box_restrictions.json`。
+- 放入校验：光标物品必须能被目标格接受；解锁空间放不下时提示「安全箱当前解锁空间放不下该物品」且**不清空光标**。
+- 取出物品的落点「容器优先」：先找仓库/安全箱等已打开容器的空位，其次玩家背包，最后才丢到地上。
+- 格子渲染补画原版数量/耐久装饰；未完整可见的格不参与命中判定（避免与快捷栏滚动重叠时拿错物品）。
 
 ## 制造与货币
 
@@ -204,13 +212,17 @@ help                                    指令帮助
 
 - 形态：系统商店。商品目录默认为空，管理员逐件上架；玩家打开 `/dn open trade` 或自设按键。
 - 商品规格：物品注册 ID + NBT 模板 + 匹配模式 `id` / `full_nbt` / `partial_nbt`。
-- 键规则：`exact` / `contains` / `specified`；旧 `ignore` 已弃用。
+- 键规则：`exact` / `contains` / `specified`；旧 `ignore` 已弃用（仍兼容：声明过 `ignore` 的键不参与匹配，且此时不会再把 NBT 模板的顶层键自动迁成 `exact` 规则）。
 - 耐久度要求：默认关闭，可比较剩余耐久 `= / < / > / <= / >=`。
 - 价格策略：`fixed` / `formula` / `code`；统一 Rhino 受限沙箱，结果向下取整且 ≥1；0/负/异常禁止交易并告警。
 - `ctx` 变量：`good`、`limits`、`qty`、`direction`、`time`、`feed(name)`、`clamp` 与标准 `Math`。
-- 库存：运行时库存独立存 `trade-stock.json`；`min/max` 上下限对公式开放；`block_below_min` 默认开。
+- 库存：运行时库存独立存 `trade-stock.json`；`min/max` 上下限对公式开放（`-1` = 不限：上限默认 `-1`、下限默认 `0`）；`block_below_min` 默认开。上限 `≥ 1` 时为真实回收上限，库存达到即停止回收，**上限不允许为 `0`**（`/dn trade limits <id> <min> <max> [block]`，两参数均接受 `-1`）。
+- 补货：`/dn trade refill all|category|empty|timer|status`（指令）与 Web 交易行页「补货」区同源（Web 端「分类补货」从分类下拉框选择目标，补货完成后页面自动刷新库存）。手动补货（`all`/`category`）可带每件数量，省略时用设置里的默认补货量；空货补货达到间隔后给库存为 `0` 的在售商品补货，定时补货每间隔给全部在售商品补货。所有补货都受各商品上限夹取（`-1` = 不限，已达上限跳过）、只作用于「上架且在售」商品，且批量补货只落盘一次；首次自动触发在「开服后一个完整间隔」之后。
 - 买入结算：服务端权威，校验上架/可买/库存/上下限 → 求价×倍率 → 货币 → 格式背包空间预演 → 落库扣库存。
-- 卖出：在仓库界面完成。可回收来源为仓库 + 玩家背包/快捷栏 + 安全箱；左键整堆，右键整堆⇄1 个；确认后提交。
+- 补全缺失材料：特勤处升级面板中，仓库 / 安全箱下一级材料不足时可点「补全缺失材料」；服务端按缺失量，从**已上架且在售**的商品中择优（匹配优先级 `full_nbt > partial_nbt > id`，再按市场价 → 卖出价 → 买入价取首个有效价）买入并放入仓库，未补齐的材料单独列出（`msg.dn.special.complete.done|failed|none`）。
+- 价格 lore（虚 lore）：不改动物品 NBT。服务端在玩家登录、`/dn reload` 时把「价格开关 + 全局 lore 规则」快照下发给客户端，客户端在任意 tooltip（原版背包/箱子/JEI/其他 mod 界面）绘制前实时追加「`<关键字>: <价格>`」一行（关键字来自 `price_lore_keyword`，默认「价格」；颜色 `§6<关键字>§r: §e<价格>`）。价格取客户端交易目录中按匹配优先级（`full_nbt > partial_nbt > id`）命中的商品，再按市场价 → 卖出价 → 买入价取首个有效价。开关为原生 gamerule **`dnPriceLore`（默认 `true`，`/gamerule dnPriceLore false` 关闭）**，随快照下发。因是客户端渲染，仅安装本 mod 的客户端可见。
+- 全局 lore（虚 lore）：`config/deltanexus/global_lore.json` 中命中规则（物品 ID + `id`/`full_nbt`/`partial_nbt` + NBT 规格）的物品，由客户端在 tooltip 绘制时实时追加规则里的 `lore` 行（支持 `§` 颜色），同样不改动物品 NBT。管理入口：指令 `/dn lore`（list/add/remove/enable/disable/item/mode/nbt/lore/clearlore）或 Web 编辑器「全局 lore」页；规则变更与 `/dn reload` 时服务端即时重新下发，在线玩家无需重登。
+- 卖出：在仓库界面完成。可回收来源为仓库 + 玩家背包/快捷栏 + 安全箱 + **已装备的胸挂/背包内部网格**；左键整堆，右键整堆⇄1 个；确认后提交，成交后按来源同步对应网格。
 - 出售模式由服务端持有，冻结一切物品移动；屏幕关闭、菜单销毁、断线解除。
 - 性能：可回收判定只针对当前菜单槽位；商品按 ID 分桶 + 优先级排序；缓存按目录修订号 + 同步修订号。
 - Feed SPI：`MarketFeed` + `TradeFeedRegistry`；外部源可注册 `feed('moligod')`。
@@ -252,7 +264,7 @@ help                                    指令帮助
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.5.0Beta.jar`
+产物：`build/libs/deltanexus-0.5.1Beta.jar`
 
 - 本项目以 **MIT License** 发布，可自由使用、修改、再分发与商用，保留版权声明即可，无担保。
 - 第三方组件：
@@ -261,7 +273,31 @@ gradlew build
 
 ## 版本历史（新上旧下）
 
-- **0.5.0Beta（当前）**：格子背包内核重写 + 装备物品化。
+- **0.5.1Beta（当前）**：修复与新增 23 项。
+  - 界面内反馈：新增 `DnScreenFeedback` 标记接口 + `DnFeedbackPass` 重绘层（Mixin `GuiAccessor` 读取原版动作栏文本），修复动作栏提示被面板/覆盖层盖住的问题。
+  - 价格 lore：改为**虚 lore**（客户端实时渲染，不改动物品 NBT）——服务端登录、`/dn reload` 时下发「价格开关 + 全局 lore 规则」快照（`SyncLoreRulesPacket`），客户端在任意 tooltip 绘制前按交易行现价实时追加价格行（关键字可配 `price_lore_keyword`，默认「价格」），原生 gamerule `dnPriceLore` 可整体关闭；仅装本 mod 的客户端可见。
+  - 全局 lore：同样改为虚 lore——新增 `config/deltanexus/global_lore.json`（物品 ID + 匹配模式 + NBT 规格 → 追加说明行，支持 `§` 颜色，热加载），由客户端 tooltip 实时追加；新增用户可见入口 `/dn lore` 指令树与 Web 编辑器「全局 lore」页，规则变更后服务端即时重新下发，在线玩家无需重登。
+  - 补全缺失材料：特勤处升级材料不足时，一键从交易行按下一级缺失量择优买入并放入仓库（仓库 / 安全箱两条路径）。
+  - 交易行卖出支持已装备的胸挂 / 背包内部网格（新增 C2S 卖出来源 `3`/`4`，成交后按来源同步对应网格）。
+  - 安全箱：放不下的大件拒绝落位且不清空光标（`msg.dn.safe.too_big`）；取出物品改为「容器优先」落点，最后才丢地。
+  - 修复 >1×1 物品放安全箱后消失；修复安全箱 UI 滚动重叠快捷栏时拿错物品；安全箱补画数量/耐久装饰。
+  - 类背景色指令调整：类名前移、物品 ID 可选（省略时用主手物品）。
+  - Web 编辑器交易行商品按分类筛选/分组。
+  - 格式化背包配置文件 `deltanexus-sizes.json` 迁入 `config/deltanexus/`。
+  - 背包/胸挂容量上限提升为宽 9、高 12。
+  - 修复背包/胸挂内容无法快捷出售。
+  - 交易行库存上下限的「不限」哨兵由 `0` 改为 **`-1`**：上限默认 `-1`、下限默认 `0`，`stockMax ≥ 1` 才是真实回收上限，**`0` 已是非法值**（`/dn trade limits`、Web 编辑器与 `trade.json` 的 `stock_limits.max` 都拒绝 `0`）。旧文件里显式写下的 `stock_limits.max: 0`（旧语义 = 不限）在读入时**自动迁移为 `-1`**，无需手工改档；默认值不落盘。
+  - 新增交易行**补货**体系（`/dn trade refill`，与 Web 交易行页「补货」区同源）：全局补货 `all [n]`（全部在售商品）、分类补货 `category <分类> [n]`、空货补货 `empty <on|off> [n] [间隔秒]`（库存为 `0` 时自动补）、定时补货 `timer <on|off> [n] [间隔秒]`（每间隔给在售商品补）。数量与间隔全部可配（`trade.json` 的 `refill_amount` / `empty_refill_*` / `timer_refill_*` 与 `/dn trade setting refill_amount`、`/dn trade refill status` 查看）；补货受各商品上限夹取（`-1` = 不限，已达上限跳过）、只作用于在售商品，批量补货一次性落盘（GameTest `refillRespectsStockMax` 覆盖）。
+  - 仓库 ↔ 玩家快捷移动（Shift 点击）落点重整为「口袋 → 快捷栏 → 胸挂 → 背包 → 安全箱」，不再进副手/盔甲，并去掉「全有或全无」早退（修复源槽数量与服务端失同步）。
+  - 网格写入口收紧：`isItemValid` 不再用「有空位」兜底，避免原版「先扣数量、写入被拒」吞物品。
+  - 姿态镜像：网格条目姿态与物品 NBT 保持同步，修复 R 键「能转一次、转不回来」。
+  - 类背景色支持透明度（`[R,G,B,A]` / `#RRGGBBAA`），网络同步改为固定 4 分量 RGBA。
+  - mod 功能被禁用的玩家恢复原版背包可交互区域（不再只剩左上角 5 格口袋）。
+  - 被屏蔽格里的滞留物品自动回收回快捷栏/口袋/装备（P16）。
+  - 安全箱存储固定为 3×3 网格（解锁形状按行列排布），修复 >1×1 物品放入后消失。
+  - 修复旧版 `ignore` 键被 NBT 模板自动迁移抵消：`match_keys` 里显式写过 `ignore` 时，`partial_nbt` 不再把 NBT 模板的顶层键迁成 `exact` 规则（此前 `{"nbt":"{Damage:0}","match_keys":{"Damage":"ignore"}}` 会退化为「Damage 必须等于 0」，与「旧 `ignore` = 该键不参与匹配」的口径相反）。
+  - 内部重构：重复的面板/标题/按钮绘制、网格条目渲染、滚动条、颜色与命中判定、JSON 字段读取、网络包样板、权限门与动作栏反馈抽取为公共类（`DnPanelTheme` / `DnUiTheme` / `GearGridRender` / `GearOverlayClick` / `DnPacket` / `JsonReads` / `DnGate` / `ServerFeedback` / `HeldItem` / `SlotZones` 等）；删除 `grid/v2/GridInventory`、`GridOp`、`GridEntry` 三个过期克隆，几何推导统一收到 `grid/core/GridGeometry`；指令层收敛 `appendMaterials` / `materialOp` / `setAndSave` / `help` / `permLabel` / `mutate` / `editRecipe` / `quoteFor` / `executeBuy` / `buyCodeLabel` 等样板，并删除从未被任何配置采用的 `grid/config/JsonConfigFile`。新增代码请优先复用这些公共类；有意保留的重复点、两种 NBT 空值口径与「不要用 PowerShell 改写 .java（会写 BOM）」等约定见 `HANDOVER.md` 第十节第 20 条。
+- **0.5.0Beta**：格子背包内核重写 + 装备物品化。
   - `GridStore` 成为格子容器唯一一等公民存储模型：只存锚点、占用现算、唯一写入口 `place/take/move/rotate/compact`，走「影子推演 → 不变式 → 守恒 → 提交或整体放弃」；`validate()` 任意时刻可判定。
   - 条目改为不可变 `GridEntry`；存档统一为 `GridNbt`，首次加载自动迁移旧平铺格式并保留 `.bak`。
   - `GridHandlerBridge` 重写并迁到 `grid/` 根，作为仓库/安全箱接线层。

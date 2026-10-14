@@ -1,6 +1,7 @@
 package com.deltanexus.system.grid.core;
 
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.items.ItemStackHandler;
 
 /**
  * 网格写入目标（0.3.0Beta）：把「菜单槽位」与「裸 ItemHandler」统一成同一组读写接口，
@@ -47,6 +48,56 @@ public interface GridTarget {
             @Override
             public void set(int index, ItemStack stack) {
                 throw new UnsupportedOperationException("read-only target");
+            }
+        };
+    }
+
+    /** 裸处理器 → 目标（占位物清理等无上下文操作的共用入口）。 */
+    static GridTarget of(ItemStackHandler handler) {
+        if (handler == null) {
+            return null;
+        }
+        return new GridTarget() {
+            @Override
+            public int size() {
+                return handler.getSlots();
+            }
+
+            @Override
+            public ItemStack get(int index) {
+                return index >= 0 && index < handler.getSlots() ? handler.getStackInSlot(index) : ItemStack.EMPTY;
+            }
+
+            @Override
+            public void set(int index, ItemStack stack) {
+                if (index >= 0 && index < handler.getSlots()) {
+                    handler.setStackInSlot(index, stack == null ? ItemStack.EMPTY : stack);
+                }
+            }
+        };
+    }
+
+    /** 原版容器 → 目标（与 {@link #of(ItemStackHandler)} 同一组读写语义）。 */
+    static GridTarget of(net.minecraft.world.Container container) {
+        if (container == null) {
+            return null;
+        }
+        return new GridTarget() {
+            @Override
+            public int size() {
+                return container.getContainerSize();
+            }
+
+            @Override
+            public ItemStack get(int index) {
+                return index >= 0 && index < container.getContainerSize() ? container.getItem(index) : ItemStack.EMPTY;
+            }
+
+            @Override
+            public void set(int index, ItemStack stack) {
+                if (index >= 0 && index < container.getContainerSize()) {
+                    container.setItem(index, stack == null ? ItemStack.EMPTY : stack);
+                }
             }
         };
     }

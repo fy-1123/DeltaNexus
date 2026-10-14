@@ -42,13 +42,11 @@ public class DnContainerScreen extends DnInventoryScreen {
 
     public DnContainerScreen(AbstractContainerMenu menu, Player player, Component title, int columns) {
         super(menu, player.getInventory(), title);
-        new Throwable("[DN] DnContainerScreen 构造").printStackTrace();
         this.columns = Math.max(1, columns);
     }
 
     /** 由原版容器界面构造替换界面（拦截器与兜底替换共用；列数自动推断）。 */
     public static DnContainerScreen of(AbstractContainerScreen<?> source, Player player) {
-        new Throwable("[DN] 谁替换了容器界面").printStackTrace();
         AbstractContainerMenu menu = source.getMenu();
         return new DnContainerScreen(menu, player, source.getTitle(), detectColumns(menu, player));
     }

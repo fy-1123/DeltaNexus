@@ -2,6 +2,7 @@ package com.deltanexus.system.grid.v2;
 
 import com.deltanexus.system.grid.GridSizes;
 import com.deltanexus.system.grid.core.GridDim;
+import com.deltanexus.system.grid.core.GridGeometry;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
@@ -12,7 +13,7 @@ import java.util.List;
  * 玩家背包派生视图（重写版内核 v2，第二阶段）。
  *
  * <p>玩家背包的存储仍然是原版 {@code Inventory}（死亡掉落、其他模组、盔甲/副手都依赖原版语义），
- * 因此这里不持有数据，而是<b>从槽位内容派生</b>网格占用——与 {@link GridInventory} 同一套判定口径：</p>
+ * 因此这里不持有数据，而是<b>从槽位内容派生</b>网格占用——与 {@code GridStore} 同一套判定口径：</p>
  * <ul>
  *   <li>占用派生：锚点 = 有物品的格；足迹 = 锚点 + 尺寸（尺寸来自配置表 + 物品 NBT 的旋转键）；</li>
  *   <li>合法性：足迹不越界、不跨行分区（背包区 / 口袋区）、不与其它足迹重叠；</li>
@@ -179,15 +180,6 @@ public final class PlayerInventoryView {
     }
 
     private static int[] footprint(int anchor, GridDim dim, int width) {
-        int col = anchor % width;
-        int row = anchor / width;
-        int[] cells = new int[dim.w() * dim.h()];
-        int k = 0;
-        for (int dy = 0; dy < dim.h(); dy++) {
-            for (int dx = 0; dx < dim.w(); dx++) {
-                cells[k++] = (row + dy) * width + col + dx;
-            }
-        }
-        return cells;
+        return GridGeometry.footprint(anchor, dim.w(), dim.h(), width);
     }
 }

@@ -35,6 +35,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * 制造 / 仓库核心服务（服务端）。
@@ -63,13 +65,14 @@ public final class ManufacturingService {
         return player.getCapability(CapabilityAttacher.PLAYER_DATA).resolve().orElse(null);
     }
 
+    /** 快捷栏提示（统一走 {@link ServerFeedback}）。 */
     private static void msg(ServerPlayer player, String key, Object... args) {
-        player.displayClientMessage(Component.translatable(key, args), true);
+        ServerFeedback.hotbar(player, key, args);
     }
 
     /** 聊天框消息（开始/完成提示，任务三要求）。 */
     private static void chat(ServerPlayer player, String key, Object... args) {
-        player.displayClientMessage(Component.translatable(key, args), false);
+        ServerFeedback.chat(player, key, args);
     }
 
     /** 配方显示名（未找到配方时回退 recipeId）。 */
@@ -94,12 +97,7 @@ public final class ManufacturingService {
      * 2.0.4Alpha：指令路径追加 OpenScreenPacket（SCREEN_SPECIAL），客户端据此打开界面。
      */
     public static void openSpecialOps(ServerPlayer player) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
-            return;
-        }
-        if (!PermissionManager.canOpenSpecial(player)) {
-            msg(player, "msg.dn.perm.denied.special");
+        if (!DnGate.check(player, DnGate.Feature.SPECIAL, "msg.dn.perm.denied.special")) {
             return;
         }
         sendSyncWarehouse(player);
@@ -110,12 +108,7 @@ public final class ManufacturingService {
     /** 打开仓库指定起始行（2.0.1Alpha 滚动渲染，替代翻页）。先发同步包（含起始行）再开菜单：
      *  同一通道有序送达，客户端菜单构造可读到正确起始行。 */
     public static void openWarehouse(ServerPlayer player, int scrollRow) {        // 权限校验（1.1.0Alpha）：指令/按键同源；OP 与全局默认/玩家覆盖见 PermissionManager
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
-            return;
-        }
-        if (!PermissionManager.canOpenWarehouse(player)) {
-            msg(player, "msg.dn.perm.denied.warehouse");
+        if (!DnGate.check(player, DnGate.Feature.WAREHOUSE, "msg.dn.perm.denied.warehouse")) {
             return;
         }
         IPlayerData data = data(player);
@@ -161,10 +154,8 @@ public final class ManufacturingService {
      * 菜单已关闭等边缘场景回退 {@link #openWarehouse}。
      */
     public static void scrollWarehouse(ServerPlayer player, int scrollRow) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            return;
-        }
-        if (!PermissionManager.canOpenWarehouse(player)) {
+        // 静默校验：滚动路径不刷提示（与旧行为一致）
+        if (!DnGate.allowsSilent(player, DnGate.Feature.WAREHOUSE)) {
             return;
         }
         IPlayerData data = data(player);
@@ -274,8 +265,7 @@ public final class ManufacturingService {
      * 校验通过后一次性扣除。
      */
     public static void upgradeWarehouse(ServerPlayer player) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
+        if (!DnGate.checkSwitch(player)) {
             return;
         }
         IPlayerData data = data(player);
@@ -387,8 +377,7 @@ public final class ManufacturingService {
 
     /** 安全箱升级：货币走 CurrencyManager，材料为物品；校验通过后一次性扣除（与仓库升级一致）。 */
     public static void upgradeSafeBox(ServerPlayer player) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
+        if (!DnGate.checkSwitch(player)) {
             return;
         }
         IPlayerData data = data(player);
@@ -431,6 +420,102 @@ public final class ManufacturingService {
         msg(player, "msg.dn.safe.upgrade.done", next.level, data.getSafeBoxHeight(), data.getSafeBoxWidth());
         sendSyncWarehouse(player);
         syncSafeBox(player);
+    }
+
+    // ------------------------------------------------------------------
+    // 特勤处：从交易行补全缺失升级材料（0.5.1Beta / P12）
+    // ------------------------------------------------------------------
+
+    /**
+     * 从交易行自动买入下一级升级所需、当前未满足的材料，放入仓库。
+     *
+     * <p>仅补全缺失部分（已有数量不再购买）；每项按 {@code full_nbt > partial_nbt > id}
+     * 在已上架且可买入的商品中择优，逐项成交。库存不足 / 余额不足 / 仓库放不下的项跳过并汇报。</p>
+     *
+     * @param safeBox true = 安全箱升级树；false = 仓库升级树
+     */
+    public static void completeMissingItems(ServerPlayer player, boolean safeBox) {
+        if (!DnGate.checkSwitch(player)) {
+            return;
+        }
+        IPlayerData data = data(player);
+        if (data == null) {
+            return;
+        }
+        UpgradeConfig cfg = UpgradeConfig.get();
+        UpgradeConfig.UpgradeLevel next = safeBox
+                ? cfg.safeNext(data.getSafeBoxLevel())
+                : cfg.next(data.getWarehouseLevel());
+        if (next == null) {
+            msg(player, safeBox ? "msg.dn.safe.upgrade.max_level" : "msg.dn.upgrade.max_level");
+            return;
+        }
+        if (!CurrencyManager.isUsable()) {
+            msg(player, "msg.dn.upgrade.no_currency_system");
+            return;
+        }
+        List<com.deltanexus.system.trade.TradeGood> goods =
+                com.deltanexus.system.trade.TradeConfig.get().goodsSnapshot();
+        int boughtKinds = 0;
+        long boughtUnits = 0;
+        long spent = 0;
+        List<String> failed = new ArrayList<>();
+        for (UpgradeConfig.RequiredItem req : next.requiredItems) {
+            int missing = req.count - countMatching(player, req);
+            if (missing <= 0) {
+                continue;
+            }
+            ItemStack proto = protoOf(req);
+            if (proto.isEmpty()) {
+                failed.add(req.item);
+                continue;
+            }
+            com.deltanexus.system.trade.TradeGood g =
+                    com.deltanexus.system.server.TradeService.bestBuyGood(goods, proto);
+            if (g == null) {
+                failed.add(req.item);
+                continue;
+            }
+            long before = CurrencyManager.getBalance(player);
+            int got = com.deltanexus.system.server.TradeService.buyInternal(player, g, missing);
+            if (got <= 0) {
+                failed.add(req.item);
+                continue;
+            }
+            boughtKinds++;
+            boughtUnits += got;
+            spent += Math.max(0, before - CurrencyManager.getBalance(player));
+            if (got < missing) {
+                failed.add(req.item); // 部分成交（库存上限）：仍提示未补全
+            }
+        }
+        if (boughtKinds > 0) {
+            msg(player, "msg.dn.special.complete.done", boughtKinds, boughtUnits,
+                    com.deltanexus.system.common.FormatUtil.compact(spent));
+        }
+        if (!failed.isEmpty()) {
+            msg(player, "msg.dn.special.complete.failed", String.join("、", failed));
+        }
+        if (boughtKinds == 0 && failed.isEmpty()) {
+            msg(player, "msg.dn.special.complete.none");
+        }
+        sendSyncWarehouse(player);
+    }
+
+    /** 由升级所需材料构造单件原型（含 NBT），用于在交易行中匹配可买入商品。 */
+    private static ItemStack protoOf(UpgradeConfig.RequiredItem req) {
+        Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(req.item));
+        if (item == null) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack stack = new ItemStack(item, 1);
+        if (req.nbt != null && !req.nbt.isBlank()) {
+            try {
+                stack.setTag(net.minecraft.nbt.TagParser.parseTag(req.nbt));
+            } catch (Exception ignored) {
+            }
+        }
+        return stack;
     }
 
     /** 发送安全箱状态（背包/容器/仓库界面数据源；含权限判定，无权时 allowed=false）。 */
@@ -477,12 +562,8 @@ public final class ManufacturingService {
         if (data == null) {
             return;
         }
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
-            return;
-        }
-        if (!PermissionManager.canOpenSafeBox(player)) {
-            msg(player, "msg.dn.perm.denied.safe_box");
+        // 权限不足时先刷新界面状态（allowed=false），与旧行为一致
+        if (!DnGate.check(player, DnGate.Feature.SAFE_BOX, "msg.dn.perm.denied.safe_box")) {
             syncSafeBox(player);
             return;
         }
@@ -509,10 +590,19 @@ public final class ManufacturingService {
             }
             safe.setStackInSlot(slot, ItemStack.EMPTY);
             ItemStack moved = stack.copy();
-            if (!player.getInventory().add(moved)) {
-                if (!moved.isEmpty()) {
-                    player.drop(moved, false);
-                }
+            // 容器优先：开着外部容器（箱子/潜影盒等）时优先放入该容器——与容器界面的
+            // 快捷移动语义一致，避免安全箱物品被错误塞进口袋/背包/胸挂。
+            int containerEnd = GearGridService.externalContainerSlots(player.containerMenu);
+            if (containerEnd > 0) {
+                com.deltanexus.system.server.GearService.moveToAllowed(
+                        player.containerMenu, moved, 0, containerEnd, false);
+            }
+            if (!moved.isEmpty()) {
+                // 无外部容器 / 容器放不下：回退到玩家存储（合并 → 口袋/快捷栏 → 胸挂/背包）
+                com.deltanexus.system.server.GearService.insertInventory(player, moved, -1);
+            }
+            if (!moved.isEmpty()) {
+                player.drop(moved, false);
             }
             player.inventoryMenu.broadcastChanges();
             // 格式背包（2.0.0Alpha）：整理网格（重建占位物）
@@ -551,6 +641,13 @@ public final class ManufacturingService {
             syncSafeBox(player);
             return;
         }
+        // 0.5.1Beta：落点（或网格内其它空位）不接受该物品时直接拒绝，且绝不清空光标——
+        // 旧实现无视 setStackInSlot 的“放不下即拒绝”语义，仍把光标清空，导致大件在安全箱里「消失」。
+        if (!cursor.isEmpty() && !safe.isItemValid(slot, cursor)) {
+            msg(player, "msg.dn.safe.too_big");
+            syncSafeBox(player);
+            return;
+        }
         if (inSlot.isEmpty()) {
             safe.setStackInSlot(slot, cursor.copy());
             player.containerMenu.setCarried(ItemStack.EMPTY);
@@ -575,46 +672,64 @@ public final class ManufacturingService {
         syncSafeBox(player);
     }
 
-    /** 统计背包与仓库中满足 NBT 要求的材料总数（2.0.3Alpha：特勤处升级/制作台制造识别仓库）。 */
-    private static int countMatching(ServerPlayer player, UpgradeConfig.RequiredItem req) {
-        Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(req.item));
+    /**
+     * 材料来源遍历 + 统计/扣减共用内核（1.1.0Alpha 收敛原先 4 份重复扫描）。
+     *
+     * @param itemId  物品注册名（如 {@code minecraft:stone}）
+     * @param spec    该材料的 NBT 匹配规格（{@link UpgradeConfig.RequiredItem} 与
+     *                {@link Recipe.Ingredient} 同为 {@link com.deltanexus.system.common.NbtSpec} 子类）
+     * @param limit   最大统计/扣减数量（≤ 0 表示仅统计，不设上限）
+     * @param delete  true = 扣减；false = 仅统计
+     * @return 命中总数（delete=true 时为实际扣减数）
+     */
+    private static int scanMaterials(ServerPlayer player, String itemId,
+                                     com.deltanexus.system.common.NbtSpec spec, int limit, boolean delete) {
+        if (itemId == null || itemId.isBlank()) {
+            return 0;
+        }
+        Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(itemId));
         if (item == null) {
             return 0;
         }
-        int[] total = {0};
+        int[] remaining = {limit};
+        int[] matched = {0};
         forEachMaterialSource(player, (stack, idx) -> {
-            if (stack.is(item) && req.matchesNbt(stack.getTag())) {
-                total[0] += stack.getCount();
-            }
-        });
-        return total[0];
-    }
-
-    /** 扣除背包与仓库中满足 NBT 要求的材料（遍历扣减直到扣够；先背包后仓库）。 */
-    private static void removeMatching(ServerPlayer player, UpgradeConfig.RequiredItem req) {
-        int need = req.count;
-        if (need <= 0) {
-            return;
-        }
-        Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(req.item));
-        if (item == null) {
-            return;
-        }
-        int[] remaining = {need};
-        forEachMaterialSource(player, (stack, idx) -> {
-            if (remaining[0] <= 0) {
+            if (limit > 0 && remaining[0] <= 0) {
                 return;
             }
-            if (!stack.is(item) || !req.matchesNbt(stack.getTag())) {
+            if (!stack.is(item) || !spec.matchesNbt(stack.getTag())) {
+                return;
+            }
+            if (!delete) {
+                // 统计口径与旧实现一致：命中即整栈累加，累满上限即停止扫描
+                matched[0] += stack.getCount();
+                if (limit > 0 && matched[0] >= limit) {
+                    remaining[0] = 0;
+                }
                 return;
             }
             int take = Math.min(remaining[0], stack.getCount());
             stack.shrink(take);
             remaining[0] -= take;
+            matched[0] += take;
             if (stack.isEmpty()) {
                 setSourceEmpty(player, idx);
             }
         });
+        return matched[0];
+    }
+
+    /** 统计背包与仓库中满足 NBT 要求的材料总数（2.0.3Alpha：特勤处升级/制作台制造识别仓库）。 */
+    private static int countMatching(ServerPlayer player, UpgradeConfig.RequiredItem req) {
+        return scanMaterials(player, req.item, req, 0, false);
+    }
+
+    /** 扣除背包与仓库中满足 NBT 要求的材料（遍历扣减直到扣够；先背包后仓库）。 */
+    private static void removeMatching(ServerPlayer player, UpgradeConfig.RequiredItem req) {
+        if (req.count <= 0) {
+            return;
+        }
+        scanMaterials(player, req.item, req, req.count, true);
     }
 
     /**
@@ -666,12 +781,7 @@ public final class ManufacturingService {
 
     /** 打开制造台：被动计算 + 发送同步包 + 打开屏幕（显示名来自工作台配置）。 */
     public static void openManufacture(ServerPlayer player, String workbenchId) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
-            return;
-        }
-        if (!PermissionManager.canOpenWorkbench(player)) {
-            msg(player, "msg.dn.perm.denied.workbench");
+        if (!DnGate.check(player, DnGate.Feature.WORKBENCH, "msg.dn.perm.denied.workbench")) {
             return;
         }
         WorkbenchRegistry.Workbench wb = WorkbenchRegistry.get().getById(workbenchId);
@@ -686,12 +796,7 @@ public final class ManufacturingService {
 
     /** 打开工作台总览（与 G 键一致）：客户端本地打开全屏总览并请求数据。 */
     public static void openWorkbenchOverview(ServerPlayer player) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
-            return;
-        }
-        if (!PermissionManager.canOpenWorkbench(player)) {
-            msg(player, "msg.dn.perm.denied.workbench");
+        if (!DnGate.check(player, DnGate.Feature.WORKBENCH, "msg.dn.perm.denied.workbench")) {
             return;
         }
         PacketHandler.sendToPlayer(player, new OpenScreenPacket(
@@ -700,10 +805,11 @@ public final class ManufacturingService {
 
     /** 全量同步制造台状态。 */
     public static void syncManufacture(ServerPlayer player, String workbenchId) {
-        if (!PermissionManager.canUseFeatures(player)) {
+        // 静默校验：同步路径不刷提示（与旧行为一致）
+        if (!DnGate.allows(player)) {
             return;
         }
-        IPlayerData data = data(player);
+        IPlayerData data = DnGate.data(player);
         if (data == null) {
             return;
         }
@@ -819,19 +925,14 @@ public final class ManufacturingService {
 
     /** 材料是否充足（2.0.3Alpha：背包 + 仓库已解锁槽）。 */
     private static boolean hasEnough(net.minecraft.world.entity.player.Player player, Recipe.Ingredient ing) {
-        int[] need = {ing.count};
+        // 非服务端玩家不做任何判定/整理（与旧行为一致：直接返回 false 且不 arrange）
         if (!(player instanceof ServerPlayer sp)) {
             return false;
         }
-        forEachMaterialSource(sp, (stack, idx) -> {
-            if (need[0] <= 0) {
-                return;
-            }
-            if (ing.item != null && stack.is(ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(ing.item))) && ing.matchesNbt(stack.getTag())) {
-                need[0] -= stack.getCount();
-            }
-        });
-        return need[0] <= 0;
+        if (ing.count <= 0) {
+            return true;
+        }
+        return scanMaterials(sp, ing.item, ing, ing.count, false) >= ing.count;
     }
 
     /** 扣除制造材料（2.0.3Alpha：背包 + 仓库已解锁槽，先背包后仓库）。 */
@@ -839,20 +940,9 @@ public final class ManufacturingService {
         if (!(player instanceof ServerPlayer sp)) {
             return;
         }
-        int[] remaining = {ing.count};
-        forEachMaterialSource(sp, (stack, idx) -> {
-            if (remaining[0] <= 0) {
-                return;
-            }
-            if (ing.item != null && stack.is(ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(ing.item))) && ing.matchesNbt(stack.getTag())) {
-                int take = Math.min(remaining[0], stack.getCount());
-                stack.shrink(take);
-                remaining[0] -= take;
-                if (stack.isEmpty()) {
-                    setSourceEmpty(sp, idx);
-                }
-            }
-        });
+        if (ing.count > 0) {
+            scanMaterials(sp, ing.item, ing, ing.count, true);
+        }
         player.inventoryMenu.broadcastChanges();
         // 仓库材料扣减后即时网格整理（补占位物）
         IPlayerData d = data(sp);
@@ -1076,6 +1166,25 @@ public final class ManufacturingService {
     // 管理操作（由 /dn 指令调用，指令树已 requires(4)）
     // ------------------------------------------------------------------
 
+    /**
+     * 配方字段编辑样板：按 id 取配方（不存在即失败）→ {@code guard} 校验 → {@code mutator} 改动
+     * → {@code RecipeCache#saveSingleRecipe(Recipe)} 落盘。
+     *
+     * <p>只覆盖「改一处字段 / 增删一项」的站点；{@link #removeRecipe(String)} 还要删文件并
+     * reload，形状不同，保持独立实现。</p>
+     *
+     * @return 是否成功（配方不存在或校验不通过 = false，且不改动、不落盘）
+     */
+    private static boolean editRecipe(String recipeId, Predicate<Recipe> guard, Consumer<Recipe> mutator) {
+        Recipe r = RecipeCache.get().get(recipeId);
+        if (r == null || !guard.test(r)) {
+            return false;
+        }
+        mutator.accept(r);
+        RecipeCache.get().saveSingleRecipe(r);
+        return true;
+    }
+
     /** 保存配方（/dn recipe add 等 -> 落盘 -> 重载缓存）。 */
     public static void saveRecipe(String recipeJson) {
         Recipe recipe = Recipe.fromJsonString(recipeJson);
@@ -1101,17 +1210,14 @@ public final class ManufacturingService {
     public static boolean addRecipeInput(ServerPlayer player, String recipeId) {
         Recipe r = RecipeCache.get().get(recipeId);
         if (r == null) return false;
-        ItemStack hand = player.getMainHandItem();
-        if (hand.isEmpty()) return false;
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(hand.getItem());
-        if (key == null) return false;
+        HeldItem hand = HeldItem.of(player);
+        if (hand == null) return false;
         Recipe.Ingredient ing = new Recipe.Ingredient();
-        ing.item = key.toString();
-        ing.count = hand.getCount();
-        net.minecraft.nbt.CompoundTag tag = hand.getTag();
-        if (tag != null) {
+        ing.item = hand.id();
+        ing.count = hand.stack().getCount();
+        if (hand.tag() != null) {
             ing.matchMode = com.deltanexus.system.common.NbtSpec.MatchMode.FULL_NBT;
-            ing.nbt = tag.toString();
+            ing.nbt = hand.nbt();
         } else {
             ing.matchMode = com.deltanexus.system.common.NbtSpec.MatchMode.ID;
             ing.nbt = "";
@@ -1125,15 +1231,12 @@ public final class ManufacturingService {
     public static boolean addRecipeOutput(ServerPlayer player, String recipeId) {
         Recipe r = RecipeCache.get().get(recipeId);
         if (r == null) return false;
-        ItemStack hand = player.getMainHandItem();
-        if (hand.isEmpty()) return false;
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(hand.getItem());
-        if (key == null) return false;
+        HeldItem hand = HeldItem.of(player);
+        if (hand == null) return false;
         Recipe.Output out = new Recipe.Output();
-        out.item = key.toString();
-        out.count = hand.getCount();
-        net.minecraft.nbt.CompoundTag tag = hand.getTag();
-        out.nbt = tag != null ? tag.toString() : "";
+        out.item = hand.id();
+        out.count = hand.stack().getCount();
+        out.nbt = hand.nbt();
         r.output.add(out);
         RecipeCache.get().saveSingleRecipe(r);
         return true;
@@ -1141,38 +1244,22 @@ public final class ManufacturingService {
 
     /** 删除配方原料（按索引）。 */
     public static boolean removeRecipeInput(String recipeId, int index) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || index < 0 || index >= r.input.size()) return false;
-        r.input.remove(index);
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> index >= 0 && index < r.input.size(), r -> r.input.remove(index));
     }
 
     /** 删除配方产物（按索引）。 */
     public static boolean removeRecipeOutput(String recipeId, int index) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || index < 0 || index >= r.output.size()) return false;
-        r.output.remove(index);
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> index >= 0 && index < r.output.size(), r -> r.output.remove(index));
     }
 
     /** 设置配方基础耗时（秒）；仅影响新任务，旧任务快照不变。 */
     public static boolean setRecipeTime(String recipeId, long seconds) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || seconds < 1) return false;
-        r.baseDuration = seconds;
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> seconds >= 1, r -> r.baseDuration = seconds);
     }
 
     /** 设置配方所需仓库等级。 */
     public static boolean setRecipeLevel(String recipeId, int level) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || level < 0) return false;
-        r.requiredLevel = level;
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> level >= 0, r -> r.requiredLevel = level);
     }
 
     /** 删除配方（/dn recipe remove）。 */
@@ -1193,35 +1280,20 @@ public final class ManufacturingService {
 
     /** 设置配方同时制作上限（1 ~ 100，/dn recipe parallel）。 */
     public static boolean setRecipeParallel(String recipeId, int maxParallel) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || maxParallel < 1 || maxParallel > 100) {
-            return false;
-        }
-        r.maxParallel = maxParallel;
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> maxParallel >= 1 && maxParallel <= 100,
+                r -> r.maxParallel = maxParallel);
     }
 
     /** 修改配方原料数量（按索引，1.0.4 /dn recipe setinput）。 */
     public static boolean setRecipeInputCount(String recipeId, int index, int count) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || index < 0 || index >= r.input.size() || count < 1) {
-            return false;
-        }
-        r.input.get(index).count = count;
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> index >= 0 && index < r.input.size() && count >= 1,
+                r -> r.input.get(index).count = count);
     }
 
     /** 修改配方产物数量（按索引，1.0.4 /dn recipe setoutput）。 */
     public static boolean setRecipeOutputCount(String recipeId, int index, int count) {
-        Recipe r = RecipeCache.get().get(recipeId);
-        if (r == null || index < 0 || index >= r.output.size() || count < 1) {
-            return false;
-        }
-        r.output.get(index).count = count;
-        RecipeCache.get().saveSingleRecipe(r);
-        return true;
+        return editRecipe(recipeId, r -> index >= 0 && index < r.output.size() && count >= 1,
+                r -> r.output.get(index).count = count);
     }
 
     /** 修改升级所需材料数量（按索引，1.0.4 /dn tree setitem）。 */
@@ -1262,16 +1334,12 @@ public final class ManufacturingService {
 
     /** 主手物品添加为升级所需材料（含 NBT，精确匹配）。 */
     public static boolean addTreeItem(ServerPlayer player, int level) {
-        ItemStack hand = player.getMainHandItem();
-        if (hand.isEmpty()) return false;
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(hand.getItem());
-        if (key == null) return false;
-        net.minecraft.nbt.CompoundTag tag = hand.getTag();
-        String nbt = tag != null ? tag.toString() : "";
-        com.deltanexus.system.common.NbtSpec.MatchMode mt = tag != null
+        HeldItem hand = HeldItem.of(player);
+        if (hand == null) return false;
+        com.deltanexus.system.common.NbtSpec.MatchMode mt = hand.tag() != null
                 ? com.deltanexus.system.common.NbtSpec.MatchMode.FULL_NBT
                 : com.deltanexus.system.common.NbtSpec.MatchMode.ID;
-        UpgradeConfig.get().addRequiredItem(level, key.toString(), hand.getCount(), nbt, mt);
+        UpgradeConfig.get().addRequiredItem(level, hand.id(), hand.stack().getCount(), hand.nbt(), mt);
         return true;
     }
 
@@ -1302,16 +1370,12 @@ public final class ManufacturingService {
 
     /** 主手物品添加为安全箱升级所需材料（含 NBT，精确匹配）。 */
     public static boolean addSafeTreeItem(ServerPlayer player, int level) {
-        ItemStack hand = player.getMainHandItem();
-        if (hand.isEmpty()) return false;
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(hand.getItem());
-        if (key == null) return false;
-        net.minecraft.nbt.CompoundTag tag = hand.getTag();
-        String nbt = tag != null ? tag.toString() : "";
-        com.deltanexus.system.common.NbtSpec.MatchMode mt = tag != null
+        HeldItem hand = HeldItem.of(player);
+        if (hand == null) return false;
+        com.deltanexus.system.common.NbtSpec.MatchMode mt = hand.tag() != null
                 ? com.deltanexus.system.common.NbtSpec.MatchMode.FULL_NBT
                 : com.deltanexus.system.common.NbtSpec.MatchMode.ID;
-        UpgradeConfig.get().safeAddRequiredItem(level, key.toString(), hand.getCount(), nbt, mt);
+        UpgradeConfig.get().safeAddRequiredItem(level, hand.id(), hand.stack().getCount(), hand.nbt(), mt);
         return true;
     }
 

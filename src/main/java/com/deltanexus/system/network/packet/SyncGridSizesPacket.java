@@ -40,67 +40,104 @@ public class SyncGridSizesPacket {
     }
 
     public static void encode(SyncGridSizesPacket msg, FriendlyByteBuf buf) {
-        buf.writeVarInt(msg.sizes.size());
-        for (Map.Entry<String, int[]> e : msg.sizes.entrySet()) {
+        writeIntArrayMap(buf, msg.sizes, 2, 0);
+        writeStringListOrNull(buf, msg.hotbarRules);
+        // 2.0.3Alpha：类配置（2.0.4Alpha：增加透明度，固定 4 分量 RGBA）
+        writeIntArrayMap(buf, msg.classes, 4, 255);
+        writeStringMap(buf, msg.itemClass);
+    }
+
+    public static SyncGridSizesPacket decode(FriendlyByteBuf buf) {
+        Map<String, int[]> sizes = readIntArrayMap(buf, 2);
+        List<String> rules = readStringListOrNull(buf);
+        Map<String, int[]> classes = readIntArrayMap(buf, 4);
+        Map<String, String> itemClass = readStringMap(buf);
+        return new SyncGridSizesPacket(sizes, rules, classes, itemClass);
+    }
+
+    // ------------------------------------------------------------------
+    // 线格式帮助方法（协议 dn3，字节序列与原内联循环逐字等价）
+    // ------------------------------------------------------------------
+
+    /**
+     * 写 {@code String -> int[]} 映射：先写条目数，再逐条写 key + 固定 {@code len} 个 VarInt 分量。
+     *
+     * <p>分量不足 {@code len} 时用 {@code pad} 补齐：类配置的 RGBA 第 4 分量在旧数据里可能缺省，
+     * 原实现写 {@code c.length >= 4 ? c[3] : 255}，这里由 {@code pad=255} 复现。</p>
+     */
+    private static void writeIntArrayMap(FriendlyByteBuf buf, Map<String, int[]> m, int len, int pad) {
+        buf.writeVarInt(m.size());
+        for (Map.Entry<String, int[]> e : m.entrySet()) {
+            int[] v = e.getValue();
             buf.writeUtf(e.getKey());
-            buf.writeVarInt(e.getValue()[0]);
-            buf.writeVarInt(e.getValue()[1]);
-        }
-        if (msg.hotbarRules == null) {
-            buf.writeBoolean(false);
-        } else {
-            buf.writeBoolean(true);
-            buf.writeVarInt(msg.hotbarRules.size());
-            for (String r : msg.hotbarRules) {
-                buf.writeUtf(r);
+            for (int i = 0; i < len; i++) {
+                buf.writeVarInt(i < v.length ? v[i] : pad);
             }
         }
-        // 2.0.3Alpha：类配置
-        buf.writeVarInt(msg.classes.size());
-        for (Map.Entry<String, int[]> e : msg.classes.entrySet()) {
-            buf.writeUtf(e.getKey());
-            buf.writeVarInt(e.getValue()[0]);
-            buf.writeVarInt(e.getValue()[1]);
-            buf.writeVarInt(e.getValue()[2]);
+    }
+
+    /** 读 {@link #writeIntArrayMap} 写出的映射（每条固定 {@code len} 个 VarInt 分量）。 */
+    private static Map<String, int[]> readIntArrayMap(FriendlyByteBuf buf, int len) {
+        int n = buf.readVarInt();
+        Map<String, int[]> m = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            String key = buf.readUtf();
+            int[] v = new int[len];
+            for (int j = 0; j < len; j++) {
+                v[j] = buf.readVarInt();
+            }
+            m.put(key, v);
         }
-        buf.writeVarInt(msg.itemClass.size());
-        for (Map.Entry<String, String> e : msg.itemClass.entrySet()) {
+        return m;
+    }
+
+    /** 写可空字符串列表：null 写 false，否则写 true + 条目数 + 逐条字符串。 */
+    private static void writeStringListOrNull(FriendlyByteBuf buf, List<String> list) {
+        if (list == null) {
+            buf.writeBoolean(false);
+            return;
+        }
+        buf.writeBoolean(true);
+        buf.writeVarInt(list.size());
+        for (String r : list) {
+            buf.writeUtf(r);
+        }
+    }
+
+    /** 读 {@link #writeStringListOrNull} 写出的列表（false 时返回 null）。 */
+    private static List<String> readStringListOrNull(FriendlyByteBuf buf) {
+        if (!buf.readBoolean()) {
+            return null;
+        }
+        int n = buf.readVarInt();
+        List<String> list = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            list.add(buf.readUtf());
+        }
+        return list;
+    }
+
+    /** 写 {@code String -> String} 映射：先写条目数，再逐条写 key/value。 */
+    private static void writeStringMap(FriendlyByteBuf buf, Map<String, String> m) {
+        buf.writeVarInt(m.size());
+        for (Map.Entry<String, String> e : m.entrySet()) {
             buf.writeUtf(e.getKey());
             buf.writeUtf(e.getValue());
         }
     }
 
-    public static SyncGridSizesPacket decode(FriendlyByteBuf buf) {
+    /** 读 {@link #writeStringMap} 写出的映射。 */
+    private static Map<String, String> readStringMap(FriendlyByteBuf buf) {
         int n = buf.readVarInt();
-        Map<String, int[]> sizes = new LinkedHashMap<>();
+        Map<String, String> m = new LinkedHashMap<>();
         for (int i = 0; i < n; i++) {
-            sizes.put(buf.readUtf(), new int[]{buf.readVarInt(), buf.readVarInt()});
+            m.put(buf.readUtf(), buf.readUtf());
         }
-        List<String> rules = null;
-        if (buf.readBoolean()) {
-            rules = new ArrayList<>();
-            int rn = buf.readVarInt();
-            for (int i = 0; i < rn; i++) {
-                rules.add(buf.readUtf());
-            }
-        }
-        Map<String, int[]> classes = new LinkedHashMap<>();
-        int cn = buf.readVarInt();
-        for (int i = 0; i < cn; i++) {
-            classes.put(buf.readUtf(), new int[]{buf.readVarInt(), buf.readVarInt(), buf.readVarInt()});
-        }
-        Map<String, String> itemClass = new LinkedHashMap<>();
-        int in = buf.readVarInt();
-        for (int i = 0; i < in; i++) {
-            itemClass.put(buf.readUtf(), buf.readUtf());
-        }
-        return new SyncGridSizesPacket(sizes, rules, classes, itemClass);
+        return m;
     }
 
     public static void handle(SyncGridSizesPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHandler.handle(msg)));
-        context.setPacketHandled(true);
+        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
     }
 
     /** 客户端处理（2.0.7Alpha 拆分：专用服务器不加载本类）。 */

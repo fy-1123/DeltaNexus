@@ -362,6 +362,8 @@ public final class CapabilityAttacher {
             com.deltanexus.system.grid.core.GridService.onPlayerLoaded(sp);
             // 0.5.0Beta：登录即同步胸挂/背包装备本体与几何（客户端界面要画装备槽图标）
             com.deltanexus.system.server.GearService.sendAllSync(sp);
+            // 0.5.1Beta：登录下发 lore 渲染规则（P7 价格行 / P8 全局 lore，客户端 tooltip 实时追加）
+            com.deltanexus.system.server.LoreRuleService.sendTo(sp);
         }
         if (!com.deltanexus.system.config.ModConfig.onlineMode()) {
             return;

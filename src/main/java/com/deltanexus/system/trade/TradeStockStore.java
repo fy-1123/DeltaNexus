@@ -118,6 +118,34 @@ public final class TradeStockStore {
         return true;
     }
 
+    /**
+     * 批量增减（补货用）：全程只落盘一次，避免逐商品 {@link #saveNow()} 造成写放大。
+     *
+     * @param deltas 商品 id → 增量（≤0 的项忽略）
+     * @return 实际增加的库存总量（被裁剪掉的部分不计入）
+     */
+    public static synchronized int addAll(Map<String, Integer> deltas) {
+        int total = 0;
+        boolean changed = false;
+        for (Map.Entry<String, Integer> e : deltas.entrySet()) {
+            int delta = e.getValue() == null ? 0 : e.getValue();
+            if (delta <= 0) {
+                continue;
+            }
+            int before = get(e.getKey());
+            int after = Math.max(0, before + delta);
+            if (after != before) {
+                STOCK.put(e.getKey(), after);
+                total += after - before;
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveNow();
+        }
+        return total;
+    }
+
     /** 全部库存快照（用于 /dn trade list 与 Web）。 */
     public static Map<String, Integer> snapshot() {
         return Map.copyOf(STOCK);

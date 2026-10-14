@@ -153,6 +153,19 @@ public final class MenuGridAdapter implements GridTarget {
         return -1;
     }
 
+    /**
+     * 主格组内下标 → 主格的<b>菜单槽位</b>索引（无主格 / 主格就是自身 → -1）。
+     *
+     * <p>「组内下标 → 容器索引 → 锚点 → 组内下标 → 菜单槽位」这一串往返此前在
+     * {@code GridService.anchorSlotOf} 里按两条分支各写了一遍，现在只此一处。</p>
+     */
+    public int anchorMenuSlot(int local, int ownerLocal) {
+        if (ownerLocal < 0 || ownerLocal == local) {
+            return -1;
+        }
+        return menuSlotIndex(ownerLocal);
+    }
+
     /** 求解上下文。 */
     public GridContext context() {
         int size = size();

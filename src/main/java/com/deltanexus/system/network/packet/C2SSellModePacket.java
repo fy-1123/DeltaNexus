@@ -43,12 +43,8 @@ public class C2SSellModePacket {
     }
 
     public static void handle(C2SSellModePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
+        // 权限门（canUseFeatures / canOpenTrade）留在 lambda 体内，不进公共骨架
+        DnPacket.runOnServer(ctx, player -> {
             if (!PermissionManager.canUseFeatures(player)) {
                 return;
             }
@@ -71,6 +67,5 @@ public class C2SSellModePacket {
             com.deltanexus.system.grid.core.GridService.markDirty(player);
             menu.broadcastChanges();
         });
-        context.setPacketHandled(true);
     }
 }

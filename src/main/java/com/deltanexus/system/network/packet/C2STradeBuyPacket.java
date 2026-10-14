@@ -31,13 +31,6 @@ public class C2STradeBuyPacket {
     }
 
     public static void handle(C2STradeBuyPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                TradeService.buy(player, msg.goodId, msg.qty);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> TradeService.buy(player, msg.goodId, msg.qty));
     }
 }

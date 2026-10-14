@@ -1,5 +1,8 @@
 package com.deltanexus.system.test;
 
+import com.deltanexus.system.grid.GridEntry;
+import com.deltanexus.system.grid.GridSize;
+import com.deltanexus.system.grid.GridStore;
 import com.deltanexus.system.grid.core.GridContext;
 import com.deltanexus.system.grid.core.GridDim;
 import com.deltanexus.system.grid.core.GridMutation;
@@ -455,21 +458,21 @@ public class GridRegressionTests {
     }
 
     /**
-     * v2 内核（真实容器）：多格物品落位 / 取出 / 重放 / 整理必须正常工作。
+     * 网格内核（真实容器）：多格物品落位 / 取出 / 重放 / 整理必须正常工作。
      *
      * <p>这条用例是为了防住「多格物品触发内核无限递归 → 玩家数据加载失败 → 无效的玩家数据」这类事故：
-     * 之前的测试都在旧求解器上跑，没有真正用过 {@code GridInventory} 的多格路径。</p>
+     * 之前的测试都在旧求解器上跑，没有真正用过内核的多格路径。</p>
+     *
+     * <p>被测对象是 {@link GridStore}——{@code grid.v2.GridInventory} 曾是它的过期克隆，
+     * 已按审计报告删除，这条回归因此钉在唯一还在服役的内核上。</p>
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void v2KernelHandlesMultiCellEntries(GameTestHelper helper) {
+    public void kernelHandlesMultiCellEntries(GameTestHelper helper) {
         boolean[] usable = new boolean[108];
         java.util.Arrays.fill(usable, true);
-        com.deltanexus.system.grid.v2.GridInventory inv =
-                new com.deltanexus.system.grid.v2.GridInventory(9, 12, usable);
+        GridStore inv = new GridStore(9, 12, usable);
 
-        com.deltanexus.system.grid.v2.GridEntry big =
-                com.deltanexus.system.grid.v2.GridEntry.of(new ItemStack(Items.DIAMOND, 3),
-                        new com.deltanexus.system.grid.core.GridDim(2, 2), false);
+        GridEntry big = GridEntry.of(new ItemStack(Items.DIAMOND, 3), new GridSize(2, 2), false);
         if (inv.place(0, big).failed()) {
             helper.fail("2x2 物品应能落在 0 号格：" + inv.place(0, big).reason());
         }
@@ -477,17 +480,17 @@ public class GridRegressionTests {
             helper.fail("2x2 足迹应为 4 格，实际 " + inv.footprint(0).length);
         }
         for (int cell : new int[]{1, 9, 10}) {
-            if (inv.anchorCovering(cell) != 0) {
-                helper.fail("格 " + cell + " 应归属于锚点 0，实际 " + inv.anchorCovering(cell));
+            if (inv.anchorAt(cell) != 0) {
+                helper.fail("格 " + cell + " 应归属于锚点 0，实际 " + inv.anchorAt(cell));
             }
         }
         if (inv.validate() != null) {
             helper.fail("落位后容器应合法：" + inv.validate());
         }
-        if (inv.place(1, com.deltanexus.system.grid.v2.GridEntry.of(new ItemStack(Items.IRON_INGOT), false)).ok()) {
+        if (inv.place(1, GridEntry.of(new ItemStack(Items.IRON_INGOT), false)).ok()) {
             helper.fail("落在别人足迹内的格子上应被拒绝");
         }
-        if (inv.take(1).failed()) {
+        if (inv.take(inv.anchorAt(1)).failed()) {
             helper.fail("按覆盖格取出（重定向到锚点）应成功");
         }
         if (!inv.entries().isEmpty()) {

@@ -38,9 +38,9 @@ public enum GearKind {
         return defaultSize;
     }
 
-    /** 尺寸上限（防止管理员写出巨大网格导致渲染/性能问题）。 */
+    /** 尺寸上限（防止管理员写出巨大网格导致渲染/性能问题；0.5.1Beta：高解放到 12，宽保持 9）。 */
     public GridSize maxSize() {
-        return new GridSize(9, 6);
+        return new GridSize(9, 12);
     }
 
     /** 语言键（{@code item.deltanexus.rig} / {@code item.deltanexus.backpack}）。 */

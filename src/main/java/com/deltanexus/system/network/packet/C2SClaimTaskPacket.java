@@ -30,14 +30,6 @@ public class C2SClaimTaskPacket {
     }
 
     public static void handle(C2SClaimTaskPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
-            ManufacturingService.claimTask(player, msg.workbenchId, msg.taskId);
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> ManufacturingService.claimTask(player, msg.workbenchId, msg.taskId));
     }
 }

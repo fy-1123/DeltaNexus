@@ -67,8 +67,7 @@ public class StoreContainer implements Container {
 
     /** 该格是否被「别的锚点的足迹」覆盖：多格物品的非锚点格，界面隐藏、交互拒绝。 */
     public boolean isCovered(int cell) {
-        int anchor = store.anchorAt(cell);
-        return anchor >= 0 && anchor != cell;
+        return store.coversOther(cell);
     }
 
     // ------------------------------------------------------------------
@@ -138,7 +137,7 @@ public class StoreContainer implements Container {
         int anchor = store.anchorAt(cell);
 
         // 目标是别人的足迹格：先把整块腾空（正常路径已被 mayPlace 拦住，这里只是兜底）
-        if (anchor >= 0 && anchor != cell) {
+        if (store.coversOther(cell)) {
             store.take(anchor);
             anchor = -1;
         }
@@ -182,9 +181,9 @@ public class StoreContainer implements Container {
     // 内部
     // ------------------------------------------------------------------
 
-    /** 落位（尺寸按物品尺寸表推导）；普通落位失败时强制兜底，确保物品不丢。 */
+    /** 落位（尺寸按物品尺寸表推导，尊重物品 NBT 上的旋转标记）；普通落位失败时强制兜底，确保物品不丢。 */
     private void placeAt(int cell, ItemStack stack) {
-        GridEntry entry = GridEntry.of(stack.copy(), false);
+        GridEntry entry = GridEntry.of(stack.copy(), InventoryGridHandler.isRotated(stack));
         GridStore.Result result = store.place(cell, entry);
         if (result.failed()) {
             result = store.placeForced(cell, entry);

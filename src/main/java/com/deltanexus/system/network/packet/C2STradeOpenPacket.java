@@ -24,13 +24,6 @@ public class C2STradeOpenPacket {
     }
 
     public static void handle(C2STradeOpenPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                TradeService.open(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, TradeService::open);
     }
 }

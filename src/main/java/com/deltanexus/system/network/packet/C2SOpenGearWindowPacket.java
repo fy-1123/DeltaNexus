@@ -50,13 +50,6 @@ public class C2SOpenGearWindowPacket {
     }
 
     public static void handle(C2SOpenGearWindowPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                GearWindowService.open(player, msg.rootType, msg.rootRef, msg.path);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> GearWindowService.open(player, msg.rootType, msg.rootRef, msg.path));
     }
 }

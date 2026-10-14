@@ -195,6 +195,7 @@ public final class SafeBoxOverlay {
                                 com.deltanexus.system.grid.GridClassConfig.bgOf(stack));
                     } else {
                         gg.renderItem(stack, sx, sy);
+                        gg.renderItemDecorations(mc.font, stack, sx, sy);
                     }
                 } else {
                     boolean rotated = InventoryGridHandler.isRotated(stack);
@@ -202,6 +203,25 @@ public final class SafeBoxOverlay {
                 }
             }
         }
+    }
+
+    /**
+     * 安全箱网格的悬停金框（与胸挂 / 背包 / 物品栏 / 仓库同一套）。
+     *
+     * <p>安全箱不是菜单槽位（背包中列是同步网格、原版背包是覆盖层），无法走
+     * {@code hoveredSlot}，故在此按坐标命中：dn 背包中列面板与原版背包覆盖层共用本方法。</p>
+     */
+    public static void renderSafeBoxHover(GuiGraphics gg, int x, int y, int w, int h, double mx, double my) {
+        SyncSafeBoxPacket s = state;
+        if (s == null || !s.allowed) {
+            return;
+        }
+        int idx = safeSlotAt(mx, my, x, y, w, h);
+        if (idx < 0) {
+            return;
+        }
+        DnUiTheme.drawSlotHover(gg, x + (idx % w) * DnUiLayout.SLOT_PITCH,
+                y + (idx / w) * DnUiLayout.SLOT_PITCH);
     }
 
     /**
@@ -300,6 +320,7 @@ public final class SafeBoxOverlay {
         double mx = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth();
         double my = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight();
         renderSafeBoxGrid(gg, x, y, w, h, mx, my);
+        renderSafeBoxHover(gg, x, y, w, h, mx, my);
         renderSafeBoxTooltip(gg, x, y, w, h, mx, my);
     }
 

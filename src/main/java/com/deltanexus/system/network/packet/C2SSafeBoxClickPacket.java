@@ -37,13 +37,6 @@ public class C2SSafeBoxClickPacket {
     }
 
     public static void handle(C2SSafeBoxClickPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.safeBoxClick(player, msg.slot, msg.action);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> ManufacturingService.safeBoxClick(player, msg.slot, msg.action));
     }
 }

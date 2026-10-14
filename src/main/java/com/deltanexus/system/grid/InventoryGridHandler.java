@@ -144,7 +144,7 @@ public class InventoryGridHandler {
             if (s == null || s instanceof GridAwareSlot) {
                 continue;
             }
-            if (s.container instanceof Inventory && s.getContainerSlot() >= 9 && s.getContainerSlot() <= 13) {
+            if (SlotZones.isPocketSlot(s)) {
                 // 必须保留原槽位 index（协议以 index 为槽位 ID，clicked/quickMove 均依赖）
                 GridAwareSlot gs = new GridAwareSlot((Inventory) s.container, s.getContainerSlot(), s.x, s.y, player);
                 gs.index = s.index;
@@ -238,6 +238,9 @@ public class InventoryGridHandler {
         // （交易目录下发、出售结算等）会被一起带崩，表现为“完全不相关的功能也坏了”
         try {
             GridService.serverTick(player);
+            // P16：把被屏蔽格里的滞留物品（外部插件直塞）搬回快捷栏 / 口袋 / 装备
+            com.deltanexus.system.server.GearService.sweepBlockedSlots(
+                    player instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null);
         } catch (Throwable t) {
             GridService.reportTickFailure(player, t);
         }

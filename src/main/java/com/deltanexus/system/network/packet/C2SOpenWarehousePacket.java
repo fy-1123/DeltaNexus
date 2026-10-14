@@ -23,13 +23,6 @@ public class C2SOpenWarehousePacket {
     }
 
     public static void handle(C2SOpenWarehousePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.openWarehouse(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::openWarehouse);
     }
 }

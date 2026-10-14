@@ -68,9 +68,7 @@ public class SyncGridLayoutPacket {
     }
 
     public static void handle(SyncGridLayoutPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHandler.apply(msg)));
-        context.setPacketHandled(true);
+        DnPacket.runOnClient(ctx, () -> ClientHandler.apply(msg));
     }
 
     /** 客户端处理（单独类，避免专用服务器加载客户端类型）。 */

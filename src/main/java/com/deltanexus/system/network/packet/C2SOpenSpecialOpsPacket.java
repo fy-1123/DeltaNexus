@@ -24,13 +24,6 @@ public class C2SOpenSpecialOpsPacket {
     }
 
     public static void handle(C2SOpenSpecialOpsPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.openSpecialOps(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::openSpecialOps);
     }
 }

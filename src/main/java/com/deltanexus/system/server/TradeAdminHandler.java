@@ -29,6 +29,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * /dn trade 管理指令（0.2.0Beta）：交易行分类/商品/价格/库存上下限/补货/外部源管理。
@@ -213,8 +215,8 @@ public final class TradeAdminHandler {
                 // 库存上下限 / 补货
                 .then(Commands.literal("limits")
                         .then(Commands.argument("id", StringArgumentType.word()).suggests(GOOD_IDS)
-                                .then(Commands.argument("min", IntegerArgumentType.integer(0))
-                                        .then(Commands.argument("max", IntegerArgumentType.integer(0))
+                                .then(Commands.argument("min", IntegerArgumentType.integer(-1))
+                                        .then(Commands.argument("max", IntegerArgumentType.integer(-1))
                                                 .executes(ctx -> limits(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "id"),
                                                         IntegerArgumentType.getInteger(ctx, "min"),
@@ -238,6 +240,24 @@ public final class TradeAdminHandler {
                                                 .executes(ctx -> stockSet(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "id"),
                                                         IntegerArgumentType.getInteger(ctx, "count")))))))
+                // 补货：全局 / 分类 / 空货（自动）/ 定时（自动）
+                .then(Commands.literal("refill")
+                        .then(Commands.literal("all")
+                                .executes(ctx -> refillAllGoods(ctx.getSource(), defaultRefillAmount()))
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> refillAllGoods(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "amount")))))
+                        .then(Commands.literal("category")
+                                .then(Commands.argument("category", StringArgumentType.word()).suggests(CATEGORY_IDS)
+                                        .executes(ctx -> refillCategory(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "category"), defaultRefillAmount()))
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(1))
+                                                .executes(ctx -> refillCategory(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "category"),
+                                                        IntegerArgumentType.getInteger(ctx, "amount"))))))
+                        .then(autoRefillNode("empty"))
+                        .then(autoRefillNode("timer"))
+                        .then(Commands.literal("status").executes(ctx -> refillStatus(ctx.getSource()))))
                 // 外部源
                 .then(Commands.literal("feed")
                         .then(Commands.literal("list").executes(ctx -> feedList(ctx.getSource())))
@@ -264,7 +284,11 @@ public final class TradeAdminHandler {
                         .then(Commands.literal("spread_guard")
                                 .then(Commands.argument("mode", StringArgumentType.word()).suggests(SPREAD_GUARDS)
                                         .executes(ctx -> settingSpreadGuard(ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "mode"))))));
+                                                StringArgumentType.getString(ctx, "mode")))))
+                        .then(Commands.literal("refill_amount")
+                                .then(Commands.argument("value", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> settingRefillAmount(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "value"))))));
     }
 
     // ------------------------------------------------------------------
@@ -346,10 +370,15 @@ public final class TradeAdminHandler {
                   §a/dn trade item key list|add <id> <键> [exact|contains|specified] [值]|remove <…>§r 指定键规则（specified=指定键名与值）
                   §a/dn trade item durability <id> <on|off> [op] [值]§r 耐久度要求（= / < / > / <= / >=，默认关）
                   §a/dn trade price <id> <buy|sell|market> fixed|formula|unset <…>§r 价格策略（code 用 Web）
-                  §a/dn trade limits <id> <min> <max> [block]§r 库存上下限
-                  §a/dn trade stock <id> add|set <n>§r 补货
+                  §a/dn trade limits <id> <min> <max> [block]§r 库存上下限（-1 = 不限，上限不能为 0，默认 min=0 max=-1）
+                  §a/dn trade stock <id> add|set <n>§r 单商品库存直改（不夹上限）
+                  §a/dn trade refill all [n]§r 全局补货（全部在售商品，受上限夹取，省略 n 用默认补货量）
+                  §a/dn trade refill category <分类> [n]§r 分类补货（该分类全部在售商品）
+                  §a/dn trade refill empty <on|off> [n] [间隔秒]§r 空货补货（库存为 0 时自动补）
+                  §a/dn trade refill timer <on|off> [n] [间隔秒]§r 定时补货（每间隔给在售商品补）
+                  §a/dn trade refill status§r 补货设置与缺货统计
                   §a/dn trade feed list|refresh§r 外部价格源
-                  §a/dn trade setting get|multiplier|feed_interval|timeout|sell_enabled|spread_guard§r 全局设置
+                  §a/dn trade setting get|multiplier|feed_interval|timeout|sell_enabled|spread_guard|refill_amount§r 全局设置
                   §7玩家侧：仓库界面点「出售」→ 多选物品 → 「确认」卖出（服务端权威结算）§r"""), false);
         return 1;
     }
@@ -378,7 +407,7 @@ public final class TradeAdminHandler {
                         .append(g.id).append(" §7(").append(g.displayName()).append(")§r ")
                         .append("分类=").append(g.categoryId)
                         .append(" 库存=").append(stock)
-                        .append(" 限=").append(g.stockMin).append('/').append(g.stockMax)
+                        .append(" 限=").append(limitLabel(g.stockMin)).append('/').append(limitLabel(g.stockMax))
                         .append(" 规格=").append(g.spec.item).append('/').append(g.spec.matchMode.key);
                 PricePolicy bp = g.buyPolicy();
                 if (bp != null) {
@@ -407,6 +436,42 @@ public final class TradeAdminHandler {
         TradeConfig.get().saveDebounced();
         TradeService.sendSyncToAll(source.getServer());
         source.sendSuccess(() -> Component.literal(ok), true);
+    }
+
+    /**
+     * 商品字段编辑样板：取商品（不存在时抛指令异常，与各站点原语义一致）→ 改字段 →
+     * {@link #commit}（落盘 + 重推目录 + 回消息）。
+     *
+     * <p>分类（{@code TradeCategory}）与库存（{@code TradeStockStore}）不走此助手：
+     * 前者改的不是商品，后者独立落盘。</p>
+     *
+     * @param okMessage 成功文案，在改动之后求值（可引用改动后的值）
+     */
+    private static int mutate(CommandSourceStack source, String id, Consumer<TradeGood> mutator,
+                              Function<TradeGood, String> okMessage) throws CommandSyntaxException {
+        return mutate(source, id, null, mutator, okMessage);
+    }
+
+    /**
+     * 带前置校验的商品字段编辑样板：校验在取出商品之后、改动之前执行；
+     * 不通过时 {@code sendFailure} 并返回 0（不改动、不落盘）。
+     *
+     * @param failMessage 返回非 null 即校验失败（返回值即失败文案），null 表示放行
+     */
+    private static int mutate(CommandSourceStack source, String id, Function<TradeGood, String> failMessage,
+                              Consumer<TradeGood> mutator, Function<TradeGood, String> okMessage)
+            throws CommandSyntaxException {
+        TradeGood g = requireGood(source, id);
+        if (failMessage != null) {
+            String fail = failMessage.apply(g);
+            if (fail != null) {
+                source.sendFailure(Component.literal(fail));
+                return 0;
+            }
+        }
+        mutator.accept(g);
+        commit(source, okMessage.apply(g));
+        return 1;
     }
 
     // ---- 分类 ----
@@ -451,9 +516,7 @@ public final class TradeAdminHandler {
             return 0;
         }
         // 分类下商品保留但归类悬空（UI 不显示，管理员自行 move / remove）
-        TradeConfig.get().saveDebounced();
-        TradeService.sendSyncToAll(source.getServer());
-        source.sendSuccess(() -> Component.literal("已删除分类 " + id), true);
+        commit(source, "已删除分类 " + id);
         return 1;
     }
 
@@ -470,21 +533,19 @@ public final class TradeAdminHandler {
             source.sendFailure(Component.literal("商品 " + id + " 已存在"));
             return 0;
         }
-        ItemStack held = player.getMainHandItem();
-        if (held.isEmpty()) {
-            source.sendFailure(Component.literal("请手持要上架的商品（含 NBT 模板）"));
-            return 0;
-        }
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(held.getItem());
-        if (key == null) {
-            source.sendFailure(Component.literal("无法识别主手物品"));
+        HeldItem held = HeldItem.of(player);
+        if (held == null) {
+            boolean handEmpty = player.getMainHandItem().isEmpty();
+            source.sendFailure(Component.literal(handEmpty
+                    ? "请手持要上架的商品（含 NBT 模板）"
+                    : "无法识别主手物品"));
             return 0;
         }
         TradeGood g = new TradeGood();
         g.id = id;
         g.categoryId = category;
-        g.spec.item = key.toString();
-        g.spec.nbt = held.getTag() == null || held.getTag().isEmpty() ? "" : held.getTag().toString();
+        g.spec.item = held.id();
+        g.spec.nbt = held.nbtOrEmpty();
         g.spec.unitCount = 1;
         g.spec.matchMode = ItemSpec.MatchMode.ID;
         g.buyable = true;
@@ -496,16 +557,13 @@ public final class TradeAdminHandler {
     }
 
     private static int goodRemove(CommandSourceStack source, String id) throws CommandSyntaxException {
-        requireGood(source, id);
-        TradeConfig.get().goodsMutable().remove(id);
-        commit(source, "已下架并删除商品 " + id);
-        return 1;
+        return mutate(source, id, g -> TradeConfig.get().goodsMutable().remove(id),
+                g -> "已下架并删除商品 " + id);
     }
 
     private static int goodRename(CommandSourceStack source, String id, String display) throws CommandSyntaxException {
-        requireGood(source, id).displayName = display.trim();
-        commit(source, "商品 " + id + " 显示名已设为 " + display.trim());
-        return 1;
+        return mutate(source, id, g -> g.displayName = display.trim(),
+                g -> "商品 " + id + " 显示名已设为 " + display.trim());
     }
 
     private static int goodMove(CommandSourceStack source, String id, String category) throws CommandSyntaxException {
@@ -513,21 +571,18 @@ public final class TradeAdminHandler {
             source.sendFailure(Component.literal("分类 " + category + " 不存在"));
             return 0;
         }
-        requireGood(source, id).categoryId = category;
-        commit(source, "商品 " + id + " 已移到分类 " + category);
-        return 1;
+        return mutate(source, id, g -> g.categoryId = category,
+                g -> "商品 " + id + " 已移到分类 " + category);
     }
 
     private static int goodEnable(CommandSourceStack source, String id, boolean value) throws CommandSyntaxException {
-        requireGood(source, id).enabled = value;
-        commit(source, "商品 " + id + (value ? " 已上架" : " 已下架（停用）"));
-        return 1;
+        return mutate(source, id, g -> g.enabled = value,
+                g -> "商品 " + id + (value ? " 已上架" : " 已下架（停用）"));
     }
 
     private static int goodBuyable(CommandSourceStack source, String id, boolean value) throws CommandSyntaxException {
-        requireGood(source, id).buyable = value;
-        commit(source, "商品 " + id + (value ? " 已允许买入" : " 已禁止买入"));
-        return 1;
+        return mutate(source, id, g -> g.buyable = value,
+                g -> "商品 " + id + (value ? " 已允许买入" : " 已禁止买入"));
     }
 
     // ---- 规格 ----
@@ -535,34 +590,28 @@ public final class TradeAdminHandler {
     private static int itemFromHand(CommandSourceStack source, String id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         TradeGood g = requireGood(source, id);
-        ItemStack held = player.getMainHandItem();
-        if (held.isEmpty()) {
-            source.sendFailure(Component.literal("请手持物品以重新抓取 NBT 模板"));
+        HeldItem held = HeldItem.of(player);
+        if (held == null) {
+            boolean handEmpty = player.getMainHandItem().isEmpty();
+            source.sendFailure(Component.literal(handEmpty
+                    ? "请手持物品以重新抓取 NBT 模板"
+                    : "无法识别主手物品"));
             return 0;
         }
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(held.getItem());
-        if (key == null) {
-            source.sendFailure(Component.literal("无法识别主手物品"));
-            return 0;
-        }
-        g.spec.item = key.toString();
-        g.spec.nbt = held.getTag() == null || held.getTag().isEmpty() ? "" : held.getTag().toString();
+        g.spec.item = held.id();
+        g.spec.nbt = held.nbtOrEmpty();
         commit(source, "商品 " + id + " 规格已按主手物品更新（" + g.spec.item + "）");
         return 1;
     }
 
     private static int itemUnit(CommandSourceStack source, String id, int count) throws CommandSyntaxException {
-        requireGood(source, id).spec.unitCount = count;
-        commit(source, "商品 " + id + " 单次交易单位含物品数设为 " + count);
-        return 1;
+        return mutate(source, id, g -> g.spec.unitCount = count,
+                g -> "商品 " + id + " 单次交易单位含物品数设为 " + count);
     }
 
     private static int itemMode(CommandSourceStack source, String id, String mode) throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        ItemSpec.MatchMode m = ItemSpec.MatchMode.parse(mode);
-        g.spec.matchMode = m;
-        commit(source, "商品 " + id + " 匹配模式设为 " + m.key);
-        return 1;
+        return mutate(source, id, g -> g.spec.matchMode = ItemSpec.MatchMode.parse(mode),
+                g -> "商品 " + id + " 匹配模式设为 " + g.spec.matchMode.key);
     }
 
     private static int keyList(CommandSourceStack source, String id) throws CommandSyntaxException {
@@ -606,61 +655,53 @@ public final class TradeAdminHandler {
     /** 耐久度要求（可与匹配模式共存；= / < / > / <= / >= 对剩余耐久）。 */
     private static int durability(CommandSourceStack source, String id, boolean enabled,
                                   String op, int value) throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        if (enabled && op != null) {
-            String o = op.trim();
-            if (!o.equals("=") && !o.equals("<") && !o.equals(">") && !o.equals("<=") && !o.equals(">=")) {
-                source.sendFailure(Component.literal("耐久运算符仅支持 = / < / > / <= / >="));
-                return 0;
-            }
-            g.spec.durabilityOp = o;
-            g.spec.durabilityValue = value;
-        }
-        g.spec.durabilityEnabled = enabled;
-        commit(source, "商品 " + id + " 耐久度要求已" + (enabled ? "开启" : "关闭")
-                + (enabled ? "（" + g.spec.durabilityOp + " " + g.spec.durabilityValue + "）" : ""));
-        return 1;
+        return mutate(source, id,
+                g -> enabled && op != null && !op.trim().equals("=") && !op.trim().equals("<")
+                        && !op.trim().equals(">") && !op.trim().equals("<=") && !op.trim().equals(">=")
+                        ? "耐久运算符仅支持 = / < / > / <= / >="
+                        : null,
+                g -> {
+                    if (enabled && op != null) {
+                        g.spec.durabilityOp = op.trim();
+                        g.spec.durabilityValue = value;
+                    }
+                    g.spec.durabilityEnabled = enabled;
+                },
+                g -> "商品 " + id + " 耐久度要求已" + (enabled ? "开启" : "关闭")
+                        + (enabled ? "（" + g.spec.durabilityOp + " " + g.spec.durabilityValue + "）" : ""));
     }
 
     private static int keyRemove(CommandSourceStack source, String id, String key) throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        if (g.spec.matchKeys.remove(key) == null) {
-            source.sendFailure(Component.literal("商品 " + id + " 没有指定键 " + key));
-            return 0;
-        }
-        commit(source, "已移除商品 " + id + " 的指定键 " + key);
-        return 1;
+        return mutate(source, id,
+                g -> g.spec.matchKeys.get(key) != null ? null : "商品 " + id + " 没有指定键 " + key,
+                g -> g.spec.matchKeys.remove(key),
+                g -> "已移除商品 " + id + " 的指定键 " + key);
     }
 
     // ---- 价格 ----
 
     private static int priceFixed(CommandSourceStack source, String id, String dir, double value)
             throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        setPolicy(g, dir, policyFixed(value));
-        commit(source, "商品 " + id + " " + dir + " 价设为固定 " + (long) value);
-        return 1;
+        return mutate(source, id, g -> setPolicy(g, dir, policyFixed(value)),
+                g -> "商品 " + id + " " + dir + " 价设为固定 " + (long) value);
     }
 
     private static int priceFormula(CommandSourceStack source, String id, String dir, String expr)
             throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        if (!expr.contains("(")) {
-            source.sendFailure(Component.literal("公式需为单行 JS 表达式（如 floor(feed('moligod').price('1029'))）"));
-            return 0;
-        }
-        PricePolicy p = new PricePolicy(PricePolicy.Mode.FORMULA);
-        p.expr = expr;
-        setPolicy(g, dir, p);
-        commit(source, "商品 " + id + " " + dir + " 价设为公式: " + expr);
-        return 1;
+        return mutate(source, id,
+                g -> expr.contains("(") ? null
+                        : "公式需为单行 JS 表达式（如 floor(feed('moligod').price('1029'))）",
+                g -> {
+                    PricePolicy p = new PricePolicy(PricePolicy.Mode.FORMULA);
+                    p.expr = expr;
+                    setPolicy(g, dir, p);
+                },
+                g -> "商品 " + id + " " + dir + " 价设为公式: " + expr);
     }
 
     private static int priceUnset(CommandSourceStack source, String id, String dir) throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        setPolicy(g, dir, null);
-        commit(source, "已清除商品 " + id + " 的 " + dir + " 价策略");
-        return 1;
+        return mutate(source, id, g -> setPolicy(g, dir, null),
+                g -> "已清除商品 " + id + " 的 " + dir + " 价策略");
     }
 
     private static void setPolicy(TradeGood g, String dir, PricePolicy p) {
@@ -692,12 +733,7 @@ public final class TradeAdminHandler {
             sb.append("  未在可交易列表中（可能未启用/缺买入策略）");
         } else {
             String buy = view.buyCode == 0 ? String.valueOf(view.buyPrice)
-                    : switch (view.buyCode) {
-                case 1 -> "缺货";
-                case 2 -> "低于下限(限购0)";
-                case 3 -> "定价不可用";
-                default -> "不可购买";
-            };
+                    : TradeService.buyCodeLabel(view.buyCode);
             sb.append("  买入价: ").append(buy).append('\n');
             sb.append("  卖出价: ").append(view.sellCode == 0 ? view.sellPrice : "—").append('\n');
             sb.append("  市场价: ").append(view.marketCode == 0 ? view.marketPrice : "—").append('\n');
@@ -711,30 +747,35 @@ public final class TradeAdminHandler {
 
     // ---- 库存上下限 / 补货 ----
 
+    /** 上下限展示：{@code -1} 显示为「不限」。 */
+    private static String limitLabel(int value) {
+        return value < 0 ? "不限" : String.valueOf(value);
+    }
+
     private static int limits(CommandSourceStack source, String id, int min, int max, boolean block)
             throws CommandSyntaxException {
-        TradeGood g = requireGood(source, id);
-        if (max > 0 && min > max) {
-            source.sendFailure(Component.literal("下限不能大于上限"));
-            return 0;
-        }
-        g.stockMin = min;
-        g.stockMax = max;
-        g.blockBelowMin = block;
-        commit(source, "商品 " + id + " 库存上下限设为 min=" + min + " max=" + max
-                + "，缺货阻断=" + block);
-        return 1;
+        return mutate(source, id,
+                g -> max == 0 ? "库存上限不能为 0（-1 = 不限）"
+                        : (max > 0 && min > max ? "下限不能大于上限" : null),
+                g -> {
+                    g.stockMin = min;
+                    g.stockMax = max;
+                    g.blockBelowMin = block;
+                },
+                g -> "商品 " + id + " 库存上下限设为 min=" + limitLabel(min) + " max=" + limitLabel(max)
+                        + "（-1 = 不限），缺货阻断=" + block);
     }
 
     private static int stockShow(CommandSourceStack source, String id) throws CommandSyntaxException {
         TradeGood g = requireGood(source, id);
         int stock = TradeStockStore.get(id);
         source.sendSuccess(() -> Component.literal("商品 " + id + " 库存: " + stock
-                + "（下限 " + g.stockMin + " 上限 " + g.stockMax
+                + "（下限 " + limitLabel(g.stockMin) + " 上限 " + limitLabel(g.stockMax)
                 + "，低于下限阻断=" + g.blockBelowMin + "）"), false);
         return 1;
     }
 
+    // 库存存于 TradeStockStore（独立落盘），不随 TradeConfig 落盘，故此处不走 commit/mutate。
     private static int stockAdd(CommandSourceStack source, String id, int count) throws CommandSyntaxException {
         requireGood(source, id);
         int after = TradeStockStore.add(id, count);
@@ -748,6 +789,117 @@ public final class TradeAdminHandler {
         int after = TradeStockStore.set(id, count);
         TradeService.sendSyncToAll(source.getServer());
         source.sendSuccess(() -> Component.literal("商品 " + id + " 库存已设为 " + after), true);
+        return 1;
+    }
+
+    // ---- 补货（全局 / 分类 / 空货 / 定时） ----
+
+    /** 自动补货子命令（empty / timer）：{@code <on|off> [数量] [间隔秒]}（省略即保持原值）。 */
+    private static LiteralArgumentBuilder<CommandSourceStack> autoRefillNode(String mode) {
+        return Commands.literal(mode)
+                .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .executes(ctx -> refillAuto(ctx.getSource(), mode,
+                                BoolArgumentType.getBool(ctx, "enabled"), null, null))
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(1))
+                                .executes(ctx -> refillAuto(ctx.getSource(), mode,
+                                        BoolArgumentType.getBool(ctx, "enabled"),
+                                        IntegerArgumentType.getInteger(ctx, "amount"), null))
+                                .then(Commands.argument("interval", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> refillAuto(ctx.getSource(), mode,
+                                                BoolArgumentType.getBool(ctx, "enabled"),
+                                                IntegerArgumentType.getInteger(ctx, "amount"),
+                                                IntegerArgumentType.getInteger(ctx, "interval"))))));
+    }
+
+    private static int defaultRefillAmount() {
+        return TradeConfig.get().settings().refillAmount;
+    }
+
+    private static int refillAllGoods(CommandSourceStack source, int amount) {
+        TradeService.RefillReport r = TradeService.refillAll(amount);
+        if (r.units() > 0) {
+            TradeService.sendSyncToAll(source.getServer());
+        }
+        source.sendSuccess(() -> Component.literal("全局补货（每件 " + amount + "）：" + r.describe()), true);
+        return 1;
+    }
+
+    private static int refillCategory(CommandSourceStack source, String categoryId, int amount) {
+        if (!TradeConfig.get().hasCategory(categoryId)) {
+            source.sendFailure(Component.literal("分类 " + categoryId + " 不存在"));
+            return 0;
+        }
+        TradeService.RefillReport r = TradeService.refillCategory(categoryId, amount);
+        if (r.units() > 0) {
+            TradeService.sendSyncToAll(source.getServer());
+        }
+        source.sendSuccess(() -> Component.literal("分类 " + categoryId + " 补货（每件 " + amount + "）："
+                + r.describe()), true);
+        return 1;
+    }
+
+    /**
+     * 空货 / 定时补货设置：省略的参数保持原值（只切开关也合法）。
+     *
+     * @param mode      {@code "empty"} 或 {@code "timer"}
+     * @param amount    每次补货量，null = 不改
+     * @param intervalS 触发间隔（秒），null = 不改
+     */
+    private static int refillAuto(CommandSourceStack source, String mode, boolean enabled,
+                                  Integer amount, Integer intervalS) {
+        TradeConfig.Settings s = TradeConfig.get().settings();
+        boolean empty = "empty".equals(mode);
+        String label = empty ? "空货补货" : "定时补货";
+        if (empty) {
+            s.emptyRefillEnabled = enabled;
+            if (amount != null) {
+                s.emptyRefillAmount = amount;
+            }
+            if (intervalS != null) {
+                s.emptyRefillIntervalS = intervalS;
+            }
+        } else {
+            s.timerRefillEnabled = enabled;
+            if (amount != null) {
+                s.timerRefillAmount = amount;
+            }
+            if (intervalS != null) {
+                s.timerRefillIntervalS = intervalS;
+            }
+        }
+        int per = empty ? s.emptyRefillAmount : s.timerRefillAmount;
+        int interval = empty ? s.emptyRefillIntervalS : s.timerRefillIntervalS;
+        commit(source, label + (enabled ? "已开启" : "已关闭")
+                + "（每次 " + per + " / 间隔 " + interval + " 秒"
+                + (enabled ? "，首次触发在一个间隔后" : "") + "）");
+        return 1;
+    }
+
+    private static int refillStatus(CommandSourceStack source) {
+        TradeConfig.Settings s = TradeConfig.get().settings();
+        int listed = 0;
+        int zero = 0;
+        for (TradeGood g : TradeConfig.get().goodsSnapshot()) {
+            if (!g.isListed()) {
+                continue;
+            }
+            listed++;
+            if (TradeStockStore.get(g.id) <= 0) {
+                zero++;
+            }
+        }
+        String text = """
+                §e交易行补货§r
+                  默认补货量: %d（refill all|category 省略数量时使用）
+                  空货补货: %s / 每次 %d / 间隔 %ds
+                  定时补货: %s / 每次 %d / 间隔 %ds
+                  在售商品: %d（缺货 %d）
+                  补货受各商品上限夹取（-1 = 不限），只作用于在售商品；批量补货只落盘一次。"""
+                .formatted(s.refillAmount,
+                        s.emptyRefillEnabled ? "开" : "关", s.emptyRefillAmount, s.emptyRefillIntervalS,
+                        s.timerRefillEnabled ? "开" : "关", s.timerRefillAmount, s.timerRefillIntervalS,
+                        listed, zero);
+        source.sendSuccess(() -> Component.literal(text), false);
         return 1;
     }
 
@@ -794,8 +946,19 @@ public final class TradeAdminHandler {
         source.sendSuccess(() -> Component.literal("§e交易行全局设置§r\n 倍率 " + s.multiplier
                 + " / feed 刷新 " + s.feedRefreshIntervalS + "s / JS 超时 " + s.evalTimeoutMs + "ms"
                 + " / 回收 " + (s.sellEnabled ? "开" : "关") + " / 价差保护 " + s.sellSpreadGuard
+                + "\n 默认补货量 " + s.refillAmount
+                + " / 空货补货 " + (s.emptyRefillEnabled ? "开" : "关") + "（每次 " + s.emptyRefillAmount
+                + " / 间隔 " + s.emptyRefillIntervalS + "s）"
+                + " / 定时补货 " + (s.timerRefillEnabled ? "开" : "关") + "（每次 " + s.timerRefillAmount
+                + " / 间隔 " + s.timerRefillIntervalS + "s）"
                 + "\n 分类 " + TradeConfig.get().categoriesSnapshot().size()
                 + " / 商品 " + TradeConfig.get().goodsSnapshot().size()), false);
+        return 1;
+    }
+
+    private static int settingRefillAmount(CommandSourceStack source, int value) {
+        TradeConfig.get().settings().refillAmount = value;
+        commit(source, "交易行默认补货量已设为 " + value);
         return 1;
     }
 
@@ -875,7 +1038,7 @@ public final class TradeAdminHandler {
                     .append(g.spec.durabilityValue).append("（剩余耐久）\n");
         }
         sb.append("  库存: ").append(TradeStockStore.get(id))
-                .append(" / 上下限: ").append(g.stockMin).append('/').append(g.stockMax)
+                .append(" / 上下限: ").append(limitLabel(g.stockMin)).append('/').append(limitLabel(g.stockMax))
                 .append(" / 阻断: ").append(g.blockBelowMin).append('\n');
         if (g.buy != null) {
             sb.append("  买入价: ").append(g.buy.describe()).append('\n');

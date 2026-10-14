@@ -1,6 +1,7 @@
 package com.deltanexus.system.trade;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -43,6 +44,20 @@ public final class TradeConfig {
         public boolean sellEnabled = true;
         /** 卖出价 ≥ 买入价时的套利保护：warn（仅告警，默认）/ block（禁止卖出该商品）/ off。 */
         public String sellSpreadGuard = "warn";
+        /** 手动补货默认数量（{@code /dn trade refill} 省略 amount 时使用；≥1）。 */
+        public int refillAmount = 1;
+        /** 空货补货：库存降到 0 时由服务端自动补货（默认关）。 */
+        public boolean emptyRefillEnabled = false;
+        /** 空货补货每次数量（≥1）。 */
+        public int emptyRefillAmount = 1;
+        /** 空货补货触发间隔（秒，≥1）。 */
+        public int emptyRefillIntervalS = 60;
+        /** 定时补货：每隔固定时间给所有在售商品补货（默认关）。 */
+        public boolean timerRefillEnabled = false;
+        /** 定时补货每次数量（≥1）。 */
+        public int timerRefillAmount = 1;
+        /** 定时补货间隔（秒，≥1）。 */
+        public int timerRefillIntervalS = 600;
 
         public JsonObject toJson() {
             JsonObject obj = new JsonObject();
@@ -51,6 +66,13 @@ public final class TradeConfig {
             obj.addProperty("eval_timeout_ms", evalTimeoutMs);
             obj.addProperty("sell_enabled", sellEnabled);
             obj.addProperty("sell_spread_guard", sellSpreadGuard);
+            obj.addProperty("refill_amount", refillAmount);
+            obj.addProperty("empty_refill_enabled", emptyRefillEnabled);
+            obj.addProperty("empty_refill_amount", emptyRefillAmount);
+            obj.addProperty("empty_refill_interval_s", emptyRefillIntervalS);
+            obj.addProperty("timer_refill_enabled", timerRefillEnabled);
+            obj.addProperty("timer_refill_amount", timerRefillAmount);
+            obj.addProperty("timer_refill_interval_s", timerRefillIntervalS);
             return obj;
         }
 
@@ -67,13 +89,27 @@ public final class TradeConfig {
                     ? Math.max(1, obj.get("feed_refresh_interval_s").getAsInt()) : 600;
             s.evalTimeoutMs = obj.has("eval_timeout_ms")
                     ? Math.max(1, Math.min(1000, obj.get("eval_timeout_ms").getAsInt())) : 20;
-            s.sellEnabled = !obj.has("sell_enabled") || obj.get("sell_enabled").getAsBoolean();
+            s.sellEnabled = JsonReads.boolDefaultTrue(obj, "sell_enabled");
             String guard = obj.has("sell_spread_guard")
                     ? obj.get("sell_spread_guard").getAsString().trim().toLowerCase(java.util.Locale.ROOT) : "warn";
             s.sellSpreadGuard = switch (guard) {
                 case "block", "off" -> guard;
                 default -> "warn";
             };
+            s.refillAmount = obj.has("refill_amount")
+                    ? Math.max(1, obj.get("refill_amount").getAsInt()) : 1;
+            s.emptyRefillEnabled = obj.has("empty_refill_enabled")
+                    && obj.get("empty_refill_enabled").getAsBoolean();
+            s.emptyRefillAmount = obj.has("empty_refill_amount")
+                    ? Math.max(1, obj.get("empty_refill_amount").getAsInt()) : 1;
+            s.emptyRefillIntervalS = obj.has("empty_refill_interval_s")
+                    ? Math.max(1, obj.get("empty_refill_interval_s").getAsInt()) : 60;
+            s.timerRefillEnabled = obj.has("timer_refill_enabled")
+                    && obj.get("timer_refill_enabled").getAsBoolean();
+            s.timerRefillAmount = obj.has("timer_refill_amount")
+                    ? Math.max(1, obj.get("timer_refill_amount").getAsInt()) : 1;
+            s.timerRefillIntervalS = obj.has("timer_refill_interval_s")
+                    ? Math.max(1, obj.get("timer_refill_interval_s").getAsInt()) : 600;
             return s;
         }
 
@@ -85,6 +121,13 @@ public final class TradeConfig {
             this.evalTimeoutMs = s.evalTimeoutMs;
             this.sellEnabled = s.sellEnabled;
             this.sellSpreadGuard = s.sellSpreadGuard;
+            this.refillAmount = s.refillAmount;
+            this.emptyRefillEnabled = s.emptyRefillEnabled;
+            this.emptyRefillAmount = s.emptyRefillAmount;
+            this.emptyRefillIntervalS = s.emptyRefillIntervalS;
+            this.timerRefillEnabled = s.timerRefillEnabled;
+            this.timerRefillAmount = s.timerRefillAmount;
+            this.timerRefillIntervalS = s.timerRefillIntervalS;
         }
     }
 
@@ -154,12 +197,15 @@ public final class TradeConfig {
             }
         }
         int invalid = 0;
+        int legacyZeroMax = 0;
+        StringBuilder legacyIds = new StringBuilder();
         if (root.has("goods") && root.get("goods").isJsonArray()) {
             for (JsonElement el : root.getAsJsonArray("goods")) {
                 if (!el.isJsonObject()) {
                     continue;
                 }
-                TradeGood g = TradeGood.fromJson(el.getAsJsonObject());
+                JsonObject raw = el.getAsJsonObject();
+                TradeGood g = TradeGood.fromJson(raw);
                 if (!g.isValid()) {
                     invalid++;
                     continue;
@@ -169,10 +215,35 @@ public final class TradeConfig {
                     DeltaNexus.LOGGER.warn("[DN] 交易行商品 {} 配置不完整已保留但不会上架: {}", g.id, issue);
                 }
                 goods.put(g.id, g);
+                if (legacyZeroMax(raw)) {
+                    legacyZeroMax++;
+                    if (legacyZeroMax <= 5) {
+                        if (legacyIds.length() > 0) {
+                            legacyIds.append(", ");
+                        }
+                        legacyIds.append(g.id);
+                    }
+                }
             }
+        }
+        if (legacyZeroMax > 0) {
+            DeltaNexus.LOGGER.warn("[DN] 交易行 {} 个商品的历史配置 stock_limits.max=0（≤0.5.0Beta 语义 = 不限）"
+                            + "已按 -1 载入：{}{}（0.5.1Beta 起上限不允许为 0）",
+                    legacyZeroMax, legacyIds, legacyZeroMax > 5 ? " …" : "");
         }
         DeltaNexus.LOGGER.info("[DN] 交易行配置热加载完成：分类 {} 商品 {}（跳过 {} 条非法）",
                 categories.size(), goods.size(), invalid);
+    }
+
+    /**
+     * 检测历史（≤0.5.0Beta）{@code stock_limits.max = 0}：旧语义 0 = 不限，
+     * {@link TradeGood#fromJson} 已把它迁移为 -1；此处只负责汇总告警。
+     */
+    private static boolean legacyZeroMax(JsonObject raw) {
+        if (!raw.has("stock_limits") || !raw.get("stock_limits").isJsonObject()) {
+            return false;
+        }
+        return JsonReads.intOr(raw.getAsJsonObject("stock_limits"), "max", -1) == 0;
     }
 
     // ------------------------------------------------------------------

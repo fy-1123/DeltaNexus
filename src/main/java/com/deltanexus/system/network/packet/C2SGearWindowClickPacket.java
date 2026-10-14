@@ -52,13 +52,7 @@ public class C2SGearWindowClickPacket {
     }
 
     public static void handle(C2SGearWindowClickPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                GearWindowService.click(player, msg.rootType, msg.rootRef, msg.path, msg.cell, msg.button, msg.shift);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player ->
+                GearWindowService.click(player, msg.rootType, msg.rootRef, msg.path, msg.cell, msg.button, msg.shift));
     }
 }

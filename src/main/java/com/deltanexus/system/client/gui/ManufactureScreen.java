@@ -25,7 +25,7 @@ import java.util.Map;
  * 客户端用 {@code remaining = syncedRemainingMs - (now - syncTime)} 本地插值渲染；
  * 进度条为 5 段「分段亮起」效果（每段 20%，阶段 5）。</p>
  */
-public class ManufactureScreen extends Screen {
+public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
     private static final int GUI_WIDTH = 256;
     private static final int GUI_HEIGHT = 240;
@@ -302,14 +302,11 @@ public class ManufactureScreen extends Screen {
     }
 
     private static boolean isHovered(int x, int y, int w, int h, double mx, double my) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        return DnUiTheme.inRect(mx, my, x, y, w, h);
     }
 
     private static String truncate(String s, int max) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() <= max ? s : s.substring(0, max);
+        return DnUiTheme.truncateChar(s, max);
     }
 
     @Override

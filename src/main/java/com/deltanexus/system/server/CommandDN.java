@@ -577,13 +577,17 @@ public final class CommandDN {
                                         .executes(ctx -> gridUnregister(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "class_name")))))
                         // 2.0.6Alpha：类命令顶层别名（/dn grid setclass 与 /dn grid class setclass 等价）
+                        // 0.5.1Beta：类名前移、物品 ID 可选（缺省用主手物品）
                         .then(Commands.literal("setclass")
-                                .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
-                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                        .executes(ctx -> gridSetClass(ctx.getSource(), null,
+                                                StringArgumentType.getString(ctx, "name")))
+                                        .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                                 .executes(ctx -> gridSetClass(ctx.getSource(),
                                                         net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString(),
                                                         StringArgumentType.getString(ctx, "name"))))))
                         .then(Commands.literal("unsetclass")
+                                .executes(ctx -> gridUnsetClass(ctx.getSource(), null))
                                 .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                         .executes(ctx -> gridUnsetClass(ctx.getSource(),
                                                 net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString()))))
@@ -599,18 +603,28 @@ public final class CommandDN {
                                                                                 StringArgumentType.getString(ctx, "name"),
                                                                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "r"),
                                                                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "g"),
-                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"))))))))
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"), 255))
+                                                                        .then(Commands.argument("a", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 255))
+                                                                                .executes(ctx -> gridClassSet(ctx.getSource(),
+                                                                                        StringArgumentType.getString(ctx, "name"),
+                                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "r"),
+                                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "g"),
+                                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"),
+                                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "a")))))))))
                                 .then(Commands.literal("remove")
                                         .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                                 .executes(ctx -> gridClassRemove(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name")))))
                                 .then(Commands.literal("setclass")
-                                        .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
-                                                .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                .executes(ctx -> gridSetClass(ctx.getSource(), null,
+                                                        StringArgumentType.getString(ctx, "name")))
+                                                .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                                         .executes(ctx -> gridSetClass(ctx.getSource(),
                                                                 net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString(),
                                                                 StringArgumentType.getString(ctx, "name"))))))
                                 .then(Commands.literal("unsetclass")
+                                        .executes(ctx -> gridUnsetClass(ctx.getSource(), null))
                                         .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                                 .executes(ctx -> gridUnsetClass(ctx.getSource(),
                                                         net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString()))))))
@@ -629,18 +643,28 @@ public final class CommandDN {
                                                                         StringArgumentType.getString(ctx, "name"),
                                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "r"),
                                                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "g"),
-                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"))))))))
+                                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"), 255))
+                                                                .then(Commands.argument("a", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 255))
+                                                                        .executes(ctx -> gridClassSet(ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "name"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "r"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "g"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "b"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "a")))))))))
                         .then(Commands.literal("remove")
                                 .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                         .executes(ctx -> gridClassRemove(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "name")))))
                         .then(Commands.literal("setclass")
-                                .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
-                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                        .executes(ctx -> gridSetClass(ctx.getSource(), null,
+                                                StringArgumentType.getString(ctx, "name")))
+                                        .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                                 .executes(ctx -> gridSetClass(ctx.getSource(),
                                                         net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString(),
                                                         StringArgumentType.getString(ctx, "name"))))))
                         .then(Commands.literal("unsetclass")
+                                .executes(ctx -> gridUnsetClass(ctx.getSource(), null))
                                 .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                         .executes(ctx -> gridUnsetClass(ctx.getSource(),
                                                 net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString())))))
@@ -658,6 +682,8 @@ public final class CommandDN {
                         .requires(s -> s.hasPermission(2)))
                 // gear（0.5.0Beta：格子背包装备登记/穿戴/打开）
                 .then(GearCommand.gearNode().requires(s -> s.hasPermission(2)))
+                // lore（0.5.1Beta：全局 lore 规则管理，P8）
+                .then(LoreCommand.loreNode().requires(s -> s.hasPermission(2)))
                 // help（仅总览，各指令详细帮助用 /dn <指令> help）
                 .then(Commands.literal("help")
                         .executes(ctx -> help(ctx.getSource()))));
@@ -698,6 +724,8 @@ public final class CommandDN {
         com.deltanexus.system.config.SafeBoxRestrictions.reload();
         com.deltanexus.system.trade.TradeConfig.get().reload();
         com.deltanexus.system.trade.TradeStockStore.load();
+        // 0.5.1Beta：全局 lore 规则（P8）热加载
+        com.deltanexus.system.config.GlobalLoreConfig.get().reload();
         // 0.5.0Beta：格子背包装备登记表（哪些物品是背包/胸挂、各自多大）
         com.deltanexus.system.grid.GearConfig.load();
         // 0.4.0Beta：刷兵系统配置热加载（全球层 + 已加载世界层）
@@ -706,6 +734,8 @@ public final class CommandDN {
                 RecipeCache.get().size(), UpgradeConfig.get().maxLevel(), WorkbenchRegistry.get().size()), true);
         // 交易行目录可能因配置/源刷新变化：向在线玩家重推
         TradeService.sendSyncToAll(source.getServer());
+        // 0.5.1Beta：全局/价格 lore 规则变更后立即重下发（客户端 tooltip 实时生效，无需重登）
+        LoreRuleService.sendToAll(source.getServer());
         // 检测机制：外部修改升级树后重载，解锁容量超过当前行数容量时自动扩容并同步在线玩家
         if (ManufacturingService.autoExpandRows()) {
             ManufacturingService.applyRowsToOnline(source.getServer());
@@ -1160,6 +1190,34 @@ public final class CommandDN {
     // 升级树管理（指令化，替代原升级编辑 UI）
     // ------------------------------------------------------------------
 
+    /**
+     * 把一组升级所需材料追加为一行文本（` | 材料: [0] id xN(NBT:matchMode), ...`）。
+     * 无材料时不追加任何内容；升级树与安全箱升级树共用此渲染。
+     */
+    private static void appendMaterials(StringBuilder sb, java.util.List<UpgradeConfig.RequiredItem> requiredItems) {
+        if (requiredItems.isEmpty()) return;
+        sb.append(" | 材料: ");
+        for (int i = 0; i < requiredItems.size(); i++) {
+            if (i > 0) sb.append(", ");
+            UpgradeConfig.RequiredItem req = requiredItems.get(i);
+            sb.append("[").append(i).append("] ").append(req.item).append("x").append(req.count);
+            if (!req.nbt.isBlank()) sb.append("(NBT:").append(req.matchMode.key).append(")");
+        }
+    }
+
+    /**
+     * 材料增删改的统一收尾：操作失败发 {@code failKey} 并返回 0，成功发 {@code okKey} 热栏提示并返回 1。
+     * 升级树与安全箱升级树的失败键共用（{@code msg.dn.tree.*_failed}），成功键各自独立。
+     */
+    private static int materialOp(CommandSourceStack source, boolean ok, String failKey, String okKey, Object... args) {
+        if (!ok) {
+            source.sendFailure(Component.translatable(failKey, args));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(okKey, args), true);
+        return 1;
+    }
+
     private static int treeGet(CommandSourceStack source) {
         java.util.List<UpgradeConfig.UpgradeLevel> list = UpgradeConfig.get().all();
         if (list.isEmpty()) {
@@ -1170,15 +1228,7 @@ public final class CommandDN {
         for (UpgradeConfig.UpgradeLevel u : list) {
             sb.append("§aLv").append(u.level).append("§r: 费用 ").append(u.costMoney)
                     .append(" | 解锁槽位 ").append(u.unlockSlots);
-            if (!u.requiredItems.isEmpty()) {
-                sb.append(" | 材料: ");
-                for (int i = 0; i < u.requiredItems.size(); i++) {
-                    if (i > 0) sb.append(", ");
-                    UpgradeConfig.RequiredItem req = u.requiredItems.get(i);
-                    sb.append("[").append(i).append("] ").append(req.item).append("x").append(req.count);
-                    if (!req.nbt.isBlank()) sb.append("(NBT:").append(req.matchMode.key).append(")");
-                }
-            }
+            appendMaterials(sb, u.requiredItems);
             sb.append("\n");
         }
         source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
@@ -1217,32 +1267,20 @@ public final class CommandDN {
     /** 主手物品添加为升级所需材料。 */
     private static int treeAddItem(CommandSourceStack source, int level) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         net.minecraft.server.level.ServerPlayer player = source.getPlayerOrException();
-        if (!ManufacturingService.addTreeItem(player, level)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.add_item_failed", level));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.tree.add_item_ok", level), true);
-        return 1;
+        return materialOp(source, ManufacturingService.addTreeItem(player, level),
+                "msg.dn.tree.add_item_failed", "msg.dn.tree.add_item_ok", level);
     }
 
     /** 删除升级所需材料（按索引）。 */
     private static int treeDelItem(CommandSourceStack source, int level, int index) {
-        if (!ManufacturingService.removeTreeItem(level, index)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.del_item_failed", level, index));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.tree.del_item_ok", level, index), true);
-        return 1;
+        return materialOp(source, ManufacturingService.removeTreeItem(level, index),
+                "msg.dn.tree.del_item_failed", "msg.dn.tree.del_item_ok", level, index);
     }
 
     /** 修改升级所需材料数量（按索引，1.0.4）。 */
     private static int treeSetItem(CommandSourceStack source, int level, int index, int count) {
-        if (!ManufacturingService.setTreeItemCount(level, index, count)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.item_set_failed", level, index));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.tree.item_set_ok", level, index, count), true);
-        return 1;
+        return materialOp(source, ManufacturingService.setTreeItemCount(level, index, count),
+                "msg.dn.tree.item_set_failed", "msg.dn.tree.item_set_ok", level, index, count);
     }
 
     private static int treeRemove(CommandSourceStack source, int level) {
@@ -1382,7 +1420,7 @@ public final class CommandDN {
 
     /** 向被操作玩家发送热栏提示（数据被管理员修改）。 */
     private static void notifyTarget(ServerPlayer target, String key, Object... args) {
-        target.displayClientMessage(Component.translatable(key, args), true);
+        ServerFeedback.hotbar(target, key, args);
     }
 
     // ------------------------------------------------------------------
@@ -1406,15 +1444,7 @@ public final class CommandDN {
                 sb.append("§aLv").append(u.level).append("§r: 费用 ").append(u.costMoney)
                         .append(" | 解锁 ").append(r).append(" 行 x ").append(c)
                         .append(" 列，共 ").append(u.unlockSlots).append(" 格");
-                if (!u.requiredItems.isEmpty()) {
-                    sb.append(" | 材料: ");
-                    for (int i = 0; i < u.requiredItems.size(); i++) {
-                        if (i > 0) sb.append(", ");
-                        UpgradeConfig.RequiredItem req = u.requiredItems.get(i);
-                        sb.append("[").append(i).append("] ").append(req.item).append("x").append(req.count);
-                        if (!req.nbt.isBlank()) sb.append("(NBT:").append(req.matchMode.key).append(")");
-                    }
-                }
+                appendMaterials(sb, u.requiredItems);
                 sb.append("\n");
             }
         }
@@ -1459,32 +1489,20 @@ public final class CommandDN {
     /** 主手物品添加为安全箱升级材料。 */
     private static int safeAddItem(CommandSourceStack source, int level) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         net.minecraft.server.level.ServerPlayer player = source.getPlayerOrException();
-        if (!ManufacturingService.addSafeTreeItem(player, level)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.add_item_failed", level));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.safe.tree.add_item_ok", level), true);
-        return 1;
+        return materialOp(source, ManufacturingService.addSafeTreeItem(player, level),
+                "msg.dn.tree.add_item_failed", "msg.dn.safe.tree.add_item_ok", level);
     }
 
     /** 删除安全箱升级材料（按索引）。 */
     private static int safeDelItem(CommandSourceStack source, int level, int index) {
-        if (!ManufacturingService.removeSafeTreeItem(level, index)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.del_item_failed", level, index));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.safe.tree.del_item_ok", level, index), true);
-        return 1;
+        return materialOp(source, ManufacturingService.removeSafeTreeItem(level, index),
+                "msg.dn.tree.del_item_failed", "msg.dn.safe.tree.del_item_ok", level, index);
     }
 
     /** 修改安全箱升级材料数量（按索引）。 */
     private static int safeSetItem(CommandSourceStack source, int level, int index, int count) {
-        if (!ManufacturingService.setSafeTreeItemCount(level, index, count)) {
-            source.sendFailure(Component.translatable("msg.dn.tree.item_set_failed", level, index));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("msg.dn.tree.item_set_ok", level, index, count), true);
-        return 1;
+        return materialOp(source, ManufacturingService.setSafeTreeItemCount(level, index, count),
+                "msg.dn.tree.item_set_failed", "msg.dn.tree.item_set_ok", level, index, count);
     }
 
     /** 删除安全箱升级等级。 */
@@ -1567,46 +1585,60 @@ public final class CommandDN {
     /** 查看权限规则：全局默认 + 玩家覆盖。 */
     private static int permGet(CommandSourceStack source) {
         StringBuilder sb = new StringBuilder("§e=== 权限管理 ===§r\n");
-        sb.append("§a全局默认§r: 仓库=").append(PermissionManager.defaultWarehouse() ? "允许" : "拒绝")
-                .append(" 工作台=").append(PermissionManager.defaultWorkbench() ? "允许" : "拒绝")
-                .append(" 特勤处=").append(PermissionManager.defaultSpecial() ? "允许" : "拒绝")
-                .append(" 安全箱=").append(PermissionManager.defaultSafeBox() ? "允许" : "拒绝")
-                .append(" 交易行=").append(PermissionManager.defaultTrade() ? "允许" : "拒绝")
-                .append(" 胸挂背包=").append(PermissionManager.defaultGear() ? "允许" : "拒绝")
-                .append("，OP 始终允许\n");
+        sb.append("§a").append(permDefaultLine()).append('\n');
         if (PermissionManager.overrides().isEmpty()) {
             sb.append("§7无玩家覆盖，全部按全局默认§r");
         } else {
             for (Map.Entry<String, Boolean[]> e : PermissionManager.overrides().entrySet()) {
-                Boolean[] v = e.getValue();
-                sb.append("§a").append(e.getKey()).append("§r: 仓库=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_WAREHOUSE), PermissionManager.defaultWarehouse()))
-                        .append(" 工作台=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_WORKBENCH), PermissionManager.defaultWorkbench()))
-                        .append(" 特勤处=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_SPECIAL), PermissionManager.defaultSpecial()))
-                        .append(" 安全箱=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_SAFE_BOX), PermissionManager.defaultSafeBox()))
-                        .append(" 交易行=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_TRADE), PermissionManager.defaultTrade()))
-                        .append(" 胸挂背包=")
-                        .append(permLabel(safeVal(v, PermissionManager.TYPE_GEAR), PermissionManager.defaultGear()))
-                        .append("\n");
+                sb.append(permLine(e.getKey(), e.getValue())).append('\n');
             }
         }
         source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
         return 1;
     }
 
-    /** 数组越界安全取值（旧版存档可能只有 3 元素）。 */
-    private static Boolean safeVal(Boolean[] v, int idx) {
-        return v != null && idx >= 0 && idx < v.length ? v[idx] : null;
-    }
-
     /** 权限显示：覆盖值 null 时跟随全局默认。 */
     private static String permLabel(Boolean override, boolean def) {
         boolean value = override != null ? override : def;
         return (value ? "允许" : "拒绝") + (override == null ? "(默认)" : "(覆盖)");
+    }
+
+    /** 权限展示名（下标 = {@code PermissionManager.TYPE_*} 顺序）。 */
+    private static final String[] PERM_LABELS = {"仓库", "工作台", "特勤处", "安全箱", "交易行", "胸挂背包"};
+
+    /** 按类型索引取覆盖值（数组可能来自旧存档，长度不足时为 null）。 */
+    private static Boolean permOverrideAt(Boolean[] overrides, int type) {
+        return overrides != null && type >= 0 && type < overrides.length ? overrides[type] : null;
+    }
+
+    /** 某个玩家的单行权限摘要（调用方拼接前缀文案）。 */
+    private static String permPairLine(Boolean[] overrides) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < PermissionManager.TYPE_COUNT; i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            sb.append(PERM_LABELS[i]).append('=')
+                    .append(permLabel(permOverrideAt(overrides, i), PermissionManager.defaultOf(i)));
+        }
+        return sb.toString();
+    }
+
+    /** 某个玩家的权限摘要行：{@code §e名称§r: 仓库=允许(覆盖) 工作台=…}。 */
+    private static String permLine(String name, Boolean[] overrides) {
+        return "§e" + name + "§r: " + permPairLine(overrides);
+    }
+
+    /** 全局默认权限摘要：{@code 全局默认: 仓库=允许 工作台=…，OP 始终允许}。 */
+    private static String permDefaultLine() {
+        StringBuilder sb = new StringBuilder("全局默认: ");
+        for (int i = 0; i < PermissionManager.TYPE_COUNT; i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            sb.append(PERM_LABELS[i]).append('=').append(PermissionManager.defaultOf(i) ? "允许" : "拒绝");
+        }
+        return sb.append("，OP 始终允许").toString();
     }
 
     /** 查看目标（选择器/玩家名）的权限；非玩家实体跳过并提示。 */
@@ -1619,25 +1651,12 @@ public final class CommandDN {
                 continue;
             }
             String name = sp.getGameProfile().getName();
-            Boolean wh = PermissionManager.getOverride(name, PermissionManager.TYPE_WAREHOUSE);
-            Boolean wb = PermissionManager.getOverride(name, PermissionManager.TYPE_WORKBENCH);
-            Boolean sp2 = PermissionManager.getOverride(name, PermissionManager.TYPE_SPECIAL);
-            Boolean sb2 = PermissionManager.getOverride(name, PermissionManager.TYPE_SAFE_BOX);
-            Boolean tr2 = PermissionManager.getOverride(name, PermissionManager.TYPE_TRADE);
-            Boolean gr2 = PermissionManager.getOverride(name, PermissionManager.TYPE_GEAR);
+            final Boolean[] overrides = new Boolean[PermissionManager.TYPE_COUNT];
+            for (int i = 0; i < PermissionManager.TYPE_COUNT; i++) {
+                overrides[i] = PermissionManager.getOverride(name, i);
+            }
             final String fName = name;
-            source.sendSuccess(() -> Component.literal("§e" + fName + "§r: 仓库="
-                    + (wh != null ? (wh ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultWarehouse() ? "允许(默认)" : "拒绝(默认)"))
-                    + " 工作台="
-                    + (wb != null ? (wb ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultWorkbench() ? "允许(默认)" : "拒绝(默认)"))
-                    + " 特勤处="
-                    + (sp2 != null ? (sp2 ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultSpecial() ? "允许(默认)" : "拒绝(默认)"))
-                    + " 安全箱="
-                    + (sb2 != null ? (sb2 ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultSafeBox() ? "允许(默认)" : "拒绝(默认)"))
-                    + " 交易行="
-                    + (tr2 != null ? (tr2 ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultTrade() ? "允许(默认)" : "拒绝(默认)"))
-                    + " 胸挂背包="
-                    + (gr2 != null ? (gr2 ? "允许(覆盖)" : "拒绝(覆盖)") : (PermissionManager.defaultGear() ? "允许(默认)" : "拒绝(默认)"))), false);
+            source.sendSuccess(() -> Component.literal(permLine(fName, overrides)), false);
             shown++;
         }
         if (skipped > 0) {
@@ -2056,18 +2075,12 @@ public final class CommandDN {
             source.sendFailure(Component.literal("该指令需由玩家执行，需手持物品"));
             return 0;
         }
-        net.minecraft.world.item.ItemStack held = sp.getMainHandItem();
-        if (held.isEmpty()) {
+        HeldItem held = HeldItem.of(sp);
+        if (held == null) {
             source.sendFailure(Component.translatable("msg.dn.grid.no_held"));
             return 0;
         }
-        net.minecraft.resources.ResourceLocation key =
-                net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(held.getItem());
-        if (key == null) {
-            source.sendFailure(Component.translatable("msg.dn.grid.no_held"));
-            return 0;
-        }
-        String itemId = key.toString();
+        String itemId = held.id();
         if (!com.deltanexus.system.grid.ItemSizeConfig.setSize(itemId, w, h)) {
             source.sendFailure(Component.translatable("msg.dn.grid.size_invalid"));
             return 0;
@@ -2105,13 +2118,19 @@ public final class CommandDN {
         var items = com.deltanexus.system.grid.GridClassConfig.allItemClasses();
         StringBuilder sb = new StringBuilder("§e=== 物品类配置 ===§r\n");
         if (classes.isEmpty()) {
-            sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> 添加§r\n");
+            sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> [A] 添加（A = 透明度，缺省 255）§r\n");
         } else {
             sb.append("§a类§r:\n");
             for (java.util.Map.Entry<String, int[]> e : classes.entrySet()) {
-                sb.append("  ").append(e.getKey()).append(" -> RGB(")
-                        .append(e.getValue()[0]).append(",").append(e.getValue()[1]).append(",")
-                        .append(e.getValue()[2]).append(")\n");
+                int[] v = e.getValue();
+                sb.append("  ").append(e.getKey()).append(" -> ");
+                if (v.length >= 4) {
+                    sb.append("RGBA(").append(v[0]).append(",").append(v[1]).append(",")
+                            .append(v[2]).append(",").append(v[3]).append(")\n");
+                } else {
+                    sb.append("RGB(").append(v[0]).append(",").append(v[1]).append(",")
+                            .append(v[2]).append(")\n");
+                }
             }
         }
         if (items.isEmpty()) {
@@ -2126,9 +2145,9 @@ public final class CommandDN {
         return 1;
     }
 
-    /** 设置类颜色（不存在则创建）。 */
-    private static int gridClassSet(CommandSourceStack source, String name, int r, int g, int b) {
-        if (!com.deltanexus.system.grid.GridClassConfig.setClass(name, r, g, b)) {
+    /** 设置类颜色（不存在则创建）。{@code a} 为透明度（255 = 不透明）。 */
+    private static int gridClassSet(CommandSourceStack source, String name, int r, int g, int b, int a) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setClass(name, r, g, b, a)) {
             source.sendFailure(Component.translatable("msg.dn.class.invalid"));
             return 0;
         }
@@ -2148,25 +2167,46 @@ public final class CommandDN {
         return 1;
     }
 
-    /** 设置物品所属类（类必须存在）。 */
+    /** 解析物品 id：显式给出优先，否则回退当前主手物品（0.5.1Beta）；无解返回 null。 */
+    private static String resolveClassItemId(CommandSourceStack source, String explicit) {
+        if (explicit != null && !explicit.isBlank()) {
+            return explicit.trim();
+        }
+        if (source.getEntity() instanceof ServerPlayer sp) {
+            return HeldItem.idOf(sp);
+        }
+        return null;
+    }
+
+    /** 设置物品所属类（类必须存在；0.5.1Beta：物品 ID 可选，缺省用主手物品）。 */
     private static int gridSetClass(CommandSourceStack source, String itemId, String name) {
-        if (!com.deltanexus.system.grid.GridClassConfig.setItemClass(itemId, name)) {
-            source.sendFailure(Component.translatable("msg.dn.class.setclass_invalid", itemId, name));
+        String resolved = resolveClassItemId(source, itemId);
+        if (resolved == null) {
+            source.sendFailure(Component.translatable("msg.dn.grid.no_held"));
+            return 0;
+        }
+        if (!com.deltanexus.system.grid.GridClassConfig.setItemClass(resolved, name)) {
+            source.sendFailure(Component.translatable("msg.dn.class.setclass_invalid", resolved, name));
             return 0;
         }
         ManufacturingService.broadcastGridConfig();
-        source.sendSuccess(() -> Component.translatable("msg.dn.class.setclass_done", itemId, name), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.setclass_done", resolved, name), true);
         return 1;
     }
 
-    /** 移除物品所属类。 */
+    /** 移除物品所属类（0.5.1Beta：物品 ID 可选，缺省用主手物品）。 */
     private static int gridUnsetClass(CommandSourceStack source, String itemId) {
-        if (!com.deltanexus.system.grid.GridClassConfig.unsetItemClass(itemId)) {
-            source.sendFailure(Component.translatable("msg.dn.grid.size_not_found", itemId));
+        String resolved = resolveClassItemId(source, itemId);
+        if (resolved == null) {
+            source.sendFailure(Component.translatable("msg.dn.grid.no_held"));
+            return 0;
+        }
+        if (!com.deltanexus.system.grid.GridClassConfig.unsetItemClass(resolved)) {
+            source.sendFailure(Component.translatable("msg.dn.grid.size_not_found", resolved));
             return 0;
         }
         ManufacturingService.broadcastGridConfig();
-        source.sendSuccess(() -> Component.translatable("msg.dn.class.unsetclass_done", itemId), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.unsetclass_done", resolved), true);
         return 1;
     }
 

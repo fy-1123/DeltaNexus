@@ -9,7 +9,9 @@
     "MenuMixin",
     "SlotMixin"
   ],
-  "client": [],
+  "client": [
+    "GuiAccessor"
+  ],
   "server": [],
   "injectors": {
     "defaultRequire": 1

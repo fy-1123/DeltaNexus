@@ -132,7 +132,7 @@ public final class GridHandlerBridge extends ItemStackHandler {
         GridEntry entry = GridEntry.of(GridMarker.stripped(stack), rotated);
 
         boolean isAnchor = grid.entryAt(slot) != null;
-        if (!isAnchor && grid.anchorAt(slot) >= 0) {
+        if (grid.coversOther(slot)) {
             // 目标格属于别的跨格物品的足迹：拒绝写入（不挤占、也不改写到别处）
             DeltaNexus.LOGGER.warn("[DN] 拒绝写入：格 {} 属于其它跨格物品的足迹（{}）", slot, stack);
             return;
@@ -240,12 +240,17 @@ public final class GridHandlerBridge extends ItemStackHandler {
         if (access != null && !access.accepts(stack)) {
             return false;
         }
-        var dim = GridEntry.of(stack, GridMarker.isRotated(stack)).size();
-        // 精确判定：①本格本身能放；②腾空本格（交换会腾空）后能放；③网格内还有其它空位。
-        // 三者都不行 → 返回 false，让原版直接中止这次交换（物品留在光标，绝不消失、绝不复制）。
-        return grid.canPlace(slot, dim) == null
-                || grid.canPlaceAfterRemoving(slot, dim)
-                || grid.findFreeSpot(dim) >= 0;
+        // 该格是别的跨格物品的足迹（非锚点）：界面不可放，且写入会被 setStackInSlot 拒绝。
+        // 必须在这里就拒绝——原版 moveItemStackTo/拖拽分配都是「先查 mayPlace → 扣掉源数量 → 再 set」，
+        // 若 mayPlace 放行而 set 被拒，源数量已扣、物品却不落位 → 直接吞物品。
+        if (grid.coversOther(slot)) {
+            return false;
+        }
+        var dim = GridEntry.of(GridMarker.stripped(stack), GridMarker.isRotated(stack)).size();
+        // 只判定「这一格能不能放」：本格空闲可放，或腾空本格（交换会先取走本格物品）后可放。
+        // 不再回退到「别处有空位」——那是 findFreeSpot 的语义，对 mayPlace 是假阳性，
+        // 会让原版发起一次注定被拒的写入（见上）。
+        return grid.canPlace(slot, dim) == null || grid.canPlaceAfterRemoving(slot, dim);
     }
 
     @Override

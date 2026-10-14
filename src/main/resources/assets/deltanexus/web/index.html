@@ -1050,6 +1050,41 @@
             font-size: 12px;
             color: var(--accent-strong);
         }
+
+        /* ===== 全局 lore 规则卡（0.5.1Beta） ===== */
+        .lore-card {
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 12px 14px;
+            margin-bottom: 12px;
+            background: var(--bg-surface);
+        }
+        .lore-card-top {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .lore-card-id {
+            font-family: var(--mono);
+            font-size: 12.5px;
+            color: var(--accent-strong);
+            min-width: 90px;
+        }
+        .lore-nbt {
+            margin-top: 10px;
+        }
+        .lore-nbt input {
+            width: 100%;
+        }
+        .lore-card textarea {
+            width: 100%;
+            min-height: 52px;
+            margin-top: 10px;
+            resize: vertical;
+            font-family: var(--mono);
+            font-size: 12.5px;
+        }
     </style>
 </head>
 <body>
@@ -1074,6 +1109,7 @@
             <span class="nav-item" data-target="sec-perm"><span class="icon">🔐</span>权限管理</span>
             <span class="nav-item" data-target="sec-trade"><span class="icon">🛒</span>交易行</span>
             <span class="nav-item" data-target="sec-spawner"><span class="icon">👹</span>刷兵系统</span>
+            <span class="nav-item" data-target="sec-lore"><span class="icon">🏷️</span>全局 lore</span>
         </nav>
     </aside>
 
@@ -1419,10 +1455,36 @@
                     </div>
                 </div>
                 <div class="field">
+                    <div class="field-top"><span class="field-name">默认补货量</span><span class="field-note">手动补货省略数量时使用</span></div>
+                    <div class="field-ctl"><input type="number" id="tradeRefillAmount" min="1" style="width:92px"></div>
+                </div>
+                <div class="field">
+                    <div class="field-top"><span class="field-name">空货补货</span></div>
+                    <div class="field-ctl">
+                        <label class="ctl-label"><input type="checkbox" id="tradeEmptyRefillEnabled"> 库存为 0 时自动补货</label>
+                        <input type="number" id="tradeEmptyRefillAmount" min="1" style="width:92px" placeholder="数量">
+                        <input type="number" id="tradeEmptyRefillInterval" min="1" style="width:92px" placeholder="间隔">
+                        <span class="field-note">秒</span>
+                    </div>
+                </div>
+                <div class="field">
+                    <div class="field-top"><span class="field-name">定时补货</span></div>
+                    <div class="field-ctl">
+                        <label class="ctl-label"><input type="checkbox" id="tradeTimerRefillEnabled"> 按间隔定时补货</label>
+                        <input type="number" id="tradeTimerRefillAmount" min="1" style="width:92px" placeholder="数量">
+                        <input type="number" id="tradeTimerRefillInterval" min="1" style="width:92px" placeholder="间隔">
+                        <span class="field-note">秒</span>
+                    </div>
+                </div>
+                <div class="field">
                     <div class="field-ctl">
                         <button class="btn" onclick="tradeSaveSettings()">保存全局设置</button>
                         <button class="btn small" onclick="tradeFeedRefresh()">立即刷新外部价格源</button>
+                        <button class="btn small" onclick="tradeRefillAll()">全部补货</button>
+                        <select id="tradeRefillCategory" title="分类补货目标（选分类，不用填 id）" style="width:150px"></select>
+                        <button class="btn small" onclick="tradeRefillCategory()">分类补货</button>
                         <span class="muted" id="tradeFeedInfo"></span>
+                        <span class="muted" id="tradeRefillInfo"></span>
                     </div>
                 </div>
             </div>
@@ -1443,6 +1505,7 @@
                 <div class="setup-group-title">商品</div>
                 <div class="field-ctl" style="margin-bottom:12px">
                     <button class="btn" onclick="tradeNew()">＋ 新增商品</button>
+                    <select id="tradeCatFilter" title="按分类筛选" style="min-width:140px"></select>
                     <input id="tradeFilter" placeholder="筛选商品 id / 名称 / 分类…" style="width:210px">
                     <span class="muted" id="tradeGoodCount"></span>
                 </div>
@@ -1542,12 +1605,12 @@
                         <div id="trMarketCodeWrap" class="row" style="display:none"><label class="ctl-label">函数体</label><textarea id="trMarketCode" rows="5" style="width:100%" placeholder='return ctx.qty * 100;'></textarea></div>
                     </div>
 
-                    <div class="row muted">变量：ctx.good{stock,stockMin,stockMax…} / ctx.limits / ctx.time / ctx.qty / ctx.feed(name) / clamp / Math</div>
+                    <div class="row muted">变量：ctx.good{stock,stockMin,stockMax…} / ctx.limits / ctx.time / ctx.qty / ctx.feed(name) / clamp / Math（上下限 -1 = 不限）</div>
 
                     <h4>库存上下限</h4>
                     <div class="row">
-                        <label class="ctl-label">下限 (0 不限)</label><input id="trStockMin" type="number" min="0" value="0" style="width:88px">
-                        <label class="ctl-label">上限 (0 不限)</label><input id="trStockMax" type="number" min="0" value="0" style="width:88px">
+                        <label class="ctl-label">下限 (-1 不限)</label><input id="trStockMin" type="number" min="-1" value="0" style="width:88px">
+                        <label class="ctl-label">上限（-1 = 不限，不能为 0）</label><input id="trStockMax" type="number" min="-1" value="-1" style="width:88px">
                         <label class="ctl-label"><input type="checkbox" id="trBlockMin" checked> 低于下限禁买</label>
                     </div>
                     <div class="row" style="margin-top:16px">
@@ -1798,6 +1861,33 @@
             </div>
         </section>
 
+        <!-- 全局 lore（0.5.1Beta，P8） -->
+        <section id="sec-lore" class="section-panel">
+            <div class="sec-head">
+                <h2>全局 lore</h2>
+                <p class="sec-desc">为满足匹配条件的物品追加自定义 lore（追加到既有 lore 末尾，支持 § 颜色与多行）。规则写入 config/deltanexus/global_lore.json；保存与删除后即时对在线玩家生效（与 /dn lore 指令同一份数据）。</p>
+            </div>
+            <div class="setup-group">
+                <div class="setup-group-title">规则列表</div>
+                <div id="loreList"></div>
+            </div>
+            <div class="setup-group">
+                <div class="setup-group-title">新增规则</div>
+                <div class="field-ctl">
+                    <input id="loreNewId" placeholder="规则 id（小写字母/数字/_.-）" style="width:200px">
+                    <input id="loreNewItem" placeholder="物品ID" style="width:170px">
+                    <button class="btn small" onclick="openItemPicker('loreNewItem', 'loreNewNbt')">选</button>
+                    <input id="loreNewNbt" placeholder="NBT 模板（可选）" style="width:190px">
+                    <select id="loreNewMode">
+                        <option value="id">id</option>
+                        <option value="full_nbt">full_nbt</option>
+                        <option value="partial_nbt">partial_nbt</option>
+                    </select>
+                    <button class="btn" onclick="addLoreRule()">新增</button>
+                </div>
+            </div>
+        </section>
+
     </main>
     </div><!-- /main-col -->
 
@@ -1874,7 +1964,7 @@
             });
 
             // 恢复上次活跃页签（仅白名单内 id，防 localStorage 注入非法选择器）
-            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-spawner'];
+            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-spawner', 'sec-lore'];
             const saved = localStorage.getItem('dn_activeTab');
             if (TABS.indexOf(saved) >= 0) activateTab(saved);
 
@@ -1984,6 +2074,7 @@
             renderPerms();
             renderTrade();
             renderSpawner();
+            renderLore();
         }
 
         // ============================================================
@@ -2156,6 +2247,66 @@
                 '<span class="tag">' + esc(g.item) + ' ' + esc(g.kind === 'rig' ? '胸挂' : '背包') + ' ' + g.w + 'x' + g.h +
                 ' <button class="btn red small" onclick="removeGear(\'' + esc(g.item) + '\')">✕</button></span>'
             ).join('') || '<span class="muted">无装备登记</span>';
+        }
+
+        // ============================================================
+        //  全局 lore（0.5.1Beta，P8）
+        // ============================================================
+        function renderLore() {
+            const box = document.getElementById('loreList');
+            const rules = STATE.lore || [];
+            if (!rules.length) { box.innerHTML = '<span class="muted">暂无全局 lore 规则</span>'; return; }
+            const modes = ['id', 'full_nbt', 'partial_nbt'];
+            box.innerHTML = rules.map((r, i) => {
+                const modeOpts = modes.map(m =>
+                    '<option value="' + m + '"' + (r.match_mode === m ? ' selected' : '') + '>' + m + '</option>').join('');
+                return '<div class="lore-card">' +
+                    '<div class="lore-card-top">' +
+                    '<span class="lore-card-id">' + esc(r.id) + '</span>' +
+                    '<input id="loreItem' + i + '" value="' + esc(r.item || '') + '" placeholder="物品ID" style="width:170px">' +
+                    '<button class="btn small" onclick="openItemPicker(\'loreItem' + i + '\', \'loreNbt' + i + '\')">选</button>' +
+                    '<select id="loreMode' + i + '">' + modeOpts + '</select>' +
+                    '<label class="muted" style="display:flex;align-items:center;gap:5px">' +
+                    '<input type="checkbox" id="loreEn' + i + '"' + (r.enabled ? ' checked' : '') + '>启用</label>' +
+                    '<span style="flex:1"></span>' +
+                    '<button class="btn" onclick="saveLoreRule(' + i + ')">保存</button>' +
+                    '<button class="btn red small" onclick="removeLoreRule(\'' + esc(r.id) + '\')">✕</button>' +
+                    '</div>' +
+                    '<div class="lore-nbt"><input id="loreNbt' + i + '" value="' + esc(r.nbt || '') +
+                    '" placeholder="NBT 模板（SNBT，可选）"></div>' +
+                    '<textarea id="loreLines' + i + '" placeholder="每行一条 lore">' +
+                    esc((r.lore || []).join('\n')) + '</textarea>' +
+                    '</div>';
+            }).join('');
+        }
+
+        async function addLoreRule() {
+            const id = document.getElementById('loreNewId').value.trim();
+            const item = document.getElementById('loreNewItem').value.trim();
+            if (!id || !item) { status('规则 id 与物品 ID 必填', false); return; }
+            const body = { id: id, item: item, match_mode: document.getElementById('loreNewMode').value };
+            const nbt = document.getElementById('loreNewNbt').value.trim();
+            if (nbt) body.nbt = nbt;
+            doAction('/api/lore/add', body);
+        }
+
+        async function removeLoreRule(id) {
+            doAction('/api/lore/remove', { id: id });
+        }
+
+        async function saveLoreRule(i) {
+            const r = (STATE.lore || [])[i];
+            if (!r) return;
+            const lines = document.getElementById('loreLines' + i).value
+                .split('\n').map(s => s.replace(/\r$/, '')).filter(s => s.length > 0);
+            doAction('/api/lore/update', {
+                id: r.id,
+                enabled: document.getElementById('loreEn' + i).checked,
+                item: document.getElementById('loreItem' + i).value.trim(),
+                match_mode: document.getElementById('loreMode' + i).value,
+                nbt: document.getElementById('loreNbt' + i).value.trim(),
+                lore: lines
+            });
         }
 
         function renderCurrencyParams() {
@@ -2793,6 +2944,7 @@
 
         // 商品编辑器分类：跨“保存后刷新”与 F5 保持当前选中分类
         let _tradeCat = localStorage.getItem('dn_tradeCat') || '';
+        let _tradeCatFilter = localStorage.getItem('dn_tradeCatFilter') || '';
 
         // ---- 商品表单式编辑器状态 ----
         let _tradeKeys = [];
@@ -2807,6 +2959,13 @@
             $id('tradeSellEnabled').checked = t.settings.sell_enabled !== false;
             $id('tradeSpreadGuard').value = t.settings.spread_guard || 'warn';
             $id('tradeFeedInfo').textContent = (t.feeds || []).map(f => f.id + ' (' + f.rows + ' 行)').join('，') || '无外部价格源';
+            $id('tradeRefillAmount').value = (t.settings.refill_amount === undefined || t.settings.refill_amount === null) ? 1 : t.settings.refill_amount;
+            $id('tradeEmptyRefillEnabled').checked = t.settings.empty_refill_enabled === true;
+            $id('tradeEmptyRefillAmount').value = (t.settings.empty_refill_amount === undefined || t.settings.empty_refill_amount === null) ? 1 : t.settings.empty_refill_amount;
+            $id('tradeEmptyRefillInterval').value = (t.settings.empty_refill_interval_s === undefined || t.settings.empty_refill_interval_s === null) ? 60 : t.settings.empty_refill_interval_s;
+            $id('tradeTimerRefillEnabled').checked = t.settings.timer_refill_enabled === true;
+            $id('tradeTimerRefillAmount').value = (t.settings.timer_refill_amount === undefined || t.settings.timer_refill_amount === null) ? 1 : t.settings.timer_refill_amount;
+            $id('tradeTimerRefillInterval').value = (t.settings.timer_refill_interval_s === undefined || t.settings.timer_refill_interval_s === null) ? 600 : t.settings.timer_refill_interval_s;
 
             const viewMap = {};
             (t.views || []).forEach(v => viewMap[v.id] = v);
@@ -2826,18 +2985,53 @@
             catSel.innerHTML = (t.categories || []).map(c => '<option value="' + esc(c.id) + '">' + esc(c.display_name || c.name || c.id) + '</option>').join('');
             catSel.value = prev;
 
+            // 分类筛选下拉（同步最新分类；恢复上次所选）
+            const catFilt = $id('tradeCatFilter');
+            const catName = {};
+            (t.categories || []).forEach(c => catName[c.id] = (c.display_name || c.name || c.id));
+            if (catFilt) {
+                const prevF = _tradeCatFilter && (t.categories || []).some(c => c.id === _tradeCatFilter) ? _tradeCatFilter : '';
+                catFilt.innerHTML = '<option value="">全部分类</option>'
+                    + (t.categories || []).map(c => '<option value="' + esc(c.id) + '">' + esc(c.display_name || c.name || c.id) + '</option>').join('');
+                catFilt.value = prevF;
+            }
+            // 补货目标分类下拉（同步最新分类；恢复上次所选）
+            const refillCat = $id('tradeRefillCategory');
+            if (refillCat) {
+                const prevR = (t.categories || []).some(c => c.id === refillCat.value) ? refillCat.value : '';
+                refillCat.innerHTML = (t.categories || []).map(c => '<option value="' + esc(c.id) + '">' + esc(c.display_name || c.name || c.id) + '</option>').join('');
+                refillCat.value = prevR;
+            }
+            const catPick = catFilt ? catFilt.value : '';
+
             let g = '';
             const fq = (($id('tradeFilter')) || {}).value || '';
             let goods = t.goods || [];
+            if (catPick) {
+                goods = goods.filter(x => (x.category || '') === catPick);
+            }
             if (fq.trim()) {
                 const s = fq.trim().toLowerCase();
                 goods = goods.filter(x => (x.id + ' ' + (x.display_name || '') + ' ' + (x.category || '')).toLowerCase().includes(s));
+            }
+            // 分组：未指定分类时按分类排序，页内插入分组标题行
+            if (!catPick) {
+                goods = goods.slice().sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')));
             }
             const tTotal = goods.length, tPages = Math.max(1, Math.ceil(tTotal / TRADE_PAGE_SIZE));
             if (tradePage > tPages) tradePage = tPages;
             $id('tradeGoodCount').textContent = tTotal + ' 个商品';
             goods = goods.slice((tradePage - 1) * TRADE_PAGE_SIZE, tradePage * TRADE_PAGE_SIZE);
+            let lastCat = null;
             goods.forEach(go => {
+                if (!catPick) {
+                    const ck = go.category || '';
+                    if (ck !== lastCat) {
+                        lastCat = ck;
+                        const label = ck ? ((catName[ck] || ck) + '（' + ck + '）') : '未分类';
+                        g += '<tr><td colspan="9" style="background:rgba(123,147,255,.08);color:#9aa4b2;font-size:12px;font-weight:600;padding:6px 10px">' + esc(label) + '</td></tr>';
+                    }
+                }
                 const v = viewMap[go.id] || {};
                 const idS = tradeEscJs(go.id);
                 const idH = tradeEscId(go.id);
@@ -2891,11 +3085,38 @@
                 feed_interval: parseInt($id('tradeFeed').value),
                 timeout: parseInt($id('tradeTimeout').value),
                 sell_enabled: $id('tradeSellEnabled').checked,
-                spread_guard: $id('tradeSpreadGuard').value
+                spread_guard: $id('tradeSpreadGuard').value,
+                refill_amount: Math.max(1, parseInt($id('tradeRefillAmount').value, 10) || 1),
+                empty_refill_enabled: $id('tradeEmptyRefillEnabled').checked,
+                empty_refill_amount: Math.max(1, parseInt($id('tradeEmptyRefillAmount').value, 10) || 1),
+                empty_refill_interval_s: Math.max(1, parseInt($id('tradeEmptyRefillInterval').value, 10) || 60),
+                timer_refill_enabled: $id('tradeTimerRefillEnabled').checked,
+                timer_refill_amount: Math.max(1, parseInt($id('tradeTimerRefillAmount').value, 10) || 1),
+                timer_refill_interval_s: Math.max(1, parseInt($id('tradeTimerRefillInterval').value, 10) || 600)
             });
         }
 
         async function tradeFeedRefresh() { doAction('/api/trade/feed/refresh'); }
+
+        async function tradeRefillAll() {
+            const n = Math.max(1, parseInt($id('tradeRefillAmount').value, 10) || 1);
+            const r = await api('/api/trade/refill', { mode: 'all', amount: n });
+            const msg = r.msg || r.message || (r.ok ? '完成' : '失败');
+            $id('tradeRefillInfo').textContent = msg;
+            status(msg, !!r.ok);
+            if (r.ok) await loadAll();
+        }
+
+        async function tradeRefillCategory() {
+            const cat = $id('tradeRefillCategory').value;
+            if (!cat) { status('暂无分类可补货', false); return; }
+            const n = Math.max(1, parseInt($id('tradeRefillAmount').value, 10) || 1);
+            const r = await api('/api/trade/refill', { mode: 'category', category: cat, amount: n });
+            const msg = r.msg || r.message || (r.ok ? '完成' : '失败');
+            $id('tradeRefillInfo').textContent = msg;
+            status(msg, !!r.ok);
+            if (r.ok) await loadAll();
+        }
 
         async function tradeCatAdd() {
             const id = $id('trCatId').value.trim();
@@ -3039,7 +3260,7 @@
             trWritePrice('sell', { mode: 'fixed', value: 0 });
             trWritePrice('market', { mode: 'fixed', value: 0 });
             $id('trStockMin').value = 0;
-            $id('trStockMax').value = 0;
+            $id('trStockMax').value = -1;
             $id('trBlockMin').checked = true;
             $id('trEditorStatus').textContent = '';
             if (!STATE.trade || !STATE.trade.categories || !STATE.trade.categories.length) {
@@ -3085,8 +3306,9 @@
                 trWritePrice(dir, (go.prices || {})[dir] || null);
             }
             const sl = go.stock_limits || {};
-            $id('trStockMin').value = sl.min || 0;
-            $id('trStockMax').value = sl.max || 0;
+            $id('trStockMin').value = (sl.min === undefined || sl.min === null) ? 0 : sl.min;
+            const slMax = (sl.max === undefined || sl.max === null) ? -1 : sl.max;
+            $id('trStockMax').value = slMax === 0 ? -1 : slMax;
             $id('trBlockMin').checked = sl.block_below_min !== false;
             $id('trEditorStatus').textContent = '';
             tradeEditorShow('编辑商品：' + id);
@@ -3127,9 +3349,13 @@
                     value: Math.max(0, parseInt($id('trDurValue').value) || 0)
                 };
             }
+            // 上下限：-1 = 不限（上限默认 -1、下限默认 0）；空/非法输入回落默认值
+            const slMinRaw = parseInt($id('trStockMin').value, 10);
+            const slMaxRaw = parseInt($id('trStockMax').value, 10);
+            const mx = Math.max(-1, isFinite(slMaxRaw) ? slMaxRaw : -1);
             const sl = {
-                min: Math.max(0, parseInt($id('trStockMin').value) || 0),
-                max: Math.max(0, parseInt($id('trStockMax').value) || 0),
+                min: Math.max(-1, isFinite(slMinRaw) ? slMinRaw : 0),
+                max: mx === 0 ? -1 : mx,
                 block_below_min: $id('trBlockMin').checked
             };
             const good = {
@@ -3182,6 +3408,12 @@
             recipeSelCount();
         });
         document.getElementById('tradeFilter').addEventListener('input', function () { tradePage = 1; renderTrade(); });
+        document.getElementById('tradeCatFilter').addEventListener('change', function () {
+            _tradeCatFilter = this.value;
+            localStorage.setItem('dn_tradeCatFilter', _tradeCatFilter);
+            tradePage = 1;
+            renderTrade();
+        });
         document.getElementById('playerSel').addEventListener('change', function () {
             _playerSel = this.value;
             localStorage.setItem('dn_playerSel', _playerSel);

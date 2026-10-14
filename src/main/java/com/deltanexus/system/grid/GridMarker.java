@@ -101,9 +101,15 @@ public final class GridMarker {
         }
     }
 
-    /** 是否为旧版占位物（历史派生态，一律视为残留并清除）。 */
+    /**
+     * 是否为旧版占位物（历史派生态，一律视为残留并清除）。
+     *
+     * <p>{@code LEGACY_SLAVE} 与 {@link com.deltanexus.system.grid.core.GridTags#IS_SLAVE} 是同一个键，
+     * 判定因此委托给权威实现 {@link com.deltanexus.system.grid.core.GridTags#isSlave(ItemStack)}，
+     * 避免同一语义在两处各写一遍后逐渐分叉。</p>
+     */
     public static boolean isLegacyPlaceholder(ItemStack stack) {
-        return !stack.isEmpty() && stack.hasTag() && stack.getTag().getBoolean(LEGACY_SLAVE);
+        return com.deltanexus.system.grid.core.GridTags.isSlave(stack);
     }
 
     /** 剥离网格私有键的副本（对外比较用）；不含网格键时同样返回拷贝，绝不修改入参。 */

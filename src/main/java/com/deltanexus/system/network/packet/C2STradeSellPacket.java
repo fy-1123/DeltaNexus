@@ -23,6 +23,10 @@ public class C2STradeSellPacket {
     public static final int SOURCE_INVENTORY = 1;
     /** 来源：安全箱（0..8，按解锁格）。 */
     public static final int SOURCE_SAFE_BOX = 2;
+    /** 来源：胸挂网格（格号）。 */
+    public static final int SOURCE_RIG = 3;
+    /** 来源：背包网格（格号）。 */
+    public static final int SOURCE_BACKPACK = 4;
 
     /** 单项：来源 + 索引 + 数量（数量由客户端选中态决定，服务端会再夹取到实际堆叠）。 */
     public static final class Entry {
@@ -62,13 +66,6 @@ public class C2STradeSellPacket {
     }
 
     public static void handle(C2STradeSellPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                TradeService.sell(player, msg.entries);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player -> TradeService.sell(player, msg.entries));
     }
 }

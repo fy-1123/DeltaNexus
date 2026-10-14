@@ -1,15 +1,13 @@
 package com.deltanexus.system.config;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.common.NbtSpec;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,7 +51,7 @@ public final class SafeBoxRestrictions {
 
         public static Rule fromJson(JsonObject o) {
             Rule r = new Rule();
-            r.item = o.has("item") ? o.get("item").getAsString() : "";
+            r.item = JsonReads.rawStr(o, "item", "");
             r.readNbtJson(o);
             // 安全箱限制只接受 full_nbt / partial_nbt（旧值 exact/contains 自动迁移）
             if (r.matchMode != MatchMode.FULL_NBT) {
@@ -175,8 +173,7 @@ public final class SafeBoxRestrictions {
                 continue;
             }
             if (r.item != null && !r.item.isBlank()) {
-                Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(r.item));
-                if (item == null || !stack.is(item)) {
+                if (!r.matchesItem(r.item, stack)) {
                     continue;
                 }
             }

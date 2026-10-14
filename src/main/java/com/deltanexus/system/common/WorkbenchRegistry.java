@@ -56,9 +56,8 @@ public final class WorkbenchRegistry {
         public static Workbench fromJson(JsonObject obj) {
             Workbench w = new Workbench();
             w.id = obj.has("id") ? obj.get("id").getAsString().trim().toLowerCase(Locale.ROOT) : "";
-            w.display = obj.has("display") ? obj.get("display").getAsString() : w.id;
-            w.recipesDir = obj.has("recipes_dir") ? obj.get("recipes_dir").getAsString().trim()
-                    : (w.id.isEmpty() ? "" : w.id);
+            w.display = JsonReads.rawStr(obj, "display", w.id);
+            w.recipesDir = JsonReads.str(obj, "recipes_dir", w.id.isEmpty() ? "" : w.id);
             return w;
         }
     }
@@ -161,11 +160,16 @@ public final class WorkbenchRegistry {
                     }
                 }
             }
-            JsonConfigWriter.saveJsonDebounced(path, toJson(), com.deltanexus.system.config.ModConfig.saveDebounceMs());
+            save();
             DeltaNexus.LOGGER.info("[DN] 工作台配置已更新");
         } catch (Exception e) {
             DeltaNexus.LOGGER.warn("[DN] 工作台配置 JSON 解析失败: {}", e.getMessage());
         }
+    }
+
+    /** 把当前内存注册表按去抖写入 workbenches.json（指令 / Web 修改后调用）。 */
+    public synchronized void save() {
+        JsonConfigWriter.saveJsonDebounced(path, toJson(), com.deltanexus.system.config.ModConfig.saveDebounceMs());
     }
 
     /** 内存级修改（指令用），不入盘。 */

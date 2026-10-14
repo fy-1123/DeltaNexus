@@ -77,6 +77,9 @@ public class DeltaNexus {
             com.deltanexus.system.spawner.SpawnerManager.writeDefaultsIfMissing();
             // 交易行（0.2.0Beta）：定义文件 + 运行时库存文件；发布外部价格源注册事件（moligod companion 等监听）
             com.deltanexus.system.trade.TradeConfig.writeDefaultIfMissing();
+            // 0.5.1Beta：全局 lore 配置（P8）+ 原生 gamerule 注册（P7 dnPriceLore）
+            com.deltanexus.system.config.GlobalLoreConfig.get().writeDefaultIfMissing();
+            com.deltanexus.system.server.DnGameRules.init();
             if (MOD_BUS != null) {
                 MOD_BUS.post(new com.deltanexus.system.trade.RegisterMarketFeedsEvent());
             }

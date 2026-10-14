@@ -24,10 +24,13 @@ import java.util.Map;
  * <p>配置文件：{@code config/deltanexus/grid_classes.json}</p>
  * <pre>{@code
  * {
- *   "classes": { "common": [92,96,104], "rare": [52,110,190], "epic": [150,86,210], "legendary": [214,158,60] },
+ *   "classes": { "common": [92,96,104], "rare": [52,110,190], "epic": [150,86,210,180] },
  *   "items": { "minecraft:diamond": "rare" }
  * }
  * }</pre>
+ *
+ * <p>颜色为 {@code [R,G,B]} 或 {@code [R,G,B,A]}（2.0.4Alpha 新增透明度，缺省 A=255 不透明）；
+ * 也支持 {@code "#RRGGBB"} / {@code "#RRGGBBAA"}。</p>
  *
  * <p>2.0.3Alpha：指令（/dn grid class/setclass）与 Web 编辑器管理；修改后随
  * {@code SyncGridSizesPacket} 同步客户端（运行时覆盖，渲染一致）。</p>
@@ -41,7 +44,10 @@ public class GridClassConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PATH = FMLPaths.CONFIGDIR.get().resolve("deltanexus/grid_classes.json");
 
-    /** 类名 -> RGB。 */
+    /** 缺省透明度（不透明）。 */
+    private static final int DEFAULT_ALPHA = 255;
+
+    /** 类名 -> RGB 或 RGBA。 */
     private static final Map<String, int[]> CLASSES = new LinkedHashMap<>();
     /** 物品 -> 类名。 */
     private static final Map<String, String> ITEM_CLASS = new LinkedHashMap<>();
@@ -109,10 +115,22 @@ public class GridClassConfig {
         try {
             if (el.isJsonArray() && el.getAsJsonArray().size() >= 3) {
                 JsonArray a = el.getAsJsonArray();
-                return new int[]{clamp(a.get(0).getAsInt()), clamp(a.get(1).getAsInt()), clamp(a.get(2).getAsInt())};
+                int r = clamp(a.get(0).getAsInt());
+                int g = clamp(a.get(1).getAsInt());
+                int b = clamp(a.get(2).getAsInt());
+                if (a.size() >= 4) {
+                    return new int[]{r, g, b, clamp(a.get(3).getAsInt())};
+                }
+                return new int[]{r, g, b};
             }
             if (el.isJsonPrimitive() && el.getAsString().startsWith("#")) {
-                int rgb = Integer.parseInt(el.getAsString().substring(1), 16);
+                String hex = el.getAsString().substring(1);
+                if (hex.length() == 8) {
+                    long v = Long.parseLong(hex, 16);
+                    return new int[]{(int) ((v >> 24) & 0xFF), (int) ((v >> 16) & 0xFF),
+                            (int) ((v >> 8) & 0xFF), (int) (v & 0xFF)};
+                }
+                int rgb = Integer.parseInt(hex, 16);
                 return new int[]{(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF};
             }
         } catch (Exception ignored) {
@@ -137,10 +155,14 @@ public class GridClassConfig {
         JsonObject root = new JsonObject();
         JsonObject classes = new JsonObject();
         for (Map.Entry<String, int[]> e : CLASSES.entrySet()) {
+            int[] v = e.getValue();
             JsonArray c = new JsonArray();
-            c.add(e.getValue()[0]);
-            c.add(e.getValue()[1]);
-            c.add(e.getValue()[2]);
+            c.add(v[0]);
+            c.add(v[1]);
+            c.add(v[2]);
+            if (v.length >= 4) {
+                c.add(v[3]);
+            }
             classes.add(e.getKey(), c);
         }
         root.add("classes", classes);
@@ -172,7 +194,7 @@ public class GridClassConfig {
         return RUNTIME_CLASSES.containsKey(cls) || CLASSES.containsKey(cls);
     }
 
-    /** 物品背景色 {底亮, 底暗, 边框}（按所属类；未配置类用默认灰）。 */
+    /** 物品背景色 {底暗, 底亮, 边框}（按所属类；未配置类用默认灰）。含透明度（缺省不透明）。 */
     public static int[] bgOf(ItemStack stack) {
         String cls = itemClassOf(stack);
         int[] rgb = cls != null ? (RUNTIME_CLASSES.containsKey(cls) ? RUNTIME_CLASSES.get(cls)
@@ -180,10 +202,11 @@ public class GridClassConfig {
         if (rgb == null) {
             return DEFAULT_BG;
         }
-        int light = 0xFF000000 | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+        int alpha = rgb.length >= 4 ? clamp(rgb[3]) : DEFAULT_ALPHA;
+        int light = (alpha << 24) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
         // 底暗/边框由亮色微调（保持立体感）
-        int dark = 0xFF000000 | ((rgb[0] * 3 / 4) << 16) | ((rgb[1] * 3 / 4) << 8) | (rgb[2] * 3 / 4);
-        int border = 0xFF000000 | ((rgb[0] / 2) << 16) | ((rgb[1] / 2) << 8) | (rgb[2] / 2);
+        int dark = (alpha << 24) | ((rgb[0] * 3 / 4) << 16) | ((rgb[1] * 3 / 4) << 8) | (rgb[2] * 3 / 4);
+        int border = (alpha << 24) | ((rgb[0] / 2) << 16) | ((rgb[1] / 2) << 8) | (rgb[2] / 2);
         return new int[]{dark, light, border};
     }
 
@@ -207,12 +230,20 @@ public class GridClassConfig {
     // 管理（服务端：指令 / Web）
     // ------------------------------------------------------------------
 
-    /** 设置类颜色（不存在则创建）。 */
+    /** 设置类颜色（不存在则创建，不透明）。 */
     public static synchronized boolean setClass(String name, int r, int g, int b) {
+        return setClass(name, r, g, b, DEFAULT_ALPHA);
+    }
+
+    /** 设置类颜色（不存在则创建）。{@code a < 255} 时写入 4 分量 RGBA，否则写 3 分量 RGB。 */
+    public static synchronized boolean setClass(String name, int r, int g, int b, int a) {
         if (name == null || name.isBlank()) {
             return false;
         }
-        CLASSES.put(name.trim(), new int[]{clamp(r), clamp(g), clamp(b)});
+        int alpha = clamp(a);
+        CLASSES.put(name.trim(), alpha >= DEFAULT_ALPHA
+                ? new int[]{clamp(r), clamp(g), clamp(b)}
+                : new int[]{clamp(r), clamp(g), clamp(b), alpha});
         save();
         return true;
     }

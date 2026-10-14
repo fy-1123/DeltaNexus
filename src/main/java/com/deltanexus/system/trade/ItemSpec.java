@@ -1,6 +1,7 @@
 package com.deltanexus.system.trade;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.common.NbtMatcher;
 import com.deltanexus.system.common.NbtSpec;
 import com.google.gson.JsonObject;
@@ -54,8 +55,7 @@ public final class ItemSpec extends NbtSpec {
 
     /** 实际物品栈是否匹配本规格（匹配模式 + 耐久度要求）。 */
     public boolean matches(ItemStack actual) {
-        Item expected = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(item));
-        if (expected == null || actual == null || actual.isEmpty() || !actual.is(expected)) {
+        if (!matchesItem(item, actual)) {
             return false;
         }
         return matchesNbt(actual.getTag()) && durabilityMatches(actual);
@@ -143,14 +143,14 @@ public final class ItemSpec extends NbtSpec {
         if (obj == null) {
             return spec;
         }
-        spec.item = obj.has("id") ? obj.get("id").getAsString() : "minecraft:air";
+        spec.item = JsonReads.rawStr(obj, "id", "minecraft:air");
         spec.unitCount = obj.has("unit_count") ? Math.max(1, obj.get("unit_count").getAsInt()) : 1;
         spec.readNbtJson(obj);
         if (obj.has("durability") && obj.get("durability").isJsonObject()) {
             JsonObject d = obj.getAsJsonObject("durability");
-            spec.durabilityEnabled = !d.has("enabled") || d.get("enabled").getAsBoolean();
-            spec.durabilityOp = d.has("op") ? d.get("op").getAsString() : "=";
-            spec.durabilityValue = d.has("value") ? d.get("value").getAsInt() : 0;
+            spec.durabilityEnabled = JsonReads.boolDefaultTrue(d, "enabled");
+            spec.durabilityOp = JsonReads.rawStr(d, "op", "=");
+            spec.durabilityValue = JsonReads.intOr(d, "value", 0);
         }
         return spec;
     }

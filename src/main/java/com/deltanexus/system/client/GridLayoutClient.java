@@ -84,12 +84,9 @@ public final class GridLayoutClient {
             int anchor = e.getKey();
             SyncGridLayoutPacket.Entry entry = e.getValue();
             int stride = entry.rowStride();
-            int anchorCol = anchor % stride;
-            int anchorRow = anchor / stride;
-            for (int dy = 0; dy < entry.h(); dy++) {
-                for (int dx = 0; dx < entry.w(); dx++) {
-                    covered.add((anchorRow + dy) * stride + anchorCol + dx);
-                }
+            for (int cell : com.deltanexus.system.grid.core.GridGeometry.footprint(
+                    anchor, entry.w(), entry.h(), stride)) {
+                covered.add(cell);
             }
         }
         return covered;
@@ -108,6 +105,7 @@ public final class GridLayoutClient {
         }
         int anchor = anchorOf(clicked.index);
         if (anchor >= 0 && anchor != clicked.index && anchor < menu.slots.size()) {
+            // 覆盖格 → 锚点：把点击重定向到真正的物品本体
             return menu.slots.get(anchor);
         }
         return com.deltanexus.system.grid.adapter.MenuGridAdapter.resolveMaster(menu, clicked);
@@ -126,10 +124,10 @@ public final class GridLayoutClient {
             int anchor = e.getKey();
             SyncGridLayoutPacket.Entry entry = e.getValue();
             int stride = entry.rowStride();
-            int anchorCol = anchor % stride;
-            int anchorRow = anchor / stride;
-            int col = menuSlot % stride;
-            int row = menuSlot / stride;
+            int anchorCol = com.deltanexus.system.grid.core.GridGeometry.col(anchor, stride);
+            int anchorRow = com.deltanexus.system.grid.core.GridGeometry.row(anchor, stride);
+            int col = com.deltanexus.system.grid.core.GridGeometry.col(menuSlot, stride);
+            int row = com.deltanexus.system.grid.core.GridGeometry.row(menuSlot, stride);
             if (col >= anchorCol && col < anchorCol + entry.w()
                     && row >= anchorRow && row < anchorRow + entry.h()) {
                 return anchor;

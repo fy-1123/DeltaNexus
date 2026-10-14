@@ -26,13 +26,6 @@ public class C2SUpgradeWarehousePacket {
     }
 
     public static void handle(C2SUpgradeWarehousePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                ManufacturingService.upgradeWarehouse(player);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, ManufacturingService::upgradeWarehouse);
     }
 }

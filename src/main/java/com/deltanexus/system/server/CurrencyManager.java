@@ -33,14 +33,7 @@ public final class CurrencyManager {
 
     /** 当前货币类型是否可用（vault/playerpoints 需对应插件就绪）。 */
     public static boolean isUsable() {
-        String t = type();
-        if ("vault".equals(t)) {
-            return VaultBridge.hasProvider();
-        }
-        if ("playerpoints".equals(t)) {
-            return PlayerPointsBridge.isAvailable();
-        }
-        return true;
+        return providerReady();
     }
 
     /** Vault 经济是否可用（API 可见 + 已注册经济提供者）。 */
@@ -92,6 +85,14 @@ public final class CurrencyManager {
         if (amount == 0) {
             return true;
         }
+        return providerReady();
+    }
+
+    /**
+     * 当前货币类型的提供者就绪判定（{@link #isUsable()} 与 {@link #canPay} 共用）：
+     * vault 需经济提供者，playerpoints 需插件 API 可用，计分板及其它类型恒可用。
+     */
+    private static boolean providerReady() {
         return switch (type()) {
             case "vault" -> VaultBridge.hasProvider();
             case "playerpoints" -> PlayerPointsBridge.isAvailable();
@@ -164,19 +165,27 @@ public final class CurrencyManager {
     // ------------------------------------------------------------------
 
     private static net.minecraft.world.scores.Objective scoreObjective(ServerPlayer player) {
-        var scoreboard = player.getScoreboard();
-        String name = ModConfig.currencyScoreboard();
+        try {
+            return ensureObjective(player.getScoreboard(), ModConfig.currencyScoreboard());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 取计分板目标，不存在则自动创建（不违反计分板规则）。
+     *
+     * @return 已存在或新建的目标
+     * @throws Exception 目标创建失败（由调用方决定是静默降级还是记日志）
+     */
+    private static net.minecraft.world.scores.Objective ensureObjective(
+            net.minecraft.world.scores.Scoreboard scoreboard, String name) throws Exception {
         var objective = scoreboard.getObjective(name);
         if (objective == null) {
-            // 目标不存在时自动创建（不违反计分板规则）
-            try {
-                objective = scoreboard.addObjective(name,
-                        net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
-                        net.minecraft.network.chat.Component.literal(name),
-                        net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER);
-            } catch (Exception e) {
-                return null;
-            }
+            objective = scoreboard.addObjective(name,
+                    net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
+                    net.minecraft.network.chat.Component.literal(name),
+                    net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER);
         }
         return objective;
     }
@@ -231,16 +240,14 @@ public final class CurrencyManager {
             return;
         }
         String name = ModConfig.currencyScoreboard();
+        boolean created = server.getScoreboard().getObjective(name) == null;
         try {
-            var scoreboard = server.getScoreboard();
-            if (scoreboard.getObjective(name) == null) {
-                scoreboard.addObjective(name,
-                        net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
-                        net.minecraft.network.chat.Component.literal(name),
-                        net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER);
-                DeltaNexus.LOGGER.info("[DN] 已创建计分板货币目标 '{}'", name);
-            } else {
-                DeltaNexus.LOGGER.info("[DN] 计分板货币目标 '{}' 已存在", name);
+            if (ensureObjective(server.getScoreboard(), name) != null) {
+                if (created) {
+                    DeltaNexus.LOGGER.info("[DN] 已创建计分板货币目标 '{}'", name);
+                } else {
+                    DeltaNexus.LOGGER.info("[DN] 计分板货币目标 '{}' 已存在", name);
+                }
             }
         } catch (Exception e) {
             DeltaNexus.LOGGER.warn("[DN] 创建计分板货币目标 '{}' 失败: {}", name, e.getMessage());
@@ -506,17 +513,34 @@ public final class CurrencyManager {
             }
         }
 
+        /** Vault 调用上下文：Economy 实例 + 该实例可接受的玩家目标。 */
+        private record VaultContext(Object eco, Object target) {
+        }
+
+        /**
+         * Economy 实例 + 该实例可接受的玩家目标（{@link #getBalance} 与 {@link #transaction} 共用前导）。
+         *
+         * @return null 表示 Vault 未就绪或玩家无法映射到 OfflinePlayer
+         */
+        private static VaultContext resolveEconomyTarget(ServerPlayer player) {
+            Object eco = economy();
+            Object target = bukkitPlayer(player);
+            if (eco == null || target == null) {
+                return null;
+            }
+            return new VaultContext(eco, target);
+        }
+
         static long getBalance(ServerPlayer player) {
             try {
-                Object eco = economy();
-                Object target = bukkitPlayer(player);
-                if (eco == null || target == null) {
+                VaultContext ctx = resolveEconomyTarget(player);
+                if (ctx == null) {
                     return 0;
                 }
-                Class<?> offlineClass = offlinePlayerClass(eco);
-                var m = eco.getClass().getMethod("getBalance", offlineClass);
+                Class<?> offlineClass = offlinePlayerClass(ctx.eco());
+                var m = ctx.eco().getClass().getMethod("getBalance", offlineClass);
                 m.setAccessible(true);
-                Object result = m.invoke(eco, target);
+                Object result = m.invoke(ctx.eco(), ctx.target());
                 return ((Number) result).longValue();
             } catch (Throwable t) {
                 DeltaNexus.LOGGER.debug("[DN] Vault 余额读取失败: {}", t.toString());
@@ -524,17 +548,24 @@ public final class CurrencyManager {
             }
         }
 
-        static boolean withdraw(ServerPlayer player, long amount) {
+        /**
+         * 通用的「按方法名调用 Economy 并检查 transactionSuccess」事务（withdraw / deposit 共用）：
+         * 拿到 Economy 与 OfflinePlayer 目标后反射调用 {@code method}，结果为空或
+         * {@code transactionSuccess()} 为 false 即视为失败。
+         *
+         * @param method     Economy 接口方法名（{@code withdrawPlayer} / {@code depositPlayer}）
+         * @param logLabel   失败日志中的动作名（{@code 扣款} / {@code 存款}）
+         */
+        private static boolean transaction(ServerPlayer player, String method, long amount, String logLabel) {
             try {
-                Object eco = economy();
-                Object target = bukkitPlayer(player);
-                if (eco == null || target == null) {
+                VaultContext ctx = resolveEconomyTarget(player);
+                if (ctx == null) {
                     return false;
                 }
-                Class<?> offlineClass = offlinePlayerClass(eco);
-                var m = eco.getClass().getMethod("withdrawPlayer", offlineClass, double.class);
+                Class<?> offlineClass = offlinePlayerClass(ctx.eco());
+                var m = ctx.eco().getClass().getMethod(method, offlineClass, double.class);
                 m.setAccessible(true);
-                Object result = m.invoke(eco, target, (double) amount);
+                Object result = m.invoke(ctx.eco(), ctx.target(), (double) amount);
                 if (result == null) {
                     return false;
                 }
@@ -542,33 +573,18 @@ public final class CurrencyManager {
                 m2.setAccessible(true);
                 return (Boolean) m2.invoke(result);
             } catch (Throwable t) {
-                DeltaNexus.LOGGER.debug("[DN] Vault 扣款失败: {}", t.toString());
+                DeltaNexus.LOGGER.debug("[DN] Vault {}失败: {}", logLabel, t.toString());
                 return false;
             }
         }
 
+        static boolean withdraw(ServerPlayer player, long amount) {
+            return transaction(player, "withdrawPlayer", amount, "扣款");
+        }
+
         /** 存入（卖出/奖励收款）。 */
         static boolean deposit(ServerPlayer player, long amount) {
-            try {
-                Object eco = economy();
-                Object target = bukkitPlayer(player);
-                if (eco == null || target == null) {
-                    return false;
-                }
-                Class<?> offlineClass = offlinePlayerClass(eco);
-                var m = eco.getClass().getMethod("depositPlayer", offlineClass, double.class);
-                m.setAccessible(true);
-                Object result = m.invoke(eco, target, (double) amount);
-                if (result == null) {
-                    return false;
-                }
-                var m2 = result.getClass().getMethod("transactionSuccess");
-                m2.setAccessible(true);
-                return (Boolean) m2.invoke(result);
-            } catch (Throwable t) {
-                DeltaNexus.LOGGER.debug("[DN] Vault 存款失败: {}", t.toString());
-                return false;
-            }
+            return transaction(player, "depositPlayer", amount, "存款");
         }
     }
 

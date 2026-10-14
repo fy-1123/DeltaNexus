@@ -8,7 +8,10 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+
+import javax.annotation.Nullable;
 
 /**
  * 类塔克夫界面主题（0.5.0Beta）。
@@ -203,6 +206,24 @@ public final class DnUiTheme {
         gg.fill(x + 16, y, x + 17, y + 16, HOVER_BORDER);
     }
 
+    /**
+     * 菜单槽位的悬停金框（背包 / 仓库 / 容器 / 装备界面共用的唯一入口）。
+     *
+     * <p>只画鼠标当前悬停的那个槽位：调用方直接传原版 {@code AbstractContainerScreen} 的
+     * {@code hoveredSlot}（未悬停为 {@code null}），避免各界面各写一套坐标命中测试。
+     * 槽位惰性（未解锁 / 未激活）时不画，与原版渲染口径一致。</p>
+     *
+     * @param slot    当前悬停槽位（{@code null} = 未悬停）
+     * @param guiLeft 槽位坐标 → 界面坐标的横向偏移（原版传 {@code leftPos}；dn 全屏自绘界面传 0）
+     * @param guiTop  同上，纵向偏移
+     */
+    public static void drawHoveredSlot(GuiGraphics gg, @Nullable Slot slot, int guiLeft, int guiTop) {
+        if (slot == null || !slot.isActive()) {
+            return;
+        }
+        drawSlotHover(gg, guiLeft + slot.x, guiTop + slot.y);
+    }
+
     /** 按物品稀有度着色的槽位底：物品为空时用常规底色。 */
     public static void drawRaritySlot(GuiGraphics gg, int x, int y, ItemStack stack) {
         int bg = SLOT_BACKGROUND;
@@ -273,5 +294,74 @@ public final class DnUiTheme {
     public static void drawStringWithShadow(GuiGraphics gg, Font font, String text, int x, int y, int color) {
         gg.drawString(font, text, x + 1, y + 1, TEXT_SHADOW, false);
         gg.drawString(font, text, x, y, color, false);
+    }
+
+    // ------------------------------------------------------------------
+    // 通用工具（0.5.1Beta：此前在多个界面里各抄一份）
+    // ------------------------------------------------------------------
+
+    /** 点是否落在矩形内（左闭右开）。所有界面的命中判定统一走这里。 */
+    public static boolean inRect(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    /** 按字符数截断（超长补省略号；不依赖字体度量）。 */
+    public static String truncateChar(String s, int maxChars) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= maxChars ? s : s.substring(0, Math.max(0, maxChars));
+    }
+
+    /** 按像素宽度截断（超长先留出省略号宽度再截，末尾补“…”）。 */
+    public static String truncatePx(Font font, String s, int maxPx) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        return font.width(s) <= maxPx ? s : font.plainSubstrByWidth(s, Math.max(0, maxPx - 4)) + "…";
+    }
+
+    /**
+     * 货币类型显示名（{@code scoreboard}/{@code vault}/{@code playerpoints} 用翻译键，其余按物品货币）。
+     *
+     * @param currencyType 服务端同步的货币类型；{@code null} 由调用方自行决定默认值
+     */
+    public static String currencyLabel(@Nullable String currencyType) {
+        if (currencyType == null) {
+            return "";
+        }
+        if ("scoreboard".equals(currencyType) || "vault".equals(currencyType) || "playerpoints".equals(currencyType)) {
+            return Component.translatable("gui.dn.currency." + currencyType).getString();
+        }
+        return Component.translatable("gui.dn.currency.item").getString();
+    }
+
+    // ------------------------------------------------------------------
+    // 滚动条
+    // ------------------------------------------------------------------
+
+    /** 滚动条轨道底。 */
+    private static final int SCROLL_TRACK = -2010105284;
+    /** 滚动条滑块（常态）。 */
+    private static final int SCROLL_THUMB = -6978976;
+    /** 滚动条滑块（拖拽中）。 */
+    private static final int SCROLL_THUMB_DRAG = -1853869;
+
+    /** 滑块高度：按可视 / 内容比例缩放，并保证不小于 {@code minH}。 */
+    public static int thumbHeight(int viewH, int contentH, int minH) {
+        return Math.min(viewH, Math.max(minH, viewH * viewH / Math.max(viewH, contentH)));
+    }
+
+    /** 滑块纵向位置：按滚动进度在轨道内线性插值。 */
+    public static int thumbY(int top, int viewH, int thumbH, int offset, int max) {
+        return top + (max == 0 ? 0
+                : (int) Math.round((double) offset / (double) max * (double) (viewH - thumbH)));
+    }
+
+    /** 绘制滚动条（轨道 + 滑块）。调用方负责在无滚动余量时提前返回。 */
+    public static void drawScrollbar(GuiGraphics gg, int x, int y0, int y1,
+                                     int thumbY, int thumbH, boolean dragging) {
+        gg.fill(x, y0, x + 4, y1, SCROLL_TRACK);
+        gg.fill(x, thumbY, x + 4, thumbY + thumbH, dragging ? SCROLL_THUMB_DRAG : SCROLL_THUMB);
     }
 }

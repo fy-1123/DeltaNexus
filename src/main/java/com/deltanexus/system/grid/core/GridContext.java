@@ -74,16 +74,12 @@ public final class GridContext {
         if (index < 0 || index >= size || dim == null) {
             return false;
         }
-        int col = index % width;
-        int row = index / width;
-        return col + dim.w() <= width && row + dim.h() <= rows;
+        return GridGeometry.fits(index, dim.w(), dim.h(), width, rows);
     }
 
     /** 足迹某格索引（pos = 左上角索引）。 */
     public int cellAt(int pos, int dx, int dy) {
-        int col = pos % width + dx;
-        int row = pos / width + dy;
-        return row * width + col;
+        return GridGeometry.offset(pos, dx, dy, width);
     }
 
     public static final class Builder {

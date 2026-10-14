@@ -35,21 +35,6 @@ public final class UsableMask {
         return index >= 0 && index < size && usable[index];
     }
 
-    /** 以左上角 (row, col) + 尺寸检查整块足迹是否全部可用（不做越界以外的判断）。 */
-    public boolean usableRegion(int row, int col, GridDim dim, int width, int rows) {
-        if (col < 0 || row < 0 || col + dim.w() > width || row + dim.h() > rows) {
-            return false;
-        }
-        for (int dy = 0; dy < dim.h(); dy++) {
-            for (int dx = 0; dx < dim.w(); dx++) {
-                if (!usable(row + dy, col + dx, width)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     public boolean usable(int row, int col, int width) {
         return usable(row * width + col);
     }

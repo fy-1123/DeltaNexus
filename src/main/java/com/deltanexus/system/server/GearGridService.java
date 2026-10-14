@@ -5,6 +5,7 @@ import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GearNest;
 import com.deltanexus.system.grid.GridEntry;
 import com.deltanexus.system.grid.GridStore;
+import com.deltanexus.system.grid.InventoryGridHandler;
 import com.deltanexus.system.grid.StoreContainer;
 import com.deltanexus.system.grid.adapter.InputGate;
 import com.deltanexus.system.network.packet.C2SOverlayClickPacket;
@@ -12,6 +13,9 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.ResultContainer;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
 
@@ -42,7 +46,7 @@ public final class GearGridService {
     /** 统一入口（网络包调用）。 */
     public static void handleOverlayClick(net.minecraft.server.level.ServerPlayer player,
                                           int target, int index, int button, boolean shift) {
-        if (player == null || !PermissionManager.canUseFeatures(player)) {
+        if (player == null || !DnGate.allows(player)) {
             return;
         }
         AbstractContainerMenu menu = player.containerMenu;
@@ -108,10 +112,18 @@ public final class GearGridService {
             if (taken.isEmpty()) {
                 return;
             }
-            GearService.insertInventory(player, taken, -1);
+            // 开着外部容器（箱子/潜影盒/发射器/漏斗等）时，Shift 把物品送进容器——与原版
+            // 「Shift 从玩家背包快速移入打开的容器」一致；没有容器时先尝试物品栏（快捷栏 → 口袋），
+            // 不跨装备：放不下再退回本网格（见下方 store.insert）。
+            int containerEnd = externalContainerSlots(menu);
+            if (containerEnd > 0) {
+                GearService.moveToAllowed(menu, taken, 0, containerEnd, false);
+            } else {
+                GearService.insertPlayerInventory(player, taken, -1);
+            }
             if (!taken.isEmpty()) {
-                // 背包满：放回网格（绝不丢弃）
-                store.insert(GridEntry.of(taken, false));
+                // 放不下：放回本网格（绝不丢弃），保留原旋转姿态
+                store.insert(GridEntry.of(taken, InventoryGridHandler.isRotated(taken)));
             }
             return;
         }
@@ -185,7 +197,7 @@ public final class GearGridService {
             return;
         }
         GridEntry entry = store.entryAt(anchor);
-        if (entry != null && entry.sameKind(GridEntry.of(carried, false))) {
+        if (entry != null && entry.sameKind(GridEntry.of(carried, InventoryGridHandler.isRotated(carried)))) {
             int move = Math.min(entry.maxStackSize() - entry.count(), carried.getCount());
             if (move > 0) {
                 entry.stack().grow(move);
@@ -227,15 +239,38 @@ public final class GearGridService {
             carried.shrink(1);
             return;
         }
-        if (entry.sameKind(GridEntry.of(carried, false)) && entry.count() < entry.maxStackSize()) {
+        if (entry.sameKind(GridEntry.of(carried, InventoryGridHandler.isRotated(carried))) && entry.count() < entry.maxStackSize()) {
             entry.stack().grow(1);
             carried.shrink(1);
         }
     }
 
-    /** 该格能否容纳这件物品（尺寸 + 占用 + 是否可用格，由内核判定）。 */
+    /** 该格能否容纳这件物品（尺寸含旋转标记 + 占用 + 是否可用格，由内核判定）。 */
     private static boolean fits(GridStore store, int cell, ItemStack stack) {
-        return store.canPlace(cell, GridEntry.configuredSize(stack)) == null;
+        return store.canPlace(cell, GridEntry.of(stack, InventoryGridHandler.isRotated(stack)).size()) == null;
+    }
+
+    /**
+     * 菜单前部「外部容器」槽位数量（箱子/潜影盒/发射器/漏斗等）。
+     *
+     * <p>只统计开头的连续外部槽位：遇到玩家背包（{@link Inventory}）、dn 自己的装备网格
+     * （{@link StoreContainer}）或原版合成格即停止。合成格不属于「打开的外部容器」，若被计入会把物品
+     * 塞进合成格（界面表现为隐藏空间，关界面才掉落回背包），因此必须排除。合成区含两类容器：
+     * 2x2 / 3x3 合成格（{@link CraftingContainer}）与<b>合成结果格（{@link ResultContainer}）</b>——
+     * 后者尤其关键：{@code InventoryMenu} 的第 0 格正是结果格，而 {@code ResultSlot.mayPlace} 恒为
+     * false，一旦计入会让「Shift 移入」全部落空并把物品退回原格。</p>
+     */
+    public static int externalContainerSlots(AbstractContainerMenu menu) {
+        int n = 0;
+        for (Slot slot : menu.slots) {
+            if (slot.container instanceof Inventory || slot.container instanceof StoreContainer
+                    || slot.container instanceof CraftingContainer
+                    || slot.container instanceof ResultContainer) {
+                break;
+            }
+            n++;
+        }
+        return n;
     }
 
     private static void commit(net.minecraft.server.level.ServerPlayer player, GearKind kind,

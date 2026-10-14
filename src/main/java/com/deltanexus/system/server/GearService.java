@@ -11,6 +11,7 @@ import com.deltanexus.system.grid.GridEntry;
 import com.deltanexus.system.grid.GridNbt;
 import com.deltanexus.system.grid.GridSize;
 import com.deltanexus.system.grid.GridStore;
+import com.deltanexus.system.grid.core.GridTags;
 import com.deltanexus.system.menu.GearMenu;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.SyncGearPacket;
@@ -27,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -168,15 +170,7 @@ public final class GearService {
 
     /** 装备容器权限闸门（功能硬开关 + 装备容器权限，与仓库/安全箱同构）；被拒时已发送提示。 */
     private static boolean denied(ServerPlayer player) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            player.displayClientMessage(Component.translatable("msg.dn.feature.disabled"), true);
-            return true;
-        }
-        if (!PermissionManager.canOpenGear(player)) {
-            player.displayClientMessage(Component.translatable("msg.dn.perm.denied.gear"), true);
-            return true;
-        }
-        return false;
+        return !DnGate.check(player, DnGate.Feature.GEAR, "msg.dn.perm.denied.gear");
     }
 
     /** 下发装备几何（打开前一次，之后每次几何变化一次；数量变化仍走原版槽位同步）。 */
@@ -305,6 +299,7 @@ public final class GearService {
             return stack.getCount();
         }
         int rest = stack.getCount();
+        List<GearKind> changed = new ArrayList<>();
         for (GearKind kind : GearKind.values()) {
             if (rest <= 0) {
                 break;
@@ -319,8 +314,19 @@ public final class GearService {
             }
             ItemStack probe = stack.copy();
             probe.setCount(rest);
-            rest = store.insert(GridEntry.of(probe, false));
-            GearData.write(gear, store);
+            int after = store.insert(GridEntry.of(probe, false));
+            if (after != rest) {
+                GearData.write(gear, store);
+                changed.add(kind);
+            }
+            rest = after;
+        }
+        // 装备内容变了必须回发几何：否则客户端网格要等下一次显式同步才刷新，
+        // 表现为「Shift 快捷移动 / 鼠标手势拖动后，胸挂背包里的物品不显示」。
+        if (!changed.isEmpty() && player instanceof ServerPlayer server) {
+            for (GearKind kind : changed) {
+                sendSync(server, kind);
+            }
         }
         return rest;
     }
@@ -334,6 +340,28 @@ public final class GearService {
     public static boolean insertInventory(Player player, ItemStack stack, int preferred) {
         if (player == null || stack == null || stack.isEmpty()) {
             return false;
+        }
+        int before = stack.getCount();
+        insertPlayerInventory(player, stack, preferred);
+        if (!stack.isEmpty()) {
+            stack.setCount(insertIntoGear(player, stack));
+        }
+        return stack.getCount() != before;
+    }
+
+    /**
+     * 仅把物品放进玩家背包可用格（快捷栏 0-8 → 口袋 9-13），<b>不溢出到胸挂/背包</b>。
+     *
+     * <p>与 {@link #insertInventory} 的区别：本方法不做「剩下的进装备」这一步。装备网格
+     * Shift+左键需要它——用户要求先尝试物品栏，放不下再退回原装备网格；若复用
+     * {@link #insertInventory}，物品会被塞进另一件装备（先胸挂后背包），而不是回到原网格。</p>
+     *
+     * @param preferred 首选 {@code Inventory.items} 下标（&lt; 0 = 无）
+     * @return 未能放入的剩余数量
+     */
+    public static int insertPlayerInventory(Player player, ItemStack stack, int preferred) {
+        if (player == null || stack == null || stack.isEmpty()) {
+            return 0;
         }
         Inventory inventory = player.getInventory();
         List<ItemStack> items = inventory.items;
@@ -355,14 +383,45 @@ public final class GearService {
             }
             putInto(items, i, stack);
         }
-        if (!stack.isEmpty()) {
-            stack.setCount(insertIntoGear(player, stack));
-        }
         if (stack.getCount() != before) {
             inventory.setChanged();
-            return true;
         }
-        return false;
+        return stack.getCount();
+    }
+
+    /**
+     * P16：把滞留在「原版背包被屏蔽格」（{@code Inventory.items} 下标
+     * {@link GearPolicy#KEEP_SLOTS}..35）里的物品尽力搬回可用位置
+     * （快捷栏 / 口袋 / 已装备的胸挂 / 背包）。
+     *
+     * <p>外部插件（Bukkit 等）直接用 {@code Inventory.setItem} 塞物品时不会走
+     * {@link #insertInventory}，会落进这些界面不可见的格子里，因此需要主动收敛。
+     * 网格占位物（{@link GridTags#isSlave}）一律跳过，避免破坏跨格物品；搬不下的
+     * 物品原样留在原地（<b>绝不丢弃</b>）。无滞留物品时开销仅为 22 次 {@code isEmpty}。</p>
+     */
+    public static void sweepBlockedSlots(ServerPlayer player) {
+        if (player == null || !GearPolicy.restricted(player)) {
+            return;
+        }
+        Inventory inventory = player.getInventory();
+        List<ItemStack> items = inventory.items;
+        boolean changed = false;
+        for (int i = GearPolicy.KEEP_SLOTS; i < items.size(); i++) {
+            ItemStack stack = items.get(i);
+            if (stack.isEmpty() || GridTags.isSlave(stack)) {
+                continue;
+            }
+            ItemStack moving = stack.copy();
+            items.set(i, ItemStack.EMPTY);
+            insertInventory(player, moving, -1);
+            if (!moving.isEmpty()) {
+                items.set(i, moving); // 放不下：原样放回，下个 tick 再试
+            }
+            changed = true;
+        }
+        if (changed) {
+            inventory.setChanged();
+        }
     }
 
     /**

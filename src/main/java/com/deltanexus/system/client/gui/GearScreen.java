@@ -89,12 +89,16 @@ public class GearScreen extends AbstractContainerScreen<GearMenu> implements DnO
         int sx = (int) (mouseX / uiScale);
         int sy = (int) (mouseY / uiScale);
         super.render(gg, sx, sy, partialTick);
-        // 悬停金框（sakura 装备界面画法）
-        if (this.hoveredSlot != null && this.hoveredSlot.x > -1000) {
-            DnUiTheme.drawSlotHover(gg, this.leftPos + this.hoveredSlot.x, this.topPos + this.hoveredSlot.y);
-        }
+        // 悬停金框（与背包 / 仓库 / 容器界面共用唯一实现，见 DnUiTheme）
+        DnUiTheme.drawHoveredSlot(gg, this.hoveredSlot, this.leftPos, this.topPos);
         // 提示不在这里画：网格大图标（z≈550）在更晚的 Render.Post 绘制，会盖住提示
         gg.pose().popPose();
+    }
+
+    /** 原版槽位高亮置空（改用统一的悬停金框，见 render 末尾的 {@code drawHoveredSlot}）。 */
+    @Override
+    public int getSlotColor(int index) {
+        return 0;
     }
 
     /** 原版时机的提示绘制被接管（见 {@link DnOverlayTooltips}）。 */

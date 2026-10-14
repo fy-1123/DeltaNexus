@@ -56,13 +56,7 @@ public class C2SOverlayClickPacket {
     }
 
     public static void handle(C2SOverlayClickPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                GearGridService.handleOverlayClick(player, msg.target, msg.index, msg.button, msg.shift);
-            }
-        });
-        context.setPacketHandled(true);
+        DnPacket.runOnServer(ctx, player ->
+                GearGridService.handleOverlayClick(player, msg.target, msg.index, msg.button, msg.shift));
     }
 }

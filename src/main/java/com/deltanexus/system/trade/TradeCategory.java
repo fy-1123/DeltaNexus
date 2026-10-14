@@ -1,5 +1,6 @@
 package com.deltanexus.system.trade;
 
+import com.deltanexus.system.common.JsonReads;
 import com.google.gson.JsonObject;
 
 import javax.annotation.Nullable;
@@ -42,8 +43,8 @@ public final class TradeCategory {
         if (obj == null) {
             return c;
         }
-        c.id = obj.has("id") ? obj.get("id").getAsString() : "";
-        c.name = obj.has("name") ? obj.get("name").getAsString() : "";
+        c.id = JsonReads.rawStr(obj, "id", "");
+        c.name = JsonReads.rawStr(obj, "name", "");
         return c;
     }
 }

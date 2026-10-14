@@ -1,6 +1,7 @@
 package com.deltanexus.system.spawner;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -96,7 +97,7 @@ public final class GlobalConfig {
             DeltaNexus.LOGGER.warn("[DN] 全局保护配置缺失或非法，已重置为默认");
             return;
         }
-        enabled = !root.has("enabled") || root.get("enabled").getAsBoolean();
+        enabled = JsonReads.boolDefaultTrue(root, "enabled");
         blacklistedWorldPatterns.clear();
         if (root.has("blacklisted_world_patterns") && root.get("blacklisted_world_patterns").isJsonArray()) {
             for (JsonElement el : root.getAsJsonArray("blacklisted_world_patterns")) {

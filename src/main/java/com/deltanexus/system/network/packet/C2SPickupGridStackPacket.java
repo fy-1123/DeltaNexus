@@ -34,12 +34,8 @@ public class C2SPickupGridStackPacket {
     }
 
     public static void handle(C2SPickupGridStackPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) {
-                return;
-            }
+        // 权限门（只有本包与 C2SSellModePacket 有）留在 lambda 体内，不进公共骨架
+        DnPacket.runOnServer(ctx, player -> {
             if (!com.deltanexus.system.server.PermissionManager.canUseFeatures(player)) {
                 return;
             }
@@ -72,6 +68,5 @@ public class C2SPickupGridStackPacket {
             masterSlot.set(ItemStack.EMPTY);
             com.deltanexus.system.grid.core.GridService.markDirty(player);
         });
-        context.setPacketHandled(true);
     }
 }

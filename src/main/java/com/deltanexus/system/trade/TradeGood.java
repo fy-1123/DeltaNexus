@@ -1,6 +1,6 @@
 package com.deltanexus.system.trade;
 
-import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.world.item.ItemStack;
@@ -16,7 +16,9 @@ import java.util.Locale;
  *   <li>{@code spec}：商品规格（物品 id + NBT 模板 + 匹配模式）；买入生成的物品即按模板构造；</li>
  *   <li>{@code buy/sell/market}：三个方向的价格策略。v1 只执行买入（玩家→系统）；
  *       sell/market 用于信息展示与后续版本（未配置时二级界面显示 “—”）；</li>
- *   <li>{@code stockMin/stockMax}：库存上下限（0 = 不限）。下限同时是可选的“缺货阻断线”
+ *   <li>{@code stockMin/stockMax}：库存上下限（<b>-1 = 不限</b>；0.5.1Beta 起 0 不再是“不限”哨兵，
+ *       且<b>上限不允许为 0</b>——历史配置里的 0 载入时自动迁移为 -1）。
+ *       上限默认 {@code -1}（不限回收量，同时也是补货上限）、下限默认 {@code 0}；下限同时是可选的“缺货阻断线”
  *       （{@code block_below_min}，stock ≤ stockMin 且 stockMin &gt; 0 时禁止买入）；
  *       二者都作为公式变量 limits.stockMin / limits.stockMax 暴露；</li>
  *   <li>{@code buyable}：是否可买入（v1 唯一的玩家操作方向）；{@code enabled}：整件商品是否上架。</li>
@@ -48,10 +50,10 @@ public final class TradeGood {
     public PricePolicy market;
 
     // ------- 库存上下限 -------
-    /** 库存下限（0 = 不限）。 */
+    /** 库存下限（默认 0；{@code -1} = 不限，与 0 同为“不保留库存”）。 */
     public int stockMin = 0;
-    /** 库存上限（0 = 不限；作为公式变量/补货参考）。 */
-    public int stockMax = 0;
+    /** 库存上限（默认 {@code -1} = 不限；{@code >= 0} 时为真实回收上限，库存达到即停止回收）。 */
+    public int stockMax = -1;
     /** stock ≤ stockMin 时禁止买入（仅当 stockMin &gt; 0）。 */
     public boolean blockBelowMin = true;
 
@@ -100,8 +102,11 @@ public final class TradeGood {
         if (buyable && (buy == null || !buy.isValid())) {
             return "可买入商品缺少有效买入价策略";
         }
-        if (stockMin < 0 || stockMax < 0) {
-            return "库存上下限不能为负";
+        if (stockMin < -1 || stockMax < -1) {
+            return "库存上下限不能小于 -1（-1 = 不限）";
+        }
+        if (stockMax == 0) {
+            return "库存上限不能为 0（-1 = 不限；旧版 0 表示不限，现已改用 -1）";
         }
         if (stockMax > 0 && stockMin > stockMax) {
             return "库存下限不能大于上限";
@@ -137,12 +142,13 @@ public final class TradeGood {
         }
         obj.add("prices", prices);
 
-        if (stockMin > 0 || stockMax > 0) {
+        // 默认值（min=0 / max=-1）不落盘，保持文件精简；只有偏离默认才写 stock_limits。
+        if (stockMin != 0 || stockMax != -1) {
             JsonObject stock = new JsonObject();
-            if (stockMin > 0) {
+            if (stockMin != 0) {
                 stock.addProperty("min", stockMin);
             }
-            if (stockMax > 0) {
+            if (stockMax != -1) {
                 stock.addProperty("max", stockMax);
             }
             stock.addProperty("block_below_min", blockBelowMin);
@@ -156,12 +162,12 @@ public final class TradeGood {
         if (obj == null) {
             return g;
         }
-        g.id = obj.has("id") ? obj.get("id").getAsString() : "";
-        g.categoryId = obj.has("category") ? obj.get("category").getAsString() : "";
-        g.displayName = obj.has("display_name") ? obj.get("display_name").getAsString() : "";
-        g.order = obj.has("order") ? obj.get("order").getAsInt() : 0;
-        g.enabled = !obj.has("enabled") || obj.get("enabled").getAsBoolean();
-        g.buyable = !obj.has("buyable") || obj.get("buyable").getAsBoolean();
+        g.id = JsonReads.rawStr(obj, "id", "");
+        g.categoryId = JsonReads.rawStr(obj, "category", "");
+        g.displayName = JsonReads.rawStr(obj, "display_name", "");
+        g.order = JsonReads.intOr(obj, "order", 0);
+        g.enabled = JsonReads.boolDefaultTrue(obj, "enabled");
+        g.buyable = JsonReads.boolDefaultTrue(obj, "buyable");
         if (obj.has("item") && obj.get("item").isJsonObject()) {
             g.spec = ItemSpec.fromJson(obj.getAsJsonObject("item"));
         }
@@ -179,9 +185,12 @@ public final class TradeGood {
         }
         if (obj.has("stock_limits") && obj.get("stock_limits").isJsonObject()) {
             JsonObject stock = obj.getAsJsonObject("stock_limits");
-            g.stockMin = stock.has("min") ? Math.max(0, stock.get("min").getAsInt()) : 0;
-            g.stockMax = stock.has("max") ? Math.max(0, stock.get("max").getAsInt()) : 0;
-            g.blockBelowMin = !stock.has("block_below_min") || stock.get("block_below_min").getAsBoolean();
+            g.stockMin = stock.has("min") ? Math.max(-1, stock.get("min").getAsInt()) : 0;
+            int maxRaw = stock.has("max") ? stock.get("max").getAsInt() : -1;
+            // 0.5.1Beta：上限不允许为 0（旧版本 ≤0.5.0Beta 的 0 = 不限），历史 0 一律迁移为 -1。
+            // 迁移计数在 TradeConfig.reload 内汇总成一条 WARN，避免逐商品刷屏。
+            g.stockMax = maxRaw == 0 ? -1 : Math.max(-1, maxRaw);
+            g.blockBelowMin = JsonReads.boolDefaultTrue(stock, "block_below_min");
         }
         return g;
     }

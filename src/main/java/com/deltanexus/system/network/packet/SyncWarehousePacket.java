@@ -205,9 +205,7 @@ public class SyncWarehousePacket {
     }
 
     public static void handle(SyncWarehousePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHandler.handle(msg)));
-        context.setPacketHandled(true);
+        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
     }
 
     /**

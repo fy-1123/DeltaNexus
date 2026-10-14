@@ -1,6 +1,7 @@
 package com.deltanexus.system.spawner;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.common.JsonReads;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.google.gson.JsonObject;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -72,11 +73,11 @@ public final class LogConfig {
         if (root.has("log_level")) {
             level = normalize(root.get("log_level").getAsString());
         }
-        logSuccessfulSpawns = !root.has("log_successful_spawns") || root.get("log_successful_spawns").getAsBoolean();
-        logFailedSpawns = !root.has("log_failed_spawns") || root.get("log_failed_spawns").getAsBoolean();
-        logConditionRejections = !root.has("log_condition_rejections") || root.get("log_condition_rejections").getAsBoolean();
-        logToConsole = !root.has("log_to_console") || root.get("log_to_console").getAsBoolean();
-        logToFile = !root.has("log_to_file") || root.get("log_to_file").getAsBoolean();
+        logSuccessfulSpawns = JsonReads.boolDefaultTrue(root, "log_successful_spawns");
+        logFailedSpawns = JsonReads.boolDefaultTrue(root, "log_failed_spawns");
+        logConditionRejections = JsonReads.boolDefaultTrue(root, "log_condition_rejections");
+        logToConsole = JsonReads.boolDefaultTrue(root, "log_to_console");
+        logToFile = JsonReads.boolDefaultTrue(root, "log_to_file");
         if (root.has("log_file_path")) {
             logFilePath = root.get("log_file_path").getAsString();
         }

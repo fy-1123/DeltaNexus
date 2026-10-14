@@ -1,5 +1,6 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.grid.core.GridTags;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.item.ItemStack;
@@ -90,6 +91,10 @@ public final class GridNbt {
             int w = Math.max(1, entryTag.getInt(KEY_W));
             int h = Math.max(1, entryTag.getInt(KEY_H));
             boolean rotated = entryTag.getBoolean(KEY_ROTATED);
+            // 姿态镜像回物品 NBT：菜单/光标拿到锚点物品时才「看得出」它是旋转的。
+            // 否则读档/同步后锚点物品不带姿态标志，R 键永远从「未旋转」翻起，
+            // 表现为「旋转一次后转不回来」。存档里仍以条目 rotated 为唯一真相（写出时会剥离）。
+            GridTags.setRotated(stack, rotated);
             cells.add(entryTag.contains(KEY_CELL) ? entryTag.getInt(KEY_CELL) : -1);
             entries.add(new GridEntry(stack, new GridSize(w, h), rotated));
         }
@@ -126,6 +131,7 @@ public final class GridNbt {
             }
             boolean rotated = GridMarker.isRotated(stack);
             ItemStack clean = GridMarker.stripped(stack);
+            GridTags.setRotated(clean, rotated);
             candidates.add(new Candidate(cell, GridEntry.of(clean, rotated)));
         }
         if (candidates.isEmpty()) {

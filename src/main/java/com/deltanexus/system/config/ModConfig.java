@@ -45,6 +45,8 @@ public final class ModConfig {
     public static final ForgeConfigSpec.IntValue SAFE_BOX_HEIGHT;
     /** 服务端 GUI 白名单（2.0.9Alpha：与客户端白名单取并集，命中任意即用原版 GUI）。 */
     public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> UI_WHITELIST;
+    /** 交易行价格 lore 的关键字（0.5.1Beta / P7，默认「价格」）。 */
+    public static final ForgeConfigSpec.ConfigValue<String> PRICE_LORE_KEYWORD;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -104,6 +106,11 @@ public final class ModConfig {
                 .defineList("ui_whitelist",
                         java.util.List.of(),
                         o -> o instanceof String s && !s.isBlank());
+
+        PRICE_LORE_KEYWORD = b
+                .comment("交易行价格 lore 的关键字前缀（0.5.1Beta / P7，默认「价格」）。",
+                        "已上架交易行的物品在 tooltip 中以该关键字行显示价格（虚 lore：客户端实时渲染，不写入物品 NBT）。")
+                .define("price_lore_keyword", "价格");
 
         b.pop();
         SERVER_SPEC = b.build();
@@ -246,6 +253,21 @@ public final class ModConfig {
         } catch (Exception ignored) {
             return 0;
         }
+    }
+
+    /**
+     * 写入一个 {@code SERVER_SPEC} 配置值并立即落盘 —— 指令 / Web 修改配置的统一出口。
+     *
+     * <p>原先各处手写两行 {@code ModConfig.X.set(v); ModConfig.SERVER_SPEC.save();}，收敛到此处。</p>
+     */
+    public static <T> void setAndSave(ForgeConfigSpec.ConfigValue<T> value, T v) {
+        value.set(v);
+        saveSpec();
+    }
+
+    /** 立即把 {@code SERVER_SPEC} 落盘（不改变任何值）。 */
+    public static void saveSpec() {
+        SERVER_SPEC.save();
     }
 
     /**
@@ -397,11 +419,20 @@ public final class ModConfig {
         }
     }
 
+    /** 交易行价格 lore 关键字（P7，配置为空时回退「价格」）。 */
+    public static String priceLoreKeyword() {
+        try {
+            String s = PRICE_LORE_KEYWORD.get();
+            return s == null || s.isBlank() ? "价格" : s.trim();
+        } catch (Exception e) {
+            return "价格";
+        }
+    }
+
     // ------------------------------------------------------------------
     // 安全访问：客户端实体构造时 SERVER 配置尚未加载，直接 .get() 会抛异常，
     // 这里回退默认值，保证客户端 capability 正常附加（体验优先）。
     // ------------------------------------------------------------------
-
     private static int safeGet(ForgeConfigSpec.IntValue value, int fallback) {
         try {
             return value.get();

@@ -90,8 +90,7 @@ public final class GearWindowService {
 
     /** 功能硬开关 + 装备容器权限（与 {@link GearService} 同口径）。 */
     private static boolean allowed(ServerPlayer player) {
-        return player != null && PermissionManager.canUseFeatures(player)
-                && PermissionManager.canOpenGear(player);
+        return player != null && DnGate.allowsSilent(player, DnGate.Feature.GEAR);
     }
 
     /** 解析路径链路；任一层缺失 / 越界 / 非装备都返回 {@code null}。 */

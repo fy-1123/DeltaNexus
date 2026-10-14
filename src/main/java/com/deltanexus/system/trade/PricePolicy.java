@@ -1,5 +1,6 @@
 package com.deltanexus.system.trade;
 
+import com.deltanexus.system.common.JsonReads;
 import com.google.gson.JsonObject;
 
 import javax.annotation.Nullable;
@@ -101,10 +102,10 @@ public final class PricePolicy {
         if (obj == null) {
             return p;
         }
-        p.mode = Mode.parse(obj.has("mode") ? obj.get("mode").getAsString() : null);
-        p.value = obj.has("value") ? obj.get("value").getAsDouble() : 0;
-        p.expr = obj.has("expr") ? obj.get("expr").getAsString() : "";
-        p.script = obj.has("script") ? obj.get("script").getAsString() : "";
+        p.mode = Mode.parse(JsonReads.rawStr(obj, "mode", null));
+        p.value = JsonReads.doubleOr(obj, "value", 0);
+        p.expr = JsonReads.rawStr(obj, "expr", "");
+        p.script = JsonReads.rawStr(obj, "script", "");
         return p;
     }
 

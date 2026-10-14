@@ -3,12 +3,8 @@ package com.deltanexus.system.client.gui;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.client.GearWindowState;
 import com.deltanexus.system.grid.GearConfig;
-import com.deltanexus.system.grid.GridClassConfig;
-import com.deltanexus.system.grid.GridClientRendering;
 import com.deltanexus.system.grid.GridEntry;
-import com.deltanexus.system.grid.GridSize;
 import com.deltanexus.system.grid.GridStore;
-import com.deltanexus.system.grid.InventoryGridHandler;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SOpenGearWindowPacket;
 import com.deltanexus.system.network.packet.C2SGearWindowClickPacket;
@@ -22,7 +18,6 @@ import net.minecraftforge.fml.common.Mod;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 装备窗口覆盖层（0.5.0Beta 嵌套补丁）——Windows 风格的浮动窗口。
@@ -108,64 +103,36 @@ public final class GearWindowOverlay {
                 overClose ? DnUiTheme.TEXT_WARNING : DnUiTheme.PANEL_BACKGROUND);
         DnUiTheme.drawStringWithShadow(gg, mc.font, "x", closeX + 3, closeY + 1, DnUiTheme.TEXT_PRIMARY);
 
-        // 网格底框与物品
-        GridStore store = w.container.store();
-        int cols = Math.max(1, store.width());
-        int gx = GearWindowState.gridX(w);
-        int gy = GearWindowState.gridY(w);
-        for (int cell = 0; cell < store.size(); cell++) {
-            if (w.container.isCovered(cell)) {
-                continue;
-            }
-            int sx = gx + (cell % cols) * GearWindowState.PITCH;
-            int sy = gy + (cell / cols) * GearWindowState.PITCH;
-            GridEntry entry = store.entryAt(cell);
-            if (entry != null && !entry.isEmpty()) {
-                DnUiTheme.drawRaritySlot(gg, sx, sy, entry.stack());
-            } else {
-                DnUiTheme.drawSlotBackdrop(gg, sx, sy);
-            }
-        }
-        for (Map.Entry<Integer, GridEntry> e : store.entries().entrySet()) {
-            GridEntry entry = e.getValue();
-            if (entry == null || entry.isEmpty()) {
-                continue;
-            }
-            int anchor = e.getKey();
-            drawEntry(gg, entry, gx + (anchor % cols) * GearWindowState.PITCH,
-                    gy + (anchor / cols) * GearWindowState.PITCH);
-        }
+        // 网格底框与物品（内容是服务端下发的任意一层网格，没有 GearKind：走容器重载）
+        GearGridRender.drawSection(gg, w.container, 0, GearWindowState.PITCH, gridXY(w));
+        GearGridRender.drawItems(gg, mc.font, w.container, 0, GearWindowState.PITCH, gridXY(w));
 
-        // 悬停高亮与提示
-        int cell = cellAt(w, mx, my);
-        if (cell >= 0) {
-            int anchor = store.anchorAt(cell);
-            int show = anchor >= 0 ? anchor : cell;
-            DnUiTheme.drawSlotHover(gg, gx + (show % cols) * GearWindowState.PITCH,
-                    gy + (show / cols) * GearWindowState.PITCH);
-            GridEntry entry = store.entryAt(show);
-            if (entry != null && !entry.isEmpty()) {
-                gg.renderTooltip(mc.font, entry.stack(), (int) mx, (int) my);
-            }
-        }
+        // 悬停高亮与提示（本窗口的命中保持除法反算：cellAt(w,mx,my) 的既有语义不变）
+        GearGridRender.showHover(gg, w.container, 0, GearWindowState.PITCH, gridXY(w), mx, my, true);
+        GearGridRender.showTooltip(gg, mc.font, w.container, 0, GearWindowState.PITCH, gridXY(w), mx, my, true);
         gg.pose().popPose();
     }
 
-    /** 单件物品绘制（1x1 类色 / 跨格，与内嵌网格同口径）。 */
-    private static void drawEntry(GuiGraphics gg, GridEntry entry, int x, int y) {
-        GridSize size = entry.size();
-        InventoryGridHandler.ItemDim dim = new InventoryGridHandler.ItemDim(size.w(), size.h());
-        if (dim.is1x1()) {
-            if (GridClassConfig.isClassed(entry.stack())) {
-                GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, false,
-                        GridClassConfig.bgOf(entry.stack()));
-            } else {
-                gg.renderItem(entry.stack(), x, y);
-                gg.renderItemDecorations(Minecraft.getInstance().font, entry.stack(), x, y);
+    /**
+     * 窗口网格几何：列 → {@code gridX + col * PITCH}，行 → {@code gridY + row * PITCH}。
+     *
+     * <p>窗口网格首行就是 {@code gridY(w)}，没有额外纵向偏移，因此管线里的 {@code offsetY} 传 0。
+     * 坐标已是屏幕坐标（窗口自身不缩放）。</p>
+     */
+    private static GearGridRender.SlotXY gridXY(GearWindowState.Window w) {
+        int gx = GearWindowState.gridX(w);
+        int gy = GearWindowState.gridY(w);
+        return new GearGridRender.SlotXY() {
+            @Override
+            public int x(int col) {
+                return gx + col * GearWindowState.PITCH;
             }
-        } else {
-            GridClientRendering.renderGridStack(gg, entry.stack(), x, y, dim, entry.rotated());
-        }
+
+            @Override
+            public int y(int row) {
+                return gy + row * GearWindowState.PITCH;
+            }
+        };
     }
 
     // ==================================================================
@@ -271,19 +238,14 @@ public final class GearWindowOverlay {
         return w.y + 3;
     }
 
-    /** 返回窗口网格内命中的格号（未命中 -1）。 */
+    /**
+     * 返回窗口网格内命中的格号（未命中 -1）。
+     *
+     * <p>保持<b>除法反算</b>语义（{@code raycast = true}）：窗口可被拖动到任意位置，反算一次比
+     * 逐格遍历便宜；判定式与原实现逐字一致（列 / 行越界即 -1）。</p>
+     */
     private static int cellAt(GearWindowState.Window w, double mx, double my) {
-        GridStore store = w.container.store();
-        int cols = Math.max(1, store.width());
-        int rows = store.rows();
-        int gx = GearWindowState.gridX(w);
-        int gy = GearWindowState.gridY(w);
-        int col = (int) Math.floor((mx - gx) / GearWindowState.PITCH);
-        int row = (int) Math.floor((my - gy) / GearWindowState.PITCH);
-        if (col < 0 || col >= cols || row < 0 || row >= rows) {
-            return -1;
-        }
-        return row * cols + col;
+        return GearGridRender.cellAt(w.container, 0, GearWindowState.PITCH, gridXY(w), mx, my, true);
     }
 
     private static int[] append(int[] path, int cell) {
@@ -293,7 +255,7 @@ public final class GearWindowOverlay {
     }
 
     private static boolean inRect(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
+        return DnUiTheme.inRect(mx, my, x, y, w, h);
     }
 
     private static int clamp(int value, int min, int max) {
