@@ -66,6 +66,42 @@ description='''三角联结（DeltaNexus）—— Minecraft 1.20.1 制造与仓�
     versionRange="${minecraft_version_range}"
     ordering="NONE"
     side="BOTH"
+# 0.6.0Beta（W6-B）：Delta Force Skills 为可选联动（体力条 / 开局技能重置），未安装时反射桥整体降级。
+[[dependencies.${mod_id}]]
+    modId="dealt_force_skills"
+    mandatory=false
+    versionRange="[1.5,)"
+    ordering="AFTER"
+    side="BOTH"
+# 0.6.0Beta（W7-A）：TACZ（1.1.8+）为弹夹/子弹分级/弹道伤害的可选前置。
+# 未安装时弹夹系统整体关闭（不注册相关事件/屏/HUD）并回退 0.6.0Beta 的弹甲分级口径。
+[[dependencies.${mod_id}]]
+    modId="tacz"
+    mandatory=false
+    versionRange="[1.1.8,2.0)"
+    ordering="AFTER"
+    side="BOTH"
+# 0.6.0Beta（W12）：Infiniverse（1.20.1-1.0.0.5，MIT）为动态维度/一局一维度的可选前置。
+# 未安装时 InfiniverseBridge.available()==false，MatchWorldProvider.select() 自动回落固定世界（只提示一次）。
+[[dependencies.${mod_id}]]
+    modId="infiniverse"
+    mandatory=false
+    versionRange="[1.0.0.5,2.0)"
+    ordering="AFTER"
+    side="BOTH"
+# 0.6.0Beta（W18，用户 m02470）：ModularUI（3.x，LGPL-3.0）为**必需前置**（纯客户端界面）。
+# side="CLIENT"：只要求物理客户端装库——本模组服务端从不加载任何 brachy.* 类型
+# （ModularUIRuntime 零库引用，库类型只出现在 ModularUIBridge/WorldRuleConfigScreen），
+# 因此专用服务端（含 runGameTestServer）无需安装，缺库也不会拦启动。
+# versionRange 收紧到 3.3：编译口径是 3.3.1，DnModularTheme 用到 IThemeApi.registerTheme(String, JsonBuilder)，
+# 旧 3.0/3.1/3.2 未必有该重载，放宽到 [3.0,) 会让玩家装低版本后在客户端启动期炸在类加载上。
+# mandatory=true：客户端缺库直接启动失败并给出明确缺失提示，不再静默降级（用户要求「做成必需前置」）。
+[[dependencies.${mod_id}]]
+    modId="modularui"
+    mandatory=true
+    versionRange="[3.3,)"
+    ordering="AFTER"
+    side="CLIENT"
 
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't

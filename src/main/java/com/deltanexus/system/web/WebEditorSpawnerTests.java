@@ -2,7 +2,6 @@ package com.deltanexus.system.web;
 
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerWorldStore;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.gametest.framework.GameTest;
@@ -35,43 +34,10 @@ public class WebEditorSpawnerTests {
         GameTestRegistry.register(WebEditorSpawnerTests.class);
     }
 
-    /** 概览载荷：spawner 段必须带全局 / 日志 / 世界 / 维度，刷兵器条目带 _point_count 等展示字段。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void overviewSpawnerSectionShape(GameTestHelper helper) {
-        JsonObject spawner = WebEditorServer.spawnerJson();
-        for (String key : new String[]{"global", "logging", "world", "point_names"}) {
-            if (!spawner.has(key)) {
-                helper.fail("spawner 段缺少 " + key);
-            }
-        }
-        JsonObject global = spawner.getAsJsonObject("global");
-        if (!global.has("enabled") || !global.has("blacklisted_world_patterns") || !global.has("limits")) {
-            helper.fail("global 段字段不全：" + global);
-        }
-        JsonObject logging = spawner.getAsJsonObject("logging");
-        if (!logging.has("log_level") || !logging.has("levels") || logging.getAsJsonArray("levels").isEmpty()) {
-            helper.fail("logging 段字段不全：" + logging);
-        }
-        JsonObject world = spawner.getAsJsonObject("world");
-        if (!world.has("spawners") || !world.has("groups") || !world.has("dimensions")) {
-            helper.fail("world 段字段不全：" + world);
-        }
-        // GameTestServer 常驻三维度：主世界 / 末地 / 下界
-        JsonArray dims = world.getAsJsonArray("dimensions");
-        if (dims.size() < 3) {
-            helper.fail("维度列表应至少 3 个，实际 " + dims.size());
-        }
-        boolean overworld = false;
-        for (var el : dims) {
-            if ("minecraft:overworld".equals(el.getAsJsonObject().get("id").getAsString())) {
-                overworld = true;
-            }
-        }
-        if (!overworld) {
-            helper.fail("维度列表里应包含 minecraft:overworld：" + dims);
-        }
-        helper.succeed();
-    }
+    // W13（反馈 #5）：刷兵不再是独立系统，概览载荷已移除 spawner 段与 /api/spawner/* 端点，
+    // 原 overviewSpawnerSectionShape 用例随之删除；刷兵调度改由 RaidSpawnerTests 覆盖
+    // （战局定义 spawner_* 字段 + RaidSpawnerSession）。下方两个用例继续覆盖刷兵点位数据层
+    // 的合并/落盘与玩家坐标采集——这部分数据仍是战局配置与标记棒依赖的底层。
 
     /** 世界层保存：合并语义（新增 / 更新 / 删除）+ 落盘读回，且展示字段（_ 开头）不落盘。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)

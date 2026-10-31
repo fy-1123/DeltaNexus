@@ -1,0 +1,939 @@
+package com.deltanexus.system.match.raid;
+
+import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.match.core.MatchDefinition;
+import com.deltanexus.system.match.core.MatchTeam;
+import com.deltanexus.system.match.core.MatchType;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 摸金战局定义（0.6.0Beta W2-A），对应方案文档 §2.3
+ * {@code config/deltanexus/match/raids/<id>.json}。
+ *
+ * <p>继承 W1 的 {@link MatchDefinition}（公共字段：id/displayNameKey/enabled/dimension/人数/时长/
+ * 出生点），追加 raid 专属字段：多出生点、撤离点引用（全局 {@code extract_points} + 按队伍追加的
+ * {@code team_extract_points}，见 {@link #allowedExtractPoints(String)}）、开局无敌、中途加入、死亡重入、
+ * 组队规则、多开限制、带入带出规则与指令钩子。</p>
+ *
+ * <p><b>容错原则</b>：所有字段都可缺省（用默认值），解析全程 {@code try/catch}，任何异常都返回
+ * {@code null} 并记日志，绝不向上抛——坏配置只让该战局不可用，不影响服务器启动与其它战局。</p>
+ *
+ * <p>线程模型：实例创建后不可变（所有集合在构造时做了不可变副本），可安全跨线程读取。</p>
+ */
+public class RaidDefinition extends MatchDefinition {
+
+    /** {@code spawns} 缺省时的唯一出生点（X/Z 取方块中心）。 */
+    public static final SpawnPoint DEFAULT_SPAWN = new SpawnPoint(0.5D, 64.0D, 0.5D, 0.0F, 0.0F, 1);
+
+    /** {@code duration_seconds} 缺省值。 */
+    public static final long DEFAULT_DURATION_SECONDS = 600L;
+
+    /** 刷兵秒数字段上限（7 天）：防止病态配置把战局时长/间隔写成天文数字。 */
+    public static final int SPAWNER_MAX_SECONDS = 7 * 24 * 60 * 60;
+
+    /** {@code team_extract_points} 的队伍数上限（与最大队伍数同量级，防止病态配置）。 */
+    public static final int MAX_TEAM_EXTRACT_TEAMS = 64;
+
+    /** {@code team_extract_points} 中单个队伍的撤离点数量上限。 */
+    public static final int MAX_TEAM_EXTRACT_POINTS = 64;
+
+    // ------------------------------------------------------------------
+    // 嵌套值对象（与 §2.3 JSON 子对象一一对应）
+    // ------------------------------------------------------------------
+
+    /**
+     * 出生点。
+     *
+     * @param x      X 坐标
+     * @param y      Y 坐标
+     * @param z      Z 坐标
+     * @param yaw    朝向 yaw
+     * @param pitch  朝向 pitch
+     * @param weight 权重（&lt;=0 由分配器按 1 处理）
+     */
+    public record SpawnPoint(double x, double y, double z, float yaw, float pitch, int weight) {
+    }
+
+    /** 中途加入规则。 */
+    public record MidJoin(boolean enabled, int deadlineSecond) {
+    }
+
+    /** 死亡重入规则。 */
+    public record DeathRejoin(boolean enabled, int maxTimes) {
+    }
+
+    /** 组队规则。 */
+    public record TeamSettings(int minTeams, int maxTeams, int minSize, int maxSize, int queueMinWaitSeconds) {
+    }
+
+    /** 多开限制。 */
+    public record MultiOpen(boolean enabled, int maxConcurrent) {
+    }
+
+    /**
+     * 刷兵规则（0.6.0Beta W12：刷兵并入摸金战局，战局定义即唯一开关）。
+     *
+     * <p>JSON 为扁平字段，全部可缺省；缺省即关闭，因此旧战局 JSON 无需任何改动。</p>
+     *
+     * @param enabled         是否在战局期间刷兵（{@code spawner_enabled}，默认 false）
+     * @param world           刷兵维度 id（{@code spawner_world}，空白 = 跟随战局维度）
+     * @param startSeconds    战局进入 RUNNING 后多少秒开始（{@code spawner_start_seconds}，默认 0）
+     * @param intervalSeconds 循环间隔秒（{@code spawner_interval_seconds}，0 = 只刷一次）
+     * @param groups          刷兵点位组名（{@code spawner_groups}，取自
+     *                        {@link com.deltanexus.system.spawner.SpawnerWorldStore#groups()} 的键）
+     * @param maxAlive        同时在场上限（{@code spawner_max_alive}，0 = 不限；口径为本战局刷出的实体）
+     */
+    public record SpawnerSettings(boolean enabled,
+                                  String world,
+                                  int startSeconds,
+                                  int intervalSeconds,
+                                  List<String> groups,
+                                  int maxAlive) {
+
+        /** 紧凑构造器：容错（null/负数一律收敛到安全值，不抛异常）。 */
+        public SpawnerSettings {
+            world = world == null ? "" : world.trim();
+            groups = groups == null ? List.of() : List.copyOf(groups);
+            startSeconds = Math.max(0, startSeconds);
+            intervalSeconds = Math.max(0, intervalSeconds);
+            maxAlive = Math.max(0, maxAlive);
+        }
+
+        /** @return 是否会在战局期间实际触发刷兵（启用且至少配置了一个点位组）。 */
+        public boolean active() {
+            return enabled && !groups.isEmpty();
+        }
+
+        /**
+         * @param matchDimension 战局维度 id（可为 null）
+         * @return 实际刷兵维度：{@code spawner_world} 优先，否则跟随战局维度
+         */
+        public String dimensionOr(String matchDimension) {
+            return world.isEmpty() ? (matchDimension == null ? "" : matchDimension) : world;
+        }
+    }
+
+    /** 空刷兵规则（未配置 = 不刷）。 */
+    public static final SpawnerSettings NO_SPAWNER = new SpawnerSettings(false, "", 0, 0, List.of(), 0);
+
+    /** 带入带出规则（D4）。 */
+    public record InventoryRules(boolean snapshotOnJoin, boolean keepOnDeath, boolean lootToWarehouse) {
+    }
+
+    /** 指令钩子模板（占位符由 {@link MatchHookRunner} 渲染，本类不执行指令）。 */
+    public record Hooks(List<String> onJoin,
+                        List<String> onStart,
+                        List<String> onExtract,
+                        List<String> onDeath,
+                        List<String> onEnd) {
+    }
+
+    /** 空钩子集合。 */
+    public static final Hooks EMPTY_HOOKS = new Hooks(List.of(), List.of(), List.of(), List.of(), List.of());
+
+    // ------------------------------------------------------------------
+    // 字段
+    // ------------------------------------------------------------------
+
+    private final List<SpawnPoint> spawns;
+    private final List<String> extractPoints;
+    /** 队伍专属撤离点：teamId（已归一化小写）-> 该队追加可用的撤离点 id（保序、不可变、可为空表）。 */
+    private final Map<String, List<String>> teamExtractPoints;
+    private final int invulnerableSeconds;
+    private final MidJoin midJoin;
+    private final DeathRejoin deathRejoin;
+    private final TeamSettings team;
+    private final MultiOpen multiOpen;
+    private final InventoryRules inventory;
+    private final SpawnerSettings spawner;
+    private final Hooks hooks;
+    private final long accessMin;
+    private final long accessMax;
+
+    private RaidDefinition(String id,
+                           String displayNameKey,
+                           boolean enabled,
+                           String dimension,
+                           int minPlayers,
+                           int maxPlayers,
+                           int teamSize,
+                           long durationSeconds,
+                           SpawnPoint primarySpawn,
+                           List<SpawnPoint> spawns,
+                           List<String> extractPoints,
+                           Map<String, List<String>> teamExtractPoints,
+                           int invulnerableSeconds,
+                           MidJoin midJoin,
+                           DeathRejoin deathRejoin,
+                           TeamSettings team,
+                           MultiOpen multiOpen,
+                           InventoryRules inventory,
+                           SpawnerSettings spawner,
+                           Hooks hooks,
+                           long accessMin,
+                           long accessMax) {
+        super(id, displayNameKey, MatchType.RAID, enabled, dimension,
+                minPlayers, maxPlayers, teamSize, durationSeconds,
+                primarySpawn.x(), primarySpawn.y(), primarySpawn.z(),
+                primarySpawn.yaw(), primarySpawn.pitch());
+        this.spawns = spawns;
+        this.extractPoints = extractPoints;
+        this.teamExtractPoints = teamExtractPoints == null ? Map.of() : teamExtractPoints;
+        this.invulnerableSeconds = invulnerableSeconds;
+        this.midJoin = midJoin;
+        this.deathRejoin = deathRejoin;
+        this.team = team;
+        this.multiOpen = multiOpen;
+        this.inventory = inventory;
+        this.spawner = spawner;
+        this.hooks = hooks;
+        this.accessMin = accessMin;
+        this.accessMax = accessMax;
+    }
+
+    // ------------------------------------------------------------------
+    // 解析
+    // ------------------------------------------------------------------
+
+    /**
+     * 从 JSON 解析战局定义（id 缺失时返回 null；文件装载请用带文件名回退的重载）。
+     *
+     * @param json 定义 JSON（可为 null）
+     * @return 解析结果；json 为 null / 无 id / 字段缺陷无法构造时返回 null（不抛异常）
+     */
+    public static RaidDefinition fromJson(JsonObject json) {
+        return fromJson(json, null);
+    }
+
+    /**
+     * 从 JSON 解析战局定义，缺 id 时用文件名（去 {@code .json}）兜底。
+     *
+     * @param json       定义 JSON（可为 null）
+     * @param fallbackId 文件名回退 id（可为 null/空白）
+     * @return 解析结果；无法构造时返回 null（不抛异常，只记日志）
+     */
+    public static RaidDefinition fromJson(JsonObject json, String fallbackId) {
+        if (json == null) {
+            return null;
+        }
+        try {
+            String rawId = strOr(json, "id", null);
+            String id = rawId != null ? rawId : fallbackId;
+            if (id == null || id.trim().isEmpty()) {
+                DeltaNexus.LOGGER.warn("[DN] 摸金战局定义缺少 id 且没有文件名兜底，已跳过");
+                return null;
+            }
+            id = id.trim();
+
+            String typeId = strOr(json, "type", MatchType.RAID.id());
+            MatchType type = MatchType.byId(typeId);
+            if (type != MatchType.RAID) {
+                DeltaNexus.LOGGER.warn("[DN] 摸金战局定义 {} 的 type={} 不是 raid，已跳过", id, typeId);
+                return null;
+            }
+
+            // ---- 组队（其余人数上限由它派生） ----
+            JsonObject teamJson = objOr(json, "team");
+            int minTeams = clampInt(intOr(teamJson, "min_teams", 1), 1, 1024);
+            int maxTeams = clampInt(intOr(teamJson, "max_teams", 4), 1, 1024);
+            if (maxTeams < minTeams) {
+                maxTeams = minTeams;
+            }
+            int minSize = clampInt(intOr(teamJson, "min_size", 1), 1, 1024);
+            int maxSize = clampInt(intOr(teamJson, "max_size", 4), 1, 1024);
+            if (maxSize < minSize) {
+                maxSize = minSize;
+            }
+            int queueMinWaitSeconds = clampInt(intOr(teamJson, "queue_min_wait_seconds", 30), 0, 86_400);
+            TeamSettings team = new TeamSettings(minTeams, maxTeams, minSize, maxSize, queueMinWaitSeconds);
+
+            int minPlayers = clampInt(minTeams * minSize, 1, 1024);
+            int maxPlayers = clampInt(maxTeams * maxSize, 1, 1024);
+            if (maxPlayers < minPlayers) {
+                maxPlayers = minPlayers;
+            }
+
+            // ---- 出生点 ----
+            List<SpawnPoint> spawns = parseSpawns(json);
+            SpawnPoint primary = spawns.get(0);
+
+            long durationSeconds = clampLong(longOr(json, "duration_seconds", DEFAULT_DURATION_SECONDS), 1L, Integer.MAX_VALUE);
+            int invulnerableSeconds = clampInt(intOr(json, "invulnerable_seconds", 0), 0, 86_400);
+
+            // ---- 子对象 ----
+            JsonObject midJoinJson = objOr(json, "mid_join");
+            MidJoin midJoin = new MidJoin(boolOr(midJoinJson, "enabled", true),
+                    clampInt(intOr(midJoinJson, "deadline_second", 300), 0, Integer.MAX_VALUE));
+
+            JsonObject deathRejoinJson = objOr(json, "death_rejoin");
+            DeathRejoin deathRejoin = new DeathRejoin(boolOr(deathRejoinJson, "enabled", false),
+                    clampInt(intOr(deathRejoinJson, "max_times", 0), 0, 1024));
+
+            JsonObject multiOpenJson = objOr(json, "multi_open");
+            MultiOpen multiOpen = new MultiOpen(boolOr(multiOpenJson, "enabled", false),
+                    clampInt(intOr(multiOpenJson, "max_concurrent", 1), 1, 1024));
+
+            JsonObject inventoryJson = objOr(json, "inventory");
+            InventoryRules inventory = new InventoryRules(
+                    boolOr(inventoryJson, "snapshot_on_join", true),
+                    boolOr(inventoryJson, "keep_on_death", false),
+                    boolOr(inventoryJson, "loot_to_warehouse", true));
+
+            // ---- 刷兵（W12：刷兵是战局子系统，缺省全关） ----
+            SpawnerSettings spawner = parseSpawner(json);
+
+            // ---- 指令钩子 ----
+            JsonObject hooksJson = objOr(json, "hooks");
+            Hooks hooks = new Hooks(
+                    stringList(hooksJson, "on_join"),
+                    stringList(hooksJson, "on_start"),
+                    stringList(hooksJson, "on_extract"),
+                    stringList(hooksJson, "on_death"),
+                    stringList(hooksJson, "on_end"));
+
+            // ---- 准入价值 ----
+            JsonObject accessJson = objOr(json, "access_value");
+            long accessMin = Math.max(0L, longOr(accessJson, "min", 0L));
+            long accessMax = longOr(accessJson, "max", Long.MAX_VALUE);
+            if (accessMax < 0L) {
+                accessMax = Long.MAX_VALUE;
+            }
+            if (accessMax < accessMin) {
+                accessMax = Long.MAX_VALUE;
+            }
+
+            // ---- 队伍专属撤离点（D4：全局 extract_points 之外，按 teamId 追加可用点） ----
+            Map<String, List<String>> teamExtractPoints = parseTeamExtractPoints(json);
+
+            return new RaidDefinition(
+                    id,
+                    strOr(json, "display_name", null),
+                    boolOr(json, "enabled", true),
+                    strOr(json, "dimension", "minecraft:overworld"),
+                    minPlayers,
+                    maxPlayers,
+                    maxSize,
+                    durationSeconds,
+                    primary,
+                    spawns,
+                    stringList(json, "extract_points"),
+                    teamExtractPoints,
+                    invulnerableSeconds,
+                    midJoin,
+                    deathRejoin,
+                    team,
+                    multiOpen,
+                    inventory,
+                    spawner,
+                    hooks,
+                    accessMin,
+                    accessMax);
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 摸金战局定义解析失败，已跳过：{}", e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * 生成一份「出厂默认」定义（管理员 {@code create} 用；测试也用它造最小合法定义）。
+     *
+     * @param id      战局 id（不能为空）
+     * @param enabled 是否启用
+     * @return 定义；id 非法时返回 null
+     */
+    public static RaidDefinition factoryDefault(String id, boolean enabled) {
+        return fromJson(defaultJson(id, enabled), id);
+    }
+
+    /**
+     * 生成 §2.3 形状的默认 JSON（所有字段齐全，便于管理员编辑）。
+     *
+     * @param id      战局 id
+     * @param enabled 是否启用
+     * @return 默认 JSON
+     */
+    /**
+     * 默认展示名：示例 id 用固定中文名，其它 id 直接用 id 作字面量（管理员随后可改）。
+     *
+     * @param safeId     已 trim 的 id
+     * @param exampleName 示例 id 的展示名
+     * @return 非空字面量
+     */
+    private static String defaultDisplayName(String safeId, String exampleName) {
+        if (safeId == null || safeId.isEmpty()) {
+            return "未命名战局";
+        }
+        return "example".equals(safeId) ? exampleName : safeId;
+    }
+
+    public static JsonObject defaultJson(String id, boolean enabled) {
+        String safeId = id == null ? "" : id.trim();
+        JsonObject json = new JsonObject();
+        json.addProperty("id", safeId);
+        // W13（反馈 #13）：display_name 写用户可读的字面量，不再用翻译键。
+        // 旧配置里的 match.* 键由 MatchNames 回退为 id，保证升级不显示原始键。
+        json.addProperty("display_name", defaultDisplayName(safeId, "示例战局"));
+        json.addProperty("enabled", enabled);
+        json.addProperty("dimension", "minecraft:overworld");
+
+        JsonArray spawns = new JsonArray();
+        JsonObject spawn = new JsonObject();
+        spawn.addProperty("x", DEFAULT_SPAWN.x());
+        spawn.addProperty("y", DEFAULT_SPAWN.y());
+        spawn.addProperty("z", DEFAULT_SPAWN.z());
+        spawn.addProperty("yaw", DEFAULT_SPAWN.yaw());
+        spawn.addProperty("weight", 1);
+        spawns.add(spawn);
+        json.add("spawns", spawns);
+
+        json.add("extract_points", new JsonArray());
+        // D4：队伍专属撤离点（缺省空对象 = 所有队伍都只用上面的全局撤离点）
+        json.add("team_extract_points", new JsonObject());
+        json.addProperty("duration_seconds", DEFAULT_DURATION_SECONDS);
+        json.addProperty("invulnerable_seconds", 0);
+
+        // W12 刷兵（默认全关；需要时把 spawner_enabled 改 true 并填 spawner_groups）
+        json.addProperty("spawner_enabled", false);
+        json.addProperty("spawner_world", "");
+        json.addProperty("spawner_start_seconds", 0);
+        json.addProperty("spawner_interval_seconds", 0);
+        json.add("spawner_groups", new JsonArray());
+        json.addProperty("spawner_max_alive", 0);
+
+        JsonObject midJoin = new JsonObject();
+        midJoin.addProperty("enabled", true);
+        midJoin.addProperty("deadline_second", 300);
+        json.add("mid_join", midJoin);
+
+        JsonObject deathRejoin = new JsonObject();
+        deathRejoin.addProperty("enabled", false);
+        deathRejoin.addProperty("max_times", 0);
+        json.add("death_rejoin", deathRejoin);
+
+        JsonObject access = new JsonObject();
+        access.addProperty("min", 0L);
+        access.addProperty("max", Long.MAX_VALUE);
+        json.add("access_value", access);
+
+        JsonObject team = new JsonObject();
+        team.addProperty("min_teams", 1);
+        team.addProperty("max_teams", 4);
+        team.addProperty("min_size", 1);
+        team.addProperty("max_size", 4);
+        team.addProperty("queue_min_wait_seconds", 30);
+        json.add("team", team);
+
+        JsonObject multiOpen = new JsonObject();
+        multiOpen.addProperty("enabled", false);
+        multiOpen.addProperty("max_concurrent", 1);
+        json.add("multi_open", multiOpen);
+
+        JsonObject inventory = new JsonObject();
+        inventory.addProperty("snapshot_on_join", true);
+        inventory.addProperty("keep_on_death", false);
+        inventory.addProperty("loot_to_warehouse", true);
+        json.add("inventory", inventory);
+
+        JsonObject hooks = new JsonObject();
+        hooks.add("on_join", new JsonArray());
+        hooks.add("on_start", new JsonArray());
+        hooks.add("on_extract", new JsonArray());
+        hooks.add("on_death", new JsonArray());
+        hooks.add("on_end", new JsonArray());
+        json.add("hooks", hooks);
+        return json;
+    }
+
+    /** @return §2.3 形状的完整 JSON（供管理命令写回 / 测试往返断言）。 */
+    public JsonObject toJson() {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", id());
+        json.addProperty("display_name", displayNameKey());
+        json.addProperty("enabled", enabled());
+        json.addProperty("dimension", dimension());
+
+        JsonArray spawnArray = new JsonArray();
+        for (SpawnPoint point : spawns) {
+            JsonObject spawn = new JsonObject();
+            spawn.addProperty("x", point.x());
+            spawn.addProperty("y", point.y());
+            spawn.addProperty("z", point.z());
+            spawn.addProperty("yaw", point.yaw());
+            spawn.addProperty("pitch", point.pitch());
+            spawn.addProperty("weight", point.weight());
+            spawnArray.add(spawn);
+        }
+        json.add("spawns", spawnArray);
+
+        JsonArray extractArray = new JsonArray();
+        for (String point : extractPoints) {
+            extractArray.add(point);
+        }
+        json.add("extract_points", extractArray);
+
+        // D4：队伍专属撤离点，形状 { "team-1": ["extract_a","extract_b"] }（保序写出）
+        JsonObject teamExtractJson = new JsonObject();
+        for (Map.Entry<String, List<String>> entry : teamExtractPoints.entrySet()) {
+            teamExtractJson.add(entry.getKey(), toArray(entry.getValue()));
+        }
+        json.add("team_extract_points", teamExtractJson);
+
+        json.addProperty("duration_seconds", durationSeconds());
+        json.addProperty("invulnerable_seconds", invulnerableSeconds);
+
+        json.addProperty("spawner_enabled", spawner.enabled());
+        json.addProperty("spawner_world", spawner.world());
+        json.addProperty("spawner_start_seconds", spawner.startSeconds());
+        json.addProperty("spawner_interval_seconds", spawner.intervalSeconds());
+        json.add("spawner_groups", toArray(spawner.groups()));
+        json.addProperty("spawner_max_alive", spawner.maxAlive());
+
+        JsonObject midJoinJson = new JsonObject();
+        midJoinJson.addProperty("enabled", midJoin.enabled());
+        midJoinJson.addProperty("deadline_second", midJoin.deadlineSecond());
+        json.add("mid_join", midJoinJson);
+
+        JsonObject deathRejoinJson = new JsonObject();
+        deathRejoinJson.addProperty("enabled", deathRejoin.enabled());
+        deathRejoinJson.addProperty("max_times", deathRejoin.maxTimes());
+        json.add("death_rejoin", deathRejoinJson);
+
+        JsonObject access = new JsonObject();
+        access.addProperty("min", accessMin);
+        access.addProperty("max", accessMax);
+        json.add("access_value", access);
+
+        JsonObject teamJson = new JsonObject();
+        teamJson.addProperty("min_teams", team.minTeams());
+        teamJson.addProperty("max_teams", team.maxTeams());
+        teamJson.addProperty("min_size", team.minSize());
+        teamJson.addProperty("max_size", team.maxSize());
+        teamJson.addProperty("queue_min_wait_seconds", team.queueMinWaitSeconds());
+        json.add("team", teamJson);
+
+        JsonObject multiOpenJson = new JsonObject();
+        multiOpenJson.addProperty("enabled", multiOpen.enabled());
+        multiOpenJson.addProperty("max_concurrent", multiOpen.maxConcurrent());
+        json.add("multi_open", multiOpenJson);
+
+        JsonObject inventoryJson = new JsonObject();
+        inventoryJson.addProperty("snapshot_on_join", inventory.snapshotOnJoin());
+        inventoryJson.addProperty("keep_on_death", inventory.keepOnDeath());
+        inventoryJson.addProperty("loot_to_warehouse", inventory.lootToWarehouse());
+        json.add("inventory", inventoryJson);
+
+        JsonObject hooksJson = new JsonObject();
+        hooksJson.add("on_join", toArray(hooks.onJoin()));
+        hooksJson.add("on_start", toArray(hooks.onStart()));
+        hooksJson.add("on_extract", toArray(hooks.onExtract()));
+        hooksJson.add("on_death", toArray(hooks.onDeath()));
+        hooksJson.add("on_end", toArray(hooks.onEnd()));
+        json.add("hooks", hooksJson);
+        return json;
+    }
+
+    // ------------------------------------------------------------------
+    // Getter
+    // ------------------------------------------------------------------
+
+    /** @return 全部出生点（至少 1 个，不可变）。 */
+    public List<SpawnPoint> spawns() {
+        return spawns;
+    }
+
+    /** @return 撤离点 id 引用列表（不可变，可为空）。 */
+    public List<String> extractPoints() {
+        return extractPoints;
+    }
+
+    /**
+     * @return 队伍专属撤离点表（{@code team_extract_points}；键为归一化小写 teamId，值为该队追加的点 id，
+     *         均保序且不可变；未配置时为空表）
+     */
+    public Map<String, List<String>> teamExtractPoints() {
+        return teamExtractPoints;
+    }
+
+    /**
+     * 该队伍在战局内实际可用的撤离点集合（D4）。
+     *
+     * <p>语义：{@code extract_points} 是全局点，所有队伍都能用；{@code team_extract_points} 只给指定队伍
+     * <b>追加</b>专属点。因此结果是「全局 ∪ 该队专属」，先去全局（按配置顺序）、再队伍专属（按配置顺序），
+     * 重复 id 只保留第一次出现的位置。</p>
+     *
+     * <p>回归约定：{@code team_extract_points} 未配置（或该队没配）时返回值与 {@link #extractPoints()}
+     * 内容完全一致，旧战局行为零变化。</p>
+     *
+     * @param teamId 玩家所在队伍 id（可为 null/空白；不做 trim 以外的额外校验，大小写不敏感）
+     * @return 可用撤离点 id（不可变；队伍未配置时直接返回全局列表）
+     */
+    public List<String> allowedExtractPoints(String teamId) {
+        String key = normalizeTeamId(teamId);
+        if (key == null) {
+            return extractPoints;
+        }
+        List<String> extra = teamExtractPoints.get(key);
+        if (extra == null || extra.isEmpty()) {
+            return extractPoints;
+        }
+        List<String> merged = new ArrayList<>(extractPoints.size() + extra.size());
+        Set<String> seen = new HashSet<>();
+        for (String point : extractPoints) {
+            if (seen.add(point)) {
+                merged.add(point);
+            }
+        }
+        for (String point : extra) {
+            if (seen.add(point)) {
+                merged.add(point);
+            }
+        }
+        return List.copyOf(merged);
+    }
+
+    /** @return 开局无敌秒数。 */
+    public int invulnerableSeconds() {
+        return invulnerableSeconds;
+    }
+
+    /** @return 中途加入规则。 */
+    public MidJoin midJoin() {
+        return midJoin;
+    }
+
+    /** @return 死亡重入规则。 */
+    public DeathRejoin deathRejoin() {
+        return deathRejoin;
+    }
+
+    /** @return 组队规则。 */
+    public TeamSettings team() {
+        return team;
+    }
+
+    /** @return 多开限制。 */
+    public MultiOpen multiOpen() {
+        return multiOpen;
+    }
+
+    /** @return 带入带出规则。 */
+    public InventoryRules inventory() {
+        return inventory;
+    }
+
+    /** @return 指令钩子模板。 */
+    public Hooks hooks() {
+        return hooks;
+    }
+
+    /** @return 刷兵规则（W12；未配置时为 {@link #NO_SPAWNER}）。 */
+    public SpawnerSettings spawner() {
+        return spawner;
+    }
+
+    /** @return 本战局是否会在战局期间刷兵（{@code spawner_enabled} 且至少一个点位组）。 */
+    public boolean spawnerActive() {
+        return spawner.active();
+    }
+
+    // ------------------------------------------------------------------
+    // W2 准入价值（覆写基类语义：MatchDefinition 本身不计分，故声明为 Raid 新增公开方法）
+    // ------------------------------------------------------------------
+
+    /** @return 准入价值下限（{@code access_value.min}，缺省 0）。 */
+    public long minValue() {
+        return accessMin;
+    }
+
+    /** @return 准入价值上限（{@code access_value.max}，缺省 {@link Long#MAX_VALUE}）。 */
+    public long maxValue() {
+        return accessMax;
+    }
+
+    // ------------------------------------------------------------------
+    // 内部解析工具（全部容错，异常回默认值）
+    // ------------------------------------------------------------------
+
+    private static List<SpawnPoint> parseSpawns(JsonObject json) {
+        List<SpawnPoint> points = new ArrayList<>();
+        JsonElement element = json.get("spawns");
+        if (element != null && element.isJsonArray()) {
+            for (JsonElement item : element.getAsJsonArray()) {
+                if (item == null || !item.isJsonObject()) {
+                    continue;
+                }
+                JsonObject spawn = item.getAsJsonObject();
+                points.add(new SpawnPoint(
+                        doubleOr(spawn, "x", 0.5D),
+                        doubleOr(spawn, "y", 64.0D),
+                        doubleOr(spawn, "z", 0.5D),
+                        floatOr(spawn, "yaw", 0.0F),
+                        floatOr(spawn, "pitch", 0.0F),
+                        intOr(spawn, "weight", 1)));
+            }
+        }
+        if (points.isEmpty()) {
+            points.add(DEFAULT_SPAWN);
+        }
+        return List.copyOf(points);
+    }
+
+    /**
+     * 解析 W12 刷兵字段（全部可选，缺省即关闭）。
+     *
+     * <p>秒数字段钳制在 0..{@value #SPAWNER_MAX_SECONDS}（7 天）之间，避免病态配置。</p>
+     */
+    private static SpawnerSettings parseSpawner(JsonObject json) {
+        return new SpawnerSettings(
+                boolOr(json, "spawner_enabled", false),
+                strOr(json, "spawner_world", ""),
+                clampInt(intOr(json, "spawner_start_seconds", 0), 0, SPAWNER_MAX_SECONDS),
+                clampInt(intOr(json, "spawner_interval_seconds", 0), 0, SPAWNER_MAX_SECONDS),
+                stringList(json, "spawner_groups"),
+                Math.max(0, intOr(json, "spawner_max_alive", 0)));
+    }
+
+    /**
+     * 解析 {@code team_extract_points}（D4）。
+     *
+     * <p>结构：JSON 对象，键为 teamId、值为撤离点 id 字符串数组。全程容错——字段缺失、不是对象、
+     * 成员值不是数组、数组里混入非字符串/空白，一律跳过；任何异常都兜底空表，绝不抛出。</p>
+     *
+     * <p>归一化：teamId 走 {@link MatchTeam#normalizeId(String)}（trim + 小写，与运行时队伍 id 同口径），
+     * 空白键丢弃；点 id 去首尾空白、丢弃空串、同一队内去重保序。上限：
+     * 队伍数 {@value #MAX_TEAM_EXTRACT_TEAMS}、单队点数 {@value #MAX_TEAM_EXTRACT_POINTS}。</p>
+     *
+     * @param json 战局定义 JSON（可为 null）
+     * @return 不可变保序映射；未配置/全部非法时为空表
+     */
+    private static Map<String, List<String>> parseTeamExtractPoints(JsonObject json) {
+        if (json == null) {
+            return Map.of();
+        }
+        try {
+            JsonElement element = json.get("team_extract_points");
+            if (element == null || !element.isJsonObject()) {
+                return Map.of();
+            }
+            Map<String, List<String>> parsed = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                if (parsed.size() >= MAX_TEAM_EXTRACT_TEAMS) {
+                    break;
+                }
+                String teamId = normalizeTeamId(entry.getKey());
+                if (teamId == null) {
+                    continue;
+                }
+                JsonElement value = entry.getValue();
+                if (value == null || !value.isJsonArray()) {
+                    continue;
+                }
+                List<String> points = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                for (JsonElement item : value.getAsJsonArray()) {
+                    if (points.size() >= MAX_TEAM_EXTRACT_POINTS) {
+                        break;
+                    }
+                    if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                        continue;
+                    }
+                    String pointId = item.getAsString();
+                    if (pointId == null) {
+                        continue;
+                    }
+                    pointId = pointId.trim();
+                    if (pointId.isEmpty() || !seen.add(pointId)) {
+                        continue;
+                    }
+                    points.add(pointId);
+                }
+                if (points.isEmpty()) {
+                    continue;
+                }
+                // 归一化后同名的键（如 "team-1" 与 "Team-1"）合并去重，仍守单队上限
+                List<String> previous = parsed.get(teamId);
+                if (previous != null) {
+                    List<String> merged = new ArrayList<>(previous);
+                    for (String point : points) {
+                        if (merged.size() >= MAX_TEAM_EXTRACT_POINTS) {
+                            break;
+                        }
+                        if (!merged.contains(point)) {
+                            merged.add(point);
+                        }
+                    }
+                    points = merged;
+                }
+                parsed.put(teamId, List.copyOf(points));
+            }
+            return parsed.isEmpty() ? Map.of() : Collections.unmodifiableMap(parsed);
+        } catch (RuntimeException ignored) {
+            // 结构非法按未配置处理
+            return Map.of();
+        }
+    }
+
+    /** @return 归一化 teamId（trim + 小写，复用运行时口径）；null/空白返回 null */
+    private static String normalizeTeamId(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return MatchTeam.normalizeId(raw);
+        } catch (RuntimeException ignored) {
+            // 空白 id：按未分队处理
+            return null;
+        }
+    }
+
+    private static JsonArray toArray(List<String> values) {
+        JsonArray array = new JsonArray();
+        if (values != null) {
+            for (String value : values) {
+                if (value != null) {
+                    array.add(value);
+                }
+            }
+        }
+        return array;
+    }
+
+    private static String strOr(JsonObject json, String key, String fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()) {
+                String value = element.getAsString();
+                if (value != null && !value.trim().isEmpty()) {
+                    return value.trim();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return fallback;
+    }
+
+    private static boolean boolOr(JsonObject json, String key, boolean fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()) {
+                return element.getAsBoolean();
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return fallback;
+    }
+
+    private static int intOr(JsonObject json, String key, int fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()) {
+                return element.getAsInt();
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return fallback;
+    }
+
+    private static long longOr(JsonObject json, String key, long fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()) {
+                return element.getAsLong();
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return fallback;
+    }
+
+    private static double doubleOr(JsonObject json, String key, double fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()) {
+                return element.getAsDouble();
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return fallback;
+    }
+
+    private static float floatOr(JsonObject json, String key, float fallback) {
+        return (float) doubleOr(json, key, fallback);
+    }
+
+    private static JsonObject objOr(JsonObject json, String key) {
+        if (json == null) {
+            return null;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonObject()) {
+                return element.getAsJsonObject();
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按缺省处理
+        }
+        return null;
+    }
+
+    private static List<String> stringList(JsonObject json, String key) {
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonArray()) {
+                List<String> values = new ArrayList<>();
+                for (JsonElement item : element.getAsJsonArray()) {
+                    if (item != null && item.isJsonPrimitive()) {
+                        String value = item.getAsString();
+                        if (value != null && !value.isBlank()) {
+                            values.add(value);
+                        }
+                    }
+                }
+                return List.copyOf(values);
+            }
+        } catch (RuntimeException ignored) {
+            // 类型不符按空列表处理
+        }
+        return List.of();
+    }
+
+    private static int clampInt(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static long clampLong(long value, long min, long max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}

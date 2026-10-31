@@ -1,0 +1,211 @@
+package com.deltanexus.system.test;
+
+import java.util.List;
+
+import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
+import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
+import com.deltanexus.system.tool.ToolSelectKinds;
+import com.deltanexus.system.tool.ToolSelectionService;
+
+import io.netty.buffer.Unpooled;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestRegistry;
+import net.minecraft.network.FriendlyByteBuf;
+
+/**
+ * 工具选择界面的「选项列表构造」与 kind 表测试（0.6.0Beta W12）。
+ *
+ * <p>覆盖：{@link ToolSelectKinds} 的取值区间/唯一性/中间步骤判定、
+ * 自动点位 id 生成（{@link ToolSelectionService#uniquePointId}）、
+ * 选项列表构造（{@link ToolSelectionService#idOptions}：排序 + 前缀 + 跳过空白），
+ * 以及「新增 kind 能原样穿过 {@link S2CToolSelectOptionsPacket} 编解码」——
+ * 这条最要紧：kind 一旦被旧包夹断，服务端推了界面但客户端拿不到，整条交互就哑了。</p>
+ *
+ * <p><b>纪律</b>：不 {@code new Item(...)} / {@code new Block(...)}，不写盘。</p>
+ */
+public final class ToolSelectTests {
+
+    /** 注册到 GameTest 框架（由 {@code DeltaNexus} 构造器统一调用）。 */
+    public static void register() {
+        GameTestRegistry.register(ToolSelectTests.class);
+    }
+
+    private static void check(GameTestHelper helper, boolean condition, String message) {
+        if (!condition) {
+            throw new IllegalStateException(message);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // kind 表
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void kindValuesAreDistinctAndExtended(GameTestHelper helper) {
+        try {
+            int[] kinds = {
+                    ToolSelectKinds.KIND_EXTRACT_EDIT,
+                    ToolSelectKinds.KIND_EXTRACT_SHAPE,
+                    ToolSelectKinds.KIND_EXTRACT_REQUIREMENT,
+                    ToolSelectKinds.KIND_EXTRACT_TIME,
+                    ToolSelectKinds.KIND_SPAWNER_MODE,
+                    ToolSelectKinds.KIND_BOMB_DEF_PLANT,
+                    ToolSelectKinds.KIND_BOMB_DEF_DEFUSE,
+                    ToolSelectKinds.KIND_RULE_DIM,
+                    ToolSelectKinds.KIND_RULE_FEATURE,
+                    ToolSelectKinds.KIND_TELEPORT,
+                    ToolSelectKinds.KIND_LOOT_ROLL,
+            };
+            check(helper, kinds.length == ToolSelectKinds.count(),
+                    "count() 应等于新增 kind 数量 " + kinds.length);
+            java.util.Set<Integer> seen = new java.util.HashSet<>();
+            for (int kind : kinds) {
+                check(helper, kind > S2CToolSelectOptionsPacket.KIND_BOMB_GROUP,
+                        "新 kind 必须大于 W11 的 KIND_BOMB_GROUP（避免与 PacketHandler 维护的旧 kind 撞车）："
+                                + kind);
+                check(helper, ToolSelectKinds.isExtended(kind), "kind " + kind + " 应被识别为扩展 kind");
+                check(helper, seen.add(kind), "kind 重复：" + kind);
+            }
+            check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_LOOT_TABLE),
+                    "W11 的 KIND_LOOT_TABLE 不应被当成扩展 kind");
+            check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_BOMB_GROUP),
+                    "W11 的 KIND_BOMB_GROUP 不应被当成扩展 kind");
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("kindValuesAreDistinctAndExtended: " + e);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void intermediateKinds(GameTestHelper helper) {
+        try {
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_EDIT),
+                    "撤离点编辑菜单选中后应还能继续（形状/需求/时间）");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_SHAPE),
+                    "形状选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_REQUIREMENT),
+                    "需求选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_TIME),
+                    "时间选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_RULE_DIM),
+                    "世界规则棒选完维度还要选功能");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_BOMB_DEF_PLANT),
+                    "安放点棒选完战局还要选点位组");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_BOMB_DEF_DEFUSE),
+                    "拆包点棒选完战局还要选点位组");
+
+            check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_SPAWNER_MODE),
+                    "刷兵录入模式选完就结束（不需要再推列表）");
+            check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_RULE_FEATURE),
+                    "功能选完切换并结束");
+            check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_TELEPORT),
+                    "传送点选完就传送并结束");
+            check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_LOOT_ROLL),
+                    "战利品表选完就试抽并结束");
+            check(helper, !ToolSelectKinds.isIntermediate(S2CToolSelectOptionsPacket.KIND_EXTRACT),
+                    "W11 的 KIND_EXTRACT 不是中间步骤");
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("intermediateKinds: " + e);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 自动 id
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void uniquePointId(GameTestHelper helper) {
+        try {
+            check(helper, "extract_1".equals(ToolSelectionService.uniquePointId(List.of(), "extract_")),
+                    "空集合应生成 extract_1");
+            check(helper, "extract_1".equals(ToolSelectionService.uniquePointId(null, "extract_")),
+                    "null 集合应按空处理");
+            check(helper, "extract_3".equals(
+                            ToolSelectionService.uniquePointId(List.of("extract_1", "extract_2"), "extract_")),
+                    "已有 1、2 应生成 extract_3");
+            check(helper, "extract_2".equals(
+                            ToolSelectionService.uniquePointId(List.of("extract_1", "extract_3"), "extract_")),
+                    "缺口应补 extract_2（从 1 起第一个空位）");
+            check(helper, "extract_3".equals(
+                            ToolSelectionService.uniquePointId(List.of("extract_1", "extract_2", "other"), "extract_")),
+                    "无关 id 不应影响编号（1、2 已占用 → 3）");
+            check(helper, "extract_1".equals(ToolSelectionService.uniquePointId(List.of(), null)),
+                    "null 前缀应回退到 extract_");
+            check(helper, "extract_1".equals(ToolSelectionService.uniquePointId(List.of(), "   ")),
+                    "空白前缀应回退到 extract_");
+            check(helper, "site_b_1".equals(
+                            ToolSelectionService.uniquePointId(List.of("site_a"), " site_b_ ")),
+                    "前缀首尾空白应去掉");
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("uniquePointId: " + e);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 选项列表构造
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void optionListConstruction(GameTestHelper helper) {
+        try {
+            List<Option> options = ToolSelectionService.idOptions(
+                    List.of("warehouse", "trade", "bomb"), "gui.dn.tool.feature.");
+            check(helper, options.size() == 3, "应生成 3 个选项");
+            check(helper, "bomb".equals(options.get(0).id()), "选项应按 id 字典序排序，首项应为 bomb");
+            check(helper, "trade".equals(options.get(1).id()), "第二项应为 trade");
+            check(helper, "warehouse".equals(options.get(2).id()), "第三项应为 warehouse");
+            check(helper, "gui.dn.tool.feature.bomb".equals(options.get(0).labelKey()),
+                    "labelKey 应为 前缀 + id");
+
+            List<Option> noPrefix = ToolSelectionService.idOptions(List.of("b", "a"), null);
+            check(helper, noPrefix.size() == 2, "无前缀也应生成选项");
+            check(helper, "".equals(noPrefix.get(0).labelKey()), "无前缀时 labelKey 应为空（客户端显示 id）");
+
+            List<Option> blank = ToolSelectionService.idOptions(List.of("ok", "  ", ""), "p.");
+            check(helper, blank.size() == 1, "空白 id 应被跳过，实际 " + blank.size());
+            check(helper, ToolSelectionService.idOptions(null, "p.").isEmpty(), "null 集合应返回空表");
+            check(helper, ToolSelectionService.idOptions(List.of(), "p.").isEmpty(), "空集合应返回空表");
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("optionListConstruction: " + e);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 新 kind 穿过旧包的编解码
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extendedKindSurvivesPacket(GameTestHelper helper) {
+        try {
+            List<Option> options = List.of(
+                    new Option("shape", "gui.dn.tool.option.shape"),
+                    new Option("done", "gui.dn.tool.option.done"));
+            S2CToolSelectOptionsPacket packet = new S2CToolSelectOptionsPacket(
+                    ToolSelectKinds.KIND_EXTRACT_EDIT, 0, "gui.dn.tool.select.extract.edit",
+                    "extract_1", options);
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            S2CToolSelectOptionsPacket.encode(packet, buf);
+            S2CToolSelectOptionsPacket decoded = S2CToolSelectOptionsPacket.decode(buf);
+            check(helper, decoded.kind() == ToolSelectKinds.KIND_EXTRACT_EDIT,
+                    "扩展 kind 应原样往返，实际 " + decoded.kind());
+            check(helper, decoded.hand() == 0, "hand 应原样往返");
+            check(helper, "extract_1".equals(decoded.current()), "current 应原样往返");
+            check(helper, decoded.options().size() == 2, "选项数量应往返");
+            check(helper, "shape".equals(decoded.options().get(0).id()), "选项 id 应往返");
+            check(helper, "gui.dn.tool.option.shape".equals(decoded.options().get(0).labelKey()),
+                    "选项 labelKey 应往返");
+            // W11 的中间步骤判定只认 KIND_BOMB_SPAWNER；扩展 kind 由 ToolSelectKinds 兜住
+            check(helper, !decoded.isIntermediate(), "旧包的 isIntermediate 不应误判扩展 kind");
+            check(helper, ToolSelectKinds.isIntermediate(decoded.kind()),
+                    "ToolSelectKinds 应把扩展 kind 认成中间步骤");
+            buf.release();
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("extendedKindSurvivesPacket: " + e);
+        }
+    }
+}

@@ -10,11 +10,19 @@ import org.lwjgl.glfw.GLFW;
 /**
  * 按键绑定（键名全部汉化，见语言文件 key.dn.*）。
  *
+ * <p><b>0.6.0Beta W14 体验统一（用户反馈）</b>：为避免与原版/其它模组抢按键、并消除界面里
+ * 「按 M / 按左 Alt / 按 B·V·G」这类过期提示，<b>除 R 外全部默认不绑定</b>
+ * （{@link InputConstants#UNKNOWN}）。玩家可在「选项 → 控制 → 按键绑定 → 三角联结」里自行设置：</p>
+ *
  * <ul>
- *   <li>B —— 打开仓库（key.dn.open_warehouse）</li>
- *   <li>G —— 打开工作台总览（key.dn.open_workbench）</li>
- *   <li>V —— 打开特勤处（key.dn.open_special，2.0.3Alpha）</li>
+ *   <li>R —— 网格背包内旋转光标物品（{@code key.dn.rotate_item}）；无界面时换弹（{@code key.dn.bullet_reload}）</li>
+ *   <li>打开仓库 / 工作台总览 / 特勤处 / 交易行 / 战局大厅 / 统一 HUD 编辑器 —— 默认不绑定</li>
+ *   <li>子弹等级切换（{@code key.dn.cycle_bullet}）—— 默认不绑定</li>
  * </ul>
+ *
+ * <p><b>0.6.0Beta W7 收尾</b>：保险箱密码锁（{@code key.dn.open_safe_lock}）与电脑解密
+ * （{@code key.dn.open_decrypt}）两个调试快捷键已按需求移除——电脑/安全箱现在是战利品方块，
+ * 右键直接打开搜刮界面，不再需要解谜入口。</p>
  *
  * <p>2.0.8Alpha：移除安全箱快捷键（N）——安全箱不再提供单独界面，
  * 仅保留背包界面与仓库界面的内嵌面板（UI 重构）。</p>
@@ -35,13 +43,42 @@ public final class KeyBindings {
     public static final KeyMapping OPEN_SPECIAL = new KeyMapping(
             "key.dn.open_special", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
-    /** 旋转光标物品（R 键，2.0.0Alpha 格式背包）。 */
+    /** 旋转光标物品（R 键，2.0.0Alpha 网格背包）。 */
     public static final KeyMapping ROTATE_ITEM = new KeyMapping(
             "key.dn.rotate_item", GLFW.GLFW_KEY_R, CATEGORY);
 
     /** 打开交易行（0.2.0Beta：默认不绑定）。 */
     public static final KeyMapping OPEN_TRADE = new KeyMapping(
             "key.dn.open_trade", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+
+    /** 打开搜打撤大厅（W15 起只开 {@code MatchType.RAID}，默认 M；爆破大厅改用 {@link #OPEN_BOMB_LOBBY}）。 */
+    public static final KeyMapping OPEN_MATCH_LOBBY = new KeyMapping(
+            "key.dn.open_match_lobby", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, CATEGORY);
+
+    /** 打开爆破大厅（W15 D5：与搜打撤入口拆分，默认不绑定，键位分类同 {@link #OPEN_MATCH_LOBBY}）。 */
+    public static final KeyMapping OPEN_BOMB_LOBBY = new KeyMapping(
+            "key.dn.open_bomb_lobby", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+
+    /** 切换子弹等级（W7 模块四：背包内存在多种等级弹药时循环切换；W14 起默认不绑定）。 */
+    public static final KeyMapping CYCLE_BULLET = new KeyMapping(
+            "key.dn.cycle_bullet", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+
+    /** 打开统一 HUD 布局编辑器（W7 模块二：默认不绑定，走 {@code /dn hud}）。 */
+    public static final KeyMapping OPEN_HUD_EDITOR = new KeyMapping(
+            "key.dn.open_hud_editor", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(),
+            CATEGORY);
+
+    /**
+     * 换弹（W10 需求③，默认 R）。
+     *
+     * <p>短按 = 直接换弹并优先装填当前最高等级子弹；长按（{@code bullets.json} 的
+     * {@code reload_key_hold_ms}，默认 300ms）= 打开等级轮盘，选完按该等级换弹。</p>
+     *
+     * <p>TACZ 自己的换弹键（{@code key.tacz.reload.desc}）会在客户端初始化后被本模组解绑，
+     * 避免同一次按键触发两次换弹（见 {@code client/bullet/BulletReloadKeyHandler}）。</p>
+     */
+    public static final KeyMapping BULLET_RELOAD = new KeyMapping(
+            "key.dn.bullet_reload", GLFW.GLFW_KEY_R, CATEGORY);
 
     private KeyBindings() {
     }
@@ -52,6 +89,12 @@ public final class KeyBindings {
         event.register(OPEN_SPECIAL);
         event.register(ROTATE_ITEM);
         event.register(OPEN_TRADE);
+        event.register(OPEN_MATCH_LOBBY);
+        event.register(OPEN_BOMB_LOBBY);
+        event.register(CYCLE_BULLET);
+        event.register(OPEN_HUD_EDITOR);
+        // W10 需求③：换弹键（R）——短按换弹 / 长按等级轮盘
+        event.register(BULLET_RELOAD);
     }
 
     /**
@@ -62,7 +105,7 @@ public final class KeyBindings {
         try {
             Minecraft mc = Minecraft.getInstance();
             for (KeyMapping ours : new KeyMapping[]{OPEN_WAREHOUSE, OPEN_WORKBENCH,
-                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE}) {
+                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY}) {
                 InputConstants.Key ourKey = ours.getKey();
                 // 未绑定的键位不参与冲突判定：两边都未绑定时 getKey() 都是 UNKNOWN(-1)，
                 // 旧的等值比较会把「都没绑定」误报成冲突刷满日志。
@@ -72,6 +115,12 @@ public final class KeyBindings {
                 for (KeyMapping mapping : mc.options.keyMappings) {
                     if (mapping == ours || mapping.isUnbound()
                             || mapping.getKey() == InputConstants.UNKNOWN) {
+                        continue;
+                    }
+                    // W10：ROTATE_ITEM 与 BULLET_RELOAD 都默认 R，但使用场景互斥
+                    // （前者只在网格背包界面内响应，后者只在没有界面时响应），不算冲突。
+                    if ((ours == ROTATE_ITEM && mapping == BULLET_RELOAD)
+                            || (ours == BULLET_RELOAD && mapping == ROTATE_ITEM)) {
                         continue;
                     }
                     if (mapping.getKey().equals(ourKey)) {

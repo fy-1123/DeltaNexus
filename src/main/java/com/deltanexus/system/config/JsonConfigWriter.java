@@ -1,6 +1,8 @@
 package com.deltanexus.system.config;
 
 import com.deltanexus.system.DeltaNexus;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -35,6 +37,23 @@ public final class JsonConfigWriter {
     });
 
     private static final Map<Path, ScheduledFuture<?>> PENDING = new ConcurrentHashMap<>();
+
+    /**
+     * 展开（pretty-print）输出器（W7 需求 ⑱）。
+     *
+     * <p>约束：</p>
+     * <ul>
+     *   <li>{@code setPrettyPrinting()}：所有落盘 JSON 一律「每字段一行 + 两空格缩进」，不再折叠成一行，
+     *       便于服主直接手改、也便于 diff/版本管理；</li>
+     *   <li>{@code disableHtmlEscaping()}：不把 {@code < > & =} 转义成 {@code \u003c} 等，
+     *       中文与 § 颜色码保持原样（配置里大量中文显示名）；</li>
+     *   <li>只影响「人类可读性」，解析语义与 {@code JsonObject.toString()} 完全一致。</li>
+     * </ul>
+     */
+    private static final Gson PRETTY_GSON = new GsonBuilder()
+            .setPrettyPrinting()
+            .disableHtmlEscaping()
+            .create();
 
     private JsonConfigWriter() {
     }
@@ -73,11 +92,18 @@ public final class JsonConfigWriter {
         writeJson(path, json);
     }
 
+    /**
+     * 实际写盘：展开格式（{@link #PRETTY_GSON}）+ UTF-8 + 临时文件原子移动。
+     *
+     * <p>W7 需求 ⑱：{@code json.toString()} 是折叠单行，改为 pretty-print 后所有模组落盘 JSON
+     * （含 {@code /api/config/save}、各模块 {@code writeDefaultIfMissing}）统一为展开格式。</p>
+     */
     private static void writeJson(Path path, JsonObject json) {
         try {
             Files.createDirectories(path.getParent());
             Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
-            Files.writeString(tmp, json.toString(), StandardCharsets.UTF_8);
+            String text = PRETTY_GSON.toJson(json) + System.lineSeparator();
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             DeltaNexus.LOGGER.error("[DN] JSON 写入失败 {}: {}", path, e.getMessage());

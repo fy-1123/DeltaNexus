@@ -1,0 +1,254 @@
+# 0.6.0Beta 更新内容总账（截至 W17）
+
+> 用途：回答「0.6.0 到底改了什么」。按批次列**玩家/管理员能感知的变化**，每条给可复核出处（行号）。
+> 最近更新：2026-10-24（W18 归档）。版本号仍 `0.6.0Beta`。
+>
+> 复核方式：`sed -n 'Np' <文件>`，例如 `sed -n '374p' README.md`。
+
+## 0. 一句话总结
+
+0.6.0Beta 不是一个「修 bug 的版本」，而是**一次玩法层的重建**：把 0.5.x 的「工具/配置集合」变成
+「搜打撤 + 爆破两套战局玩法」——战局内核、摸金战局、爆破战局、撤离点、战利品、弹甲分级、
+子弹分级、统一 HUD、Web 编辑器、游戏内配置页。代价是**大量旧入口/旧配置/旧界面被删除或改语义**，
+这也是「感觉变了很多、又不满意」的来源（见 §4 风险清单）。
+
+## 1. 按批次总表
+
+### W1–W6 基座批（无单条用户原话，为后续模块铺路）
+
+子系统：config / worldrule / match / extract / value / bomb / loot / container / ballistic / compat / web / 权限
+
+- 配置从平铺改为按模块分目录，旧文件自动改名 `.legacy.bak` 保留，管理员不用手搬（`HANDOVER.md:479`）
+- 世界功能开关上线（先 12 项，W7 收尾扩到 16 项），管理员可按维度整体关掉某玩法（`HANDOVER.md:46`、`README.md:455`）
+- 战局大厅出现：`M` 键打开，可加入/准备/离开，列表带准入价值（`README.md:456`）
+- 摸金战局：加权出生点、撤离点、死亡盒（`README.md:458`）
+- 物品价值与准入价值结算（背包/胸挂递归，安全箱排除）（`HANDOVER.md:46`）
+- 撤离点与结算：区域形状 + 四类需求 + 倒计时（`README.md:460`）
+- 爆破战局：下包/拆包/回合/经济/商店（`README.md:461`）
+- 战利品四触发 + 逐格搜索动画（`README.md:462`）
+- 弹甲分级 + 穿透矩阵 + DFS 体力条 + Web 六页 + 权限 6→8 类（`README.md:463`）
+- 协议 `dn3 → dn4`（`README.md:457`）
+
+### W7 增补（无单条用户原话）
+
+子系统：tool / bullet / hud / web / 协议
+
+- 旧客户端指令（`/dnmatch`、`/dnextract`、`/dnlock`、`/dndecrypt`、`/dnbomb`）全部并入 `/dn` 一个根（`README.md:423`）
+- TACZ 变可选软依赖，装上才有子弹分级/混合弹夹/逐发等级（`README.md:424`、`README.md:426`）
+- HUD 合并成一套四角锚点可调的统一布局（`README.md:427`）
+- Web 战局/撤离点/战利品/弹夹改逐项表单；**独立物品价值页被删**，价值改从物品 lore 解析（`README.md:429`）
+- 协议 `dn4 → dn5`（`README.md:430`）
+
+### W7 收尾（无单条用户原话）
+
+子系统：loot / container / bullet / worldrule
+
+- 战利品 v2 + 方块 NBT 绑定 + 绑定器物品：管理员能把战利品表绑到具体方块（`README.md:431`）
+- 分级子弹从 TACZ 弹药索引自动生成，不用手填（`HANDOVER.md:48`）
+- 世界开关 12→16 并真正接线（`README.md:455`）
+- **保险箱密码锁与电脑解密的全部入口被移除**：`key.dn.open_safe_lock`、`key.dn.open_decrypt`、`/dn lock`、`/dn decrypt`、`/dn container give` 均不存在（`HANDOVER.md:498`、`HANDOVER.md:775`、`HANDOVER.md:430`）
+
+### W9/W10（无单条用户原话）
+
+子系统：web / loot / tool / bullet / 创造页
+
+- Web 五页去 RAW 化：进页面直接是语义化表单，不再让管理员填 JSON（`HANDOVER.md:49`）
+- 战利品 v3（PhatLoots 语义）：表级 `auto_loot`/`break_and_respawn`/`global`/条件、嵌套 `loot_list`（`HANDOVER.md:49`）
+- 绑定改存世界存档 `SavedData`（`deltanexus_loot_links`），不写 config（`HANDOVER.md:776`）
+- 新增 4 根配置标记棒 + `/dn tool` 指令（`HANDOVER.md:49`）
+- 单发压弹计时；`R` 短按换弹、长按出等级轮盘（`HANDOVER.md:49`）
+- 护甲等级独立 NBT `dn.ArmorTier`（`HANDOVER.md:49`）
+
+### W11（无单条用户原话）
+
+子系统：bullet / tooltip / tool
+
+- 换弹动画恢复（此前「没有换弹动画」的根因是触发端在服务端）（`HANDOVER.md:50`）
+- 子弹伤害从定值改倍率，旧配置字段自动 `/3`、`/20` 迁移（`HANDOVER.md:50`）
+- tooltip 统一由客户端渲染，不再写进物品 NBT（`HANDOVER.md:50`）
+- 手持辅助物品右键弹选择界面（`HANDOVER.md:50`）
+
+### W12/W13 — 用户 m00001 十四项反馈闭环
+
+子系统：bullet / hud / raid / bomb / worldrule / spawner / loot / tool / match / compat / config
+
+- 子弹等级常驻 HUD，不用先进战局才看得到（#1）（`docs/PLAN-W13.md:17`）
+- 搜打撤与爆破入口分开、世界规则也分开（#2/#8）（`docs/PLAN-W13.md:18`）
+- 压弹提示统一到动作栏上方（同交易行/工作台观感）（#3）（`docs/PLAN-W13.md:19`）
+- 接入 InfiniVerse 动态维度，开局建维度、结束释放，失败回退固定维度（#4）（`docs/PLAN-W13.md:20`）
+- 刷兵并入战局，`/dn spawner` 与 Web 独立刷兵页被删，世界/时机改在战局 JSON 里配（#5）（`docs/PLAN-W13.md:21`、`HANDOVER.md:434`）
+- 战利品只服务绑定容器，打任意方块不再掉（#6）（`docs/PLAN-W13.md:22`）
+- 弹种×等级各自独立倍率，同等级不同弹种 `R` 键能区分（#7）（`docs/PLAN-W13.md:23`）
+- 战局/爆破直接挂 `/dn` 根，不再塞在 admin 下（#8）（`docs/PLAN-W13.md:24`）
+- 旧弹甲残留文件自动清理（#9）（`docs/PLAN-W13.md:25`）
+- 电脑/保险箱方块资源与旧配置条目彻底删除（#10）（`docs/PLAN-W13.md:26`、`HANDOVER.md:467`）
+- C4 安放点标记棒标题不再显示原始 key（#11）（`docs/PLAN-W13.md:27`）
+- 标记棒扩到 9 根并补齐界面语言（#12）（`docs/PLAN-W13.md:28`、`README.md:419`）
+- 战局名改字面量，不再显示翻译键（#13）（`docs/PLAN-W13.md:29`、`README.md:417`）
+- 启用了战局但玩家界面看不到的问题修复（大厅列出全部 enabled 定义）（#14）（`docs/PLAN-W13.md:30`、`HANDOVER.md:781`）
+
+### W14 — 用户 m01425「从管理者/用户双视角遍历 0.6.0」
+
+子系统：extract / tool / hud / 指令 / server / web / permissions
+
+- 撤离点拉杆和按钮真正生效（此前 `mode=lever` 的点位永远撤不掉），且本局开了不回退（`README.md:399`、`docs/PLAN-W14.md:25`）
+- 撤离点名改字面量，旧翻译键回退成 id（`README.md:400`）
+- `/dn help` 重写，裸 `/dn` 也给帮助，支持 `/dn help <模块>`（`README.md:401`）
+- 三个重载入口统一成一套（`README.md:402`）
+- `permissions.json` 缺项自动补齐，不用手改（`README.md:403`）
+- Web 编辑器默认关闭且只监听 `127.0.0.1:21003`（`README.md:404`）
+- 术语统一（战局/搜打撤/换弹/弹匣/标记棒/仓库/特勤处/安全箱/网格背包）（`README.md:406`）
+- HUD 战局名显示字面量、维度名带回退（`README.md:407`）
+- 键位默认全不绑定，只留 `R`（换弹/旋转物品）（`README.md:408`）
+- 大厅空列表给出「去 Web 启用战局」的明确提示（`README.md:409`）
+- 标记棒分到创造模式独立页，9 根各有 tooltip，`/dn tool give` 支持全部 9 种（`README.md:410`）
+
+### W15 — 用户 m02081
+
+子系统：hud / match / extract / web
+
+- HUD 重做：删掉右上角天气/昼夜/维度与统一面板里的子弹行；子弹等级改成屏幕左侧中部小方框只显数字、持枪才显；撤离点改成右侧纯文字面板（照 `mtkv_evachud` 观感，无图标、分页）（`README.md:387`、`docs/PLAN-W15.md:8`）
+- 入口彻底拆分：`M` 只开搜打撤大厅；爆破大厅换新键 `key.dn.open_bomb_lobby`（默认未绑定）；大厅删页签（`README.md:388`）
+- 撤离点队伍规则：战局 JSON 新增 `team_extract_points`，队伍点只追加、全局点对所有人开放，旧文件不改也能用（`README.md:389`）
+- Web 战局/爆破拆成两个独立导航页，每页顶部提示条 + 使用帮助抽屉，战利品页精简（`README.md:390`）
+- 修复大厅价值区间在战局未创建时恒为 0（`README.md:391`）
+
+### W16 — 用户 m00001「引入 UI 框架前置库…为后续配置游戏内可视化做准备」
+
+子系统：modularui / config / worldrule / 协议
+
+- 接入 ModularUI 3.3.1 作为前置库，首个游戏内配置页 `/dn config world`：16 个世界功能开关按通用/搜打撤/爆破三段可视化开关（`README.md:374`、`README.md:375`）
+- 协议 `dn5 → dn6`，装旧客户端的玩家被版本校验挡住（`README.md:376`）
+
+### W17 — 用户 m01452「有点太丑了吧，可以与当前仓库色系统一吗」
+
+子系统：modularui / 主题
+
+- 游戏内配置页配色统一到仓库色系（Java 侧注册 `dn` 主题）（`README.md:381`）
+- 开关开/关/悬停三态外观明确（`README.md:382`）
+
+### W18 — 用户 m02470
+
+子系统：modularui / 构建 / 文档
+
+- ModularUI 从软依赖转为**必需前置**（`mandatory=true` / `side="CLIENT"` / `[3.3,)`），客户端缺库在启动期即报缺失依赖（`src/main/resources/META-INF/mods.toml:92-104`）
+- 勾选框配色事故修复：开态由「整块纯金」改为「暗金底 + 金色 1px 边框」，16 行开着不再连成一片黄（`client/modularui/DnModularTheme.java` 的 `TOGGLE_ON_BG` / `TOGGLE_ON_EDGE`）
+- 登记两份外部参考文档库路径（`AGENTS.md` §0.5）
+- 本文件：0.6.0Beta 更新内容归档（`docs/CHANGELOG-0.6.0.md`）
+
+## 2. 按玩家可感知性分类
+
+**1. 新玩法 / 新系统**
+战局大厅与战局列表 / 摸金战局（出生点·撤离点·死亡盒）/ 物品价值与准入价值 / 撤离点与结算 / 爆破战局（下包·经济·商店）/ 战利品四触发与逐格搜索 / 弹甲分级与穿透 / 子弹分级与混合弹夹 / 9 根配置标记棒 / InfiniVerse 动态维度 / 游戏内配置页 `/dn config world`
+
+**2. 既有功能的修改 / 重做**
+旧客户端指令并入 `/dn` / 统一 HUD 重做（删世界状态）/ 子弹等级改左侧小方框 / 撤离点改右侧纯文字面板 / `M` 只开搜打撤 / 爆破大厅改独立键 / 撤离点新增队伍专属点 / 键位默认全不绑定 / 战局名与撤离点名改字面量 / 子弹伤害定值改倍率 / tooltip 改客户端渲染 / 战利品只认绑定容器 / 刷兵改在战局 JSON 里配 / 压弹改单发计时 + `R` 长按轮盘 / 电脑保险箱改战利品方块 / 配置目录迁移 / Web 五页去 RAW 化 / 游戏内配置页配色统一
+
+**3. 修复**
+撤离点拉杆按钮原本永不生效 / 大厅价值区间恒为 0 / 启用了战局却显示无战局 / C4 标记棒标题显示原始 key / 换弹没有动画 / 权限配置缺项 / 压弹提示位置不对 / 世界开关扩项后未接线 / 弹种同等级无法区分 / 勾选框整块纯金糊成一片黄（W18）
+
+**4. 纯内部 / 工程项**
+配置分目录与 `.legacy.bak` / 旧弹甲文件自动清理 / 协议 `dn3→dn4→dn5→dn6` / TACZ 软依赖 / ModularUI 前置库与分层 / 重载入口统一 / Web 默认关闭只监听回环 / 术语与语言键统一 / 测试基线 286→384 / 文档同步
+
+## 3. 逐条对照：用户当时要求 vs 我们实际做的
+
+| 批次 | 用户原话要点 | 实际交付 | 是否按原话 |
+| --- | --- | --- | --- |
+| W12/W13 | 十四项反馈（`docs/PLAN-W13.md:17-30`） | 十四项逐条闭环，证据见 `docs/PLAN-W13.md` §1 | ✅ 逐条对应 |
+| W14 | 「遍历 0.6.0 全部内容，从管理者、用户角度看有没有要优化/修改的地方」（`docs/PLAN-W14.md:16-18`） | A 正确性 7 项 + B 体验 8 项；C 批（命令树压缩/Web 页合并/移动端）未做 | ⚠️ 部分（C 批自留） |
+| W15 | HUD 重做 / 入口彻底分开 / 撤离点队伍规则 / Web 拆页引导 / 价值区间（`docs/PLAN-W15.md:8-13`） | 五项全部落地 | ✅ |
+| W16 | 「引入 UI 框架前置库…为后续配置游戏内可视化做准备」（`docs/PLAN-W16.md:8`） | ModularUI 接入 + 世界规则一页示范 | ✅（只做一页，属约定范围） |
+| W17 | 「有点太丑了吧，可以与当前仓库色系统一吗」（`docs/PLAN-W17.md:8`） | `dn` 主题 + 三态外观 | ✅ |
+| W18 | 「把 modularui 做成必需前置 / 勾选框边框≠勾选色 / 登记文档库 / 确认 0.6.0 更了什么」（m02470） | 前三项已落地；第四项 = 本文件 | ✅ |
+
+**没有单条用户原话的批次**：W1–W6、W7（含收尾）、W9/W10、W11。这些是自驱的基座建设与重构——
+如果用户对 0.6.0 不满，最可能是这几批里**用户没点过、但行为被改了**的部分（见 §4）。
+
+## 4. 风险清单（交付前须知）
+
+### 4.1 破坏性：协议版本
+
+- `dn1→dn2` 在 0.2.0Beta；`dn2→dn3` 在 0.3.0Beta；`dn3→dn4` 在 0.6.0Beta（战局大厅 + 世界规则 + 加入回执）（`HANDOVER.md:538`、`HANDOVER.md:539`、`README.md:457`）
+- `dn4→dn5` 在 W7（28 包 = C2S 14 + S2C 14）（`README.md:430`）
+- `dn5→dn6` 在 W16（29 包 = C2S 15 + S2C 14）（`HANDOVER.md:536`、`README.md:376`、`src/main/java/com/deltanexus/system/network/PacketHandler.java:98`）
+- 握手串必须固定，**不得**再引入「指纹/包表校验」——曾导致单人游戏 `Version test REJECTED`、无法进入世界，机制已整体删除（`HANDOVER.md:537`、`PacketHandler.java:108`）
+- 装旧客户端被挡在外面属预期（`HANDOVER.md:805`）
+
+### 4.2 破坏性：被删除的功能 / 指令 / 界面
+
+- `/dn spawner` 与 Web 独立刷兵页已删（数据层保留）（`HANDOVER.md:434`、`HANDOVER.md:506`、`README.md:413`、`HANDOVER.md:782`）
+- `/dn container give computer|safe` 已移除（`HANDOVER.md:430`、`README.md:151`）
+- 保险箱密码锁 / 电脑解密的全部入口：`key.dn.open_safe_lock`、`key.dn.open_decrypt`、`/dn lock`、`/dn decrypt` 均已删除（`HANDOVER.md:498`、`HANDOVER.md:775`）
+- 电脑 / 保险箱方块本身 W13 起不存在（`HANDOVER.md:245`、`HANDOVER.md:467`）
+- HUD 世界状态（天气/昼夜/维度）整体移除，`world_status` 元素删除；旧 `hud.json` 里的 `world_status` 加载时忽略、保存时丢弃（`docs/PLAN-W15.md:21`、`HANDOVER.md:711`）
+- Web 独立物品价值页被移除，价值改从物品 lore 价格行解析（`README.md:429`）
+
+### 4.3 破坏性：被改语义的配置字段 / 文件
+
+- `bullets.json` 的 `armor_damage`/`flesh_damage` 定值 → `armor_damage_multiplier`/`flesh_damage_multiplier` 倍率（旧字段按 `/3`、`/20` 自动迁移）（`HANDOVER.md:50`）
+- `ammo_tiers.json` / `armor_tiers.json` / `rules.json` 已废弃，加载弹甲配置时一次性自动删除（删后回读校验）（`HANDOVER.md:468`、`HANDOVER.md:786`）
+- 配置分目录：9 个已知配置搬家，旧文件改名 `.legacy.bak`，新位置已存在则以新为准（`HANDOVER.md:479`）
+- `puzzle_containers.json` 里 `deltanexus:computer|safe` 旧条目加载时过滤（`HANDOVER.md:467`）
+- 战局 `display_name`、撤离点 `display_name` 改写字面量，旧 `match.*`/`*.name`/`match.extract.<id>` 键回退成 id（`HANDOVER.md:794`、`README.md:417`、`README.md:400`）
+- 键位默认全部不绑定（仅 `R` 保留），旧玩家的键位习惯会失效（`README.md:408`、`docs/PLAN-W14.md:29`）
+- **TACZ 原换弹键被按名解绑并写入 `options.txt`，卸载本模组后玩家需在控制里手动恢复 `R` 键**（`HANDOVER.md:777`）
+
+### 4.4 已知问题 / 未做项
+
+- Web 页面未做人工浏览器回归，建议装新 jar 人工点全部页面（`docs/STATUS.md:35`）
+- 服务端/客户端 UI 目视手测未做（HUD 三面板/大厅/撤离点无 GameTest 覆盖）（`docs/STATUS.md:36`、`docs/STATUS.md:73`）
+- 游戏内配置页未目视手测，GameTest 只覆盖「缺库降级」（`docs/STATUS.md:37`、`docs/PLAN-W17.md:93`）
+- C 批（命令树压缩、Web 页合并、移动端布局）未做（`docs/STATUS.md:75`、`docs/PLAN-W14.md:97`）
+- 游戏内配置页目前只有「世界规则」一页，战局/撤离点/战利品/弹甲仍在 Web（`docs/STATUS.md:76`、`docs/PLAN-W16.md:107`）
+- 旧界面 20+ 个原版 `Screen` 未迁移到 ModularUI（`docs/STATUS.md:77`）
+- `PuzzleContainerBlockEntity`/`PuzzleContainerMenu`/`PuzzleSessionService` 死代码未删（`docs/STATUS.md:74`）
+- 战利品绑定存 `SavedData`：`/setblock`/爆炸/其它模组移除方块会留 stale link，无世界 tick 扫描，只能 `/dn loot unbind` 清理；`tiered` 字段已解析但暂不参与掉落（`HANDOVER.md:776`）
+- 压弹计时不改 TACZ 整体换弹时长；同一玩家同时只排队 1 发；等级轮盘不暂停游戏（`HANDOVER.md:777`）
+- 拉杆需与撤离点同维度，无点位组则需求永不满足（`docs/PLAN-W14.md:78`、`HANDOVER.md:791`）
+- W1–W18 全部改动**未提交**（用户未要求提交）（`docs/STATUS.md:11`）
+- 文档陈旧：`/dn hud` 元素列表仍写着 `world_status`（`README.md:150`、`HANDOVER.md:435`）；README 指令表仍列 `/dn container give`（`README.md:151`）
+
+## 5. 需要用户逐项指认的部分
+
+用户说「对于 0.6.0 更新的大部分版本内容我很不满意」（m02470）。本文件只负责把「改了什么」摆清楚，
+下面几处是**最可能引起不满、且没有用户原话支撑**的改动，建议优先确认：
+
+1. **W7 收尾删掉保险箱密码锁 / 电脑解密**（含两个调试按键与 `/dn lock`、`/dn decrypt`）——是玩法被拿走，不是优化（`HANDOVER.md:498`、`HANDOVER.md:775`）。
+2. **W13 删掉 `/dn spawner` 与 Web 独立刷兵页**，刷兵改到战局 JSON（`HANDOVER.md:434`）。
+3. **W14 键位默认全部不绑定**，旧玩家键位习惯失效（`README.md:408`）。
+4. **W7 删掉 Web 独立物品价值页**，价值改从 lore 解析（`README.md:429`）。
+5. **W15 删掉 HUD 世界状态（天气/昼夜/维度）**（`docs/PLAN-W15.md:21`）。
+6. **TACZ `R` 键被按名解绑写入 `options.txt`**（`HANDOVER.md:777`）。
+7. **C 批没做**：命令树压缩、Web 页合并、移动端布局（`docs/STATUS.md:75`）。
+8. **游戏内配置页只有一页**（`docs/STATUS.md:76`）。
+
+## 6. 用户明确表达过的原话
+
+| ref | 原话 | 出处 |
+| --- | --- | --- |
+| m00001 #1 | 「子弹等级不显示？不会要进战局才显示吧」 | `docs/PLAN-W13.md:17` |
+| m00001 #2 | 「搜打撤/爆破入口分开，世界规则也分开」 | `docs/PLAN-W13.md:18` |
+| m00001 #3 | 「压弹提示不像交易行/工作台那样在上方统一提示」 | `docs/PLAN-W13.md:19` |
+| m00001 #4 | 「接入并发模组（InfiniVerse）」 | `docs/PLAN-W13.md:20` |
+| m00001 #5 | 「刷兵改为搜打撤子系统，世界/时机由搜打撤配置」 | `docs/PLAN-W13.md:21` |
+| m00001 #6 | 「打任意方块给战利品，连锁绑定删掉，只绑定容器用」 | `docs/PLAN-W13.md:22` |
+| m00001 #7 | 「弹甲系统：每个弹种×每个等级独立倍率；同等级不同弹种 R 键可区分」 | `docs/PLAN-W13.md:23` |
+| m00001 #8 | 「搜打撤/爆破不要放在 admin 下，直接 /dn 根指令」 | `docs/PLAN-W13.md:24` |
+| m00001 #9 | 「`/dn ballistic ammo` 残留无用文件（ammo_0 等）」 | `docs/PLAN-W13.md:25` |
+| m00001 #10 | 「还残留保险箱、电脑方块」→ 用户选择「直接清掉」 | `docs/PLAN-W13.md:26`、`docs/DECISIONS.md:67` |
+| m00001 #11 | 「C4 安放点标记棒标题有问题」 | `docs/PLAN-W13.md:27` |
+| m00001 #12 | 「标记棒/辅助物品功能太少」（澄清：界面标题/提示全是英文键） | `docs/PLAN-W13.md:28` |
+| m00001 #13 | 「战局名为什么用翻译键」 | `docs/PLAN-W13.md:29`、`docs/DECISIONS.md:39` |
+| m00001 #14 | 「启用了战局，玩家界面显示没有战局」 | `docs/PLAN-W13.md:30` |
+| m00001 | 「引入 UI 框架前置库用于更好的开发 UI，并为后续的配置游戏内可视化做准备」 | `docs/PLAN-W16.md:8`、`docs/DECISIONS.md:165` |
+| m00001 | 版本号须保持 `0.6.0Beta`，未授权不得改 `mod_version` | `docs/DECISIONS.md:81` |
+| m01425 | 「撤离点的拉杆不只是拉杆，按钮也行」 | `docs/PLAN-W14.md:16`、`docs/DECISIONS.md:109` |
+| m01425 | 「其实我感觉现在还是怪怪的，界面有中英混合，设计有点复杂，使用有点不佳，请你遍历所以 0.6.0 版本的内容，看看 0.6.0 版本所有地方，从管理者、用户的角度看有没有要优化/修改的地方」 | `docs/PLAN-W14.md:16-18`、`README.md:395` |
+| m02081 | HUD 重做；「占据者目前无法为不同队伍设置独立撤离点」；「价值区间一直显示 0；网页端把价值上限填成 0～正无穷时保存失败」；「战局/爆破现在只靠大厅页签分开，要入口彻底分开」；Web 拆页 + 编辑更简洁 + 使用引导；新 UI 文字/贴图不要错位 | `docs/PLAN-W15.md:1`、`docs/PLAN-W15.md:8-13` |
+| m01452 | 「有点太丑了吧，可以与当前仓库色系统一吗」 | `docs/PLAN-W17.md:8`、`docs/DECISIONS.md:188` |
+| m02470 | 「把modularui做成必需前置吧…勾选框的边框颜色要和勾选颜色不同，不然config world的界面连着一片黄色方块，这点写入工程谨记或事故…对于0.6.0更新的大部分版本内容我很不满意，跟我确定一下0.6.0版本都更了什么」 | 本文件 §1/§2 |
+| m02607 | 「注意，0.6.0版本都更了什么的结果需要写入文档」 | 本文件 |
+| m07972 | 提速约定（少猜多问、每轮最多一次编译/一次全量 GameTest） | `AGENTS.md:88` |
+
+> **ref 复用歧义**：`m00001` 在两处被用作不同批次的来源——W12/W13 的十四项反馈（`docs/PLAN-W13.md:13`）
+> 与 W16 的 UI 框架需求（`docs/PLAN-W16.md:8`）。若要精确溯源应复核原始会话编号。

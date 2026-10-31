@@ -314,6 +314,9 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
     private void drawLeftStatus(GuiGraphics gg) {
         PlayerLayout L = layout();
         DnUiTheme.drawPlayerStatus(gg, this.font, L.leftPanelX, L.topY);
+        // 0.6.0Beta（W6-B）：第 4 行体力条（仅安装 Delta Force Skills 且体力可读时绘制）。
+        DnUiTheme.drawStaminaRow(gg, this.minecraft, L.leftPanelX + 5, L.topY + 252,
+                DnUiLayout.LEFT_PANEL_W - 10);
     }
 
     /** 玩家预览。 */

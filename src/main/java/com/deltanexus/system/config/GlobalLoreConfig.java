@@ -7,7 +7,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,7 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 全局 lore 系统配置（{@code config/deltanexus/global_lore.json}，热加载，0.5.1Beta / P8）。
+ * 全局 lore 系统配置（{@code config/deltanexus/core/global_lore.json}，热加载，0.5.1Beta / P8）。
+ *
+ * <p>路径统一由 {@link ConfigPaths} 提供（0.6.0Beta 起按模块分目录，旧 {@code config/deltanexus/global_lore.json}
+ * 首次启动自动迁移并备份为 {@code .legacy.bak}）。</p>
  *
  * <p>为满足条件的物品追加自定义 lore（追加到既有 lore 末尾，支持多行 + 颜色代码）。
  * 匹配口径与交易行一致：{@code id / full_nbt / partial_nbt} + {@code match_keys}（继承 {@link NbtSpec}）。</p>
@@ -108,7 +110,7 @@ public final class GlobalLoreConfig {
                 c = INSTANCE;
                 if (c == null) {
                     c = new GlobalLoreConfig(
-                            FMLPaths.CONFIGDIR.get().resolve("deltanexus/global_lore.json"));
+                            ConfigPaths.standard().resolve(ConfigPaths.Module.CORE, "global_lore.json"));
                     INSTANCE = c;
                 }
             }

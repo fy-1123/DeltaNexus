@@ -1,0 +1,633 @@
+package com.deltanexus.system.test;
+
+import com.deltanexus.system.extract.ExtractLeverProgress;
+import com.deltanexus.system.extract.ExtractNames;
+import com.deltanexus.system.extract.ExtractPoint;
+import com.deltanexus.system.extract.ExtractService;
+import com.deltanexus.system.extract.ExtractSettlement;
+import com.deltanexus.system.extract.ExtractTimer;
+import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.RaidInventoryService;
+import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestRegistry;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 撤离点运行时（W3-B）回归测试。
+ *
+ * <p>覆盖：{@link ExtractTimer} 全状态机（纯逻辑，无需世界）、{@link RaidInventoryService} 战利品差分
+ * 与背包快照（{@link #makeTestPlayer} 直接构造、不走登录流程）、{@link ExtractSettlement} 失败路径、
+ * {@link ExtractService} 需求摘要格式与静态状态清理。</p>
+ *
+ * <p>为什么不用 {@code GameTestHelper#makeMockServerPlayerInLevel()}：该 API 会触发一次真实登录，
+ * 而登录事件里的同步包（世界规则 / 网格几何 / UI 白名单等）会往 mock 连接的 {@code channel()}
+ * 发包，mock 连接没有真实 channel → {@code Connection.channel()==null} 的 NPE，导致
+ * 测试在「创建玩家」这一步就失败。</p>
+ */
+public class ExtractServiceTests {
+
+    /** 统一基准时间，避免测试依赖真实时钟。 */
+    private static final long T0 = 1_000_000L;
+
+    public static void register() {
+        GameTestRegistry.register(ExtractServiceTests.class);
+    }
+
+    // ------------------------------------------------------------------
+    // ExtractTimer：纯逻辑状态机
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_warmup_flow(GameTestHelper helper) {
+        ExtractTimer.State state = ExtractTimer.advance(null, T0, 3000L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.WAITING_WARMUP) {
+            helper.fail("首次进入应为 WAITING_WARMUP，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 2999L, 3000L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.WAITING_WARMUP) {
+            helper.fail("warmup 未满不应进入下一阶段，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 3000L, 3000L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("warmup 满且需求满足应进入 COUNTING，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 7999L, 3000L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("stay 未满不应完成，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 8000L, 3000L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.DONE) {
+            helper.fail("warmup+stay 满应完成，实际 " + state.phase());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_waits_for_requirement(GameTestHelper helper) {
+        ExtractTimer.State state = ExtractTimer.advance(null, T0, 0L, 5000L, true, false);
+        if (state.phase() != ExtractTimer.Phase.WAITING_REQUIREMENT) {
+            helper.fail("warmup=0 且需求不满足应停 WAITING_REQUIREMENT，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 1000L, 0L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("需求满足后应开始 COUNTING，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 5999L, 0L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("stay 未满不应完成，实际 " + state.phase());
+            return;
+        }
+        state = ExtractTimer.advance(state, T0 + 6000L, 0L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.DONE) {
+            helper.fail("连续停留满应完成，实际 " + state.phase());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_leave_resets(GameTestHelper helper) {
+        ExtractTimer.State state = ExtractTimer.advance(null, T0, 0L, 5000L, true, true);
+        state = ExtractTimer.advance(state, T0 + 2000L, 0L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("应处于 COUNTING，实际 " + state.phase());
+            return;
+        }
+        // 离开区域：连续停留清零，回到 warmup（warmup=0 且需求满足会立刻重新 COUNTING）
+        ExtractTimer.State left = ExtractTimer.advance(state, T0 + 2500L, 0L, 5000L, false, true);
+        if (left.phase() != ExtractTimer.Phase.WAITING_WARMUP) {
+            helper.fail("离开区域应回到 WAITING_WARMUP，实际 " + left.phase());
+            return;
+        }
+        // 重新进入后必须重新计满 stay，不能沿用离开前的时间
+        left = ExtractTimer.advance(left, T0 + 3000L, 0L, 5000L, true, true);
+        if (left.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("重新进入应重新 COUNTING，实际 " + left.phase());
+            return;
+        }
+        left = ExtractTimer.advance(left, T0 + 7999L, 0L, 5000L, true, true);
+        if (left.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("离开再进入后不能复用旧计时，实际 " + left.phase());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_requirement_loss_resets(GameTestHelper helper) {
+        ExtractTimer.State state = ExtractTimer.advance(null, T0, 0L, 5000L, true, true);
+        state = ExtractTimer.advance(state, T0 + 4000L, 0L, 5000L, true, true);
+        if (state.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("应处于 COUNTING，实际 " + state.phase());
+            return;
+        }
+        ExtractTimer.State lost = ExtractTimer.advance(state, T0 + 4500L, 0L, 5000L, true, false);
+        if (lost.phase() != ExtractTimer.Phase.WAITING_REQUIREMENT) {
+            helper.fail("需求丢失应回到 WAITING_REQUIREMENT，实际 " + lost.phase());
+            return;
+        }
+        ExtractTimer.State again = ExtractTimer.advance(lost, T0 + 4600L, 0L, 5000L, true, true);
+        if (again.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("需求恢复应重新 COUNTING，实际 " + again.phase());
+            return;
+        }
+        again = ExtractTimer.advance(again, T0 + 9599L, 0L, 5000L, true, true);
+        if (again.phase() != ExtractTimer.Phase.COUNTING) {
+            helper.fail("需求丢失后不能复用旧停留计时，实际 " + again.phase());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_done_is_terminal(GameTestHelper helper) {
+        ExtractTimer.State state = ExtractTimer.advance(null, T0, 0L, 1000L, true, true);
+        state = ExtractTimer.advance(state, T0 + 1000L, 0L, 1000L, true, true);
+        if (!state.done()) {
+            helper.fail("应已完成，实际 " + state.phase());
+            return;
+        }
+        ExtractTimer.State after = ExtractTimer.advance(state, T0 + 9999L, 0L, 1000L, false, false);
+        if (after.phase() != ExtractTimer.Phase.DONE) {
+            helper.fail("DONE 应不可逆，实际 " + after.phase());
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_timer_seconds_left(GameTestHelper helper) {
+        ExtractTimer.State warmup = ExtractTimer.advance(null, T0, 5000L, 5000L, true, false);
+        int warmupLeft = ExtractTimer.secondsLeft(warmup, T0 + 2000L, 5000L, 5000L);
+        if (warmupLeft != 3) {
+            helper.fail("warmup 剩余应为 3 秒，实际 " + warmupLeft);
+            return;
+        }
+        ExtractTimer.State counting = ExtractTimer.advance(warmup, T0 + 5000L, 5000L, 5000L, true, true);
+        int stayLeft = ExtractTimer.secondsLeft(counting, T0 + 8000L, 5000L, 5000L);
+        if (stayLeft != 2) {
+            helper.fail("stay 剩余应为 2 秒，实际 " + stayLeft);
+            return;
+        }
+        int lastSecond = ExtractTimer.secondsLeft(counting, T0 + 9999L, 5000L, 5000L);
+        if (lastSecond != 1) {
+            helper.fail("剩 1ms 也应显示 1 秒（向上取整），实际 " + lastSecond);
+            return;
+        }
+        if (ExtractTimer.secondsLeft(null, T0, 5000L) != 0) {
+            helper.fail("null 状态剩余秒数应为 0");
+            return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // RaidInventoryService：战利品差分与背包快照
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void raid_inventory_diff_rules(GameTestHelper helper) {
+        ItemStack diamond3 = new ItemStack(Items.DIAMOND, 3);
+        ItemStack diamond5 = new ItemStack(Items.DIAMOND, 5);
+        ItemStack iron = new ItemStack(Items.IRON_INGOT, 2);
+        // 快照为空 = 全部算战利品
+        List<ItemStack> all = RaidInventoryService.diff(List.of(diamond3, iron), List.of());
+        if (all.size() != 2) {
+            helper.fail("空快照应全部算战利品，实际 " + all.size() + " 项");
+            return;
+        }
+        // 同物品计数差：快照 3 个、当前 5 个 -> 增量 2 个
+        List<ItemStack> delta = RaidInventoryService.diff(List.of(diamond5), List.of(diamond3));
+        if (delta.size() != 1 || delta.get(0).getCount() != 2) {
+            helper.fail("计数差应为 2 个钻石，实际 " + describe(delta));
+            return;
+        }
+        // 当前少于快照：没有增量
+        if (!RaidInventoryService.diff(List.of(diamond3), List.of(diamond5)).isEmpty()) {
+            helper.fail("当前少于快照不应产生战利品");
+            return;
+        }
+        // 同物品不同 NBT 视为不同物品
+        ItemStack tagged = new ItemStack(Items.DIAMOND, 1);
+        tagged.getOrCreateTag().putString("dn_test", "1");
+        List<ItemStack> taggedDelta = RaidInventoryService.diff(List.of(tagged), List.of(new ItemStack(Items.DIAMOND, 1)));
+        if (taggedDelta.size() != 1) {
+            helper.fail("不同 NBT 的同类物品应分别计数，实际 " + describe(taggedDelta));
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void raid_inventory_snapshot_with_mock_player(GameTestHelper helper) {
+        RaidInventoryService.clearForTests();
+        try {
+            ServerPlayer player = makeTestPlayer(helper);
+            player.getInventory().clearContent();
+            RaidInventoryService.snapshotOnJoin(player);
+            if (!RaidInventoryService.hasSnapshot(player.getUUID())) {
+                helper.fail("进局后应有背包快照");
+                return;
+            }
+            // 快照是副本：之后往背包加物品应只出现在 lootDelta 里
+            player.getInventory().add(new ItemStack(Items.DIAMOND, 3));
+            List<ItemStack> delta = RaidInventoryService.lootDelta(player);
+            if (delta.size() != 1 || delta.get(0).getCount() != 3) {
+                helper.fail("战利品增量应为 3 个钻石，实际 " + describe(delta));
+                return;
+            }
+            // 再次快照不覆盖：已存在的进局基线优先，刚捡到的 3 个钻石仍算战利品
+            RaidInventoryService.snapshotOnJoin(player);
+            List<ItemStack> afterResnapshot = RaidInventoryService.lootDelta(player);
+            if (afterResnapshot.size() != 1 || afterResnapshot.get(0).getCount() != 3) {
+                helper.fail("重复快照不应覆盖进局基线，战利品增量应仍为 3 个钻石，实际 "
+                        + describe(afterResnapshot));
+                return;
+            }
+            RaidInventoryService.clear(player.getUUID());
+            if (RaidInventoryService.hasSnapshot(player.getUUID())) {
+                helper.fail("clear 后不应再有快照");
+                return;
+            }
+            if (RaidInventoryService.lootDelta(player).size() != 1) {
+                helper.fail("快照清空后当前物品应全部算战利品");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            RaidInventoryService.clearForTests();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ExtractSettlement：防御性失败路径
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_settlement_rejects_null(GameTestHelper helper) {
+        ExtractSettlement.Result result = ExtractSettlement.settle(null, null, null, null);
+        if (result.success() || !ExtractSettlement.LANG_FAIL_NOT_IN_MATCH.equals(result.reasonKey())) {
+            helper.fail("空参数结算应返回 not_in_match，实际 success=" + result.success()
+                    + " reason=" + result.reasonKey());
+            return;
+        }
+        ExtractPoint point = buildingPoint();
+        ServerPlayer player = makeTestPlayer(helper);
+        ExtractSettlement.Result nullInstance = ExtractSettlement.settle(
+                helper.getLevel().getServer(), player, null, point);
+        if (nullInstance.success() || nullInstance.lootValue() != 0L) {
+            helper.fail("空战局结算应失败且战利品价值为 0");
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_settlement_rejects_non_participant(GameTestHelper helper) {
+        ExtractPoint point = buildingPoint();
+        RaidDefinition definition = RaidDefinition.factoryDefault("test_raid", true);
+        RaidMatchInstance instance = new RaidMatchInstance(definition, T0);
+        ServerPlayer player = makeTestPlayer(helper);
+        ExtractSettlement.Result result = ExtractSettlement.settle(
+                helper.getLevel().getServer(), player, instance, point);
+        if (result.success()) {
+            helper.fail("不在战局的玩家不应能撤离");
+            return;
+        }
+        if (!ExtractSettlement.LANG_FAIL_NOT_IN_MATCH.equals(result.reasonKey())) {
+            helper.fail("不在战局应返回 not_in_match，实际 " + result.reasonKey());
+            return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // ExtractService：需求摘要 / 静态状态
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_requirement_summary_format(GameTestHelper helper) {
+        ExtractPoint none = buildingPoint();
+        if (none == null) {
+            helper.fail("默认撤离点 JSON 解析失败（ExtractPoint.fromJson 返回 null）");
+            return;
+        }
+        ExtractService.clearForTests();
+        try {
+            String noneSummary = ExtractService.requirementSummary(null, none);
+            if (!ExtractService.LANG_NEED_NONE.equals(noneSummary)) {
+                helper.fail("无需求应返回 " + ExtractService.LANG_NEED_NONE + "，实际 " + noneSummary);
+                return;
+            }
+            if (!ExtractService.LANG_NEED_NONE.equals(ExtractService.requirementSummary(null, null))) {
+                helper.fail("null 点位应返回无需求摘要");
+                return;
+            }
+            ExtractPoint itemPoint = itemPoint();
+            if (itemPoint == null) {
+                helper.fail("物品需求撤离点 JSON 解析失败");
+                return;
+            }
+            String itemSummary = ExtractService.requirementSummary(null, itemPoint);
+            if (!itemSummary.startsWith(ExtractService.LANG_NEED_ITEMS)) {
+                helper.fail("物品需求摘要应以 " + ExtractService.LANG_NEED_ITEMS + " 开头，实际 " + itemSummary);
+                return;
+            }
+            if (!itemSummary.contains("minecraft:diamond=3")) {
+                helper.fail("物品需求摘要应包含 minecraft:diamond=3，实际 " + itemSummary);
+                return;
+            }
+            // 拉闸标记
+            if (ExtractService.isLeverOpen("m1", "gate")) {
+                helper.fail("未 openLevers 前不应视为已开启");
+                return;
+            }
+            ExtractService.openLevers("m1", "gate");
+            if (!ExtractService.isLeverOpen("m1", "gate")) {
+                helper.fail("openLevers 后应视为已开启");
+                return;
+            }
+            if (ExtractService.isLeverOpen(null, "gate") || ExtractService.isLeverOpen("m1", null)) {
+                helper.fail("null 参数不应视为已开启");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            ExtractService.clearForTests();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_service_tick_without_matches(GameTestHelper helper) {
+        ExtractService.clearForTests();
+        try {
+            ExtractService.tick(helper.getLevel().getServer(), T0);
+            if (ExtractService.trackedCount() != 0) {
+                helper.fail("没有 RUNNING 战局时不应有追踪项，实际 " + ExtractService.trackedCount());
+                return;
+            }
+            if (!ExtractService.statesFor(null).isEmpty()) {
+                helper.fail("null 玩家的撤离点状态应为空");
+                return;
+            }
+            ServerPlayer player = makeTestPlayer(helper);
+            if (!ExtractService.statesFor(player).isEmpty()) {
+                helper.fail("不在战局的玩家撤离点状态应为空");
+                return;
+            }
+            ExtractService.invalidateAll();
+            if (ExtractService.trackedCount() != 0) {
+                helper.fail("invalidateAll 后追踪表应为空");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            ExtractService.clearForTests();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_lever_progress_dedup_and_permanent(GameTestHelper helper) {
+        ExtractLeverProgress.clearAll();
+        ExtractService.clearForTests();
+        try {
+            if (ExtractLeverProgress.satisfied(0, 3, true, 0)) {
+                helper.fail("0/3 且 needAll 不应满足");
+                return;
+            }
+            int afterFirst = ExtractLeverProgress.trigger("raid_x", "gate", "lever_a");
+            int afterRepeat = ExtractLeverProgress.trigger("raid_x", "gate", "lever_a");
+            if (afterFirst != 1 || afterRepeat != 1) {
+                helper.fail("同一点位重复触发应只计一次，实际 " + afterFirst + "/" + afterRepeat);
+                return;
+            }
+            if (!ExtractLeverProgress.satisfied(afterRepeat, 1, true, 0)) {
+                helper.fail("1/1 且 needAll 应满足");
+                return;
+            }
+            // 需求满足后「关回去」不回退：清进度不影响已 openLevers 的开启状态
+            ExtractService.openLevers("raid_x", "gate");
+            ExtractLeverProgress.clearRaid("raid_x");
+            if (!ExtractService.isLeverOpen("raid_x", "gate")) {
+                helper.fail("清进度不应回退 openLevers 的永久开启状态");
+                return;
+            }
+            ExtractService.clearLeversForRaid("raid_x");
+            if (ExtractService.isLeverOpen("raid_x", "gate")) {
+                helper.fail("clearLeversForRaid 后应清掉开启状态");
+                return;
+            }
+            if (ExtractLeverProgress.count("raid_x", "gate") != 0) {
+                helper.fail("clearRaid 后进度应为 0");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            ExtractService.clearForTests();
+            ExtractLeverProgress.clearAll();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_point_display_name_is_literal(GameTestHelper helper) {
+        ExtractPoint point = ExtractPoint.factoryDefault("gate_a");
+        if (point == null) {
+            helper.fail("默认撤离点 JSON 解析失败");
+            return;
+        }
+        if (!"gate_a".equals(point.displayNameKey()) || !"gate_a".equals(point.displayName())) {
+            helper.fail("display_name 缺省应为字面量 id，实际 " + point.displayNameKey());
+            return;
+        }
+        if (!"gate_a".equals(ExtractNames.resolve("match.extract.gate_a", "gate_a"))) {
+            helper.fail("旧翻译键应回退为 id，实际 " + ExtractNames.resolve("match.extract.gate_a", "gate_a"));
+            return;
+        }
+        if (!"军械库".equals(ExtractNames.resolve("军械库", "gate_a"))) {
+            helper.fail("字面量应原样返回");
+            return;
+        }
+        String written = ExtractPoint.factoryDefault("gate_a").toJson().get("display_name").getAsString();
+        if (!"gate_a".equals(written)) {
+            helper.fail("toJson 应写回字面量，实际 " + written);
+            return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // W15 D4：队伍专属撤离点（RaidDefinition.allowedExtractPoints 纯逻辑）
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code allowedExtractPoints} 语义：全局点对所有队伍开放、队伍专属点只追加给该队、未配置队伍只有全局点；
+     * 非法结构/空白/重复一律兜底不抛异常。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_team_allowed_points(GameTestHelper helper) {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", "team-exits");
+        JsonArray global = new JsonArray();
+        global.add("global_gate");
+        global.add("shared_gate");
+        json.add("extract_points", global);
+        JsonObject teams = new JsonObject();
+        JsonArray teamOne = new JsonArray();
+        teamOne.add("shared_gate");
+        teamOne.add(" vip_gate ");
+        teamOne.add("vip_gate");
+        teams.add("Team-1", teamOne);
+        JsonArray teamTwo = new JsonArray();
+        teamTwo.add("");
+        teamTwo.add("south_gate");
+        teams.add("team-2", teamTwo);
+        json.add("team_extract_points", teams);
+
+        RaidDefinition def = RaidDefinition.fromJson(json);
+        if (def == null) {
+            helper.fail("战局定义应能解析成功");
+            return;
+        }
+        if (!def.teamExtractPoints().containsKey("team-1")) {
+            helper.fail("队伍 id 应归一化为小写键，实际 " + def.teamExtractPoints().keySet());
+            return;
+        }
+        if (!def.teamExtractPoints().get("team-1").equals(List.of("shared_gate", "vip_gate"))) {
+            helper.fail("点 id 应去空白/去空串/去重且保序，实际 " + def.teamExtractPoints().get("team-1"));
+            return;
+        }
+        if (!def.allowedExtractPoints("team-1").equals(List.of("global_gate", "shared_gate", "vip_gate"))) {
+            helper.fail("team-1 可用点应为全局 + 专属（去重保序），实际 " + def.allowedExtractPoints("team-1"));
+            return;
+        }
+        if (!def.allowedExtractPoints("TEAM-2").equals(List.of("global_gate", "shared_gate", "south_gate"))) {
+            helper.fail("teamId 应大小写不敏感，实际 " + def.allowedExtractPoints("TEAM-2"));
+            return;
+        }
+        if (!def.allowedExtractPoints("team-9").equals(def.extractPoints())) {
+            helper.fail("未配置队伍应只有全局点，实际 " + def.allowedExtractPoints("team-9"));
+            return;
+        }
+        if (!def.allowedExtractPoints(null).equals(def.extractPoints())
+                || !def.allowedExtractPoints("   ").equals(def.extractPoints())) {
+            helper.fail("未分队（null/空白 teamId）应只有全局点");
+            return;
+        }
+
+        // 结构非法：字段不是对象 / 成员值不是数组 → 兜底空表，不抛异常
+        JsonObject malformed = new JsonObject();
+        malformed.addProperty("id", "bad-teams");
+        malformed.add("team_extract_points", new JsonArray());
+        RaidDefinition bad = RaidDefinition.fromJson(malformed);
+        if (bad == null) {
+            helper.fail("非对象的 team_extract_points 不应导致解析失败");
+            return;
+        }
+        if (!bad.teamExtractPoints().isEmpty()) {
+            helper.fail("非对象的 team_extract_points 应被忽略，实际 " + bad.teamExtractPoints());
+            return;
+        }
+        JsonObject notArray = new JsonObject();
+        notArray.addProperty("id", "bad-member");
+        JsonObject memberTeams = new JsonObject();
+        memberTeams.addProperty("team-1", "not_an_array");
+        notArray.add("team_extract_points", memberTeams);
+        RaidDefinition noArr = RaidDefinition.fromJson(notArray);
+        if (noArr == null || !noArr.teamExtractPoints().isEmpty()) {
+            helper.fail("成员值不是数组时应被忽略，实际 " + (noArr == null ? "null" : noArr.teamExtractPoints()));
+            return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // 工具
+    // ------------------------------------------------------------------
+
+    /**
+     * 构造一个不经过登录流程的 {@link ServerPlayer}。
+     *
+     * <p>直接 new 出来（不触发 {@code PlayerLoggedInEvent}、不加入玩家列表），
+     * 因此登录同步包不会发往这个没有真实 channel 的 mock 连接，测试只关心背包/快照逻辑。</p>
+     */
+    private static ServerPlayer makeTestPlayer(GameTestHelper helper) {
+        ServerLevel level = (ServerLevel) helper.getLevel();
+        return new ServerPlayer(level.getServer(), level,
+                new GameProfile(UUID.randomUUID(), "test-mock-player"));
+    }
+
+    /** 构造一个默认（无需求）的 box 撤离点。 */
+    private static ExtractPoint buildingPoint() {
+        JsonObject json = new JsonObject();
+        json.addProperty("display_name", "match.extract.test_gate");
+        json.addProperty("dimension", "minecraft:overworld");
+        json.addProperty("shape", "box");
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 0.0D);
+        box.addProperty("min_y", 0.0D);
+        box.addProperty("min_z", 0.0D);
+        box.addProperty("max_x", 10.0D);
+        box.addProperty("max_y", 10.0D);
+        box.addProperty("max_z", 10.0D);
+        json.add("box", box);
+        json.addProperty("enabled", true);
+        return ExtractPoint.fromJson("test_gate", json);
+    }
+
+    /** 构造一个物品需求（3 个钻石、消耗）的 box 撤离点。 */
+    private static ExtractPoint itemPoint() {
+        JsonObject json = new JsonObject();
+        json.addProperty("display_name", "match.extract.test_item_gate");
+        json.addProperty("shape", "box");
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 0.0D);
+        box.addProperty("min_y", 0.0D);
+        box.addProperty("min_z", 0.0D);
+        box.addProperty("max_x", 10.0D);
+        box.addProperty("max_y", 10.0D);
+        box.addProperty("max_z", 10.0D);
+        json.add("box", box);
+        JsonObject requirement = new JsonObject();
+        requirement.addProperty("mode", "item");
+        JsonObject items = new JsonObject();
+        JsonArray entries = new JsonArray();
+        JsonObject entry = new JsonObject();
+        entry.addProperty("item", "minecraft:diamond");
+        entry.addProperty("count", 3);
+        entries.add(entry);
+        items.add("entries", entries);
+        items.addProperty("consume", true);
+        requirement.add("items", items);
+        json.add("requirement", requirement);
+        return ExtractPoint.fromJson("test_item_gate", json);
+    }
+
+    private static String describe(List<ItemStack> stacks) {
+        StringBuilder builder = new StringBuilder();
+        for (ItemStack stack : stacks) {
+            if (builder.length() > 0) {
+                builder.append(',');
+            }
+            builder.append(stack.getItem()).append('x').append(stack.getCount());
+        }
+        return builder.toString();
+    }
+}

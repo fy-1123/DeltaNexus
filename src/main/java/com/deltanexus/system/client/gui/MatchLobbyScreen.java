@@ -1,0 +1,624 @@
+package com.deltanexus.system.client.gui;
+
+import com.deltanexus.system.client.match.ClientMatchState;
+import com.deltanexus.system.client.match.ClientValueState;
+import com.deltanexus.system.match.core.MatchLobbyEntry;
+import com.deltanexus.system.match.core.MatchPhase;
+import com.deltanexus.system.match.core.MatchStatus;
+import com.deltanexus.system.match.core.MatchType;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
+import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
+import com.deltanexus.system.network.packet.C2SMatchListQueryPacket;
+import com.deltanexus.system.network.packet.C2SMatchReadyPacket;
+import com.deltanexus.system.network.packet.C2SMatchValueQueryPacket;
+import com.deltanexus.system.network.packet.S2CMatchJoinResultPacket;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 战局大厅界面（0.6.0Beta W12：搜打撤 / 爆破共用一个界面骨架）。
+ *
+ * <p><b>W15 D5 入口拆分</b>：界面内不再有页签，一次只显示一个系统——{@link #open(MatchType)}
+ * 决定打开哪个：搜打撤大厅（{@code MatchType.RAID}）走 {@code M} 键 / {@code /dn raid}，
+ * 爆破大厅（{@code MatchType.BOMB}）走独立的「爆破大厅」键位（默认未绑定）/ {@code /dn bomb}。
+ * 标题仍按系统显示（{@code gui.dn.raid.title} / {@code gui.dn.bomb.title}）。服务端把
+ * 「全部 enabled 定义 + 状态」下发到 {@link ClientMatchState}（按系统分表缓存），本界面只读缓存渲染。</p>
+ *
+ * <p><b>与 W1 旧版的差异</b>：</p>
+ * <ul>
+ *   <li>条目类型 {@code MatchSummary} → {@link MatchLobbyEntry}：名称是配置里的<b>字面量</b>
+ *       （{@code display_name}，旧翻译键已由服务端回退成 id），界面不再翻译；</li>
+ *   <li>列表列从「阶段」改成三态「未开始 / 进行中 / 已结束」{@link MatchStatus}；</li>
+ *   <li>「加入」只看服务端算好的 {@link MatchLobbyEntry#joinable()}：未开始 / 已结束不可加入，
+ *       进行中也必须还在中途加入窗口内——窗口判断不重复在客户端写一份。</li>
+ * </ul>
+ *
+ * <p><b>风格</b>：完全沿用仓库的战术主题 {@link DnUiTheme}（面板外壳 / 战术标签条 /
+ * 分组标签 / 硬投影文字），按钮面用 {@link DnPanelTheme#drawButton}——与
+ * {@code WarehouseScreen}/{@code SafeLockScreen} 是同一组颜色，本类<b>不自带任何颜色字面量</b>。
+ * 版面居中算法与 {@link SafeLockScreen} 一致：{@code panelX = (width - PANEL_W) / 2}。</p>
+ *
+ * <p><b>文案</b>：静态文案走 {@code Component.translatableWithFallback(键, 中文兜底)}，
+ * 这样即使语言文件还没补上新键也不会渲染出裸键名；战局名称本身是配置字面量，不参与翻译。
+ * {@code ESC} 关闭、{@code R} 刷新、滚轮滚动列表。</p>
+ */
+public class MatchLobbyScreen extends Screen {
+
+    // ---------------- 版面常量 ----------------
+    /** 主面板宽 × 高（W12 加宽到 440 给「状态」列让位）。 */
+    private static final int PANEL_W = 440;
+    private static final int PANEL_H = 260;
+    /** 列表左右内边距 8，故列表宽 = 面板宽 - 16。 */
+    private static final int LIST_W = PANEL_W - 16;
+    /** 每行高。 */
+    private static final int ROW_H = 24;
+    /** 可视行数（列表高 = 6 * 24 = 144）。 */
+    private static final int VISIBLE_ROWS = 6;
+    /** 底部按钮高。 */
+    private static final int BTN_H = 20;
+    /** 按钮间距。 */
+    private static final int BTN_GAP = 6;
+    /** 底部按钮个数：刷新 / 加入 / 准备 / 离开 / 关闭。 */
+    private static final int BUTTON_COUNT = 5;
+    private static final int BTN_REFRESH = 0;
+    private static final int BTN_JOIN = 1;
+    private static final int BTN_READY = 2;
+    private static final int BTN_LEAVE = 3;
+    private static final int BTN_CLOSE = 4;
+
+    // ---------------- 版面（init 时计算） ----------------
+    private int panelX, panelY;
+    private int listX, listY, listH;
+    private int btnY, btnW;
+
+    /** 本界面显示的系统（RAID = 搜打撤大厅，BOMB = 爆破大厅；W15 起不再有页签切换）。 */
+    private MatchType type;
+
+    /** 列表滚动到的首行下标（滚轮 / 列表超过 {@link #VISIBLE_ROWS} 行时用）。 */
+    private int scrollRow;
+    /** 当前选中的战局下标（-1 = 未选中）。 */
+    private int selectedIndex = -1;
+    /** 本帧鼠标悬停的行下标（-1 = 没有）。 */
+    private int hoveredRow = -1;
+
+    /** 标题（自己存一份，不依赖 {@code Screen} 内部字段的可见性）。 */
+    private final Component titleText;
+
+    /** 默认打开搜打撤大厅（兼容 W1 的旧调用点）。 */
+    public MatchLobbyScreen() {
+        this(MatchType.RAID);
+    }
+
+    /**
+     * @param type 要显示的系统（null 视为 {@link MatchType#RAID}）
+     */
+    public MatchLobbyScreen(MatchType type) {
+        super(titleOf(type));
+        this.type = type == null ? MatchType.RAID : type;
+        this.titleText = titleOf(this.type);
+    }
+
+    /** 打开搜打撤大厅（客户端快捷键 / {@code /dn raid} 都走这里）。 */
+    public static void open() {
+        open(MatchType.RAID);
+    }
+
+    /**
+     * 打开某个系统的大厅。
+     *
+     * @param type 系统（null 视为 {@link MatchType#RAID}）
+     */
+    public static void open(MatchType type) {
+        Minecraft mc = Minecraft.getInstance();
+        // 切到客户端线程再 setScreen，避免从命令执行栈直接改界面状态。
+        mc.execute(() -> mc.setScreen(new MatchLobbyScreen(type)));
+    }
+
+    /** 系统 → 大厅标题（新键 + 中文兜底，语言文件由 Lead 补）。 */
+    private static Component titleOf(MatchType type) {
+        if (type == MatchType.BOMB) {
+            return Component.translatableWithFallback("gui.dn.bomb.title", "爆破大厅");
+        }
+        return Component.translatableWithFallback("gui.dn.raid.title", "搜打撤大厅");
+    }
+
+    // ------------------------------------------------------------------
+    // 生命周期
+    // ------------------------------------------------------------------
+
+    @Override
+    protected void init() {
+        super.init();
+        panelX = (width - PANEL_W) / 2;
+        panelY = (height - PANEL_H) / 2;
+
+        listX = panelX + 8;
+        listY = panelY + 50;
+        listH = VISIBLE_ROWS * ROW_H;
+
+        btnY = panelY + PANEL_H - BTN_H - 8;
+        btnW = (LIST_W - BTN_GAP * (BUTTON_COUNT - 1)) / BUTTON_COUNT;
+
+        scrollRow = 0;
+        // 窗口缩放会重跑 init：尽量保留选中项，只把越界下标丢掉。
+        if (selectedIndex >= ClientMatchState.entries(type).size()) {
+            selectedIndex = -1;
+        }
+
+        // 缓存为空（还没收到过本系统列表 / 上次结果为空）时主动拉一次，避免开界面干等。
+        if (!ClientMatchState.arrived(type) || ClientMatchState.entries(type).isEmpty()) {
+            sendListQuery(type);
+        }
+        // W3-C：进来就查一次准入价值（服务端统一口径算总价值 + 当前战局上下限）。
+        sendValueQuery(null);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    // ------------------------------------------------------------------
+    // 渲染
+    // ------------------------------------------------------------------
+
+    @Override
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        renderBackground(gg);
+
+        DnUiTheme.drawPanelShell(gg, panelX, panelY, PANEL_W, PANEL_H);
+
+        // 标题：仓库同款战术标签条；右端放「自己所在战局」状态。
+        DnUiTheme.drawTacticalLabel(gg, font, this.titleText, panelX + 9, panelY + 7, PANEL_W - 200);
+        renderSelfStatus(gg);
+        // 标题条分隔线（立体暗边，与 drawPanel 的标题条同语义）。
+        gg.fill(panelX + 3, panelY + 20, panelX + PANEL_W - 3, panelY + 21, DnUiTheme.EDGE_DARK);
+
+        DnUiTheme.drawSectionLabel(gg, font, Component.translatable("gui.dn.match.section.list"),
+                listX + 3, panelY + 30, 120, DnUiTheme.SECTION_TEXT);
+
+        List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
+        clampSelection(entries);
+        hoveredRow = rowIndexAt(mouseX, mouseY, entries.size());
+
+        renderList(gg, entries, mouseX, mouseY);
+        renderError(gg);
+        renderValueLine(gg);
+        renderButtons(gg, entries, mouseX, mouseY);
+
+        // 行的准入价值区间提示（minValue / maxValue；不限时显示翻译占位）。
+        if (hoveredRow >= 0 && hoveredRow < entries.size()) {
+            MatchLobbyEntry entry = entries.get(hoveredRow);
+            gg.renderTooltip(font, Component.translatable("gui.dn.match.tip.value",
+                    valueText(entry.minValue()), valueText(entry.maxValue())), mouseX, mouseY);
+        }
+
+        super.render(gg, mouseX, mouseY, partialTick);
+    }
+
+    /** 标题条右端：已在局内显示战局展示名 + 准备状态，否则显示「未加入战局」。 */
+    private void renderSelfStatus(GuiGraphics gg) {
+        Component text;
+        int color;
+        if (ClientMatchState.hasSelf()) {
+            text = Component.translatable("gui.dn.match.self",
+                    selfMatchDisplayName(),
+                    Component.translatable(ClientMatchState.ready()
+                            ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off"));
+            color = DnUiTheme.HOVER_BORDER;
+        } else {
+            text = Component.translatable("gui.dn.match.self_none");
+            color = DnUiTheme.TEXT_MUTED;
+        }
+        String label = DnUiTheme.truncatePx(font, text.getString(), PANEL_W - 210);
+        DnUiTheme.drawStringWithShadow(gg, font, label,
+                panelX + PANEL_W - 9 - font.width(label), panelY + 7, color);
+    }
+
+    /**
+     * @return 自己所在战局的展示名：优先配置里的 {@code display_name}（列表已下发时），
+     *         列表还没到时回退内部 id（W14：界面不再优先暴露英文内部 id）
+     */
+    private static String selfMatchDisplayName() {
+        String selfId = ClientMatchState.selfMatchId();
+        if (selfId == null || selfId.isBlank()) {
+            return "";
+        }
+        for (MatchType type : MatchType.values()) {
+            for (MatchLobbyEntry entry : ClientMatchState.entries(type)) {
+                if (selfId.equals(entry.id())) {
+                    String name = entry.displayName();
+                    return name == null || name.isBlank() ? selfId : name;
+                }
+            }
+        }
+        return selfId;
+    }
+
+    /** 战局列表：空列表画提示；否则逐行 +（超长时）右侧滚动条。 */
+    private void renderList(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
+        if (entries.isEmpty()) {
+            DnUiTheme.drawEmptyBlock(gg, font, Component.translatable("gui.dn.match.empty"),
+                    listX + 4, listY + 40, LIST_W - 8);
+            String hint = Component.translatable("gui.dn.match.empty_hint").getString();
+            DnUiTheme.drawStringWithShadow(gg, font, hint,
+                    panelX + (PANEL_W - font.width(hint)) / 2, listY + 68, DnUiTheme.TEXT_MUTED);
+            return;
+        }
+
+        int maxScroll = maxScroll(entries.size());
+        scrollRow = Math.max(0, Math.min(maxScroll, scrollRow));
+
+        gg.enableScissor(listX, listY, listX + LIST_W, listY + listH);
+        for (int row = 0; row < VISIBLE_ROWS; row++) {
+            int index = scrollRow + row;
+            if (index >= entries.size()) {
+                break;
+            }
+            renderRow(gg, entries.get(index), index, listX, listY + row * ROW_H);
+        }
+        gg.disableScissor();
+
+        if (maxScroll > 0) {
+            int thumbH = DnUiTheme.thumbHeight(listH, entries.size() * ROW_H, 16);
+            int thumbY = DnUiTheme.thumbY(listY, listH, thumbH, scrollRow, maxScroll);
+            DnUiTheme.drawScrollbar(gg, listX + LIST_W - 4, listY, listY + listH, thumbY, thumbH, false);
+        }
+    }
+
+    /**
+     * 画一行战局。
+     *
+     * <p>列：战局名称（配置字面量）/ 状态（未开始 / 进行中 / 已结束）/ 人数 {@code 3/8} /
+     * 倒计时（右对齐）。选中行用标题条底色 + 金框，自己所在行用槽位底色与金色名称区分。</p>
+     */
+    private void renderRow(GuiGraphics gg, MatchLobbyEntry entry, int index, int rowX, int rowY) {
+        boolean selected = index == selectedIndex;
+        boolean hovered = index == hoveredRow;
+        boolean self = ClientMatchState.hasSelf() && ClientMatchState.selfMatchId().equals(entry.id());
+
+        if (selected) {
+            gg.fill(rowX, rowY, rowX + LIST_W, rowY + ROW_H - 1, DnUiTheme.HEADER_BACKGROUND);
+            gg.renderOutline(rowX, rowY, LIST_W, ROW_H - 1, DnUiTheme.HOVER_BORDER);
+        } else if (hovered || self) {
+            gg.fill(rowX, rowY, rowX + LIST_W, rowY + ROW_H - 1, DnUiTheme.SLOT_BACKGROUND);
+        }
+
+        int textY = rowY + (ROW_H - 8) / 2;
+
+        // 名称：服务端已把旧翻译键（match.* / *.name）回退成 id，这里直接画字面量。
+        String name = DnUiTheme.truncatePx(font, entry.displayName(), LIST_W - 250);
+        DnUiTheme.drawStringWithShadow(gg, font, name, rowX + 6, textY,
+                self ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+
+        if (self) {
+            boolean isReady = ClientMatchState.ready();
+            DnUiTheme.drawStringWithShadow(gg, font,
+                    Component.translatable(isReady ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off"),
+                    rowX + LIST_W - 232, textY,
+                    isReady ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+        }
+
+        DnUiTheme.drawStringWithShadow(gg, font, statusLabel(entry.status()).getString(),
+                rowX + LIST_W - 168, textY, statusColor(entry.status()));
+
+        DnUiTheme.drawStringWithShadow(gg, font, entry.playersText(),
+                rowX + LIST_W - 92, textY, DnUiTheme.TEXT_MUTED);
+
+        String countdown = countdownText(entry.secondsLeft());
+        int countdownColor = entry.secondsLeft() > 0 && entry.secondsLeft() <= 10
+                ? DnUiTheme.TEXT_WARNING : DnUiTheme.TEXT_MUTED;
+        DnUiTheme.drawStringWithShadow(gg, font, countdown,
+                rowX + LIST_W - 8 - font.width(countdown), textY, countdownColor);
+    }
+
+    /** 失败原因行（按钮行上方，警告色）；没有错误时不占位。 */
+    private void renderError(GuiGraphics gg) {
+        String error = ClientMatchState.lastError();
+        if (error == null || error.isEmpty()) {
+            return;
+        }
+        // 准入价值失败时补上「当前 / 下限 ~ 上限」明细（回执里有服务端算好的三个数）。
+        String full = error + valueDetailSuffix();
+        String label = DnUiTheme.truncatePx(font,
+                Component.translatable("gui.dn.match.error", full).getString(), LIST_W);
+        DnUiTheme.drawStringWithShadow(gg, font, label, listX, btnY - 22, DnUiTheme.TEXT_WARNING);
+    }
+
+    /**
+     * 准入价值行（W3-C 新增，按钮行上方）：左端标签「准入价值」，右端「当前 / 下限 ~ 上限」。
+     *
+     * <p>数据来自 {@link ClientValueState}（服务端 {@code S2CMatchValuePacket} 写入，只读展示）；
+     * 未收到有效快照时显示 {@code gui.dn.match.value_none}，预计不可入场时用警告色。</p>
+     */
+    private void renderValueLine(GuiGraphics gg) {
+        if (!ClientValueState.received()) {
+            DnUiTheme.drawStringWithShadow(gg, font,
+                    Component.translatable("gui.dn.match.value_none").getString(),
+                    listX, btnY - 11, DnUiTheme.TEXT_MUTED);
+            return;
+        }
+
+        ClientValueState.Value value = ClientValueState.value();
+        DnUiTheme.drawStringWithShadow(gg, font,
+                Component.translatable("gui.dn.match.value").getString(),
+                listX, btnY - 11, DnUiTheme.TEXT_MUTED);
+
+        // W15 D5：服务端对「无实例/未开始」可能上报 0 或 Long.MAX_VALUE 表示「不限」，
+        // 统一走 valueText(...) 渲染，Long.MAX_VALUE 显示 gui.dn.match.value_unlimited（不限），
+        // 不再用 ValueCalculator.format 直接打印数字。
+        String range = valueText(value.total())
+                + " / " + valueText(value.min())
+                + (value.max() > 0L ? " ~ " + valueText(value.max()) : "");
+        int color = value.allowed() ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_WARNING;
+        DnUiTheme.drawStringWithShadow(gg, font, range,
+                listX + LIST_W - font.width(range), btnY - 11, color);
+    }
+
+    /** 底部按钮行：刷新 / 加入 / 准备（已准备时为取消准备）/ 离开 / 关闭。 */
+    private void renderButtons(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
+        boolean hasSelf = ClientMatchState.hasSelf();
+        MatchLobbyEntry selected = selected(entries);
+        // 「能不能加入」由服务端算：未开始 / 已结束 / 中途加入窗口已关 / 已满 都是 false。
+        boolean canJoin = selected != null && !hasSelf && selected.joinable();
+        boolean canReady = hasSelf && canReadyPhase(ClientMatchState.selfPhaseOrdinal());
+
+        drawButton(gg, BTN_REFRESH, Component.translatable("gui.dn.match.refresh"), true, mouseX, mouseY);
+        drawButton(gg, BTN_JOIN, Component.translatable("gui.dn.match.join"), canJoin, mouseX, mouseY);
+        drawButton(gg, BTN_READY, Component.translatable(ClientMatchState.ready()
+                ? "gui.dn.match.unready" : "gui.dn.match.ready"), canReady, mouseX, mouseY);
+        drawButton(gg, BTN_LEAVE, Component.translatable("gui.dn.match.leave"), hasSelf, mouseX, mouseY);
+        drawButton(gg, BTN_CLOSE, Component.translatable("gui.dn.match.close"), true, mouseX, mouseY);
+    }
+
+    /** 单个按钮：按钮面沿用 {@link DnPanelTheme#drawButton}（与仓库按钮同色）。 */
+    private void drawButton(GuiGraphics gg, int index, Component label, boolean active,
+                            int mouseX, int mouseY) {
+        DnPanelTheme.drawButton(gg, font, buttonX(index), btnY, btnW, BTN_H,
+                label.getString(), DnUiTheme.TEXT_PRIMARY, active, mouseX, mouseY);
+    }
+
+    // ------------------------------------------------------------------
+    // 输入
+    // ------------------------------------------------------------------
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
+        int row = rowIndexAt(mouseX, mouseY, entries.size());
+        if (row >= 0) {
+            selectedIndex = row;
+            // W3-C：选中战局后查一次该局的准入上下限，价值行右端显示「该局区间」。
+            sendValueQuery(entries.get(row).id());
+            return true;
+        }
+        for (int i = 0; i < BUTTON_COUNT; i++) {
+            if (DnUiTheme.inRect(mouseX, mouseY, buttonX(i), btnY, btnW, BTN_H)) {
+                pressButton(i, entries);
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            this.onClose();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_R) {
+            sendListQuery(type);
+            sendValueQuery(null);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
+        int maxScroll = maxScroll(entries.size());
+        if (maxScroll > 0 && DnUiTheme.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
+            scrollRow = Math.max(0, Math.min(maxScroll, scrollRow - (int) Math.round(delta)));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    /** 按钮动作：只发意图包，真正的判定与状态迁移都在服务端（W2-D 起不再做乐观 setSelf）。 */
+    private void pressButton(int index, List<MatchLobbyEntry> entries) {
+        switch (index) {
+            case BTN_REFRESH -> sendListQuery(type);
+            case BTN_JOIN -> {
+                MatchLobbyEntry selected = selected(entries);
+                if (selected != null && !ClientMatchState.hasSelf() && selected.joinable()) {
+                    // 不乐观置位：服务端回执（失败原因 / 准入价值）与状态包才是唯一事实。
+                    ClientMatchState.clearJoinResult();
+                    ClientMatchState.setReady(false);
+                    PacketHandler.sendToServer(new C2SMatchJoinPacket(selected.id()));
+                }
+            }
+            case BTN_READY -> {
+                if (ClientMatchState.hasSelf()
+                        && canReadyPhase(ClientMatchState.selfPhaseOrdinal())) {
+                    boolean next = !ClientMatchState.ready();
+                    ClientMatchState.setReady(next);
+                    PacketHandler.sendToServer(new C2SMatchReadyPacket(next));
+                }
+            }
+            case BTN_LEAVE -> {
+                if (ClientMatchState.hasSelf()) {
+                    ClientMatchState.clearSelf();
+                    PacketHandler.sendToServer(new C2SMatchLeavePacket());
+                }
+            }
+            case BTN_CLOSE -> this.onClose();
+            default -> {
+            }
+        }
+    }
+
+    /** 发一次列表查询（未进世界时 service 通道还没建好，直接跳过）。 */
+    private static void sendListQuery(MatchType type) {
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        PacketHandler.sendToServer(new C2SMatchListQueryPacket(type));
+    }
+
+    /**
+     * 发一次准入价值查询（W3-C）；{@code matchId} 为空表示“当前战局 / 不限”。
+     *
+     * <p>服务端回 {@code S2CMatchValuePacket} 后写入 {@link ClientValueState}，界面只读缓存。</p>
+     */
+    private static void sendValueQuery(String matchId) {
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        PacketHandler.sendToServer(matchId == null || matchId.isEmpty()
+                ? C2SMatchValueQueryPacket.instance()
+                : new C2SMatchValueQueryPacket(matchId));
+    }
+
+    // ------------------------------------------------------------------
+    // 坐标 / 数据辅助
+    // ------------------------------------------------------------------
+
+    /** 第 {@code index} 个底部按钮的左边界。 */
+    private int buttonX(int index) {
+        return listX + index * (btnW + BTN_GAP);
+    }
+
+    /** 鼠标在列表内的行下标（已加上滚动偏移）；不在列表内 / 该行没有数据时返回 -1。 */
+    private int rowIndexAt(double mouseX, double mouseY, int size) {
+        if (!DnUiTheme.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
+            return -1;
+        }
+        int index = scrollRow + (int) ((mouseY - listY) / ROW_H);
+        return index >= 0 && index < size ? index : -1;
+    }
+
+    private int maxScroll(int size) {
+        return Math.max(0, size - VISIBLE_ROWS);
+    }
+
+    /** 列表变短（例如战局结束被移除）时把选中下标收敛回合法范围。 */
+    private void clampSelection(List<MatchLobbyEntry> entries) {
+        if (selectedIndex >= entries.size()) {
+            selectedIndex = entries.size() - 1;
+        }
+    }
+
+    /** 当前选中的战局；未选中 / 下标失效时为 null。 */
+    private MatchLobbyEntry selected(List<MatchLobbyEntry> entries) {
+        if (selectedIndex < 0 || selectedIndex >= entries.size()) {
+            return null;
+        }
+        return entries.get(selectedIndex);
+    }
+
+    /** 倒计时文本：{@code 1:23}；没有倒计时时用翻译键占位。 */
+    private static String countdownText(int secondsLeft) {
+        if (secondsLeft <= 0) {
+            return Component.translatable("gui.dn.match.time_none").getString();
+        }
+        return String.format(Locale.ROOT, "%d:%02d", secondsLeft / 60, secondsLeft % 60);
+    }
+
+    /** 准备按钮可用：服务端只接受 IDLE / QUEUED / PREPARING 阶段的准备切换。 */
+    private static boolean canReadyPhase(int ordinal) {
+        MatchPhase[] phases = MatchPhase.values();
+        if (ordinal < 0 || ordinal >= phases.length) {
+            return false;
+        }
+        MatchPhase phase = phases[ordinal];
+        return phase == MatchPhase.IDLE || phase == MatchPhase.QUEUED || phase == MatchPhase.PREPARING;
+    }
+
+    /** 价值数字格式化：带千分位；{@code Long.MAX_VALUE}（不限）走翻译占位。 */
+    public static String valueText(long value) {
+        if (value >= Long.MAX_VALUE) {
+            return Component.translatable("gui.dn.match.value_unlimited").getString();
+        }
+        return String.format(Locale.ROOT, "%,d", Math.max(0L, value));
+    }
+
+    /** 准入价值失败时追加在错误行后面的明细（不是价值失败则空串）。 */
+    private static String valueDetailSuffix() {
+        ClientMatchState.JoinResult result = ClientMatchState.joinResult();
+        if (result == null || result.success()
+                || !S2CMatchJoinResultPacket.REASON_VALUE.equals(result.reasonKey())) {
+            return "";
+        }
+        return " " + Component.translatable("msg.dn.match.fail.value.detail",
+                valueText(result.carriedValue()), valueText(result.minValue()), valueText(result.maxValue()))
+                .getString();
+    }
+
+    /** 状态文字颜色：进行中提示色、未开始强调色、已结束压暗。 */
+    private static int statusColor(MatchStatus status) {
+        if (status == null) {
+            return DnUiTheme.TEXT_MUTED;
+        }
+        return switch (status) {
+            case RUNNING -> DnUiTheme.HOVER_BORDER;
+            case NOT_STARTED -> DnUiTheme.TEXT_WARNING;
+            default -> DnUiTheme.TEXT_MUTED;
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // 文案（GUI 与 /dn raid、/dn bomb 共用，新键统一回报给 Lead）
+    // ------------------------------------------------------------------
+
+    /** 系统名（{@code RAID} → {@code gui.dn.match.type.raid}）。 */
+    public static Component typeLabel(MatchType type) {
+        if (type == null) {
+            return Component.translatable("gui.dn.match.type.unknown");
+        }
+        return Component.translatable("gui.dn.match.type." + type.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** 类型徽标（含方括号，中英都由语言文件决定）。 */
+    public static Component typeBadge(MatchType type) {
+        return Component.translatable("gui.dn.match.type_badge", typeLabel(type));
+    }
+
+    /** 三态状态名（新键 + 中文兜底：未开始 / 进行中 / 已结束）。 */
+    public static Component statusLabel(MatchStatus status) {
+        MatchStatus value = status == null ? MatchStatus.NOT_STARTED : status;
+        return switch (value) {
+            case RUNNING -> Component.translatableWithFallback("gui.dn.match.status.running", "进行中");
+            case ENDED -> Component.translatableWithFallback("gui.dn.match.status.ended", "已结束");
+            default -> Component.translatableWithFallback("gui.dn.match.status.not_started", "未开始");
+        };
+    }
+
+    /** 阶段名（{@code RUNNING} → {@code gui.dn.match.phase.running}）。 */
+    public static Component phaseLabel(MatchPhase phase) {
+        if (phase == null) {
+            return Component.translatable("gui.dn.match.phase.unknown");
+        }
+        return Component.translatable("gui.dn.match.phase." + phase.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** 按 {@code MatchPhase.ordinal()} 取阶段名（服务端状态包只带序号）。 */
+    public static Component phaseLabel(int ordinal) {
+        MatchPhase[] phases = MatchPhase.values();
+        if (ordinal < 0 || ordinal >= phases.length) {
+            return Component.translatable("gui.dn.match.phase.unknown");
+        }
+        return phaseLabel(phases[ordinal]);
+    }
+}

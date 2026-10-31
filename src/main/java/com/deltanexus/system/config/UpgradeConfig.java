@@ -6,7 +6,6 @@ import com.deltanexus.system.common.NbtSpec;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 仓库升级树配置（config/deltanexus/upgrade_tree.json，1.1.0Alpha 起含安全箱升级树）。
+ * 仓库升级树配置（{@code config/deltanexus/grid/upgrade_tree.json}，1.1.0Alpha 起含安全箱升级树；
+ * 路径由 {@link ConfigPaths} 提供，旧扁平位置首次启动自动迁移并备份）。
  *
  * <pre>{@code
  * { "warehouse_upgrades": [
@@ -136,7 +136,8 @@ public class UpgradeConfig {
 
     public static synchronized UpgradeConfig get() {
         if (INSTANCE == null) {
-            INSTANCE = new UpgradeConfig(FMLPaths.CONFIGDIR.get().resolve("deltanexus/upgrade_tree.json"));
+            INSTANCE = new UpgradeConfig(
+                    ConfigPaths.standard().resolve(ConfigPaths.Module.GRID, "upgrade_tree.json"));
         }
         return INSTANCE;
     }

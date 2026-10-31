@@ -1,0 +1,931 @@
+package com.deltanexus.system.tool;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
+import com.google.gson.JsonObject;
+
+import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.config.JsonConfigWriter;
+import com.deltanexus.system.extract.ExtractConfig;
+import com.deltanexus.system.extract.ExtractPoint;
+import com.deltanexus.system.extract.ExtractRequirement;
+import com.deltanexus.system.extract.ExtractShape;
+import com.deltanexus.system.extract.ExtractTime;
+import com.deltanexus.system.loot.LootBinderItem;
+import com.deltanexus.system.loot.LootConfig;
+import com.deltanexus.system.match.bomb.BombCatalog;
+import com.deltanexus.system.match.bomb.BombDefinition;
+import com.deltanexus.system.match.core.MatchRegistry;
+import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.match.worldrule.WorldRuleConfig;
+import com.deltanexus.system.match.worldrule.WorldRuleService;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.PointMarkersTypes;
+import com.deltanexus.system.network.packet.PointMarkersTypes.MarkerPoint;
+import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
+import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
+import com.deltanexus.system.spawner.SpawnerManager;
+import com.deltanexus.system.spawner.SpawnerWorldStore;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * 配置辅助物品的选择界面服务端逻辑（0.6.0Beta W9-B，用户反馈 + #10）。
+ *
+ * <p>用户反馈：绑定器与四根标记棒过去只能靠 {@code /dn loot binder <id>}、{@code /dn tool ...}
+ * 指令把目标写进物品 NBT，配置起来很别扭。现在改成「手持右键 → 弹选择界面 → 点选即写 NBT」，
+ * 指令保留为管理员兜底。</p>
+ *
+ * <p>本类只跑在服务端：</p>
+ * <ul>
+ *   <li>{@link #openFor}：看玩家手上拿的是哪个辅助物品，按模式算好选项，
+ *       用 {@link S2CToolSelectOptionsPacket} 推给客户端；</li>
+ *   <li>{@link #applySelection}：处理客户端回传的 {@link com.deltanexus.system.network.packet.C2SToolSelectPacket}，
+ *       逐项校验（物品对不对、id 在配置里存不存在）后才写 NBT，写完全量广播手持槽位让客户端立刻看到新 tooltip。</li>
+ * </ul>
+ *
+ * <p><b>写入的 NBT 键</b>（与指令路径完全一致，{@code useOn} 逻辑因此不用改）：</p>
+ * <ul>
+ *   <li>绑定器 → {@code dn.loot_table}（{@link com.deltanexus.system.loot.LootBinding#ITEM_TABLE_KEY}）；</li>
+ *   <li>撤离点 / 战局 / 刷兵器 → {@link ToolStickItem#TAG_TARGET}；</li>
+ *   <li>炸弹安放点点位组 → {@link ToolStickItem#TAG_GROUP}。</li>
+ * </ul>
+ *
+ * <p><b>网络包未注册时的降级</b>：{@code PacketHandler} 由主分支统一维护，注册行要等 Lead 追加。
+ * 若运行时尚未注册，发包会抛异常——这里捕获并只 WARN 一次，玩家收到一条可读提示，
+ * 而不是让右键直接崩客户端/服务端。</p>
+ */
+public final class ToolSelectionService {
+
+    // ------------------------------------------------------------------
+    // 语言键（zh_cn / en_us 需补；见 build/w9b-tool-report.md）
+    // ------------------------------------------------------------------
+
+    /** 绑定器选择界面标题。 */
+    public static final String KEY_TITLE_LOOT = "gui.dn.tool.select.loot";
+
+    /** 撤离点选择界面标题。 */
+    public static final String KEY_TITLE_EXTRACT = "gui.dn.tool.select.extract";
+
+    /** 战局选择界面标题。 */
+    public static final String KEY_TITLE_RAID = "gui.dn.tool.select.raid";
+
+    /** 刷兵器选择界面标题。 */
+    public static final String KEY_TITLE_SPAWNER = "gui.dn.tool.select.spawner";
+
+    /** 炸弹安放点第一步（刷兵器）标题。 */
+    public static final String KEY_TITLE_BOMB_SPAWNER = "gui.dn.tool.select.bomb.spawner";
+
+    /** 炸弹安放点第二步（点位组）标题。 */
+    public static final String KEY_TITLE_BOMB_GROUP = "gui.dn.tool.select.bomb.group";
+
+    /** 选择成功（参数 = 选中的 id）。 */
+    public static final String KEY_SELECTED = "msg.dn.tool.select.applied";
+
+    /** 选择无效（参数 = 回传的 id）。 */
+    public static final String KEY_INVALID = "msg.dn.tool.select.invalid";
+
+    /** 手持物品不是辅助物品（或模式与回传 kind 不匹配）。 */
+    public static final String KEY_ITEM_MISSING = "msg.dn.tool.select.item.missing";
+
+    /** 网络包未注册的降级提示。 */
+    public static final String KEY_NET_MISSING = "msg.dn.tool.select.net.missing";
+
+    // ---- W12 新增的界面标题（lang 由 Lead 补；缺键时客户端显示键名，不影响功能） ----
+
+    /** 撤离点编辑菜单（形状/需求/时间/启用/完成）。 */
+    public static final String KEY_TITLE_EXTRACT_EDIT = "gui.dn.tool.select.extract.edit";
+
+    /** 撤离点形状（box / cylinder）。 */
+    public static final String KEY_TITLE_EXTRACT_SHAPE = "gui.dn.tool.select.extract.shape";
+
+    /** 撤离点需求（none / lever / item / currency）。 */
+    public static final String KEY_TITLE_EXTRACT_REQUIREMENT = "gui.dn.tool.select.extract.requirement";
+
+    /** 撤离点时间（warmup / open / stay）。 */
+    public static final String KEY_TITLE_EXTRACT_TIME = "gui.dn.tool.select.extract.time";
+
+    /** 刷兵点录入模式（单点 / 矩形区域）。 */
+    public static final String KEY_TITLE_SPAWNER_MODE = "gui.dn.tool.select.spawner.mode";
+
+    /** 炸弹安放点棒第一步：选爆破战局。 */
+    public static final String KEY_TITLE_BOMB_DEF_PLANT = "gui.dn.tool.select.bomb.def.plant";
+
+    /** 炸弹拆包点棒第一步：选爆破战局。 */
+    public static final String KEY_TITLE_BOMB_DEF_DEFUSE = "gui.dn.tool.select.bomb.def.defuse";
+
+    /** 世界规则棒第一步：选维度。 */
+    public static final String KEY_TITLE_RULE_DIM = "gui.dn.tool.select.rule.dim";
+
+    /** 世界规则棒第二步：选功能。 */
+    public static final String KEY_TITLE_RULE_FEATURE = "gui.dn.tool.select.rule.feature";
+
+    /** 传送/观察点棒：选点位。 */
+    public static final String KEY_TITLE_TELEPORT = "gui.dn.tool.select.teleport";
+
+    /** 战利品试抽棒：选战利品表。 */
+    public static final String KEY_TITLE_LOOT_ROLL = "gui.dn.tool.select.loot.roll";
+
+    /** 「新建」选项的保留 id（撤离点：自动命名后立刻进编辑菜单）。 */
+    public static final String OPTION_NEW = "@new";
+
+    /** 选择界面新增文案用的语言键（都走 {@link ToolText} 的回退，缺键也显示中文）。 */
+    public static final String KEY_EXTRACT_EDIT_DONE = "msg.dn.tool.select.extract.done";
+
+    /** 新建撤离点成功（参数 = 自动生成的 id）。 */
+    public static final String KEY_EXTRACT_CREATED = "msg.dn.tool.select.extract.created";
+
+    /** 形状/需求/时间/启用已更新（参数 = 字段=值）。 */
+    public static final String KEY_SETTING_UPDATED = "msg.dn.tool.select.setting.updated";
+
+    /** 刷兵点录入模式已更新（参数 = 模式）。 */
+    public static final String KEY_SPAWNER_MODE_SET = "msg.dn.tool.select.spawner.mode.set";
+
+    /** 世界规则已切换（参数 = 维度 / 功能 / 状态）。 */
+    public static final String KEY_RULE_SET = "msg.dn.tool.select.rule.set";
+
+    /** 传送点已设置（参数 = 标签）。 */
+    public static final String KEY_TELEPORT_SET = "msg.dn.tool.select.teleport.set";
+
+    /** 没有可选项（复用选择界面已有的空列表提示）。 */
+    public static final String KEY_NO_OPTIONS = "gui.dn.tool.select.empty";
+
+    /** 价值棒不需要选目标时的提示。 */
+    public static final String KEY_VALUE_HINT = "msg.dn.tool.value.hint";
+
+    /** 只有第一次发不出包时打 WARN，避免刷屏。 */
+    private static volatile boolean networkWarned;
+
+    private ToolSelectionService() {
+    }
+
+    // ------------------------------------------------------------------
+    // 打开：按手持物品分发
+    // ------------------------------------------------------------------
+
+    /**
+     * 按玩家手持物品打开对应的选择界面（服务端调用）。
+     *
+     * @param player 目标玩家
+     * @param hand   手持槽位（{@code null} 视作主手）
+     */
+    public static void openFor(ServerPlayer player, InteractionHand hand) {
+        if (player == null) {
+            return;
+        }
+        InteractionHand effective = hand == null ? InteractionHand.MAIN_HAND : hand;
+        ItemStack stack = player.getItemInHand(effective);
+        if (stack == null || stack.isEmpty()) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (stack.getItem() instanceof LootBinderItem) {
+            openLootTables(player, effective, stack);
+            return;
+        }
+        if (stack.getItem() instanceof ToolStickItem stick) {
+            switch (stick.mode()) {
+                case EXTRACT -> openExtract(player, effective, stack);
+                case RAID_SPAWN -> openRaid(player, effective, stack);
+                case SPAWNER_POINT -> openSpawner(player, effective, stack);
+                case BOMB_PLANT -> openBombDefinition(player, effective, stack, false);
+                case BOMB_DEFUSE -> openBombDefinition(player, effective, stack, true);
+                case LOOT_ROLL -> openLootRoll(player, effective, stack);
+                case VALUE -> player.displayClientMessage(ToolText.info(KEY_VALUE_HINT,
+                        "价值棒：对着物品/方块/掉落物右键查看价值。"), true);
+                case WORLD_RULE -> openRuleDimension(player, effective, stack);
+                case TELEPORT -> openTeleport(player, effective, stack);
+            }
+            return;
+        }
+        present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+    }
+
+    /** 选择战利品表：id 列表来自 {@code LootConfig.tableIds()}（按字典序）。 */
+    private static void openLootTables(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>();
+        for (String id : lootTableIds()) {
+            // v3 的 LootTable 没有 name 字段：显示名就是 id，labelKey 留空让客户端直接显示 id
+            options.add(new Option(id, ""));
+        }
+        String current = LootBinderItem.tableIdOf(stack);
+        send(player, S2CToolSelectOptionsPacket.KIND_LOOT_TABLE, hand.ordinal(),
+                KEY_TITLE_LOOT, current, options);
+    }
+
+    /** 撤离点：id + {@link ExtractPoint#displayNameKey()}，末行永远是「＋ 新建撤离点」。 */
+    private static void openExtract(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<String> ids = sorted(ExtractConfig.points().keySet());
+        List<Option> options = new ArrayList<>(ids.size() + 1);
+        for (String id : ids) {
+            ExtractPoint point = ExtractConfig.points().get(id);
+            options.add(new Option(id, point == null ? "" : point.displayNameKey()));
+        }
+        options.add(new Option(OPTION_NEW, ""));
+        send(player, S2CToolSelectOptionsPacket.KIND_EXTRACT, hand.ordinal(), KEY_TITLE_EXTRACT,
+                targetOf(stack), options);
+    }
+
+    /**
+     * 撤离点编辑菜单：形状 / 需求 / 时间 / 启用 / 完成。
+     *
+     * <p>四步都是「写 NBT 后原地重开本菜单」，最后一行的「完成」才收尾——
+     * 因为选择界面一次只显示一列选项，用菜单套菜单比塞 4 个复选框更简单可靠。</p>
+     */
+    private static void openExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(5);
+        options.add(new Option("shape", "gui.dn.tool.option.shape"));
+        options.add(new Option("requirement", "gui.dn.tool.option.requirement"));
+        options.add(new Option("time", "gui.dn.tool.option.time"));
+        options.add(new Option("enabled", "gui.dn.tool.option.enabled"));
+        options.add(new Option("done", "gui.dn.tool.option.done"));
+        send(player, ToolSelectKinds.KIND_EXTRACT_EDIT, hand.ordinal(), KEY_TITLE_EXTRACT_EDIT,
+                extractSummary(stack), options);
+    }
+
+    /** 撤离点形状：box / cylinder。 */
+    private static void openExtractShape(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(2);
+        for (ExtractShape shape : ExtractShape.values()) {
+            options.add(new Option(shape.id(), "gui.dn.tool.shape." + shape.id()));
+        }
+        send(player, ToolSelectKinds.KIND_EXTRACT_SHAPE, hand.ordinal(), KEY_TITLE_EXTRACT_SHAPE,
+                ToolStickItem.shapeOf(stack), options);
+    }
+
+    /** 撤离点需求模式：none / lever / item / currency。 */
+    private static void openExtractRequirement(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(4);
+        for (ExtractRequirement.Mode mode : ExtractRequirement.Mode.values()) {
+            options.add(new Option(mode.id(), "gui.dn.tool.req." + mode.id()));
+        }
+        send(player, ToolSelectKinds.KIND_EXTRACT_REQUIREMENT, hand.ordinal(), KEY_TITLE_EXTRACT_REQUIREMENT,
+                ToolStickItem.requirementOf(stack), options);
+    }
+
+    /** 撤离点时间：三个秒数各一个 +30/+5 按钮 + 复位。 */
+    private static void openExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        int[] time = ToolStickItem.timeOf(stack);
+        List<Option> options = new ArrayList<>(4);
+        options.add(new Option("warmup", "gui.dn.tool.time.warmup"));   // 等待 +30s
+        options.add(new Option("open", "gui.dn.tool.time.open"));     // 开启 +30s
+        options.add(new Option("stay", "gui.dn.tool.time.stay"));     // 停留 +5s
+        options.add(new Option("reset", "gui.dn.tool.time.reset"));    // 复位默认
+        send(player, ToolSelectKinds.KIND_EXTRACT_TIME, hand.ordinal(), KEY_TITLE_EXTRACT_TIME,
+                time[0] + "/" + time[1] + "/" + time[2], options);
+    }
+
+    /** 刷兵点录入模式：单点 / 矩形区域。 */
+    private static void openSpawnerMode(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(2);
+        options.add(new Option("single", "gui.dn.tool.option.single"));
+        options.add(new Option("area", "gui.dn.tool.option.area"));
+        send(player, ToolSelectKinds.KIND_SPAWNER_MODE, hand.ordinal(), KEY_TITLE_SPAWNER_MODE,
+                ToolStickItem.areaOf(stack) ? "area" : "single", options);
+    }
+
+    /**
+     * 爆破战局第一步：选 {@code bomb/<id>.json} 里的战局 id。
+     *
+     * <p>W12 起安放点/拆包点都写进 {@link BombDefinition}（{@code plant_points} /
+     * {@code defuse_points}），所以第一步选的是<b>爆破战局</b>而不是刷兵器名；
+     * 点位最后落在哪个刷兵器由 {@link ToolStickItem#pickPointSpawner} 自动挑。</p>
+     *
+     * @param defuse true = 拆包点棒（选完写 {@code defuse_points}）
+     */
+    private static void openBombDefinition(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                           boolean defuse) {
+        List<Option> options = new ArrayList<>();
+        for (String id : sorted(BombCatalog.all().keySet())) {
+            BombDefinition definition = BombCatalog.all().get(id);
+            options.add(new Option(id, definition == null ? "" : definition.displayNameKey()));
+        }
+        send(player, defuse ? ToolSelectKinds.KIND_BOMB_DEF_DEFUSE : ToolSelectKinds.KIND_BOMB_DEF_PLANT,
+                hand.ordinal(), defuse ? KEY_TITLE_BOMB_DEF_DEFUSE : KEY_TITLE_BOMB_DEF_PLANT,
+                targetOf(stack), options);
+    }
+
+    /** 世界规则第一步：维度（列出服务端当前已加载的所有维度）。 */
+    private static void openRuleDimension(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>();
+        if (player.getServer() != null) {
+            for (var level : player.getServer().getAllLevels()) {
+                String id = PointMarkerService.dimensionId(level);
+                if (!id.isEmpty()) {
+                    options.add(new Option(id, ""));
+                }
+            }
+        }
+        Collections.sort(options, (left, right) -> left.id().compareTo(right.id()));
+        send(player, ToolSelectKinds.KIND_RULE_DIM, hand.ordinal(), KEY_TITLE_RULE_DIM,
+                ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM), options);
+    }
+
+    /** 世界规则第二步：功能（{@link WorldFeature#ids()}）。 */
+    private static void openRuleFeature(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        send(player, ToolSelectKinds.KIND_RULE_FEATURE, hand.ordinal(), KEY_TITLE_RULE_FEATURE,
+                ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE),
+                idOptions(WorldFeature.ids(), "gui.dn.tool.feature."));
+    }
+
+    /** 传送/观察点：列出当前维度的所有点位（值里编好维度与坐标）。 */
+    private static void openTeleport(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<MarkerPoint> points = PointMarkerService.collectFor(player);
+        String dimension = PointMarkerService.dimensionId(player.serverLevel());
+        List<Option> options = new ArrayList<>(points.size());
+        for (MarkerPoint point : points) {
+            options.add(new Option(PointMarkerService.encodeOption(dimension, point), ""));
+        }
+        send(player, ToolSelectKinds.KIND_TELEPORT, hand.ordinal(), KEY_TITLE_TELEPORT,
+                ToolStickItem.tagString(stack, ToolStickItem.TAG_TELEPORT), options);
+    }
+
+    /** 战利品试抽：列出所有战利品表 id。 */
+    private static void openLootRoll(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>();
+        for (String id : lootTableIds()) {
+            options.add(new Option(id, ""));
+        }
+        if (options.isEmpty()) {
+            player.displayClientMessage(ToolText.info(KEY_NO_OPTIONS, "没有可选的战利品表。"), true);
+        }
+        send(player, ToolSelectKinds.KIND_LOOT_ROLL, hand.ordinal(), KEY_TITLE_LOOT_ROLL,
+                targetOf(stack), options);
+    }
+
+    /** 撤离点 NBT 状态摘要（做编辑菜单的「当前」行）。 */
+    private static String extractSummary(ItemStack stack) {
+        int[] time = ToolStickItem.timeOf(stack);
+        return ToolStickItem.shapeOf(stack)
+                + (ToolStickItem.enabledOf(stack) ? " / on" : " / off")
+                + " / " + ToolStickItem.requirementOf(stack)
+                + " / " + time[0] + "-" + time[1] + "-" + time[2];
+    }
+
+    /** 战局：id + {@link RaidDefinition#displayNameKey()}。 */
+    private static void openRaid(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<String> ids = sorted(MatchRegistry.all().keySet());
+        List<Option> options = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            RaidDefinition raid = MatchRegistry.all().get(id);
+            options.add(new Option(id, raid == null ? "" : raid.displayNameKey()));
+        }
+        send(player, S2CToolSelectOptionsPacket.KIND_RAID, hand.ordinal(), KEY_TITLE_RAID,
+                targetOf(stack), options);
+    }
+
+    /** 刷兵点棒：本世界刷兵器名（刷兵器没有独立显示名，labelKey 留空）。 */
+    private static void openSpawner(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        SpawnerWorldStore store = storeOf(player);
+        send(player, S2CToolSelectOptionsPacket.KIND_SPAWNER, hand.ordinal(), KEY_TITLE_SPAWNER,
+                targetOf(stack), spawnerOptions(store));
+    }
+
+    /** 炸弹安放点/拆包点第二步：本世界已有点位组名（不新建组，只列已有组）。 */
+    private static void openBombGroup(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        SpawnerWorldStore store = storeOf(player);
+        List<Option> options = new ArrayList<>();
+        if (store != null) {
+            for (String group : sorted(store.groups().keySet())) {
+                options.add(new Option(group, ""));
+            }
+        }
+        String current = groupOf(stack);
+        send(player, S2CToolSelectOptionsPacket.KIND_BOMB_GROUP, hand.ordinal(),
+                KEY_TITLE_BOMB_GROUP, current, options);
+    }
+
+    private static List<Option> spawnerOptions(SpawnerWorldStore store) {
+        if (store == null) {
+            return List.of();
+        }
+        List<String> names = sorted(store.spawnersMutable().keySet());
+        List<Option> options = new ArrayList<>(names.size());
+        for (String name : names) {
+            options.add(new Option(name, ""));
+        }
+        return options;
+    }
+
+    // ------------------------------------------------------------------
+    // 应用：校验 + 写物品 NBT
+    // ------------------------------------------------------------------
+
+    /**
+     * 应用客户端回传的选择（服务端调用，主线程）。
+     *
+     * @param player     玩家
+     * @param kind       {@link S2CToolSelectOptionsPacket} 的 {@code KIND_*}
+     * @param handOrdinal 手持槽位 ordinal（0 = 主手，1 = 副手；越界视作主手）
+     * @param value      选中的 id
+     */
+    public static void applySelection(ServerPlayer player, int kind, int handOrdinal, String value) {
+        if (player == null) {
+            return;
+        }
+        String selected = value == null ? "" : value.trim();
+        InteractionHand hand = handOf(handOrdinal);
+        ItemStack stack = player.getItemInHand(hand);
+        if (selected.isEmpty() || stack == null || stack.isEmpty()) {
+            present(player, KEY_INVALID, selected, ChatFormatting.RED);
+            return;
+        }
+        switch (kind) {
+            case S2CToolSelectOptionsPacket.KIND_LOOT_TABLE -> applyLootTable(player, stack, selected);
+            case S2CToolSelectOptionsPacket.KIND_EXTRACT -> applyExtract(player, hand, stack, selected);
+            case S2CToolSelectOptionsPacket.KIND_RAID -> applyRaid(player, stack, selected);
+            case S2CToolSelectOptionsPacket.KIND_SPAWNER -> applySpawner(player, hand, stack, selected);
+            case S2CToolSelectOptionsPacket.KIND_BOMB_GROUP -> applyBombGroup(player, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_EDIT -> applyExtractEdit(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_SHAPE -> applyExtractShape(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_REQUIREMENT -> applyExtractRequirement(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_TIME -> applyExtractTime(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_SPAWNER_MODE -> applySpawnerMode(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_BOMB_DEF_PLANT -> applyBombDefinition(player, hand, stack, selected, false);
+            case ToolSelectKinds.KIND_BOMB_DEF_DEFUSE -> applyBombDefinition(player, hand, stack, selected, true);
+            case ToolSelectKinds.KIND_RULE_DIM -> applyRuleDimension(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_RULE_FEATURE -> applyRuleFeature(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_TELEPORT -> applyTeleport(player, stack, selected);
+            case ToolSelectKinds.KIND_LOOT_ROLL -> applyLootRoll(player, stack, selected);
+            default -> present(player, KEY_INVALID, selected, ChatFormatting.RED);
+        }
+    }
+
+    private static void applyLootTable(ServerPlayer player, ItemStack stack, String tableId) {
+        if (!(stack.getItem() instanceof LootBinderItem)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (LootConfig.table(tableId) == null) {
+            present(player, KEY_INVALID, tableId, ChatFormatting.RED);
+            return;
+        }
+        LootBinderItem.withTable(stack, tableId);
+        syncHand(player);
+        present(player, KEY_SELECTED, tableId, ChatFormatting.GREEN);
+    }
+
+    /** 撤离点：选已有 id，或 {@link #OPTION_NEW} 自动新建；选完一律进编辑菜单。 */
+    private static void applyExtract(ServerPlayer player, InteractionHand hand, ItemStack stack, String pointId) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (OPTION_NEW.equals(pointId)) {
+            String created = createExtractPoint();
+            if (created == null) {
+                present(player, KEY_INVALID, pointId, ChatFormatting.RED);
+                return;
+            }
+            stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, created);
+            syncHand(player);
+            player.displayClientMessage(ToolText.ok(KEY_EXTRACT_CREATED,
+                    "已新建撤离点 %s，接着设形状/需求/时间，然后右键两个角点圈区域。", created), true);
+            openExtractEdit(player, hand, stack);
+            return;
+        }
+        if (!ExtractConfig.points().containsKey(pointId)) {
+            present(player, KEY_INVALID, pointId, ChatFormatting.RED);
+            return;
+        }
+        writeTag(player, stack, ToolStickItem.TAG_TARGET, pointId);
+        openExtractEdit(player, hand, stack);
+    }
+
+    /** 撤离点编辑菜单的分发。 */
+    private static void applyExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack, String value) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        switch (value) {
+            case "shape" -> openExtractShape(player, hand, stack);
+            case "requirement" -> openExtractRequirement(player, hand, stack);
+            case "time" -> openExtractTime(player, hand, stack);
+            case "enabled" -> {
+                boolean next = !ToolStickItem.enabledOf(stack);
+                stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_ENABLED, next);
+                syncHand(player);
+                player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED,
+                        "已设置 %s", "enabled=" + next), true);
+                openExtractEdit(player, hand, stack);
+            }
+            case "done" -> player.displayClientMessage(ToolText.ok(KEY_EXTRACT_EDIT_DONE,
+                    "设置完成：现在对着两个角点右键圈区域（圆柱模式先右键中心，再右键定半径）。"), true);
+            default -> present(player, KEY_INVALID, value, ChatFormatting.RED);
+        }
+    }
+
+    private static void applyExtractShape(ServerPlayer player, InteractionHand hand, ItemStack stack, String shape) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT) || ExtractShape.byId(shape) == null) {
+            present(player, KEY_INVALID, shape, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_SHAPE, shape);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s", "shape=" + shape), true);
+        openExtractEdit(player, hand, stack);
+    }
+
+    private static void applyExtractRequirement(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                                String mode) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT) || ExtractRequirement.Mode.byId(mode) == null) {
+            present(player, KEY_INVALID, mode, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_REQUIREMENT, mode);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s", "requirement=" + mode), true);
+        openExtractEdit(player, hand, stack);
+    }
+
+    /** 时间：warmup/open 各 +30s，stay +5s，reset 回默认。 */
+    private static void applyExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack, String field) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        int[] time = ToolStickItem.timeOf(stack);
+        switch (field) {
+            case "warmup" -> time[0] = Math.min(3600, time[0] + 30);
+            case "open" -> time[1] = Math.min(3600, time[1] + 30);
+            case "stay" -> time[2] = Math.min(600, time[2] + 5);
+            case "reset" -> {
+                ExtractTime defaults = ExtractTime.defaults();
+                time = new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds()};
+            }
+            default -> {
+                present(player, KEY_INVALID, field, ChatFormatting.RED);
+                return;
+            }
+        }
+        stack.getOrCreateTag().putIntArray(ToolStickItem.TAG_TIME, time);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "time=" + time[0] + "/" + time[1] + "/" + time[2]), true);
+        openExtractTime(player, hand, stack);
+    }
+
+    private static void applyRaid(ServerPlayer player, ItemStack stack, String raidId) {
+        if (!isMode(stack, ToolStickItem.Mode.RAID_SPAWN)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (MatchRegistry.byId(raidId).isEmpty()) {
+            present(player, KEY_INVALID, raidId, ChatFormatting.RED);
+            return;
+        }
+        writeTag(player, stack, ToolStickItem.TAG_TARGET, raidId);
+    }
+
+    /** 刷兵点棒：选刷兵器 → 写 target → 立刻进「单点/矩形区域」模式菜单。 */
+    private static void applySpawner(ServerPlayer player, InteractionHand hand, ItemStack stack, String spawnerName) {
+        if (!isMode(stack, ToolStickItem.Mode.SPAWNER_POINT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        SpawnerWorldStore store = storeOf(player);
+        if (store == null || store.get(spawnerName) == null) {
+            present(player, KEY_INVALID, spawnerName, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, spawnerName);
+        syncHand(player);
+        present(player, KEY_SELECTED, spawnerName, ChatFormatting.GREEN);
+        openSpawnerMode(player, hand, stack);
+    }
+
+    /** 刷兵点录入模式：单点 / 矩形区域（矩形先右键 A 再右键 B，按步长铺网格）。 */
+    private static void applySpawnerMode(ServerPlayer player, InteractionHand hand, ItemStack stack, String mode) {
+        if (!isMode(stack, ToolStickItem.Mode.SPAWNER_POINT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        boolean area;
+        if ("area".equals(mode)) {
+            area = true;
+        } else if ("single".equals(mode)) {
+            area = false;
+        } else {
+            present(player, KEY_INVALID, mode, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_AREA, area);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SPAWNER_MODE_SET,
+                area ? "录入模式：矩形区域（右键 A 再右键 B）" : "录入模式：单点（每右键一次加一个点）"), true);
+    }
+
+    /**
+     * 爆破战局第一步：写爆破战局 id，然后立刻推第二步（点位组）的选项。
+     *
+     * @param defuse true = 拆包点棒（写入 {@code defuse_points}），false = 安放点棒
+     */
+    private static void applyBombDefinition(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                            String bombId, boolean defuse) {
+        ToolStickItem.Mode expected = defuse ? ToolStickItem.Mode.BOMB_DEFUSE : ToolStickItem.Mode.BOMB_PLANT;
+        if (!isMode(stack, expected)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        BombDefinition definition = BombCatalog.byId(bombId).orElse(null);
+        if (definition == null) {
+            present(player, KEY_INVALID, bombId, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, bombId);
+        syncHand(player);
+        present(player, KEY_SELECTED, bombId, ChatFormatting.GREEN);
+        openBombGroup(player, hand, stack);
+    }
+
+    private static void applyBombGroup(ServerPlayer player, ItemStack stack, String groupName) {
+        if (!isMode(stack, ToolStickItem.Mode.BOMB_PLANT) && !isMode(stack, ToolStickItem.Mode.BOMB_DEFUSE)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        SpawnerWorldStore store = storeOf(player);
+        if (store == null || !store.groups().containsKey(groupName)) {
+            present(player, KEY_INVALID, groupName, ChatFormatting.RED);
+            return;
+        }
+        writeTag(player, stack, ToolStickItem.TAG_GROUP, groupName);
+    }
+
+    /** 世界规则第一步：写维度，然后推功能列表。 */
+    private static void applyRuleDimension(ServerPlayer player, InteractionHand hand, ItemStack stack, String dimension) {
+        if (!isMode(stack, ToolStickItem.Mode.WORLD_RULE)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        String normalized = PointMarkerService.normalizeDimension(dimension);
+        boolean known = false;
+        if (player.getServer() != null) {
+            for (var level : player.getServer().getAllLevels()) {
+                if (normalized.equals(PointMarkerService.dimensionId(level))) {
+                    known = true;
+                    break;
+                }
+            }
+        }
+        if (!known && !normalized.equals(PointMarkerService.dimensionId(player.serverLevel()))) {
+            present(player, KEY_INVALID, dimension, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_DIM, normalized);
+        syncHand(player);
+        present(player, KEY_SELECTED, normalized, ChatFormatting.GREEN);
+        openRuleFeature(player, hand, stack);
+    }
+
+    private static void applyRuleFeature(ServerPlayer player, InteractionHand hand, ItemStack stack, String featureId) {
+        if (!isMode(stack, ToolStickItem.Mode.WORLD_RULE)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        WorldFeature feature = WorldFeature.byId(featureId);
+        if (feature == null) {
+            present(player, KEY_INVALID, featureId, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_FEATURE, feature.id());
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_RULE_SET,
+                "已选 %s / %s：现在对着任意方块右键切换开/关。",
+                ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM), feature.id()), true);
+    }
+
+    /** 传送/观察点：把 {@code dim|x|y|z|label} 写进 NBT。 */
+    private static void applyTeleport(ServerPlayer player, ItemStack stack, String value) {
+        if (!isMode(stack, ToolStickItem.Mode.TELEPORT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        PointMarkerService.TeleportTarget target = PointMarkerService.decodeOption(value);
+        if (target == null) {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_TELEPORT, value);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_TELEPORT_SET,
+                "传送点已设为 %s（%s, %s, %s）：手持右键传送，Shift+右键旁观。",
+                target.label().isEmpty() ? target.dimension() : target.label(),
+                String.format("%.1f", target.x()), String.format("%.1f", target.y()),
+                String.format("%.1f", target.z())), true);
+    }
+
+    /** 战利品试抽：选表 id（只写目标，右键时才 roll）。 */
+    private static void applyLootRoll(ServerPlayer player, ItemStack stack, String tableId) {
+        if (!isMode(stack, ToolStickItem.Mode.LOOT_ROLL)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (LootConfig.table(tableId) == null) {
+            present(player, KEY_INVALID, tableId, ChatFormatting.RED);
+            return;
+        }
+        writeTag(player, stack, ToolStickItem.TAG_TARGET, tableId);
+    }
+
+    // ------------------------------------------------------------------
+    // 新建撤离点（选择界面里的「＋ 新建」）
+    // ------------------------------------------------------------------
+
+    /**
+     * 新建一个撤离点并写回 {@code extract/points.json}。
+     *
+     * <p>为什么需要它：撤离点棒原来只能选<b>已存在</b>的点位 id（点位本身得先用管理命令建），
+     * 而「手持右键圈区域」才是主要用法。这里自动命名 {@code extract_N}、写一份
+     * {@link ExtractPoint#defaultJson} 兜底（{@code enabled=false}，画完区域再生效），
+     * 用户选完直接进编辑菜单——不必先敲一条管理命令。</p>
+     *
+     * @return 新点位 id；写盘失败返回 null
+     */
+    static String createExtractPoint() {
+        try {
+            Path file = ExtractConfig.standardPath();
+            JsonObject root = JsonConfigWriter.readJson(file);
+            if (root == null) {
+                root = new JsonObject();
+                root.addProperty("version", ExtractConfig.DEFAULT_VERSION);
+            }
+            JsonObject points = root.has("points") && root.get("points").isJsonObject()
+                    ? root.getAsJsonObject("points") : new JsonObject();
+            String id = uniquePointId(new ArrayList<>(points.keySet()), "extract_");
+            points.add(id, ExtractPoint.defaultJson(id));
+            root.add("points", points);
+            JsonConfigWriter.writeJsonNow(file, root);
+            if (!Files.exists(file) || JsonConfigWriter.readJson(file) == null) {
+                DeltaNexus.LOGGER.warn("[DN] 新建撤离点写盘失败：{}", file);
+                return null;
+            }
+            ExtractConfig.reload();
+            return ExtractConfig.points().containsKey(id) ? id : null;
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 新建撤离点失败：{}", e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * 生成一个在给定集合里不重复的 id（纯逻辑，测试直接覆盖）。
+     *
+     * @param existing 已有 id（null 视为空表）
+     * @param prefix   前缀（空白按 {@code "extract_"}）
+     * @return 第一个可用的 {@code prefix + n}（n 从 1 起）
+     */
+    public static String uniquePointId(java.util.Collection<String> existing, String prefix) {
+        Set<String> taken = new java.util.HashSet<>();
+        if (existing != null) {
+            for (String id : existing) {
+                if (id != null) {
+                    taken.add(id);
+                }
+            }
+        }
+        String safePrefix = prefix == null || prefix.isBlank() ? "extract_" : prefix.trim();
+        int index = 1;
+        while (taken.contains(safePrefix + index)) {
+            index++;
+        }
+        return safePrefix + index;
+    }
+
+    // ------------------------------------------------------------------
+    // 小工具
+    // ------------------------------------------------------------------
+
+    /** 写 NBT + 同步手持槽位 + 成功提示。 */
+    private static void writeTag(ServerPlayer player, ItemStack stack, String key, String value) {
+        stack.getOrCreateTag().putString(key, value);
+        syncHand(player);
+        present(player, KEY_SELECTED, value, ChatFormatting.GREEN);
+    }
+
+    /**
+     * 物品 NBT 只在服务端被改过，客户端那份还是旧的（tooltip 会显示「未指定」）。
+     * 广播容器变更 → 客户端收到更新后的槽位内容。
+     */
+    private static void syncHand(ServerPlayer player) {
+        try {
+            player.containerMenu.broadcastChanges();
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 辅助物品 NBT 同步失败：{}", e.toString());
+        }
+    }
+
+    private static boolean isMode(ItemStack stack, ToolStickItem.Mode mode) {
+        return stack.getItem() instanceof ToolStickItem stick && stick.mode() == mode;
+    }
+
+    private static InteractionHand handOf(int ordinal) {
+        InteractionHand[] values = InteractionHand.values();
+        if (ordinal < 0 || ordinal >= values.length) {
+            return InteractionHand.MAIN_HAND;
+        }
+        return values[ordinal];
+    }
+
+    private static SpawnerWorldStore storeOf(ServerPlayer player) {
+        if (player == null) {
+            return null;
+        }
+        ServerLevel level = player.serverLevel();
+        return level == null ? null : SpawnerManager.world(level);
+    }
+
+    private static String targetOf(ItemStack stack) {
+        if (stack == null || stack.getTag() == null) {
+            return "";
+        }
+        return stack.getTag().getString(ToolStickItem.TAG_TARGET);
+    }
+
+    private static String groupOf(ItemStack stack) {
+        if (stack == null || stack.getTag() == null) {
+            return "";
+        }
+        return stack.getTag().getString(ToolStickItem.TAG_GROUP);
+    }
+
+    /** @return 战利品表 id 列表（按字典序；{@code LootConfig} 未加载时为空表） */
+    private static List<String> lootTableIds() {
+        try {
+            return LootConfig.tableIds();
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 读取战利品表列表失败：{}", e.toString());
+            return List.of();
+        }
+    }
+
+    /**
+     * 把一批 id 转成选择界面的选项列表（按 id 字典序、labelKey = 前缀 + id）。
+     *
+     * <p>纯逻辑、无 IO，测试直接断言「排序 + 前缀拼接 + 空表」。</p>
+     *
+     * @param ids         id 集合（null 视为空表）
+     * @param labelPrefix labelKey 前缀（null/空 = 不设 labelKey，客户端显示 id）
+     * @return 选项列表（不可变）
+     */
+    public static List<Option> idOptions(java.util.Collection<String> ids, String labelPrefix) {
+        List<String> sortedIds = sorted(ids);
+        List<Option> options = new ArrayList<>(sortedIds.size());
+        String prefix = labelPrefix == null ? "" : labelPrefix;
+        for (String id : sortedIds) {
+            if (id == null || id.isBlank()) {
+                continue;
+            }
+            options.add(new Option(id, prefix.isEmpty() ? "" : prefix + id));
+        }
+        return List.copyOf(options);
+    }
+
+    private static List<String> sorted(java.util.Collection<String> keys) {
+        List<String> out = new ArrayList<>(keys == null ? List.of() : keys);
+        Collections.sort(out);
+        return out;
+    }
+
+    /** 发包；未注册时降级为可读提示（只 WARN 一次）。 */
+    private static void send(ServerPlayer player, int kind, int hand, String titleKey,
+                             String current, List<Option> options) {
+        if (player == null) {
+            return;
+        }
+        try {
+            PacketHandler.sendToPlayer(player, new S2CToolSelectOptionsPacket(kind, hand, titleKey,
+                    current == null ? "" : current, options));
+        } catch (RuntimeException e) {
+            if (!networkWarned) {
+                networkWarned = true;
+                DeltaNexus.LOGGER.warn("[DN] 辅助物品选择界面的网络包未注册"
+                        + "（S2CToolSelectOptionsPacket / C2SToolSelectPacket），"
+                        + "请在 PacketHandler#register() 追加注册行：{}", e.toString());
+            }
+            present(player, KEY_NET_MISSING, null, ChatFormatting.RED);
+        }
+    }
+
+    /** 发一条玩家提示（{@code args == null} 时按无参翻译处理）。 */
+    private static void present(ServerPlayer player, String key, String arg, ChatFormatting color) {
+        if (player == null) {
+            return;
+        }
+        Component message = arg == null
+                ? Component.translatable(key).withStyle(color)
+                : Component.translatable(key, arg).withStyle(color);
+        player.displayClientMessage(message, true);
+    }
+}

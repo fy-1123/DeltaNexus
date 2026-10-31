@@ -7,7 +7,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,7 +16,8 @@ import java.util.List;
 /**
  * 安全箱 NBT 限制（1.1.0Alpha）：拥有指定 NBT 的物品无法放入安全箱。
  *
- * <p>配置文件 {@code config/deltanexus/safe_box_restrictions.json}（热加载，/dn reload 生效）：</p>
+ * <p>配置文件 {@code config/deltanexus/core/safe_box_restrictions.json}（热加载，/dn reload 生效）；
+ * 路径由 {@link ConfigPaths} 提供，旧扁平位置首次启动自动迁移并备份为 {@code .legacy.bak}。</p>
  * <pre>{@code
  * { "restrictions": [
  *     { "item": "", "match_mode": "partial_nbt", "match_keys": { "display": "exact" } },
@@ -61,7 +61,8 @@ public final class SafeBoxRestrictions {
         }
     }
 
-    private static final Path PATH = FMLPaths.CONFIGDIR.get().resolve("deltanexus/safe_box_restrictions.json");
+    private static final Path PATH =
+            ConfigPaths.standard().resolve(ConfigPaths.Module.CORE, "safe_box_restrictions.json");
     private static final List<Rule> RULES = new ArrayList<>();
 
     private SafeBoxRestrictions() {

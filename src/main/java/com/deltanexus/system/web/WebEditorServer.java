@@ -10,6 +10,7 @@ import com.deltanexus.system.config.Recipe;
 import com.deltanexus.system.config.RecipeCache;
 import com.deltanexus.system.config.UpgradeConfig;
 import com.deltanexus.system.server.CurrencyManager;
+import com.deltanexus.system.server.DnReloadService;
 import com.deltanexus.system.server.GearService;
 import com.deltanexus.system.server.ManufacturingService;
 import com.deltanexus.system.server.PermissionManager;
@@ -17,12 +18,29 @@ import com.deltanexus.system.config.SafeBoxRestrictions;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GridEntry;
 import com.deltanexus.system.grid.GridStore;
-import com.deltanexus.system.spawner.GlobalConfig;
-import com.deltanexus.system.spawner.LogConfig;
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerManager;
-import com.deltanexus.system.spawner.SpawnerService;
 import com.deltanexus.system.spawner.SpawnerWorldStore;
+import com.deltanexus.system.ballistic.AmmoTier;
+import com.deltanexus.system.ballistic.ArmorTier;
+import com.deltanexus.system.ballistic.BallisticConfig;
+import com.deltanexus.system.bullet.BulletConfig;
+import com.deltanexus.system.bullet.BulletTier;
+import com.deltanexus.system.bullet.MagazineConfig;
+import com.deltanexus.system.config.ConfigPaths;
+import com.deltanexus.system.extract.ExtractConfig;
+import com.deltanexus.system.extract.ExtractPoint;
+import com.deltanexus.system.loot.LootConfig;
+import com.deltanexus.system.loot.LootTable;
+import com.deltanexus.system.loot.LootTrigger;
+import com.deltanexus.system.match.bomb.BombCatalog;
+import com.deltanexus.system.match.bomb.BombDefinition;
+import com.deltanexus.system.match.core.MatchRegistry;
+import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.match.worldrule.WorldRuleConfig;
+import com.deltanexus.system.match.worldrule.WorldRuleService;
+import com.deltanexus.system.value.ItemValueConfig;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -30,7 +48,6 @@ import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -49,8 +66,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -146,7 +166,9 @@ public final class WebEditorServer {
                 executor.shutdownNow();
                 executor = null;
             }
-            currentServer = null;
+            // W11：currentServer 是「游戏服引用」而非「HTTP 是否可用」——端口被占用导致
+            // HTTP 起不来时仍保留它，否则概览数据会因 dims=[] 而失真
+            // （曾因外部进程占用 21003 端口导致概览缺维度而误报）。
             currentToken = "";
             return false;
         }
@@ -227,6 +249,11 @@ public final class WebEditorServer {
                 }
                 byte[] html = in.readAllBytes();
                 exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+                // 页面随 jar 版本变化，禁止浏览器/代理缓存：否则升级后仍会显示旧版
+                // index.html（旧页面 + 新服务端 API 的组合正是「界面错位」的常见来源）。
+                exchange.getResponseHeaders().set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+                exchange.getResponseHeaders().set("Pragma", "no-cache");
+                exchange.getResponseHeaders().set("Expires", "0");
                 exchange.sendResponseHeaders(200, html.length);
                 exchange.getResponseBody().write(html);
             } finally {
@@ -473,13 +500,15 @@ public final class WebEditorServer {
         if ("GET".equals(method) && path.equals("/api/items")) {
             return onServer(WebEditorServer::itemsCatalog);
         }
-        // 在线玩家实时位置（刷兵点位「取玩家坐标」用；不复用概览快照，保证是当前坐标）
+        // 在线玩家实时坐标（配置页「取玩家坐标」用；不复用概览快照，保证是当前坐标）
         if ("GET".equals(method) && path.equals("/api/players/positions")) {
             return onServer(WebEditorServer::playersPositions);
         }
-        // 刷兵可选项：注册表 id（实体 / 粒子 / 音效），页面首次进入时懒加载
-        if ("GET".equals(method) && path.equals("/api/spawner/registry")) {
-            return onServer(WebEditorServer::spawnerRegistry);
+        // 点位组 / 点位名只读查询（0.6.0Beta W13）：独立刷兵页已删，但战局编辑页的
+        // spawner_groups 多选与爆破页包点多选仍需要组名；只读，不写盘、不触发刷兵。
+        // 路径挂在 match 下 —— 刷兵写接口已全部移除，见 POST 路由处的注释。
+        if ("GET".equals(method) && path.equals("/api/match/point_groups")) {
+            return onServer(WebEditorServer::pointGroups);
         }
         if (!"POST".equals(method)) {
             return err("仅支持 GET /api/overview 与 POST 操作");
@@ -555,15 +584,19 @@ public final class WebEditorServer {
             case "/api/trade/stock" -> onServer(() -> tradeStock(body));
             case "/api/trade/refill" -> onServer(() -> tradeRefill(body));
             case "/api/trade/feed/refresh" -> onServer(() -> tradeFeedRefresh());
-            // 刷兵系统（0.4.0Beta；Web 配置见 0.5.0Beta）
-            case "/api/spawner/global" -> onServer(() -> spawnerGlobal(body));
-            case "/api/spawner/logging" -> onServer(() -> spawnerLogging(body));
-            case "/api/spawner/world/save" -> onServer(() -> spawnerWorldSave(body));
-            case "/api/spawner/action" -> onServer(() -> spawnerAction(body));
-            case "/api/spawner/reload" -> onServer(() -> spawnerReload());
+            // 刷兵系统写接口已随独立刷兵页一并移除（0.6.0Beta W13，反馈 #5）：
+            // 刷兵参数改在「战局·摸金」页以 spawner_* 扁平 JSON 字段编辑，点位组/点位
+            // 数据层保留，只读查询见 GET /api/match/point_groups。
             case "/api/lore/add" -> onServer(() -> loreAdd(body));
             case "/api/lore/remove" -> onServer(() -> loreRemove(body));
             case "/api/lore/update" -> onServer(() -> loreUpdate(body));
+            // 通用 JSON 配置编辑（0.6.0Beta / W6-C）：战局 / 撤离点 / 战利品 / 物品价值 / 弹甲 / 世界规则
+            case "/api/config/list" -> onServer(() -> configList(body));
+            case "/api/config/read" -> onServer(() -> configRead(body));
+            case "/api/config/validate" -> onServer(() -> configValidate(body));
+            case "/api/config/save" -> onServer(() -> configSave(body));
+            case "/api/config/reload" -> onServer(() -> configReload(body));
+            case "/api/config/world_rules_state" -> onServer(() -> configWorldRuleState());
             default -> err("未知接口: " + path);
         };
     }
@@ -768,8 +801,6 @@ public final class WebEditorServer {
         root.add("permissions", perms);
         // 交易行（0.2.0Beta）
         root.add("trade", tradeJson());
-        // 刷兵系统（0.4.0Beta；Web 配置页数据源）
-        root.add("spawner", spawnerJson());
         // 全局 lore 规则（0.5.1Beta，P8）
         root.add("lore", loreJson());
         return root;
@@ -1026,23 +1057,22 @@ public final class WebEditorServer {
     // 操作：配置 / 工作台 / 配方 / 升级树 / 玩家（与 /dn 指令等价）
     // ------------------------------------------------------------------
 
+    /**
+     * 顶栏「重载配置」：W14（A4）起与 {@code /dn reload} 共用 {@link DnReloadService#reloadAll}，
+     * 回执带 Result 计数（recipes/maxLevel/workbenches，保留原有 {@code ok} 字段兼容）。
+     */
     private static JsonObject doReload() {
-        RecipeCache.get().reload();
-        UpgradeConfig.get().reload();
-        WorkbenchRegistry.get().reload();
-        PermissionManager.reload();
-        SafeBoxRestrictions.reload();
-        com.deltanexus.system.trade.TradeConfig.get().reload();
-        com.deltanexus.system.trade.TradeStockStore.load();
-        // 刷兵配置（0.4.0Beta：全局 + 日志 + 各世界文件；与 /dn reload 同一入口）
-        SpawnerManager.reloadAll(currentServer);
-        boolean expanded = ManufacturingService.autoExpandRows();
-        if (expanded) {
-            ManufacturingService.applyRowsToOnline(currentServer);
-        }
-        com.deltanexus.system.server.TradeService.sendSyncToAll(currentServer);
-        return ok(msg("msg.dn.reload.done", RecipeCache.get().size(), UpgradeConfig.get().maxLevel(), WorkbenchRegistry.get().size())
-                + (expanded ? "；" + rowsExpandedSuffix() : ""));
+        return reloadResultObject(DnReloadService.reloadAll(currentServer));
+    }
+
+    /** 全量热重载结果的 JSON 回执（ok/msg + Result 计数；自动扩容时附加提示）。 */
+    private static JsonObject reloadResultObject(DnReloadService.Result result) {
+        JsonObject root = ok(msg("msg.dn.reload.done", result.recipes(), result.maxLevel(), result.workbenches())
+                + (result.rowsExpanded() ? "；" + rowsExpandedSuffix() : ""));
+        root.addProperty("recipes", result.recipes());
+        root.addProperty("maxLevel", result.maxLevel());
+        root.addProperty("workbenches", result.workbenches());
+        return root;
     }
 
     /** {@code msg.dn.tree.rows_expanded} 的消息文本（3 处共用；只共享文本，分支逻辑各自保留）。 */
@@ -2273,200 +2303,17 @@ public final class WebEditorServer {
     }
 
     // ------------------------------------------------------------------
-    // 刷兵系统（0.4.0Beta；Web 配置页，0.5.0Beta 加入）
+    // 刷兵世界层合并辅助（0.6.0Beta W13：独立刷兵页与全部刷兵写接口已删，以下方法
+    // 仅作包内回归测试辅助保留，无 HTTP 引用）
     // ------------------------------------------------------------------
-
-    /**
-     * 刷兵配置快照（概览载荷的 {@code spawner} 段）。
-     *
-     * <p>结构：{@code global}（全局保护）/ {@code logging}（日志）/
-     * {@code world}（本存档的刷兵器 + 点位组 + 当前维度列表）/ {@code point_names}（全存档点名，
-     * 供点位组下拉使用）。刷兵器条目里附带 {@code _effective_points}
-     * （按 {@code point} 引用解析出的实际点位名，含 {@code group:} 展开）与 {@code _point_count}，
-     * 前端不必重复实现解析逻辑。</p>
-     *
-     * <p>包内可见：回归测试直接断言字段结构。</p>
-     */
-    static JsonObject spawnerJson() {
-        JsonObject root = new JsonObject();
-
-        // 全局保护
-        GlobalConfig g = GlobalConfig.get();
-        JsonObject global = new JsonObject();
-        global.addProperty("enabled", g.enabled);
-        JsonArray blacklist = new JsonArray();
-        for (String p : g.blacklistedWorldPatterns) {
-            blacklist.add(p);
-        }
-        global.add("blacklisted_world_patterns", blacklist);
-        global.add("limits", g.limits.toJson());
-        root.add("global", global);
-
-        // 日志
-        LogConfig l = LogConfig.get();
-        JsonObject logging = new JsonObject();
-        logging.addProperty("log_level", l.level);
-        logging.addProperty("log_successful_spawns", l.logSuccessfulSpawns);
-        logging.addProperty("log_failed_spawns", l.logFailedSpawns);
-        logging.addProperty("log_condition_rejections", l.logConditionRejections);
-        logging.addProperty("log_to_console", l.logToConsole);
-        logging.addProperty("log_to_file", l.logToFile);
-        logging.addProperty("log_file_path", l.logFilePath);
-        logging.add("levels", levelsArray());
-        root.add("logging", logging);
-
-        // 世界层（本存档一份：saves/<世界>/deltanexus/spawners.json + pointgroups.json）
-        JsonObject world = new JsonObject();
-        JsonArray dimensions = new JsonArray();
-        JsonObject spawners = new JsonObject();
-        JsonObject groups = new JsonObject();
-        JsonArray pointNames = new JsonArray();
-        net.minecraft.server.MinecraftServer mc = currentServer;
-        if (mc != null) {
-            for (ServerLevel level : mc.getAllLevels()) {
-                JsonObject d = new JsonObject();
-                ResourceLocation key = level.dimension().location();
-                d.addProperty("id", key.toString());
-                d.addProperty("name", key.getPath());
-                dimensions.add(d);
-            }
-            SpawnerWorldStore store = SpawnerManager.world(mc);
-            for (Map.Entry<String, Spawner> e : store.spawnersMutable().entrySet()) {
-                Spawner s = e.getValue();
-                JsonObject o = s.toJson();
-                List<String> effective = store.resolvePointTargets(s);
-                JsonArray ep = new JsonArray();
-                for (String p : effective) {
-                    ep.add(p);
-                }
-                o.add("_effective_points", ep);
-                o.addProperty("_point_count", effective.size());
-                o.addProperty("_has_entity", (s.entity != null && !s.entity.isBlank())
-                        || (s.entityPool != null && !s.entityPool.isEmpty()));
-                spawners.add(e.getKey(), o);
-            }
-            for (Map.Entry<String, List<String>> e : store.groups().entrySet()) {
-                JsonArray arr = new JsonArray();
-                for (String p : e.getValue()) {
-                    arr.add(p);
-                }
-                groups.add(e.getKey(), arr);
-            }
-            for (String p : store.collectPointNames("*")) {
-                pointNames.add(p);
-            }
-            world.addProperty("folder", store.dir().toString());
-        }
-        world.add("dimensions", dimensions);
-        world.add("spawners", spawners);
-        world.add("groups", groups);
-        root.add("world", world);
-        root.add("point_names", pointNames);
-        return root;
-    }
-
-    private static JsonArray levelsArray() {
-        JsonArray arr = new JsonArray();
-        for (String lvl : new String[]{LogConfig.LOG_OFF, LogConfig.LOG_ERROR, LogConfig.LOG_WARN,
-                LogConfig.LOG_INFO, LogConfig.LOG_DEBUG}) {
-            arr.add(lvl);
-        }
-        return arr;
-    }
-
-    /** 保存刷兵全局保护配置（enabled / 黑名单世界 / 全局上限）。 */
-    private static JsonObject spawnerGlobal(JsonObject body) {
-        GlobalConfig g = GlobalConfig.get();
-        g.enabled = boolOf(body, "enabled", g.enabled);
-        if (body.has("blacklisted_world_patterns") && body.get("blacklisted_world_patterns").isJsonArray()) {
-            g.blacklistedWorldPatterns.clear();
-            for (JsonElement el : body.getAsJsonArray("blacklisted_world_patterns")) {
-                if (el.isJsonPrimitive()) {
-                    String s = el.getAsString().trim();
-                    if (!s.isEmpty() && !g.blacklistedWorldPatterns.contains(s)) {
-                        g.blacklistedWorldPatterns.add(s);
-                    }
-                }
-            }
-        }
-        if (body.has("limits") && body.get("limits").isJsonObject()) {
-            JsonObject lim = body.getAsJsonObject("limits");
-            g.limits.maxTotalEntitiesPerWorld = intOf(lim, "max_total_entities_per_world",
-                    g.limits.maxTotalEntitiesPerWorld, 0, 1_000_000);
-            g.limits.maxEntitiesPerChunk = intOf(lim, "max_entities_per_chunk",
-                    g.limits.maxEntitiesPerChunk, 0, 100_000);
-            g.limits.minTpsToAllowSpawn = doubleOf(lim, "min_tps_to_allow_spawn",
-                    g.limits.minTpsToAllowSpawn, 0, 20);
-            g.limits.minFreeMemoryPercent = intOf(lim, "min_free_memory_percent",
-                    g.limits.minFreeMemoryPercent, 0, 100);
-        }
-        g.saveNow();
-        return ok("刷兵全局保护配置已保存（enabled=" + g.enabled + "，黑名单 "
-                + g.blacklistedWorldPatterns.size() + " 条）");
-    }
-
-    /** 保存刷兵日志配置（级别 / 各类开关 / 文件路径）。 */
-    private static JsonObject spawnerLogging(JsonObject body) {
-        LogConfig l = LogConfig.get();
-        String level = str(body, "log_level").toLowerCase(java.util.Locale.ROOT);
-        if (!level.isEmpty()) {
-            boolean valid = false;
-            for (JsonElement el : levelsArray()) {
-                if (el.getAsString().equals(level)) {
-                    valid = true;
-                    break;
-                }
-            }
-            if (!valid) {
-                return err("日志级别应为 " + String.join(" / ", LogConfig.LOG_OFF, LogConfig.LOG_ERROR,
-                        LogConfig.LOG_WARN, LogConfig.LOG_INFO, LogConfig.LOG_DEBUG));
-            }
-            l.level = level;
-        }
-        l.logSuccessfulSpawns = boolOf(body, "log_successful_spawns", l.logSuccessfulSpawns);
-        l.logFailedSpawns = boolOf(body, "log_failed_spawns", l.logFailedSpawns);
-        l.logConditionRejections = boolOf(body, "log_condition_rejections", l.logConditionRejections);
-        l.logToConsole = boolOf(body, "log_to_console", l.logToConsole);
-        l.logToFile = boolOf(body, "log_to_file", l.logToFile);
-        String path = str(body, "log_file_path");
-        if (!path.isEmpty()) {
-            l.logFilePath = path;
-        }
-        l.saveNow();
-        return ok("刷兵日志配置已保存（level=" + l.level + "，控制台=" + l.logToConsole
-                + "，文件=" + l.logToFile + "）");
-    }
-
-    /**
-     * 世界层保存（按名字<b>合并</b>，不整份覆盖）。
-     *
-     * <p>请求体：{@code spawners}（名字 → 刷兵器 JSON）、{@code groups}（组名 → 点名数组）、
-     * {@code removed_spawners} / {@code removed_groups}（显式删除列表）。
-     * 采用合并语义是为了安全：两个管理员（或指令 + 网页）交替编辑时，不会因为一方持有旧快照
-     * 就把另一方新建的刷兵器抹掉；删除只能通过显式的删除列表发生。</p>
-     */
-    private static JsonObject spawnerWorldSave(JsonObject body) {
-        net.minecraft.server.MinecraftServer mc = currentServer;
-        if (mc == null || !mc.isRunning()) {
-            return err("服务器未运行");
-        }
-        SpawnerWorldStore store = SpawnerManager.world(mc);
-        JsonObject result = applyWorldConfig(store, body);
-        if (!result.get("ok").getAsBoolean()) {
-            return result;
-        }
-        store.saveNow();
-        result.addProperty("msg", result.get("msg").getAsString() + "（" + store.dir() + "）");
-        return result;
-    }
 
     /**
      * 世界层合并（<b>与运行中的服务器无关</b>，便于回归测试）：按名字合并/更新刷兵器与点位组，
      * 只删除 {@code removed_spawners} / {@code removed_groups} 里显式列出的条目。
      *
      * <p>合并语义是为了安全：两个管理员（或指令 + 网页）交替编辑时，不会因为一方持有旧快照
-     * 就把另一方新建的刷兵器抹掉。写盘由调用方负责（{@link #spawnerWorldSave} 会调
-     * {@link SpawnerWorldStore#saveNow()}）。</p>
+     * 就把另一方新建的刷兵器抹掉。本方法只改内存模型，需要落盘时由调用方自行调用
+     * {@link SpawnerWorldStore#saveNow()}。</p>
      */
     static JsonObject applyWorldConfig(SpawnerWorldStore store, JsonObject body) {
         int added = 0;
@@ -2546,89 +2393,821 @@ public final class WebEditorServer {
         return out;
     }
 
-    /** 全量重载刷兵配置（等同于 {@code /dn reload} 里的那一步）。 */
-    private static JsonObject spawnerReload() {
-        SpawnerManager.reloadAll(currentServer);
-        return ok("刷兵配置已重载（全局 + 日志 + 各世界文件）");
-    }
-
     /**
-     * 预览 / 干跑 / 执行（{@code action = preview | dry-run | run}）。
+     * 点位组 / 点位名只读查询（0.6.0Beta W13，{@code GET /api/match/point_groups}）。
      *
-     * <p>遵守「零活动」设计：只有这次显式请求会刷一次，不注册任何定时/冷却。
-     * {@code dimension} 缺省用主世界；返回刷兵服务产出的文本（成功/拒绝原因）。</p>
+     * <p>独立刷兵页已删除，但战局编辑页的 {@code spawner_groups} 多选与爆破页的
+     * {@code plant_points / defuse_points} 多选仍需要「有哪些点位组 / 点位名」作为候选，
+     * 故保留此只读入口（挂在 match 下；刷兵写接口已全部移除）。</p>
+     *
+     * <p>只读语义：不写盘、不触发任何刷兵；服务器未运行时返回空数组（前端显示空提示）。</p>
      */
-    private static JsonObject spawnerAction(JsonObject body) {
-        net.minecraft.server.MinecraftServer mc = currentServer;
-        if (mc == null || !mc.isRunning()) {
-            return err("服务器未运行");
-        }
-        String name = str(body, "name");
-        if (name.isEmpty()) {
-            return err("缺少刷兵器名");
-        }
-        SpawnerWorldStore store = SpawnerManager.world(mc);
-        if (!store.has(name)) {
-            return err("刷兵器不存在：" + name);
-        }
-        String action = str(body, "action").toLowerCase(java.util.Locale.ROOT);
-        ServerLevel level = resolveLevel(mc, str(body, "dimension"));
-        if (level == null) {
-            return err("未知维度：" + str(body, "dimension"));
-        }
-        CommandSourceStack source = mc.createCommandSourceStack().withLevel(level);
-        try {
-            String out = switch (action) {
-                case "preview" -> SpawnerService.preview(source, name, level).getString();
-                case "dry-run" -> SpawnerService.run(source, name, level, true).getString();
-                case "run" -> SpawnerService.run(source, name, level, false).getString();
-                default -> null;
-            };
-            if (out == null) {
-                return err("未知动作：" + action + "（可用 preview / dry-run / run）");
-            }
-            // 指令文本带 § 颜色码：网页是纯文本，去掉后再回传
-            String clean = out.replaceAll("\u00A7.", "").trim();
-            return ok(clean.isEmpty() ? (action + " " + name + " 已完成") : clean);
-        } catch (Throwable t) {
-            return err("执行失败：" + t);
-        }
-    }
-
-    /** 维度 id → ServerLevel（空/未知返回主世界；确实未知时返回 null）。 */
-    private static ServerLevel resolveLevel(net.minecraft.server.MinecraftServer mc, String dimensionId) {
-        if (dimensionId == null || dimensionId.isBlank()) {
-            return mc.overworld();
-        }
-        ResourceLocation key = ResourceLocation.tryParse(dimensionId.trim());
-        if (key == null) {
-            return null;
-        }
-        ServerLevel level = mc.getLevel(net.minecraft.resources.ResourceKey.create(
-                net.minecraft.core.registries.Registries.DIMENSION, key));
-        return level;
-    }
-
-    /** 刷兵可选项：注册表 id（实体 / 粒子 / 音效），供前端 datalist 建议。 */
-    private static JsonObject spawnerRegistry() {
+    private static JsonObject pointGroups() {
         JsonObject root = new JsonObject();
         root.addProperty("ok", true);
-        root.add("entity", registryIds(ForgeRegistries.ENTITY_TYPES.getKeys()));
-        root.add("particle", registryIds(ForgeRegistries.PARTICLE_TYPES.getKeys()));
-        root.add("sound", registryIds(ForgeRegistries.SOUND_EVENTS.getKeys()));
+        JsonArray groups = new JsonArray();
+        JsonArray pointNames = new JsonArray();
+        net.minecraft.server.MinecraftServer mc = currentServer;
+        if (mc != null) {
+            SpawnerWorldStore store = SpawnerManager.world(mc);
+            List<String> names = new ArrayList<>(store.groups().keySet());
+            java.util.Collections.sort(names);
+            for (String name : names) {
+                groups.add(name);
+            }
+            for (String point : store.collectPointNames("*")) {
+                pointNames.add(point);
+            }
+        }
+        root.add("groups", groups);
+        root.add("point_names", pointNames);
         return root;
     }
 
-    private static JsonArray registryIds(java.util.Set<ResourceLocation> keys) {
-        List<String> ids = new ArrayList<>();
-        for (ResourceLocation key : keys) {
-            ids.add(key.toString());
+    // ------------------------------------------------------------------
+    // 0.6.0Beta（W6-C）：通用 JSON 配置编辑
+    // 路由 /api/config/list|read|validate|save|reload|world_rules_state
+    // 仅编辑 config/deltanexus 下白名单模块；写盘统一走 JsonConfigWriter.writeJsonNow（原子替换）。
+    // ------------------------------------------------------------------
+
+    /** 配置模块 → 目录（白名单常量表；未知模块返回 null，禁止任意路径拼接）。 */
+    private static Path configModuleDir(String module) {
+        if (module == null) {
+            return null;
         }
-        java.util.Collections.sort(ids);
-        JsonArray arr = new JsonArray();
-        for (String id : ids) {
-            arr.add(id);
+        ConfigPaths paths = ConfigPaths.standard();
+        return switch (module) {
+            case "match_raids" -> paths.dir(ConfigPaths.Module.MATCH).resolve("raids");
+            case "match_bomb" -> paths.dir(ConfigPaths.Module.MATCH).resolve("bomb");
+            case "extract" -> paths.dir(ConfigPaths.Module.EXTRACT);
+            case "value" -> paths.dir(ConfigPaths.Module.VALUE);
+            case "world_rules" -> paths.dir(ConfigPaths.Module.ROOT);
+            case "loot" -> paths.dir(ConfigPaths.Module.LOOT);
+            case "ballistic" -> paths.dir(ConfigPaths.Module.BALLISTIC);
+            default -> null;
+        };
+    }
+
+    /** 模块中文名（页面提示用）。 */
+    private static String configModuleLabel(String module) {
+        return switch (module) {
+            case "match_raids" -> "战局·摸金";
+            case "match_bomb" -> "战局·爆破";
+            case "extract" -> "撤离点";
+            case "value" -> "物品价值";
+            case "world_rules" -> "世界规则";
+            case "loot" -> "战利品";
+            case "ballistic" -> "弹甲";
+            default -> String.valueOf(module);
+        };
+    }
+
+    /** 目录缺失时写入该模块默认配置（复用各 Config 自带默认写入）。 */
+    private static void configEnsureModule(String module) {
+        try {
+            switch (module) {
+                case "match_raids" -> MatchRegistry.writeDefaultExample();
+                case "match_bomb" -> BombCatalog.writeDefaultExample();
+                case "extract" -> ExtractConfig.writeDefaultIfMissing();
+                case "value" -> ItemValueConfig.writeDefaultIfMissing();
+                case "world_rules" -> WorldRuleConfig.get().writeDefaultIfMissing();
+                case "loot" -> LootConfig.writeDefaultIfMissing();
+                case "ballistic" -> {
+                    BallisticConfig.writeDefaultIfMissing();
+                    // W7：子弹/弹匣分级配置也在 ballistic 目录（Lead 新增 bullet 包）
+                    BulletConfig.writeDefaultIfMissing();
+                    MagazineConfig.writeDefaultIfMissing();
+                }
+                default -> {
+                }
+            }
+        } catch (Exception e) {
+            DeltaNexus.LOGGER.warn("[DN] Web 配置默认写入失败（{}）: {}", module, e.toString());
         }
-        return arr;
+    }
+
+    /**
+     * 模块 + 文件名 → 实际路径。
+     *
+     * <p>安全：module 只走 {@link #configModuleDir(String)} 白名单；file 只允许
+     * {@code [a-z0-9_-]+.json}，归一化后必须仍在模块目录内（防 ../ 穿越）。</p>
+     */
+    private static Path configFilePath(String module, String file) {
+        Path dir = configModuleDir(module);
+        if (dir == null) {
+            return null;
+        }
+        String name = file == null ? "" : file.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty() || name.length() > 96 || !name.matches("[a-z0-9_\\-]+\\.json")) {
+            return null;
+        }
+        Path base = dir.toAbsolutePath().normalize();
+        Path resolved = base.resolve(name).normalize();
+        return resolved.startsWith(base) ? resolved : null;
+    }
+
+    /** 文件名去 .json → 定义 id（战局配置校验用）。 */
+    private static String configFileId(String file) {
+        String name = file == null ? "" : file.trim().toLowerCase(Locale.ROOT);
+        return name.endsWith(".json") ? name.substring(0, name.length() - 5) : name;
+    }
+
+    /** 列表：某模块目录下的全部 json 文件（含解析状态）。 */
+    private static JsonObject configList(JsonObject body) {
+        String module = str(body, "module");
+        Path dir = configModuleDir(module);
+        if (dir == null) {
+            return err("未知配置模块: " + module);
+        }
+        configEnsureModule(module);
+        JsonArray files = new JsonArray();
+        try {
+            Files.createDirectories(dir);
+            try (java.util.stream.Stream<Path> stream = Files.list(dir)) {
+                stream.filter(p -> p.getFileName().toString().endsWith(".json"))
+                        .sorted(java.util.Comparator.comparing(p -> p.getFileName().toString()))
+                        .forEach(p -> {
+                            String fileName = p.getFileName().toString();
+                            JsonObject entry = new JsonObject();
+                            entry.addProperty("file", fileName);
+                            try {
+                                String text = Files.readString(p, StandardCharsets.UTF_8);
+                                JsonElement element = JsonParser.parseString(text);
+                                entry.addProperty("ok", element.isJsonObject());
+                                entry.addProperty("size", text.length());
+                                entry.addProperty("error", element.isJsonObject() ? "" : "根节点必须是 JSON 对象");
+                            } catch (Exception ex) {
+                                entry.addProperty("ok", false);
+                                entry.addProperty("size", 0);
+                                entry.addProperty("error", String.valueOf(ex.getMessage()));
+                            }
+                            files.add(entry);
+                        });
+            }
+        } catch (Exception e) {
+            return err("读取配置目录失败: " + e);
+        }
+        JsonObject root = ok("共 " + files.size() + " 个配置文件");
+        root.addProperty("module", module);
+        root.addProperty("label", configModuleLabel(module));
+        root.addProperty("dir", dir.toString());
+        root.add("files", files);
+        return root;
+    }
+
+    /** 读取：返回原始 JSON 文本（保留字段顺序与 _comment，便于页面直接文本编辑）。 */
+    private static JsonObject configRead(JsonObject body) {
+        String module = str(body, "module");
+        String file = str(body, "file");
+        Path path = configFilePath(module, file);
+        if (path == null) {
+            return err("非法的配置模块或文件名");
+        }
+        configEnsureModule(module);
+        if (!Files.isRegularFile(path)) {
+            return err("配置文件不存在: " + file);
+        }
+        try {
+            String text = Files.readString(path, StandardCharsets.UTF_8);
+            JsonObject root = ok("已读取 " + file);
+            root.addProperty("module", module);
+            root.addProperty("file", file);
+            root.addProperty("text", text);
+            boolean parsed;
+            try {
+                parsed = JsonParser.parseString(text).isJsonObject();
+            } catch (Exception e) {
+                parsed = false;
+            }
+            root.addProperty("parsed", parsed);
+            return root;
+        } catch (Exception e) {
+            return err("读取配置失败: " + e);
+        }
+    }
+
+    /** 解析请求体里的 JSON 文本（text 优先，兼容 json 对象）；失败返回 null 并写入 errorOut。 */
+    private static JsonObject configParseBody(JsonObject body, JsonArray errorOut) {
+        String text = str(body, "text");
+        if (!text.trim().isEmpty()) {
+            try {
+                JsonElement element = JsonParser.parseString(text);
+                if (!element.isJsonObject()) {
+                    errorOut.add("JSON 根节点必须是对象");
+                    return null;
+                }
+                return element.getAsJsonObject();
+            } catch (Exception e) {
+                errorOut.add("JSON 语法错误: " + e.getMessage());
+                return null;
+            }
+        }
+        JsonElement element = body.get("json");
+        if (element == null || !element.isJsonObject()) {
+            errorOut.add("缺少配置内容（text 为空且没有 json 对象）");
+            return null;
+        }
+        return element.getAsJsonObject();
+    }
+
+    /** 校验：复用各 Config 的 fromJson / 枚举解析，返回逐项错误（空 = 通过），不写盘。 */
+    private static JsonObject configValidate(JsonObject body) {
+        String module = str(body, "module");
+        String file = str(body, "file");
+        if (configFilePath(module, file) == null) {
+            return err("非法的配置模块或文件名");
+        }
+        JsonArray parseErrors = new JsonArray();
+        JsonObject json = configParseBody(body, parseErrors);
+        if (json == null) {
+            JsonObject root = err("校验失败：JSON 无法解析");
+            root.add("errors", parseErrors);
+            return root;
+        }
+        List<String> errors = configValidateJson(module, file, json);
+        if (errors.isEmpty()) {
+            JsonObject root = ok("校验通过");
+            root.add("errors", new JsonArray());
+            return root;
+        }
+        JsonObject root = err("校验失败，共 " + errors.size() + " 项（未写入磁盘）");
+        root.add("errors", stringArray(errors));
+        return root;
+    }
+
+    /** 保存：先 typed 校验，通过后原子写盘并热重载对应模块。 */
+    private static JsonObject configSave(JsonObject body) {
+        String module = str(body, "module");
+        String file = str(body, "file");
+        Path path = configFilePath(module, file);
+        if (path == null) {
+            return err("非法的配置模块或文件名");
+        }
+        JsonArray parseErrors = new JsonArray();
+        JsonObject json = configParseBody(body, parseErrors);
+        if (json == null) {
+            JsonObject root = err("保存失败：JSON 无法解析");
+            root.add("errors", parseErrors);
+            return root;
+        }
+        List<String> errors = configValidateJson(module, file, json);
+        if (!errors.isEmpty()) {
+            JsonObject root = err("校验未通过，未写入磁盘（共 " + errors.size() + " 项）");
+            root.add("errors", stringArray(errors));
+            return root;
+        }
+        try {
+            Files.createDirectories(path.getParent());
+            JsonConfigWriter.writeJsonNow(path, json);
+        } catch (Exception e) {
+            return err("写入配置失败: " + e);
+        }
+        try {
+            configReloadModule(module);
+        } catch (Exception e) {
+            return err("已写入但热重载失败: " + e);
+        }
+        JsonObject root = ok("已保存并热重载：" + configModuleLabel(module) + " / " + file);
+        root.addProperty("module", module);
+        root.addProperty("file", file);
+        return root;
+    }
+
+    /** 重载单个模块；{@code all}/空/未知模块回退为全量重载（W14 A4，返回 Result 以便回执带计数）。 */
+    private static JsonObject configReload(JsonObject body) {
+        String module = str(body, "module").trim();
+        DnReloadService.Result result;
+        try {
+            result = configReloadModule(module);
+        } catch (Exception e) {
+            return err("重载失败: " + e);
+        }
+        if (result != null) {
+            JsonObject root = reloadResultObject(result);
+            root.addProperty("module", "all");
+            return root;
+        }
+        JsonObject root = ok("已重载 " + configModuleLabel(module) + " 配置");
+        root.addProperty("module", module);
+        return root;
+    }
+
+    /**
+     * 各模块热重载（窄重载，与 {@code /dn <模块> reload} 等价）。
+     *
+     * <p>W14（A4）：{@code all}/空/未知模块回退为 {@link DnReloadService#reloadAll} 全量重载并返回
+     * 其 {@link DnReloadService.Result}；单模块返回 {@code null}。此前未知模块落入空分支，
+     * 表现为「重载成功但不生效」，是 Web 改完配置点重载仍用旧值的根因之一。</p>
+     */
+    private static DnReloadService.Result configReloadModule(String module) {
+        String m = module == null ? "" : module.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (m) {
+            case "match_raids" -> MatchRegistry.reload();
+            case "match_bomb" -> BombCatalog.reload();
+            case "extract" -> ExtractConfig.reload();
+            case "value" -> ItemValueConfig.reload();
+            case "world_rules" -> {
+                WorldRuleConfig.get().reload();
+                WorldRuleService.reload();
+            }
+            case "loot" -> LootConfig.reload();
+            case "ballistic" -> {
+                BallisticConfig.reload();
+                // W7：bullets.json / magazines.json 属于 bullet 包，BallisticConfig.reload() 不覆盖
+                BulletConfig.reload();
+                MagazineConfig.reload();
+            }
+            default -> {
+                // all / 空 / 未知：全量重载，保持与 /dn reload 一致
+                return DnReloadService.reloadAll(currentServer);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 世界规则矩阵状态：功能列（含所属系统）+ 维度（现有 by_dimension + 已加载维度）+ 当前 JSON。
+     *
+     * <p>0.6.0Beta W13（反馈 #2）：{@code features} 从「纯 id 数组」升级为
+     * {@code [{id, system}]}，前端据此把世界规则页按「通用 / 搜打撤 / 爆破」分栏；
+     * {@code system} 取 {@code WorldFeature#system().name()}（{@code BOTH}/{@code RAID}/{@code BOMB}，
+     * 前端统一转小写后分桶）。</p>
+     */
+    private static JsonObject configWorldRuleState() {
+        WorldRuleConfig cfg = WorldRuleConfig.get();
+        JsonObject root = ok("世界规则已读取");
+        JsonArray features = new JsonArray();
+        for (WorldFeature feature : WorldFeature.valuesCopy()) {
+            JsonObject item = new JsonObject();
+            item.addProperty("id", feature.id());
+            item.addProperty("system", feature.system().name());
+            features.add(item);
+        }
+        root.add("features", features);
+        java.util.LinkedHashSet<String> dimensions = new java.util.LinkedHashSet<>(cfg.dimensionIds());
+        net.minecraft.server.MinecraftServer mc = currentServer;
+        if (mc != null) {
+            for (ServerLevel level : mc.getAllLevels()) {
+                dimensions.add(level.dimension().location().toString());
+            }
+        }
+        JsonArray dims = new JsonArray();
+        for (String dimensionId : dimensions) {
+            dims.add(dimensionId);
+        }
+        root.add("dimensions", dims);
+        root.add("json", cfg.toJson());
+        return root;
+    }
+
+    /** 按模块分派 typed 校验。 */
+    private static List<String> configValidateJson(String module, String file, JsonObject json) {
+        List<String> errors = new ArrayList<>();
+        String id = configFileId(file);
+        switch (module) {
+            case "match_raids" -> {
+                RaidDefinition definition = RaidDefinition.fromJson(json, id);
+                if (definition == null) {
+                    errors.add("RaidDefinition 解析失败（必填字段缺失或类型错误）");
+                } else {
+                    if (!id.isEmpty() && !id.equals(definition.id())) {
+                        errors.add("定义 id 与文件名不一致: " + definition.id() + " ≠ " + id);
+                    }
+                    try {
+                        definition.toJson();
+                    } catch (Exception e) {
+                        errors.add("toJson 往返失败: " + e);
+                    }
+                }
+            }
+            case "match_bomb" -> {
+                BombDefinition definition = BombDefinition.fromJson(json, id);
+                if (definition == null) {
+                    errors.add("BombDefinition 解析失败（必填字段缺失或类型错误）");
+                } else {
+                    if (!id.isEmpty() && !id.equals(definition.id())) {
+                        errors.add("定义 id 与文件名不一致: " + definition.id() + " ≠ " + id);
+                    }
+                    try {
+                        definition.toJson();
+                    } catch (Exception e) {
+                        errors.add("toJson 往返失败: " + e);
+                    }
+                }
+            }
+            case "extract" -> configValidateExtract(json, errors);
+            case "value" -> configValidateValue(json, errors);
+            case "world_rules" -> configValidateWorldRules(json, errors);
+            case "loot" -> configValidateLoot(json, errors);
+            case "ballistic" -> configValidateBallistic(file, json, errors);
+            default -> errors.add("未知配置模块: " + module);
+        }
+        return errors;
+    }
+
+    /** 撤离点 points.json：points.<id> 逐个走 ExtractPoint.fromJson。 */
+    private static void configValidateExtract(JsonObject json, List<String> errors) {
+        JsonElement pointsElement = json.get("points");
+        if (pointsElement == null || !pointsElement.isJsonObject()) {
+            errors.add("缺少 points 对象");
+            return;
+        }
+        JsonObject points = pointsElement.getAsJsonObject();
+        if (points.size() == 0) {
+            errors.add("points 为空（至少需要一个撤离点）");
+        }
+        for (Map.Entry<String, JsonElement> entry : points.entrySet()) {
+            String pointId = entry.getKey();
+            if (!entry.getValue().isJsonObject()) {
+                errors.add("points." + pointId + " 必须是对象");
+                continue;
+            }
+            if (ExtractPoint.fromJson(pointId, entry.getValue().getAsJsonObject()) == null) {
+                errors.add("points." + pointId + " 解析失败（shape/box/cylinder/settlement 等字段不合法）");
+            }
+        }
+    }
+
+    /** 物品价值 item_values.json：default/by_id/by_tag/by_size 数值 + ItemValueConfig.fromJson。 */
+    private static void configValidateValue(JsonObject json, List<String> errors) {
+        if (json.has("default") && !json.get("default").isJsonPrimitive()) {
+            errors.add("default 必须是数字");
+        }
+        configCheckNumberMap(json, "by_id", errors);
+        configCheckNumberMap(json, "by_tag", errors);
+        try {
+            if (ItemValueConfig.fromJson(json) == null) {
+                errors.add("ItemValueConfig.fromJson 返回 null（不可作为有效配置）");
+            }
+        } catch (Exception e) {
+            errors.add("ItemValueConfig 解析异常: " + e);
+        }
+    }
+
+    private static void configCheckNumberMap(JsonObject json, String key, List<String> errors) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return;
+        }
+        if (!element.isJsonObject()) {
+            errors.add(key + " 必须是对象");
+            return;
+        }
+        for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+            if (!entry.getValue().isJsonPrimitive() || !entry.getValue().getAsJsonPrimitive().isNumber()) {
+                errors.add(key + "." + entry.getKey() + " 必须是数字");
+            }
+        }
+    }
+
+    /** 世界规则 world_rules.json：default / by_dimension.<dim> 逐项按 WorldFeature.byId 校验。 */
+    private static void configValidateWorldRules(JsonObject json, List<String> errors) {
+        JsonElement defaultElement = json.get("default");
+        if (defaultElement != null) {
+            if (!defaultElement.isJsonObject()) {
+                errors.add("default 必须是对象");
+            } else {
+                configCheckRuleMap(defaultElement.getAsJsonObject(), "default", errors);
+            }
+        }
+        JsonElement dimsElement = json.get("by_dimension");
+        if (dimsElement != null) {
+            if (!dimsElement.isJsonObject()) {
+                errors.add("by_dimension 必须是对象");
+            } else {
+                for (Map.Entry<String, JsonElement> entry : dimsElement.getAsJsonObject().entrySet()) {
+                    String dimensionId = entry.getKey();
+                    if (!entry.getValue().isJsonObject()) {
+                        errors.add("by_dimension." + dimensionId + " 必须是对象");
+                        continue;
+                    }
+                    configCheckRuleMap(entry.getValue().getAsJsonObject(), "by_dimension." + dimensionId, errors);
+                }
+            }
+        } else if (defaultElement == null) {
+            errors.add("缺少 default 对象（至少需要默认开关）");
+        }
+    }
+
+    private static void configCheckRuleMap(JsonObject rules, String path, List<String> errors) {
+        for (Map.Entry<String, JsonElement> entry : rules.entrySet()) {
+            String featureId = entry.getKey();
+            if (WorldFeature.byId(featureId) == null) {
+                errors.add(path + "." + featureId + " 不是合法功能 id（可用: " + String.join(", ", WorldFeature.ids()) + "）");
+                continue;
+            }
+            if (!entry.getValue().isJsonPrimitive() || !entry.getValue().getAsJsonPrimitive().isBoolean()) {
+                errors.add(path + "." + featureId + " 必须是 true/false");
+            }
+        }
+    }
+
+    /** 战利品 tables.json：tables.<id> 走 LootTable.fromJson；by_trigger 触发与表引用校验。 */
+    private static void configValidateLoot(JsonObject json, List<String> errors) {
+        JsonElement tablesElement = json.get("tables");
+        JsonObject tables = null;
+        if (tablesElement == null || !tablesElement.isJsonObject()) {
+            errors.add("缺少 tables 对象");
+        } else {
+            tables = tablesElement.getAsJsonObject();
+            if (tables.size() == 0) {
+                errors.add("tables 为空（至少需要一张战利品表）");
+            }
+            for (Map.Entry<String, JsonElement> entry : tables.entrySet()) {
+                String tableId = entry.getKey();
+                if (!entry.getValue().isJsonObject()) {
+                    errors.add("tables." + tableId + " 必须是对象");
+                    continue;
+                }
+                if (LootTable.fromJson(entry.getValue().getAsJsonObject(), tableId) == null) {
+                    errors.add("tables." + tableId + " 解析失败（mode/entries/triggers 等字段不合法）");
+                }
+            }
+        }
+        JsonElement triggersElement = json.get("by_trigger");
+        if (triggersElement == null) {
+            return;
+        }
+        if (!triggersElement.isJsonObject()) {
+            errors.add("by_trigger 必须是对象");
+            return;
+        }
+        for (Map.Entry<String, JsonElement> entry : triggersElement.getAsJsonObject().entrySet()) {
+            String triggerId = entry.getKey();
+            if (LootTrigger.byId(triggerId) == null) {
+                errors.add("by_trigger." + triggerId + " 不是合法触发");
+            }
+            if (!entry.getValue().isJsonPrimitive()) {
+                errors.add("by_trigger." + triggerId + " 必须是战利品表 id 字符串");
+                continue;
+            }
+            String tableId = entry.getValue().getAsString();
+            if (tables != null && !tables.has(tableId)) {
+                errors.add("by_trigger." + triggerId + " 引用的表不存在: " + tableId);
+            }
+        }
+    }
+
+    /** 弹甲五件：ammo_tiers / armor_tiers / rules / bullets / magazines。 */
+    private static void configValidateBallistic(String file, JsonObject json, List<String> errors) {
+        String name = configFileId(file);
+        switch (name) {
+            case "ammo_tiers" -> configValidateTierArray(json, errors, true);
+            case "armor_tiers" -> configValidateTierArray(json, errors, false);
+            case "rules" -> configValidateBallisticRules(json, errors);
+            case "bullets" -> configValidateBullets(json, errors);
+            case "magazines" -> configValidateMagazines(json, errors);
+            default -> errors.add("未知弹甲配置文件: " + file);
+        }
+    }
+
+    /**
+     * {@code ballistic/bullets.json}（W7 子弹分级）校验。
+     *
+     * <p>结构：{@code version}、{@code default_level}、{@code default_armor_level}、
+     * {@code headshot_multiplier}、{@code limb_multiplier}、{@code tiers[]}、{@code matrix[]}。
+     * 数值范围由 {@link BulletTier#fromJson} 负责夹取，这里只判「类型/必需项/引用一致性」，
+     * 保证前端保存前就能拿到可读的中文错误。</p>
+     */
+    private static void configValidateBullets(JsonObject json, List<String> errors) {
+        if (json.has("version") && !json.get("version").isJsonPrimitive()) {
+            errors.add("version 必须是数字");
+        }
+        configCheckIntRange(json, "default_level", 1, BulletTier.MAX_LEVEL, errors);
+        configCheckIntRange(json, "default_armor_level", 0, BulletTier.MAX_LEVEL, errors);
+        configCheckNumberField(json, "headshot_multiplier", errors);
+        configCheckNumberField(json, "limb_multiplier", errors);
+
+        JsonElement tiersElement = json.get("tiers");
+        if (tiersElement == null || !tiersElement.isJsonArray()) {
+            errors.add("缺少 tiers 数组（子弹分级表）");
+        } else {
+            JsonArray tiers = tiersElement.getAsJsonArray();
+            if (tiers.size() == 0) {
+                errors.add("tiers 为空（至少需要一档）");
+            }
+            java.util.Set<Integer> levels = new java.util.HashSet<>();
+            for (int i = 0; i < tiers.size(); i++) {
+                if (!tiers.get(i).isJsonObject()) {
+                    errors.add("tiers[" + i + "] 必须是对象");
+                    continue;
+                }
+                JsonObject tierJson = tiers.get(i).getAsJsonObject();
+                BulletTier tier = BulletTier.fromJson(tierJson);
+                if (tier == null) {
+                    errors.add("tiers[" + i + "] 解析失败（id/level/属性不合法）");
+                    continue;
+                }
+                if (!levels.add(tier.level())) {
+                    errors.add("tiers[" + i + "] 分级 level 重复: " + tier.level());
+                }
+                // W11：tier 伤害改为「× 枪械基础伤害」的倍率；旧键 armor_damage/flesh_damage 兼容校验
+                configCheckNumberField(tierJson, "armor_penetration", errors);
+                if (!tierJson.has("armor_damage_multiplier") && !tierJson.has("armor_damage")) {
+                    errors.add("tiers[" + i + "] 缺少 armor_damage_multiplier");
+                } else {
+                    configCheckNumberField(tierJson, tierJson.has("armor_damage_multiplier")
+                            ? "armor_damage_multiplier" : "armor_damage", errors);
+                }
+                if (!tierJson.has("flesh_damage_multiplier") && !tierJson.has("flesh_damage")) {
+                    errors.add("tiers[" + i + "] 缺少 flesh_damage_multiplier");
+                } else {
+                    configCheckNumberField(tierJson, tierJson.has("flesh_damage_multiplier")
+                            ? "flesh_damage_multiplier" : "flesh_damage", errors);
+                }
+                configCheckStringArrayField(tierJson, "items", i, errors);
+                configCheckStringArrayField(tierJson, "tags", i, errors);
+            }
+        }
+
+        JsonElement matrixElement = json.get("matrix");
+        if (matrixElement == null || !matrixElement.isJsonArray()) {
+            errors.add("缺少 matrix 数组（弹药等级 × 护甲等级 换算表）");
+        } else {
+            JsonArray matrix = matrixElement.getAsJsonArray();
+            for (int i = 0; i < matrix.size(); i++) {
+                if (!matrix.get(i).isJsonObject()) {
+                    errors.add("matrix[" + i + "] 必须是对象");
+                    continue;
+                }
+                JsonObject entry = matrix.get(i).getAsJsonObject();
+                configCheckIntRange(entry, "ammo_level", 1, BulletTier.MAX_LEVEL, errors);
+                configCheckIntRange(entry, "armor_level", 0, BulletTier.MAX_LEVEL, errors);
+                configCheckNumberField(entry, "flesh_multiplier", errors);
+                // 兼容旧键 armor_damage；写回统一用 armor_damage_multiplier
+                if (!entry.has("armor_damage_multiplier") && !entry.has("armor_damage")) {
+                    errors.add("matrix[" + i + "] 缺少 armor_damage_multiplier");
+                } else {
+                    configCheckNumberField(entry, entry.has("armor_damage_multiplier")
+                            ? "armor_damage_multiplier" : "armor_damage", errors);
+                }
+            }
+        }
+    }
+
+    /**
+     * {@code ballistic/magazines.json}（W7 弹匣）校验。
+     *
+     * <p>结构：{@code version}、{@code default_allow}(bool)、{@code magazines[]}，
+     * 每条 {@code {id, capacity, ammo_ids[], ammo_tags[]}}；{@code id} 必填，
+     * {@code ammo_ids}/{@code ammo_tags} 同时为空表示「接受一切弹药」。</p>
+     */
+    private static void configValidateMagazines(JsonObject json, List<String> errors) {
+        if (json.has("version") && !json.get("version").isJsonPrimitive()) {
+            errors.add("version 必须是数字");
+        }
+        if (json.has("default_allow")) {
+            JsonElement allow = json.get("default_allow");
+            if (!allow.isJsonPrimitive() || !allow.getAsJsonPrimitive().isBoolean()) {
+                errors.add("default_allow 必须是布尔值");
+            }
+        }
+        JsonElement listElement = json.get("magazines");
+        if (listElement == null || !listElement.isJsonArray()) {
+            errors.add("缺少 magazines 数组（弹匣规则表）");
+            return;
+        }
+        JsonArray list = listElement.getAsJsonArray();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            if (!list.get(i).isJsonObject()) {
+                errors.add("magazines[" + i + "] 必须是对象");
+                continue;
+            }
+            JsonObject rule = list.get(i).getAsJsonObject();
+            String id = rule.has("id") && rule.get("id").isJsonPrimitive()
+                    ? rule.get("id").getAsString().trim() : "";
+            if (id.isEmpty()) {
+                errors.add("magazines[" + i + "] 缺少 id（弹匣/枪物品 id）");
+                continue;
+            }
+            if (!ids.add(id)) {
+                errors.add("magazines[" + i + "] id 重复: " + id);
+            }
+            if (rule.has("capacity")) {
+                if (!rule.get("capacity").isJsonPrimitive() || !rule.getAsJsonPrimitive("capacity").isNumber()) {
+                    errors.add("magazines[" + i + "].capacity 必须是数字");
+                }
+            }
+            configCheckStringArrayField(rule, "ammo_ids", i, errors);
+            configCheckStringArrayField(rule, "ammo_tags", i, errors);
+        }
+    }
+
+    /** 可选整数字段范围校验（缺省跳过）。 */
+    private static void configCheckIntRange(JsonObject json, String key, int min, int max, List<String> errors) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            errors.add(key + " 必须是整数（" + min + "~" + max + "）");
+            return;
+        }
+        int value = element.getAsInt();
+        if (value < min || value > max) {
+            errors.add(key + " 超出范围（" + min + "~" + max + "）：" + value);
+        }
+    }
+
+    /** 可选字符串数组字段校验（缺省跳过）。 */
+    private static void configCheckStringArrayField(JsonObject json, String key, int index, List<String> errors) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return;
+        }
+        if (!element.isJsonArray()) {
+            errors.add("[" + index + "]." + key + " 必须是字符串数组");
+            return;
+        }
+        JsonArray array = element.getAsJsonArray();
+        for (int i = 0; i < array.size(); i++) {
+            JsonElement item = array.get(i);
+            if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                errors.add("[" + index + "]." + key + "[" + i + "] 必须是字符串");
+            }
+        }
+    }
+
+    private static void configValidateTierArray(JsonObject json, List<String> errors, boolean ammo) {
+        JsonElement tiersElement = json.get("tiers");
+        if (tiersElement == null || !tiersElement.isJsonArray()) {
+            errors.add("缺少 tiers 数组");
+        } else {
+            JsonArray tiers = tiersElement.getAsJsonArray();
+            if (tiers.size() == 0) {
+                errors.add("tiers 为空（至少需要一档）");
+            }
+            for (int i = 0; i < tiers.size(); i++) {
+                if (!tiers.get(i).isJsonObject()) {
+                    errors.add("tiers[" + i + "] 必须是对象");
+                    continue;
+                }
+                JsonObject tierJson = tiers.get(i).getAsJsonObject();
+                if (ammo) {
+                    if (AmmoTier.fromJson(tierJson) == null) {
+                        errors.add("tiers[" + i + "] 解析失败（id/level/items/tags 不合法）");
+                    }
+                } else {
+                    if (ArmorTier.fromJson(tierJson) == null) {
+                        errors.add("tiers[" + i + "] 解析失败（id/level/items/tags/部位倍率不合法）");
+                    }
+                }
+            }
+        }
+        if (json.has("by_item") && !json.get("by_item").isJsonObject()) {
+            errors.add("by_item 必须是对象（itemId → 分级）");
+        }
+        if (json.has("default_tier") && !json.get("default_tier").isJsonPrimitive()) {
+            errors.add("default_tier 必须是数字");
+        }
+    }
+
+    private static void configValidateBallisticRules(JsonObject json, List<String> errors) {
+        JsonElement penetrationElement = json.get("penetration");
+        if (penetrationElement == null || !penetrationElement.isJsonArray()) {
+            errors.add("缺少 penetration 二维数组（行=弹药分级，列=护甲分级）");
+        } else {
+            JsonArray rows = penetrationElement.getAsJsonArray();
+            if (rows.size() == 0) {
+                errors.add("penetration 不能为空");
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                if (!rows.get(r).isJsonArray()) {
+                    errors.add("penetration[" + r + "] 必须是数组");
+                    continue;
+                }
+                JsonArray cells = rows.get(r).getAsJsonArray();
+                for (int c = 0; c < cells.size(); c++) {
+                    JsonElement cell = cells.get(c);
+                    if (!cell.isJsonPrimitive() || !cell.getAsJsonPrimitive().isNumber()) {
+                        errors.add("penetration[" + r + "][" + c + "] 必须是数字");
+                    }
+                }
+            }
+        }
+        configCheckNumberField(json, "headshot_multiplier", errors);
+        configCheckNumberField(json, "limb_multiplier", errors);
+        if (json.has("formula") && !json.get("formula").isJsonPrimitive()) {
+            errors.add("formula 必须是字符串");
+        }
+    }
+
+    private static void configCheckNumberField(JsonObject json, String key, List<String> errors) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            errors.add(key + " 必须是数字");
+        }
+    }
+
+    private static JsonArray stringArray(List<String> values) {
+        JsonArray array = new JsonArray();
+        for (String value : values) {
+            array.add(value == null ? "" : value);
+        }
+        return array;
     }
 }

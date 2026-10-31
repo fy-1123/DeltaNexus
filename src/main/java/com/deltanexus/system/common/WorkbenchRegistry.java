@@ -1,11 +1,11 @@
 package com.deltanexus.system.common;
 
+import com.deltanexus.system.config.ConfigPaths;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.deltanexus.system.DeltaNexus;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,7 +19,8 @@ import java.util.Map;
  * 工作台注册表（动态化）。
  *
  * <p>不再硬编码"枪械台/防具台/制药台"三个类别，工作台由
- * {@code config/deltanexus/workbenches.json} 配置 + {@code /dn workbench} 指令管理，
+ * {@code config/deltanexus/core/workbenches.json} 配置 + {@code /dn workbench} 指令管理
+ * （路径由 {@link ConfigPaths} 提供，旧扁平位置首次启动自动迁移并备份），
  * 每个工作台含 id（网络/存储标识）、display（显示名）、recipesDir（配方子目录）。</p>
  *
  * <pre>{@code
@@ -74,7 +75,8 @@ public final class WorkbenchRegistry {
 
     public static synchronized WorkbenchRegistry get() {
         if (INSTANCE == null) {
-            INSTANCE = new WorkbenchRegistry(FMLPaths.CONFIGDIR.get().resolve("deltanexus/workbenches.json"));
+            INSTANCE = new WorkbenchRegistry(
+                    ConfigPaths.standard().resolve(ConfigPaths.Module.CORE, "workbenches.json"));
         }
         return INSTANCE;
     }

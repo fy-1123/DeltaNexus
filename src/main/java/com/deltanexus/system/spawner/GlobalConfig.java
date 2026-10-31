@@ -16,12 +16,15 @@ import java.util.List;
 /**
  * 全局保护配置（{@code config/deltanexus/global.json}）。
  *
- * <p>{@code enabled = false}（默认）时全部全局限制不生效，刷兵不受任何全局限制；
- * {@code enabled = true} 时全部生效。</p>
+ * <p><b>W12 语义</b>：刷兵已并入摸金战局（由战局定义的 {@code spawner_*} 字段决定谁在何时何地刷），
+ * 本文件<b>不再是刷兵总开关</b>，只是可选的服务器级限流：{@code enabled = false}（默认）时所有
+ * 限流项都不生效，刷兵不看任何全局限制；{@code enabled = true} 时才逐项检查。</p>
+ *
+ * <p>各项数值 {@code <= 0} 表示该项不限（历史行为里 0 会拦死一切，W12 起统一按「不限」处理）。</p>
  */
 public final class GlobalConfig {
 
-    /** 全局限制项。 */
+    /** 全局限制项（{@code <=0} = 该项不限）。 */
     public static final class GlobalLimits {
         public int maxTotalEntitiesPerWorld = 200;
         public int maxEntitiesPerChunk = 20;
@@ -58,8 +61,19 @@ public final class GlobalConfig {
 
     private static volatile GlobalConfig INSTANCE;
 
-    /** enabled=false 时全局保护整体关闭。默认关闭。 */
+    /** enabled=false 时全局限流整体关闭。默认关闭（只是限流开关，不是刷兵总开关）。 */
     public boolean enabled = false;
+
+    /**
+     * @return 全局限流是否生效（{@code enabled = true}）。
+     *
+     * <p>独立刷兵入口（{@code /dn spawner}、网页刷兵页）已在 W12 下线，刷兵只由战局驱动；
+     * 本方法只决定「是否施加服务器级限流」，任何调用方都不得把它当作刷兵前置条件。</p>
+     */
+    public boolean limitsActive() {
+        return enabled;
+    }
+
     /** 禁止刷兵的世界模式（通配符，匹配维度 ID 或世界文件夹名）。 */
     public final List<String> blacklistedWorldPatterns = new ArrayList<>();
     public final GlobalLimits limits = new GlobalLimits();
@@ -97,7 +111,7 @@ public final class GlobalConfig {
             DeltaNexus.LOGGER.warn("[DN] 全局保护配置缺失或非法，已重置为默认");
             return;
         }
-        enabled = JsonReads.boolDefaultTrue(root, "enabled");
+        enabled = JsonReads.boolOr(root, "enabled", false);
         blacklistedWorldPatterns.clear();
         if (root.has("blacklisted_world_patterns") && root.get("blacklisted_world_patterns").isJsonArray()) {
             for (JsonElement el : root.getAsJsonArray("blacklisted_world_patterns")) {

@@ -1,0 +1,131 @@
+package com.deltanexus.system.network.packet;
+
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.network.NetworkEvent;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * S2C：下发某个玩家当前可见的撤离点状态列表（0.6.0Beta W3，方案 §5.3 / §10.1）。
+ *
+ * <p>整体替换语义：客户端收到后直接用本列表覆盖本地缓存（空列表 = 清空），
+ * 因此这里不需要增量同步协议。</p>
+ *
+ * <p>{@code requirementSummary} 为「语言键|参数…」内联格式，由客户端 HUD 解析渲染；
+ * 具体键见 {@code ExtractService#requirementSummary} 的常量（{@code msg.dn.extract.need.*}）。</p>
+ *
+ * <p>接线由 Lead 完成（{@code PacketHandler} 内注册，协议版本 {@code dn4}）。</p>
+ */
+public final class S2CExtractionStatesPacket {
+
+    /** 单个撤离点在网络上的状态。 */
+    public record Entry(String pointId,
+                        String displayNameKey,
+                        int phaseOrdinal,
+                        String requirementSummary,
+                        int secondsRemaining) {
+    }
+
+    /** 列表长度上限（防御异常数据）。 */
+    public static final int MAX_ENTRIES = 64;
+    /** 字段长度上限。 */
+    private static final int MAX_POINT_ID_LEN = 64;
+    private static final int MAX_DISPLAY_KEY_LEN = 96;
+    private static final int MAX_SUMMARY_LEN = 256;
+
+    /** 撤离点状态列表（永不 null）。 */
+    public final List<Entry> entries;
+
+    public S2CExtractionStatesPacket(List<Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            this.entries = List.of();
+        } else {
+            List<Entry> copy = new ArrayList<>(Math.min(entries.size(), MAX_ENTRIES));
+            for (Entry entry : entries) {
+                if (entry == null) {
+                    continue;
+                }
+                copy.add(normalize(entry));
+                if (copy.size() >= MAX_ENTRIES) {
+                    break;
+                }
+            }
+            this.entries = List.copyOf(copy);
+        }
+    }
+
+    /** 归一化字段：null → 空串、超长按协议上限截断（避免 writeUtf 抛「String too long」）。 */
+    private static Entry normalize(Entry entry) {
+        return new Entry(
+                clamp(entry.pointId(), MAX_POINT_ID_LEN),
+                clamp(entry.displayNameKey(), MAX_DISPLAY_KEY_LEN),
+                entry.phaseOrdinal(),
+                clamp(entry.requirementSummary(), MAX_SUMMARY_LEN),
+                Math.max(0, entry.secondsRemaining()));
+    }
+
+    private static String clamp(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+
+    public static void encode(S2CExtractionStatesPacket msg, FriendlyByteBuf buf) {
+        buf.writeVarInt(msg.entries.size());
+        for (Entry entry : msg.entries) {
+            buf.writeUtf(nullToEmpty(entry.pointId()), MAX_POINT_ID_LEN);
+            buf.writeUtf(nullToEmpty(entry.displayNameKey()), MAX_DISPLAY_KEY_LEN);
+            buf.writeVarInt(entry.phaseOrdinal());
+            buf.writeUtf(nullToEmpty(entry.requirementSummary()), MAX_SUMMARY_LEN);
+            buf.writeVarInt(Math.max(0, entry.secondsRemaining()));
+        }
+    }
+
+    public static S2CExtractionStatesPacket decode(FriendlyByteBuf buf) {
+        int size = buf.readVarInt();
+        if (size <= 0) {
+            return new S2CExtractionStatesPacket(List.of());
+        }
+        size = Math.min(size, MAX_ENTRIES);
+        List<Entry> entries = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            String pointId = buf.readUtf(MAX_POINT_ID_LEN);
+            String displayNameKey = buf.readUtf(MAX_DISPLAY_KEY_LEN);
+            int phaseOrdinal = buf.readVarInt();
+            String requirementSummary = buf.readUtf(MAX_SUMMARY_LEN);
+            int secondsRemaining = Math.max(0, buf.readVarInt());
+            entries.add(new Entry(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining));
+        }
+        return new S2CExtractionStatesPacket(entries);
+    }
+
+    public static void handle(S2CExtractionStatesPacket msg, Supplier<NetworkEvent.Context> ctx) {
+        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** 仅客户端；服务端不会加载（{@link DnPacket#runOnClient} 包了 DistExecutor）。 */
+    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
+    private static class ClientHandler {
+        static void handle(S2CExtractionStatesPacket msg) {
+            // 服务端 Entry -> 客户端 Entry：两侧 record 组件同名同序，但类型不同，必须显式映射
+            List<com.deltanexus.system.client.extract.ClientExtractState.Entry> mapped =
+                    new ArrayList<>(msg.entries.size());
+            for (Entry entry : msg.entries) {
+                mapped.add(new com.deltanexus.system.client.extract.ClientExtractState.Entry(
+                        entry.pointId(),
+                        entry.displayNameKey(),
+                        entry.phaseOrdinal(),
+                        entry.requirementSummary(),
+                        entry.secondsRemaining()));
+            }
+            com.deltanexus.system.client.extract.ClientExtractState.setStates(mapped);
+        }
+    }
+}

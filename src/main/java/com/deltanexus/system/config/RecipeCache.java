@@ -22,7 +22,9 @@ import java.util.stream.Stream;
  * <p>内部维护：</p>
  * <ul>
  *   <li>工作缓存：{@code Map<String recipeId, Recipe>}，游戏内逻辑只读此缓存；</li>
- *   <li>原始备份：磁盘 JSON 文件（config/deltanexus/recipes/），{@code /dn export} 导出到 backup/。</li>
+ *   <li>原始备份：磁盘 JSON 文件（config/deltanexus/grid/recipes/，路径由 {@link ConfigPaths} 提供，
+ *       旧 {@code config/deltanexus/recipes/} 首次启动整树迁移并备份为 {@code recipes.legacy.bak}），
+ *       {@code /dn export} 导出到 backup/。</li>
  * </ul>
  *
  * <p>{@link #reload()} 从磁盘全量重扫（所有子目录均为一个工作台的配方目录）；
@@ -41,7 +43,8 @@ public class RecipeCache {
 
     public static synchronized RecipeCache get() {
         if (INSTANCE == null) {
-            INSTANCE = new RecipeCache(FMLPaths.CONFIGDIR.get().resolve("deltanexus/recipes"));
+            INSTANCE = new RecipeCache(
+                    ConfigPaths.standard().resolve(ConfigPaths.Module.GRID, "recipes"));
         }
         return INSTANCE;
     }

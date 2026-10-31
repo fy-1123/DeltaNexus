@@ -1,5 +1,6 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.config.ConfigPaths;
 import com.deltanexus.system.grid.InventoryGridHandler.ItemDim;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -7,7 +8,6 @@ import com.google.gson.reflect.TypeToken;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.*;
@@ -20,9 +20,10 @@ import java.util.Map;
 /**
  * 物品尺寸配置（格式背包，2.0.0Alpha）。
  *
- * <p>配置文件：{@code config/deltanexus/deltanexus-sizes.json}（"item_id": {"w": n, "h": m}），
+ * <p>配置文件：{@code config/deltanexus/grid/deltanexus-sizes.json}（"item_id": {"w": n, "h": m}），
  * 首次启动自动生成内置默认尺寸（盾牌/弓弩/三叉戟/方块/食物/矿物等）。
- * 0.5.1Beta：由旧的平铺位置 {@code config/deltanexus-sizes.json} 迁入模组统一配置文件夹。</p>
+ * 0.6.0Beta：路径统一由 {@link ConfigPaths} 提供；旧平铺位置（{@code config/deltanexus/deltanexus-sizes.json}
+ * 与更早的 {@code config/deltanexus-sizes.json}）首次启动自动迁移并备份为 {@code .legacy.bak}。</p>
  *
  * <p>2.0.2Alpha：支持指令/Web 运行时修改（{@link #setSize}/{@link #removeSize}），
  * 修改后服务端广播 {@code SyncGridSizesPacket}，客户端以运行时覆盖（不写客户端文件）保持一致。</p>
@@ -32,10 +33,8 @@ public class ItemSizeConfig {
     private static final Map<String, SizeDef> ITEM_SIZES = new HashMap<>();
     /** 客户端运行时覆盖（来自服务端同步包，会话内有效）。 */
     private static final Map<String, SizeDef> RUNTIME = new HashMap<>();
-    private static final Path CONFIG_PATH = FMLPaths.CONFIGDIR.get()
-            .resolve("deltanexus/deltanexus-sizes.json");
-    /** 0.5.1Beta：旧平铺位置（存在则迁移到 {@link #CONFIG_PATH}）。 */
-    private static final Path LEGACY_CONFIG_PATH = FMLPaths.CONFIGDIR.get().resolve("deltanexus-sizes.json");
+    private static final Path CONFIG_PATH =
+            ConfigPaths.standard().resolve(ConfigPaths.Module.GRID, "deltanexus-sizes.json");
 
     private static class SizeDef {
         int w; int h;
@@ -43,7 +42,6 @@ public class ItemSizeConfig {
     }
 
     public static void load() {
-        migrateLegacy();
         ensureParent();
         if (Files.exists(CONFIG_PATH)) {
             try (Reader reader = Files.newBufferedReader(CONFIG_PATH)) {
@@ -59,19 +57,6 @@ public class ItemSizeConfig {
         } else {
             generateDefaults();
             save();
-        }
-    }
-
-    /** 0.5.1Beta：把旧平铺位置 config/deltanexus-sizes.json 迁移到统一文件夹。 */
-    private static void migrateLegacy() {
-        try {
-            if (Files.exists(LEGACY_CONFIG_PATH) && !Files.exists(CONFIG_PATH)) {
-                Files.createDirectories(CONFIG_PATH.getParent());
-                Files.move(LEGACY_CONFIG_PATH, CONFIG_PATH,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
         }
     }
 

@@ -12,6 +12,7 @@ import com.deltanexus.system.network.packet.C2SOpenWarehousePacket;
 import com.deltanexus.system.network.packet.C2SOverlayClickPacket;
 import com.deltanexus.system.network.packet.C2SPickupGridStackPacket;
 import com.deltanexus.system.network.packet.C2SRefreshTasksPacket;
+import com.deltanexus.system.network.packet.C2SSetWorldRulePacket;
 import com.deltanexus.system.network.packet.C2SGearWindowClickPacket;
 import com.deltanexus.system.network.packet.C2SRequestWorkbenchDataPacket;
 import com.deltanexus.system.network.packet.C2SRequestSafeBoxPacket;
@@ -37,6 +38,39 @@ import com.deltanexus.system.network.packet.SyncLoreRulesPacket;
 import com.deltanexus.system.network.packet.SyncTradeCatalogPacket;
 import com.deltanexus.system.network.packet.SyncWarehousePacket;
 import com.deltanexus.system.network.packet.SyncWorkbenchDataPacket;
+import com.deltanexus.system.network.packet.S2CWorldRulesPacket;
+import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
+import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
+import com.deltanexus.system.network.packet.C2SMatchListQueryPacket;
+import com.deltanexus.system.network.packet.C2SMatchReadyPacket;
+import com.deltanexus.system.network.packet.S2CMatchListPacket;
+import com.deltanexus.system.network.packet.S2CMatchStatePacket;
+import com.deltanexus.system.network.packet.S2CMatchJoinResultPacket;
+import com.deltanexus.system.network.packet.C2SExtractInteractPacket;
+import com.deltanexus.system.network.packet.C2SMatchValueQueryPacket;
+import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
+import com.deltanexus.system.network.packet.S2CMatchResultPacket;
+import com.deltanexus.system.network.packet.S2CMatchValuePacket;
+import com.deltanexus.system.network.packet.S2CBombStatePacket;
+import com.deltanexus.system.network.packet.S2CBombShopPacket;
+import com.deltanexus.system.network.packet.S2CBulletLevelsPacket;
+import com.deltanexus.system.bullet.BulletReloadQueue;
+import com.deltanexus.system.network.packet.C2SBulletReloadRequestPacket;
+import com.deltanexus.system.network.packet.S2CBulletReloadProgressPacket;
+import com.deltanexus.system.network.packet.C2SBombBuyPacket;
+import com.deltanexus.system.network.packet.C2SBombPlantPacket;
+import com.deltanexus.system.network.packet.C2SBombDefusePacket;
+import com.deltanexus.system.network.packet.C2SLoadBulletPacket;
+import com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket;
+import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
+import com.deltanexus.system.network.packet.C2SSearchCancelPacket;
+import com.deltanexus.system.network.packet.C2SSearchStartPacket;
+import com.deltanexus.system.network.packet.C2SToolSelectPacket;
+import com.deltanexus.system.network.packet.S2CLootRevealPacket;
+import com.deltanexus.system.network.packet.S2CPuzzleChallengePacket;
+import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
+import com.deltanexus.system.network.packet.S2CSearchProgressPacket;
+import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -59,8 +93,9 @@ import java.util.function.Supplier;
  */
 public final class PacketHandler {
 
-    /** 人类可读的协议代号（2.0.8Alpha：dn1 → 0.2.0Beta：dn2 → 0.3.0Beta：dn3 → 0.5.0Beta 嵌套补丁：dn4）。 */
-    public static final String PROTOCOL = "dn3";
+    /** 人类可读的协议代号（2.0.8Alpha：dn1 → 0.2.0Beta：dn2 → 0.3.0Beta：dn3 → 0.6.0Beta：dn4，战局大厅首批包
+     *  → W16：dn6，游戏内世界规则开关页）。 */
+    public static final String PROTOCOL = "dn6";
 
     /** 已注册包数量（仅用于启动日志；不参与握手、不做任何指纹）。 */
     private static int registeredCount = 0;
@@ -143,6 +178,49 @@ public final class PacketHandler {
                 C2SOpenGearWindowPacket::encode, C2SOpenGearWindowPacket::decode, C2SOpenGearWindowPacket::handle);
         c2s(C2SGearWindowClickPacket.class,
                 C2SGearWindowClickPacket::encode, C2SGearWindowClickPacket::decode, C2SGearWindowClickPacket::handle);
+        // 战局大厅（0.6.0Beta / 模块一·二：列表查询 / 加入 / 准备 / 离开；协议 dn4 首批包）
+        c2s(C2SMatchListQueryPacket.class,
+                C2SMatchListQueryPacket::encode, C2SMatchListQueryPacket::decode, C2SMatchListQueryPacket::handle);
+        c2s(C2SMatchJoinPacket.class,
+                C2SMatchJoinPacket::encode, C2SMatchJoinPacket::decode, C2SMatchJoinPacket::handle);
+        c2s(C2SMatchReadyPacket.class,
+                C2SMatchReadyPacket::encode, C2SMatchReadyPacket::decode, C2SMatchReadyPacket::handle);
+        c2s(C2SMatchLeavePacket.class,
+                C2SMatchLeavePacket::encode, C2SMatchLeavePacket::decode, C2SMatchLeavePacket::handle);
+        // 0.6.0Beta（W5-B）：容器搜索动画（按住搜索 / 取消搜索）
+        c2s(C2SSearchStartPacket.class,
+                C2SSearchStartPacket::encode, C2SSearchStartPacket::decode, C2SSearchStartPacket::handle);
+        c2s(C2SSearchCancelPacket.class,
+                C2SSearchCancelPacket::encode, C2SSearchCancelPacket::decode, C2SSearchCancelPacket::handle);
+        // 0.6.0Beta（W5-C）：解谜容器（提交答案）
+        c2s(C2SPuzzleSolvedPacket.class,
+                C2SPuzzleSolvedPacket::encode, C2SPuzzleSolvedPacket::decode, C2SPuzzleSolvedPacket::handle);
+        // 0.6.0Beta（W3-C）：准入价值查询
+        c2s(C2SMatchValueQueryPacket.class,
+                C2SMatchValueQueryPacket::encode, C2SMatchValueQueryPacket::decode,
+                C2SMatchValueQueryPacket::handle);
+        // 0.6.0Beta（W3-B）：撤离点交互（手动确认撤离）
+        c2s(C2SExtractInteractPacket.class,
+                C2SExtractInteractPacket::encode, C2SExtractInteractPacket::decode,
+                C2SExtractInteractPacket::handle);
+        // 0.6.0Beta（W4-C/D）：爆破——购买 / 下包 / 拆包
+        c2s(C2SBombBuyPacket.class,
+                C2SBombBuyPacket::encode, C2SBombBuyPacket::decode, C2SBombBuyPacket::handle);
+        c2s(C2SBombPlantPacket.class,
+                C2SBombPlantPacket::encode, C2SBombPlantPacket::decode, C2SBombPlantPacket::handle);
+        c2s(C2SBombDefusePacket.class,
+                C2SBombDefusePacket::encode, C2SBombDefusePacket::decode, C2SBombDefusePacket::handle);
+        // 子弹分级 / 混合弹夹（W7 模块四）：切换选中等级、背包拖拽单发装填
+        c2s(C2SSelectBulletLevelPacket.class,
+                C2SSelectBulletLevelPacket::encode, C2SSelectBulletLevelPacket::decode,
+                C2SSelectBulletLevelPacket::handle);
+        c2s(C2SLoadBulletPacket.class,
+                C2SLoadBulletPacket::encode, C2SLoadBulletPacket::decode,
+                BulletReloadQueue::handleLoad);
+        // W10 需求③：R 键短按 / 轮盘选定后请求换弹（level<=0 = 服务端挑最高可用等级）
+        c2s(C2SBulletReloadRequestPacket.class,
+                C2SBulletReloadRequestPacket::encode, C2SBulletReloadRequestPacket::decode,
+                C2SBulletReloadRequestPacket::handle);
 
         // 服务端 -> 客户端
         s2c(OpenScreenPacket.class, OpenScreenPacket::encode, OpenScreenPacket::decode, OpenScreenPacket::handle);
@@ -176,6 +254,60 @@ public final class PacketHandler {
         // lore 渲染规则（0.5.1Beta 虚 lore：价格开关 + 全局 lore 规则，登录/变更后下发）
         s2c(SyncLoreRulesPacket.class,
                 SyncLoreRulesPacket::encode, SyncLoreRulesPacket::decode, SyncLoreRulesPacket::handle);
+        // 世界规则开关（0.6.0Beta / 模块七：12 位布尔位图；登录与 /dn world 变更后下发）
+        s2c(S2CWorldRulesPacket.class,
+                S2CWorldRulesPacket::encode, S2CWorldRulesPacket::decode, S2CWorldRulesPacket::handle);
+        // 战局大厅（0.6.0Beta / 模块一·二）：战局列表快照 / 自身战局状态
+        s2c(S2CMatchListPacket.class,
+                S2CMatchListPacket::encode, S2CMatchListPacket::decode, S2CMatchListPacket::handle);
+        s2c(S2CMatchStatePacket.class,
+                S2CMatchStatePacket::encode, S2CMatchStatePacket::decode, S2CMatchStatePacket::handle);
+        // 0.6.0Beta（W2-D）：加入结果回执（失败原因 + 携带价值/准入区间明细）
+        s2c(S2CMatchJoinResultPacket.class,
+                S2CMatchJoinResultPacket::encode, S2CMatchJoinResultPacket::decode, S2CMatchJoinResultPacket::handle);
+        // 0.6.0Beta（W3-B）：撤离结果回执 / 撤离点状态列表
+        s2c(S2CMatchResultPacket.class,
+                S2CMatchResultPacket::encode, S2CMatchResultPacket::decode, S2CMatchResultPacket::handle);        s2c(S2CExtractionStatesPacket.class,
+                S2CExtractionStatesPacket::encode, S2CExtractionStatesPacket::decode,
+                S2CExtractionStatesPacket::handle);
+        // 0.6.0Beta（W5-B）：容器搜索动画（进度 / 逐格揭示）
+        s2c(S2CSearchProgressPacket.class,
+                S2CSearchProgressPacket::encode, S2CSearchProgressPacket::decode,
+                S2CSearchProgressPacket::handle);
+        s2c(S2CLootRevealPacket.class,
+                S2CLootRevealPacket::encode, S2CLootRevealPacket::decode, S2CLootRevealPacket::handle);
+        // 0.6.0Beta（W5-C）：解谜挑战下发 / 失败回执
+        s2c(S2CPuzzleChallengePacket.class,
+                S2CPuzzleChallengePacket::encode, S2CPuzzleChallengePacket::decode,
+                S2CPuzzleChallengePacket::handle);
+        s2c(S2CPuzzleFailPacket.class,
+                S2CPuzzleFailPacket::encode, S2CPuzzleFailPacket::decode, S2CPuzzleFailPacket::handle);
+        // 0.6.0Beta（W3-C）：准入价值回执
+        s2c(S2CMatchValuePacket.class,
+                S2CMatchValuePacket::encode, S2CMatchValuePacket::decode, S2CMatchValuePacket::handle);
+        // 0.6.0Beta（W4-D）：爆破状态与商店目录
+        s2c(S2CBombStatePacket.class,
+                S2CBombStatePacket::encode, S2CBombStatePacket::decode, S2CBombStatePacket::handle);
+        s2c(S2CBombShopPacket.class,
+                S2CBombShopPacket::encode, S2CBombShopPacket::decode, S2CBombShopPacket::handle);
+        // W7 模块四：子弹等级状态（选中等级 + 背包可用等级集合）
+        s2c(S2CBulletLevelsPacket.class,
+                S2CBulletLevelsPacket::encode, S2CBulletLevelsPacket::decode,
+                S2CBulletLevelsPacket::handle);
+        // W10 需求①：压弹进度（总耗时毫秒；0 = 结束）
+        s2c(S2CBulletReloadProgressPacket.class,
+                S2CBulletReloadProgressPacket::encode, S2CBulletReloadProgressPacket::decode,
+                S2CBulletReloadProgressPacket::handle);
+        // W11：配置辅助物品的右键选择界面（S2C 选项列表 / C2S 回传选择）
+        c2s(C2SToolSelectPacket.class,
+                C2SToolSelectPacket::encode, C2SToolSelectPacket::decode, C2SToolSelectPacket::handle);
+        s2c(S2CToolSelectOptionsPacket.class,
+                S2CToolSelectOptionsPacket::encode, S2CToolSelectOptionsPacket::decode,
+                S2CToolSelectOptionsPacket::handle);
+        // W16：游戏内世界规则开关页（ModularUI 示范界面）改开关回写
+        c2s(C2SSetWorldRulePacket.class,
+                C2SSetWorldRulePacket::encode, C2SSetWorldRulePacket::decode,
+                C2SSetWorldRulePacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

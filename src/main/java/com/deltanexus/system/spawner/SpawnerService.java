@@ -27,6 +27,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 刷兵执行服务。
@@ -46,6 +47,23 @@ public final class SpawnerService {
         }
     }
 
+    /**
+     * 单次刷兵的结构化结果（W12：战局刷兵驱动需要数量与实体 id，而不仅是文本）。
+     *
+     * @param message   与旧 {@code run} 完全一致的反馈文本（指令/网页仍直接展示它）
+     * @param spawned   实际生成数量
+     * @param skipped   因安全/限制被跳过的数量
+     * @param total     本次计划生成数量（已按上限截断）
+     * @param spawnedIds 实际生成的实体 UUID（按生成顺序；试运行时实体未加入世界但 id 保留）
+     */
+    public record SpawnOutcome(Component message, int spawned, int skipped, int total, List<UUID> spawnedIds) {
+
+        /** @return 是否至少生成了一个实体。 */
+        public boolean ok() {
+            return spawned > 0;
+        }
+    }
+
     private SpawnerService() {
     }
 
@@ -53,39 +71,66 @@ public final class SpawnerService {
     // 入口
     // ------------------------------------------------------------------
 
-    /** 执行刷兵一次。返回给执行者的反馈文本。 */
+    /**
+     * 执行刷兵一次。返回给执行者的反馈文本。
+     *
+     * <p>W12 起这是「独立刷兵入口」的薄包装，实际逻辑在 {@link #execute}；战局刷兵驱动走
+     * {@code execute}，不再经过指令层。</p>
+     */
     public static Component run(CommandSourceStack source, String name, ServerLevel level, boolean dryRun) {
+        return execute(level, name, null, 0, dryRun).message();
+    }
+
+    /**
+     * 非指令入口（W12 战局刷兵驱动用）：执行一次刷兵，返回结构化结果。
+     *
+     * <p>与 {@link #run} 的差别只有两点：调用方不需要 {@link CommandSourceStack}（全局限制检查本身
+     * 就不使用它），以及可以指定点位子集与数量上限——战局按 {@code spawner_groups} 决定刷在哪些点位组，
+     * 并按 {@code spawner_max_alive} 截断本次数量。</p>
+     *
+     * @param level       目标世界（服务端世界，主线程调用）
+     * @param name        刷兵器名（见 {@code spawners.json}）
+     * @param pointNames  本次强制使用的点名集合；{@code null} 表示按刷兵器自身 {@code point} 引用解析
+     * @param maxEntities 本次最多生成几个；{@code <=0} 表示不限
+     * @param dryRun      试运行（走完整流程但不把实体加入世界）
+     * @return 结构化结果；{@code message()} 与旧 {@code run} 文本一致
+     */
+    public static SpawnOutcome execute(ServerLevel level, String name, List<String> pointNames,
+                                       int maxEntities, boolean dryRun) {
+        if (level == null || name == null || name.trim().isEmpty()) {
+            return fail("§c刷兵目标参数缺失");
+        }
         SpawnerWorldStore store = SpawnerManager.world(level);
         Spawner s = store.get(name);
         if (s == null) {
-            return Component.literal("§c刷兵器不存在：" + name);
+            return fail("§c刷兵器不存在：" + name);
         }
 
         // 生成本可用的实体类型（校验）——用于提前报错与日志
         String entityId = resolveEntityId(s, level.random);
         if (entityId == null) {
-            return Component.literal("§c刷兵器 " + name + " 未配置 entity 或 entity_pool");
+            return fail("§c刷兵器 " + name + " 未配置 entity 或 entity_pool");
         }
         ResourceLocation id = ResourceLocation.tryParse(entityId);
         if (id == null) {
-            return Component.literal("§c非法实体 ID：" + entityId);
+            return fail("§c非法实体 ID：" + entityId);
         }
         // 严格按注册键校验：注册表 getValue 对未知键会回退默认值（如首项 minecraft:pig），
         // containsKey 才能判定该 ID 是否真实存在，防止乱填/漏填被静默成猪。
         if (!ForgeRegistries.ENTITY_TYPES.containsKey(id)) {
-            return Component.literal("§c未知实体类型：" + entityId);
+            return fail("§c未知实体类型：" + entityId);
         }
         EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(id);
 
         GlobalConfig global = GlobalConfig.get();
         StringBuilder sb = new StringBuilder();
 
-        // 全局限制（enabled=false 时全部不生效）
-        if (global.enabled) {
-            String reject = globalBlocked(source, level, global, type);
+        // 全局限制（可选限流；enabled=false 或各项为 0 时全部不生效）
+        if (global.limitsActive()) {
+            String reject = globalBlocked(level, global, type);
             if (reject != null) {
                 logReject(name, level, reject);
-                return Component.literal("§c全局限制拦截：" + reject);
+                return fail("§c全局限制拦截：" + reject);
             }
         }
 
@@ -94,23 +139,28 @@ public final class SpawnerService {
         if (condReject != null) {
             String msg = "条件不满足：" + condReject;
             logReject(name, level, msg);
-            return Component.literal("§c" + msg);
+            return fail("§c" + msg);
         }
 
         String dim = level.dimension().location().toString();
 
         // 目标点位 + 数量
-        List<String> targetNames = resolveTargets(store, s);
+        List<String> targetNames = pointNames == null ? resolveTargets(store, s) : pointNames;
         List<SpawnerPoint> targets = new ArrayList<>();
         for (String n : targetNames) {
+            if (n == null || n.isBlank()) {
+                continue;
+            }
             SpawnerPoint p = s.points.get(n);
             if (p != null && p.enabled) {
                 targets.add(p);
             }
         }
         CountSpec count = parseCount(s.count);
-        int total = count.perPoint ? count.resolve(level.random) * targets.size()
+        long rawTotal = count.perPoint
+                ? (long) count.resolve(level.random) * targets.size()
                 : count.resolve(level.random);
+        int total = maxEntities > 0 ? (int) Math.min(rawTotal, maxEntities) : (int) rawTotal;
 
         sb.append("§7[").append(dim).append("] 刷兵器 §a").append(name)
                 .append(" §7将刷 §e").append(total).append("§7 个 §f").append(entityId);
@@ -122,7 +172,13 @@ public final class SpawnerService {
         if (targets.isEmpty()) {
             String msg = "没有可用点位（未配置或全部禁用）";
             logReject(name, level, msg);
-            return Component.literal(sb + "§c" + msg);
+            return fail(sb + "§c" + msg);
+        }
+
+        if (total <= 0) {
+            // 战局已达 spawner_max_alive 上限：静默跳过，避免每轮刷屏
+            return new SpawnOutcome(Component.literal(sb + "§7已达数量上限，本次不生成"),
+                    0, 0, 0, List.of());
         }
 
         List<SpawnerPoint> round = new ArrayList<>(targets);
@@ -131,14 +187,13 @@ public final class SpawnerService {
         Collections.shuffle(round);
         int spawned = 0;
         int skipped = 0;
+        List<UUID> spawnedIds = new ArrayList<>(total);
         for (int i = 0; i < total; i++) {
             SpawnerPoint pt = round.get(i % round.size());
             Entity e = trySpawnOne(level, type, s, pt, dryRun);
-            if (e == null && !dryRun && i == 0) {
-                // 第一个就失败通常是点位整体问题，仍继续尝试其余点
-            }
             if (e != null) {
                 spawned++;
+                spawnedIds.add(e.getUUID());
             } else {
                 skipped++;
             }
@@ -154,7 +209,13 @@ public final class SpawnerService {
         }
 
         logSpawn(name, level, entityId, spawned, dryRun);
-        return Component.literal(sb.toString());
+        return new SpawnOutcome(Component.literal(sb.toString()), spawned, skipped, total,
+                List.copyOf(spawnedIds));
+    }
+
+    /** 失败结果（无实体、无计划数量）。 */
+    private static SpawnOutcome fail(String text) {
+        return new SpawnOutcome(Component.literal(text), 0, 0, 0, List.of());
     }
 
     /** 预览：静态推算会刷什么、刷多少、在哪刷，不做任何世界检查。 */
@@ -324,10 +385,10 @@ public final class SpawnerService {
                 continue;
             }
             // 全局每区块限制（中途逐实体检查）
-            if (global.enabled && chunkLimitBlocked(level, x, z, global)) {
+            if (global.limitsActive() && chunkLimitBlocked(level, x, z, global)) {
                 continue;
             }
-            if (global.enabled && worldLimitBlocked(level, global)) {
+            if (global.limitsActive() && worldLimitBlocked(level, global)) {
                 continue;
             }
 
@@ -443,9 +504,8 @@ public final class SpawnerService {
     // 全局限制
     // ------------------------------------------------------------------
 
-    /** run 前的整体拦截检查；放行返回 null。 */
-    private static String globalBlocked(CommandSourceStack source, ServerLevel level,
-                                        GlobalConfig global, EntityType<?> type) {
+    /** run 前的整体拦截检查；放行返回 null（W12：不再需要指令源，所有检查都只看世界）。 */
+    private static String globalBlocked(ServerLevel level, GlobalConfig global, EntityType<?> type) {
         MinecraftServer server = level.getServer();
         String dim = level.dimension().location().toString();
         String folder = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
@@ -455,30 +515,36 @@ public final class SpawnerService {
                 return "世界在黑名单 " + pat;
             }
         }
-        // TPS
+        // TPS（0 = 不限）
         double avg = server.getAverageTickTime();
-        if (avg > 0) {
+        if (global.limits.minTpsToAllowSpawn > 0 && avg > 0) {
             double tps = 1000.0 / avg;
             if (tps < global.limits.minTpsToAllowSpawn) {
                 return "TPS " + String.format("%.1f", tps) + " 低于阈值 " + global.limits.minTpsToAllowSpawn;
             }
         }
-        // 内存
-        Runtime rt = Runtime.getRuntime();
-        long total = rt.totalMemory();
-        long free = rt.freeMemory();
-        double freePercent = total > 0 ? free * 100.0 / total : 100;
-        if (freePercent < global.limits.minFreeMemoryPercent) {
-            return "剩余内存 " + String.format("%.0f", freePercent) + "% 低于阈值 " + global.limits.minFreeMemoryPercent + "%";
+        // 内存（0 = 不限）
+        if (global.limits.minFreeMemoryPercent > 0) {
+            Runtime rt = Runtime.getRuntime();
+            long total = rt.totalMemory();
+            long free = rt.freeMemory();
+            double freePercent = total > 0 ? free * 100.0 / total : 100;
+            if (freePercent < global.limits.minFreeMemoryPercent) {
+                return "剩余内存 " + String.format("%.0f", freePercent) + "% 低于阈值 " + global.limits.minFreeMemoryPercent + "%";
+            }
         }
-        // 世界实体总数
-        if (countEntities(level) >= global.limits.maxTotalEntitiesPerWorld) {
+        // 世界实体总数（0 = 不限）
+        if (global.limits.maxTotalEntitiesPerWorld > 0
+                && countEntities(level) >= global.limits.maxTotalEntitiesPerWorld) {
             return "世界实体数已达上限 " + global.limits.maxTotalEntitiesPerWorld;
         }
         return null;
     }
 
     private static boolean chunkLimitBlocked(ServerLevel level, double x, double z, GlobalConfig global) {
+        if (global.limits.maxEntitiesPerChunk <= 0) {
+            return false;
+        }
         int cx = Math.floorDiv((int) Math.floor(x), 16);
         int cz = Math.floorDiv((int) Math.floor(z), 16);
         LevelChunk chunk = level.getChunk(cx, cz);
@@ -488,7 +554,8 @@ public final class SpawnerService {
     }
 
     private static boolean worldLimitBlocked(ServerLevel level, GlobalConfig global) {
-        return countEntities(level) >= global.limits.maxTotalEntitiesPerWorld;
+        return global.limits.maxTotalEntitiesPerWorld > 0
+                && countEntities(level) >= global.limits.maxTotalEntitiesPerWorld;
     }
 
     private static int countEntities(ServerLevel level) {

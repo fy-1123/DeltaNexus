@@ -7,12 +7,13 @@ import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SOpenWarehousePacket;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * 客户端 FORGE 总线事件：R 键旋转光标物品。
+ * 客户端 FORGE 总线事件：快捷键分发与客户端命令注册。
  */
 @Mod.EventBusSubscriber(modid = DeltaNexus.MODID, value = Dist.CLIENT)
 public final class ClientEvents {
@@ -22,6 +23,8 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
+        // 0.6.0Beta（W5-D）：解谜挑战监听器（幂等；服务端下发挑战后自动打开保险箱/电脑屏幕）
+        com.deltanexus.system.client.container.ClientPuzzleScreens.register();
         if (event.phase == TickEvent.Phase.END) {
             if (KeyBindings.OPEN_WAREHOUSE.consumeClick()) {
                 PacketHandler.sendToServer(new C2SOpenWarehousePacket());
@@ -37,6 +40,39 @@ public final class ClientEvents {
                 // 交易行（0.2.0Beta）：只发请求，服务端校验权限后先下发目录再发 OpenScreenPacket
                 PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2STradeOpenPacket());
             }
+            if (KeyBindings.OPEN_MATCH_LOBBY.consumeClick()) {
+                // 搜打撤大厅（W15 D5：M 键只开 RAID，爆破改走独立键位/指令）
+                com.deltanexus.system.client.gui.MatchLobbyScreen.open(
+                        com.deltanexus.system.match.core.MatchType.RAID);
+            }
+            if (KeyBindings.OPEN_BOMB_LOBBY.consumeClick()) {
+                // 爆破大厅（W15 D5：新增键位，默认未绑定；列表同样由服务端 S2C 下发）
+                com.deltanexus.system.client.gui.MatchLobbyScreen.open(
+                        com.deltanexus.system.match.core.MatchType.BOMB);
+            }
+            if (KeyBindings.OPEN_HUD_EDITOR.consumeClick()) {
+                // 统一 HUD 布局编辑器（W7 模块二）：纯客户端界面，保存到 hud.json
+                net.minecraft.client.Minecraft.getInstance().setScreen(
+                        new com.deltanexus.system.client.hud.HudEditorScreen());
+            }
+            if (KeyBindings.CYCLE_BULLET.consumeClick()
+                    && com.deltanexus.system.compat.TaczRuntime.taczLoaded()
+                    && ClientBulletState.hasLevels()) {
+                // 子弹切换（W7 模块四；W13 #7 按「弹种 × 等级」循环）：服务端权威校验后回发可用集合
+                ClientBulletState.AmmoEntry next = ClientBulletState.nextAmmoEntry();
+                if (next != null) {
+                    PacketHandler.sendToServer(next.ammoId().isEmpty()
+                            ? new com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket(next.level())
+                            : new com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket(
+                                    next.ammoId(), next.level()));
+                }
+            }
         }
+    }
+
+    /** 客户端命令（W7：旧 /dnmatch、/dnextract、/dnlock、/dndecrypt、/dnbomb 全部并入 /dn 子指令）。 */
+    @SubscribeEvent
+    public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        DnClientCommands.register(event.getDispatcher());
     }
 }

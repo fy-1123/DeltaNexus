@@ -134,6 +134,15 @@ public final class CapabilityAttacher {
     public static void onPlayerDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             snapshot(player, "死亡");
+            // 0.6.0Beta（W2-E）：战局死亡流程——死亡登记、死亡盒、hooks.on_death、重入判定
+            // 0.6.0Beta（W4-C）：带击杀者（爆破局击杀奖励需要）
+            // 0.6.0Beta（W5-B）：击杀实体触发战利品表（by_trigger 未配置时为无操作）
+            net.minecraft.server.level.ServerPlayer killer =
+                    event.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer k ? k : null;
+            if (killer != null) {
+                com.deltanexus.system.loot.LootService.onEntityKill(killer, event.getEntity());
+            }
+            com.deltanexus.system.match.core.MatchEvents.onPlayerDeath(player, killer);
         }
     }
 
@@ -144,6 +153,10 @@ public final class CapabilityAttacher {
             snapshot(sp, "登出");
             // 0.3.0Beta：登出后清占位物 + 释放网格脏标记缓存
             com.deltanexus.system.grid.core.GridService.onPlayerLoggedOut(sp);
+            // 0.6.0Beta（W2-E）：登出即移出战局，避免幽灵玩家一直占位
+            com.deltanexus.system.match.core.MatchEvents.onPlayerLoggedOut(sp);
+            // 0.6.0Beta（W5-B）：登出清理进行中的搜索会话
+            com.deltanexus.system.loot.LootSearchService.clearPlayer(sp.getUUID());
         }
     }
 
@@ -321,6 +334,16 @@ public final class CapabilityAttacher {
         return restored[0];
     }
 
+    /**
+     * 0.6.0Beta（W5-B）：方块破坏触发战利品表（全仓库原先没有 BlockEvent.BreakEvent 订阅者）。
+     */
+    @SubscribeEvent
+    public static void onBlockBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
+        if (event.getPlayer() instanceof net.minecraft.server.level.ServerPlayer sp) {
+            com.deltanexus.system.loot.LootService.onBlockBreak(sp, event.getPos(), null);
+        }
+    }
+
     /** 2.0.5Alpha：玩家重生后立即从死亡备份恢复（比登录兜底更早，覆盖 Clone 未触发的场景）。 */
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
@@ -328,6 +351,8 @@ public final class CapabilityAttacher {
         // 0.3.0Beta：维度切换/重生后清掉运行态占位物（重建由下一 tick 求解完成）
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
             com.deltanexus.system.grid.core.GridService.onPlayerLoaded(sp);
+            // 0.6.0Beta（W2-E）：战局重生——允许重入则传回出生点，不允许则送回大厅
+            com.deltanexus.system.match.core.MatchEvents.onPlayerRespawn(sp);
         }
     }
 
@@ -344,6 +369,8 @@ public final class CapabilityAttacher {
             com.deltanexus.system.server.ManufacturingService.sendUiWhitelist(sp);
             // 交易行目录：登录即下发——否则仓库界面的「出售」在没打开过交易行时识别不出可回收物品
             com.deltanexus.system.server.TradeService.sendSync(sp);
+            // 0.6.0Beta：登录即下发世界规则开关（按维度的功能位图，客户端据此隐藏被禁用的入口）
+            com.deltanexus.system.match.worldrule.WorldRuleService.sendTo(sp);
         }
         // 2.0.10Alpha：0 级玩家解锁由 base_slots 配置决定（默认 9 = 首行），
         // 升级通过升级树 unlockUpTo 逐步解锁更多行；渲染/滚动按玩家实际解锁行数展示，

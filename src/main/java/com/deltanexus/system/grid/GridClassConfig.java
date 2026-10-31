@@ -1,6 +1,7 @@
 package com.deltanexus.system.grid;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.config.ConfigPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -9,7 +10,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.nio.file.Files;
@@ -21,7 +21,8 @@ import java.util.Map;
  * 格式背包「类」配置（2.0.3Alpha）：每个物品可归属一个「类」，每个类有独立的背景颜色，
  * 网格中跨格物品的背景墙按所属类着色（未配置类的物品使用默认灰色）。
  *
- * <p>配置文件：{@code config/deltanexus/grid_classes.json}</p>
+ * <p>配置文件：{@code config/deltanexus/grid/grid_classes.json}
+ * （路径由 {@link ConfigPaths} 提供，旧扁平位置首次启动自动迁移并备份）。</p>
  * <pre>{@code
  * {
  *   "classes": { "common": [92,96,104], "rare": [52,110,190], "epic": [150,86,210,180] },
@@ -42,7 +43,8 @@ import java.util.Map;
  */
 public class GridClassConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path PATH = FMLPaths.CONFIGDIR.get().resolve("deltanexus/grid_classes.json");
+    private static final Path PATH =
+            ConfigPaths.standard().resolve(ConfigPaths.Module.GRID, "grid_classes.json");
 
     /** 缺省透明度（不透明）。 */
     private static final int DEFAULT_ALPHA = 255;

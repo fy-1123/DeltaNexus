@@ -34,6 +34,9 @@ public class DeltaNexus {
 
     @SuppressWarnings("removal")
     public DeltaNexus() {
+        // 0.6.0Beta：配置按模块分目录（世界规则模块的基座）—— 先把旧的扁平配置幂等地迁移到
+        // config/deltanexus/<模块>/，再做一遍改名备份；迁移失败只告警并回退旧路径，绝不丢配置。
+        com.deltanexus.system.config.ConfigPaths.standard().migrateAll();
         ModConfig.register();
         // 客户端 UI 配置（2.0.10Alpha 修复：此前 register() 从未调用，client-ui.toml 一直未生成，
         // 白名单仅靠代码默认回退值生效）。CLIENT 类型仅客户端物理端加载，服务端注册无害。
@@ -50,6 +53,18 @@ public class DeltaNexus {
         MOD_BUS = modBus;
         ModMenus.MENUS.register(modBus);
         com.deltanexus.system.grid.GridItems.ITEMS.register(modBus);
+        // 0.6.0Beta（W4-C）：爆破道具（C4 / 拆弹钳；无方块实体，倒计时在服务端逻辑里）
+        com.deltanexus.system.match.bomb.BombItems.register(modBus);
+        // 0.6.0Beta（W5-C）：解谜容器（电脑 / 保险箱方块 + 方块实体 + 菜单）
+        com.deltanexus.system.container.ContainerRegistry.register(modBus);
+        // 0.6.0Beta（W7）：战利品绑定器物品（木棍贴图；右键把方块绑定到指定战利品表）
+        com.deltanexus.system.loot.LootItems.register(modBus);
+        // 0.6.0Beta（W7）：分级弹药创造栏（子弹按等级 = 同 id + dn.BulletTier NBT）
+        com.deltanexus.system.bullet.BulletCreativeTab.register(modBus);
+        // 0.6.0Beta（W7 收尾）：DeltaNexus 通用物品页（用户要求：只放战利品绑定器）
+        com.deltanexus.system.ModCreativeTabs.register(modBus);
+        // 0.6.0Beta（W7 收尾）：配置辅助物品（撤离点 / 战局出生点 / 炸弹安放点 / 刷兵点标记棒）
+        com.deltanexus.system.tool.ToolItems.register(modBus);
         modBus.addListener(DeltaNexus::commonSetup);
 
         // 网络通道（协议版本见 PacketHandler.PROTOCOL；握手只比这个固定串，没有任何指纹机制）
@@ -63,6 +78,50 @@ public class DeltaNexus {
         com.deltanexus.system.test.GridRegressionTests.register();
         // 0.5.0Beta：Web 编辑器刷兵接口回归测试（合并语义 / 玩家位置字段 / 载荷结构）
         com.deltanexus.system.web.WebEditorSpawnerTests.register();
+        // 0.6.0Beta：保险箱密码锁内核回归测试（环形窗口 / 判定 / 失误上限 / 盘面生成）
+        com.deltanexus.system.test.LockRegressionTests.register();
+        // 0.6.0Beta：电脑解密内核回归测试（摩斯对照表 / 按错清零 / 自动破解 / 随机密码）
+        com.deltanexus.system.test.DecryptRegressionTests.register();
+        // 0.6.0Beta：配置分目录迁移回归测试（缺失 / 迁移+备份 / 以新为准 / 幂等 / 写失败回退）
+        com.deltanexus.system.test.ConfigPathTests.register();
+        // 0.6.0Beta：世界规则回归测试（默认表 / 按维度覆盖 / 未知维度回退 / 位图往返）
+        com.deltanexus.system.test.WorldRuleTests.register();
+        // 0.6.0Beta：战局内核回归测试（状态机 / 匹配队列 / 注册表 / JSON 定义）
+        com.deltanexus.system.test.MatchCoreTests.register();
+        // 0.6.0Beta：摸金战局定义装载 / 全局规则 / 管理命令回归测试（W2-A）
+        com.deltanexus.system.test.MatchRegistryTests.register();
+        // 0.6.0Beta：摸金战局实例状态机（分队 / 出生点 / 无敌 / 中途加入 / 死亡重入 / 钩子）回归测试（W2-B）
+        com.deltanexus.system.test.RaidMatchTests.register();
+        // 0.6.0Beta：准入价值 + 死亡盒放置算法回归测试（W2-C）
+        com.deltanexus.system.test.ValueAndDeathBoxTests.register();
+        // 0.6.0Beta（W3）：撤离点配置 / 运行时 / 准入价值计算
+        com.deltanexus.system.test.ExtractConfigTests.register();
+        com.deltanexus.system.test.ExtractServiceTests.register();
+        com.deltanexus.system.test.ValueCalculatorTests.register();
+        // 0.6.0Beta（W4）：爆破战局定义 / 回合状态机 / 世界侧服务
+        com.deltanexus.system.test.BombDefinitionTests.register();
+        com.deltanexus.system.test.BombMatchTests.register();
+        com.deltanexus.system.test.BombServiceTests.register();
+        // 0.6.0Beta（W6-B）：DFS 软依赖反射桥降级语义
+        com.deltanexus.system.test.DfsCompatTests.register();
+        // 0.6.0Beta（W12）：InfiniVerse 并发维度软依赖反射桥降级语义
+        com.deltanexus.system.test.InfiniverseCompatTests.register();
+        // 0.6.0Beta（W5-A/W5-B/W5-D）：战利品数据层 / 战利品服务与搜索动画 / 客户端搜索态
+        com.deltanexus.system.test.LootTests.register();
+        com.deltanexus.system.test.LootServiceTests.register();
+        com.deltanexus.system.test.ClientLootSearchStateTests.register();
+        // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
+        com.deltanexus.system.test.BallisticTests.register();
+        com.deltanexus.system.test.BulletTests.register();
+        // 0.6.0Beta（W12/W13）：标记棒选择界面 / 辅助物品 / 点位投影 / 价值 lore
+        com.deltanexus.system.test.ToolSelectTests.register();
+        com.deltanexus.system.test.ToolStickTests.register();
+        com.deltanexus.system.test.PointMarkerTests.register();
+        com.deltanexus.system.test.ItemValueLoreTests.register();
+        // 0.6.0Beta（W5-C）：解谜容器配置 / 校验 / 会话
+        com.deltanexus.system.test.PuzzleContainerTests.register();
+        // 0.6.0Beta（W6-D）：语言文件镜像 / 占位符一致性审计
+        com.deltanexus.system.test.I18nTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
@@ -80,6 +139,43 @@ public class DeltaNexus {
             // 0.5.1Beta：全局 lore 配置（P8）+ 原生 gamerule 注册（P7 dnPriceLore）
             com.deltanexus.system.config.GlobalLoreConfig.get().writeDefaultIfMissing();
             com.deltanexus.system.server.DnGameRules.init();
+            // 0.6.0Beta：世界规则（按维度启用/禁用功能）默认文件 + 原生 gamerule dnWorldRules
+            com.deltanexus.system.match.worldrule.WorldRuleConfig.get().writeDefaultIfMissing();
+            com.deltanexus.system.match.worldrule.DnWorldRules.init();
+            // 0.6.0Beta：摸金战局（模块一）—— 全局规则默认文件 + 战局定义装载（W2-A）
+            // 少了这一步 /dn match raid list 会是空表、global.json 不生成；大厅里也不会出现任何战局定义。
+            com.deltanexus.system.match.core.MatchGlobalConfig.writeDefaultIfMissing();
+            com.deltanexus.system.match.core.MatchRegistry.loadAll();
+            // 0.6.0Beta（W4-A）：爆破战局定义装载（config/deltanexus/match/bomb/*.json）
+            com.deltanexus.system.match.bomb.BombCatalog.loadAll();
+            // 0.6.0Beta：准入价值（模块五最小版）物品价值表默认文件 + 装载（W2-C）
+            com.deltanexus.system.value.ItemValueConfig.get().writeDefaultIfMissing();
+            com.deltanexus.system.value.ItemValueService.reload();
+            // 0.6.0Beta（W3-A）：撤离点定义默认文件 + 装载（config/deltanexus/extract/points.json）
+            com.deltanexus.system.extract.ExtractConfig.get();
+            com.deltanexus.system.extract.ExtractConfig.writeDefaultIfMissing();
+            com.deltanexus.system.extract.ExtractConfig.reload();
+            // 0.6.0Beta（W3-C）：交易行价格折算启用时立即建立价值缓存
+            com.deltanexus.system.value.ItemValueService.invalidateTradeCache();
+            // 0.6.0Beta（W5-A）：战利品表默认文件（config/deltanexus/loot/tables.json）
+            com.deltanexus.system.loot.LootConfig.get().writeDefaultIfMissing();
+            com.deltanexus.system.loot.LootConfig.reload();
+            // 0.6.0Beta（W6-A / W13 #9）：弹甲兼容层默认文件 + 清理旧版残留
+            // （ammo_tiers.json / armor_tiers.json / rules.json，整进程只扫一次；真正的
+            //   弹种×等级配置在 W7 的 bullet/bullets.json 与 magazines.json，见下一段）
+            com.deltanexus.system.ballistic.BallisticConfig.writeDefaultIfMissing();
+            com.deltanexus.system.ballistic.BallisticConfig.reload();
+            // 0.6.0Beta（W7）：子弹分级 / 弹夹包含关系默认文件（与 W6-A 同目录：bullets.json / magazines.json）
+            com.deltanexus.system.bullet.BulletConfig.writeDefaultIfMissing(
+                    com.deltanexus.system.bullet.BulletConfig.standardDir());
+            com.deltanexus.system.bullet.BulletConfig.reload();
+            com.deltanexus.system.bullet.MagazineConfig.writeDefaultIfMissing(
+                    com.deltanexus.system.bullet.MagazineConfig.standardDir());
+            com.deltanexus.system.bullet.MagazineConfig.reload();
+            // 0.6.0Beta（W7）：TACZ 软依赖接线（未安装时不注册任何 TACZ 事件，整体降级）
+            com.deltanexus.system.compat.TaczRuntime.register();
+            // 0.6.0Beta（W5-C）：解谜容器默认配置（config/deltanexus/container/puzzle_containers.json）
+            com.deltanexus.system.container.PuzzleContainerConfig.writeDefaultIfMissing();
             if (MOD_BUS != null) {
                 MOD_BUS.post(new com.deltanexus.system.trade.RegisterMarketFeedsEvent());
             }
@@ -99,6 +195,57 @@ public class DeltaNexus {
     public static final class ServerEvents {
 
         private ServerEvents() {
+        }
+
+        /**
+         * 服务端 tick 驱动（0.6.0Beta）：推进所有已注册战局的状态机。
+         *
+         * <p>没有这条驱动，{@code MatchManager} 里的战局会永久停在 IDLE/QUEUED，
+         * 倒计时与阶段迁移都不会发生（W1 的 GameTest 是手动调 {@code tickAll} 的，
+         * 所以测试通过并不代表运行期能跑）。</p>
+         */
+        @SubscribeEvent
+        public static void onServerTick(net.minecraftforge.event.TickEvent.ServerTickEvent event) {
+            if (event.phase != net.minecraftforge.event.TickEvent.Phase.END) {
+                return;
+            }
+            com.deltanexus.system.match.core.MatchManager.tickAll(System.currentTimeMillis());
+            // 0.6.0Beta（W2-E）：阶段钩子（on_start/on_end）+ 终局把在线玩家送回大厅
+            com.deltanexus.system.match.core.MatchEvents.onServerTick(
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer());
+            // 0.6.0Beta（W3-B）：撤离点运行时（区域判定 / 连续停留计时 / 需求 / 自动结算 + HUD 推送）
+            com.deltanexus.system.extract.ExtractService.tick(
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer(),
+                    System.currentTimeMillis());
+            // 0.6.0Beta（W4-C）：爆破世界侧（消费回合事件 / 下包拆包进度 / 状态推送）
+            // 必须放在 MatchManager.tickAll 之后：BombService 以 instance.lastKnownMs() 作为交互时间戳
+            com.deltanexus.system.match.bomb.BombService.tick(
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer(),
+                    System.currentTimeMillis());
+            // 0.6.0Beta（W5-B）：战利品搜索动画（进度节流同步 / 进度满自动揭示 / 超时清理）
+            com.deltanexus.system.loot.LootSearchService.tick(System.currentTimeMillis());
+            // 0.6.0Beta（W7）：TACZ 换弹完成检测（未安装 TACZ 时为空操作）
+            com.deltanexus.system.compat.TaczRuntime.tick(
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer());
+        }
+
+        /**
+         * 0.6.0Beta（W6-A）：弹甲穿透叠乘 —— 命中时按「弹药分级 × 护甲分级 × 部位」缩放伤害。
+         *
+         * <p>只做乘算、不替换原版伤害公式（方案 D11）：未命中分级表时穿透系数为 1.0，行为与不装一致。</p>
+         */
+        @SubscribeEvent
+        public static void onLivingHurt(
+                net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+            // W7（0.6.0Beta 功能增补）：安装 TACZ 且本维度开启 bullet 时，伤害由
+            // EntityHurtByGunEvent.Pre 精确接管（逐发等级），这里跳过通用叠乘避免双结算；
+            // 关闭 bullet 则回落到通用弹甲结算（BallisticService 内部再判 ballistic 开关）。
+            if (com.deltanexus.system.compat.TaczRuntime.bulletTakesOverDamage()
+                    && com.deltanexus.system.match.worldrule.WorldRuleService.enabled(event.getEntity().level(),
+                            com.deltanexus.system.match.worldrule.WorldFeature.BULLET)) {
+                return;
+            }
+            com.deltanexus.system.ballistic.BallisticService.onLivingHurt(event);
         }
 
         @SubscribeEvent

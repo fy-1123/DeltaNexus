@@ -13,6 +13,9 @@ out
 *.iml
 .idea
 
+#参考/API
+.lib/
+
 # gradle
 build
 .gradle
@@ -33,3 +36,6 @@ LOG.LOG
 # 实现摘要临时目录（子代理产出，不入库）
 .dnplan/
 .dsh-work/
+
+# 第三方编译期 jar（TACZ 等，体积大，不入库）
+libs/

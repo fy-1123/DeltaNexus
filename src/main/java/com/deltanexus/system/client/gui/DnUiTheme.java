@@ -1,5 +1,6 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.compat.DfsCompat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -43,8 +44,12 @@ public final class DnUiTheme {
     public static final int TACTICAL_TEXT = -3090478;
     /** 文字投影。 */
     private static final int TEXT_SHADOW = -15724268;
-    /** 槽位悬停边框（金）。 */
-    private static final int HOVER_BORDER = -1853869;
+    /** 面板立体亮边（上 / 左）：{@code drawPanelShell} 与内嵌凹槽共用。 */
+    public static final int EDGE_LIGHT = 0x554F5D61;
+    /** 面板立体暗边（下 / 右）。 */
+    public static final int EDGE_DARK = 0x303D494D;
+    /** 悬停 / 强调边框（金）：也用于「当前目标」这类需要抢眼的位置。 */
+    public static final int HOVER_BORDER = 0xFFE3B653;
 
     private DnUiTheme() {
     }
@@ -64,10 +69,10 @@ public final class DnUiTheme {
             return;
         }
         gg.fill(x, y, x + w, y + h, PANEL_BACKGROUND);
-        gg.fill(x, y, x + w, y + 1, 1431264609);
-        gg.fill(x, y, x + 1, y + h, 1431264609);
-        gg.fill(x + w - 1, y, x + w, y + h, 809322829);
-        gg.fill(x, y + h - 1, x + w, y + h, 809322829);
+        gg.fill(x, y, x + w, y + 1, EDGE_LIGHT);
+        gg.fill(x, y, x + 1, y + h, EDGE_LIGHT);
+        gg.fill(x + w - 1, y, x + w, y + h, EDGE_DARK);
+        gg.fill(x, y + h - 1, x + w, y + h, EDGE_DARK);
     }
 
     /** 面板 + 标题条强调块 + 标题文字（带标题的面板统一入口）。 */
@@ -153,6 +158,60 @@ public final class DnUiTheme {
             drawMiniIndicator(gg, x, y + 3, colors[i]);
             gg.drawString(font, texts[i], x + 6, y, colors[i], false);
         }
+    }
+
+    /**
+     * 左面板第 4 行：DFS 体力条（0.6.0Beta W6-B / 方案 §九）。
+     *
+     * <p>布局与 {@link #drawPlayerStatus} 对齐：左端「体力」语言键，右侧百分比，
+     * 中间 40×3 细条。颜色沿用主题常量（正常 {@link #HOVER_BORDER}，
+     * 体力 {@code <= 30} 用 {@link #TEXT_WARNING}，{@code <= 10} 按系统时间相位闪烁）。</p>
+     *
+     * <p><b>软依赖</b>：未安装 dealt_force_skills 或体力不可用（{@link DfsCompat#staminaPercent}
+     * 返回 {@code -1}）时<b>整行不画</b>，不占位、不影响原布局。</p>
+     *
+     * @param gfx   绘制上下文
+     * @param mc    客户端实例（取其 {@code font} 与 {@code player}）
+     * @param x     行左端 x
+     * @param y     行基线 y（与 {@code drawPlayerStatus} 的行距 10 对齐）
+     * @param width 该行可用宽度（百分比右对齐到 {@code x + width}）
+     */
+    public static void drawStaminaRow(GuiGraphics gfx, Minecraft mc, int x, int y, int width) {
+        if (gfx == null || mc == null || mc.font == null || width <= 0) {
+            return;
+        }
+        if (!DfsCompat.isLoaded()) {
+            return;
+        }
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return;
+        }
+        int percent = DfsCompat.staminaPercent(player);
+        if (percent < 0) {
+            return;
+        }
+        int color = percent <= 30 ? TEXT_WARNING : HOVER_BORDER;
+        if (percent <= 10) {
+            // 濒危闪烁：2Hz 相位在警告色与次级色之间交替。
+            boolean bright = (System.currentTimeMillis() / 250L & 1L) == 0L;
+            color = bright ? TEXT_WARNING : TEXT_MUTED;
+        }
+        Font font = mc.font;
+        String label = Component.translatable("gui.dn.status.stamina").getString();
+        gfx.drawString(font, label, x, y, color, false);
+
+        int barW = 40;
+        int barY = y + 3;
+        int barX = x + font.width(label) + 5;
+        String value = percent + "%";
+        int valueX = Math.max(barX + barW + 5, x + width - font.width(value));
+        gfx.fill(barX, barY, barX + barW, barY + 3, SLOT_BACKGROUND);
+        int filled = Math.round(barW * (percent / 100.0F));
+        if (filled > 0) {
+            gfx.fill(barX, barY, barX + filled, barY + 3, color);
+        }
+        gfx.drawString(font, value, valueX, y, color, false);
     }
 
     /**

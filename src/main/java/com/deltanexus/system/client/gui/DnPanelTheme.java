@@ -46,6 +46,22 @@ public final class DnPanelTheme {
     public static final int CELL_BG = 0x26FFFFFF;
     /** 列表格悬停底。 */
     public static final int CELL_HOVER = 0x40FFFFFF;
+    /** 面板顶部高光（{@link #drawPanel} 用）。 */
+    public static final int HIGHLIGHT = 0x30FFFFFF;
+    /** 控件底色（上，常态）——按钮与凹槽（进度条底槽等）共用。 */
+    public static final int SURFACE_TOP = 0xFF2A3040;
+    /** 控件底色（下，常态）——按钮与凹槽共用。 */
+    public static final int SURFACE_BOTTOM = 0xFF20242F;
+    /** 控件底色（上，悬停）。 */
+    public static final int SURFACE_TOP_HOVER = 0xFF3A4655;
+    /** 控件底色（下，悬停）。 */
+    public static final int SURFACE_BOTTOM_HOVER = 0xFF2E3748;
+    /** 控件底色（上，禁用）。 */
+    public static final int SURFACE_TOP_DISABLED = 0xFF1A1D26;
+    /** 控件底色（下，禁用）。 */
+    public static final int SURFACE_BOTTOM_DISABLED = 0xFF14161E;
+    /** 禁用描边。 */
+    public static final int BORDER_DISABLED = 0xFF303648;
 
     private DnPanelTheme() {
     }
@@ -60,7 +76,7 @@ public final class DnPanelTheme {
         gg.fillGradient(x, y, x + w, y + h, PANEL_BG_TOP, PANEL_BG_BOTTOM);
         gg.renderOutline(x, y, w, h, PANEL_BORDER_OUT);
         gg.renderOutline(x + 1, y + 1, w - 2, h - 2, PANEL_BORDER_IN);
-        gg.fill(x + 2, y + 2, x + w - 2, y + 3, 0x30FFFFFF);
+        gg.fill(x + 2, y + 2, x + w - 2, y + 3, HIGHLIGHT);
     }
 
     /** 面板标题：居中文字 + 下划线。 */
@@ -84,9 +100,9 @@ public final class DnPanelTheme {
     public static void drawButton(GuiGraphics gg, Font font, int x, int y, int w, int h,
                                   String label, boolean hovered, boolean active, int textColor) {
         boolean hot = active && hovered;
-        int bgTop = !active ? 0xFF1A1D26 : hot ? 0xFF3A4655 : 0xFF2A3040;
-        int bgBot = !active ? 0xFF14161E : hot ? 0xFF2E3748 : 0xFF20242F;
-        int border = !active ? 0xFF303648 : hot ? ACCENT : PANEL_BORDER_IN;
+        int bgTop = !active ? SURFACE_TOP_DISABLED : hot ? SURFACE_TOP_HOVER : SURFACE_TOP;
+        int bgBot = !active ? SURFACE_BOTTOM_DISABLED : hot ? SURFACE_BOTTOM_HOVER : SURFACE_BOTTOM;
+        int border = !active ? BORDER_DISABLED : hot ? ACCENT : PANEL_BORDER_IN;
         gg.fillGradient(x, y, x + w, y + h, bgTop, bgBot);
         gg.renderOutline(x, y, w, h, border);
         gg.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, !active ? TEXT_DIM : textColor);

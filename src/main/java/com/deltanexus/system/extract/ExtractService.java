@@ -1,0 +1,516 @@
+package com.deltanexus.system.extract;
+
+import com.deltanexus.system.match.core.MatchInstance;
+import com.deltanexus.system.match.core.MatchManager;
+import com.deltanexus.system.match.core.MatchPhase;
+import com.deltanexus.system.match.raid.RaidInventoryService;
+import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
+import com.deltanexus.system.server.CurrencyManager;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
+/**
+ * 撤离点运行时服务（0.6.0Beta W3-B，方案 §5）。
+ *
+ * <p>职责：</p>
+ * <ul>
+ *   <li>驱动每个「在局玩家 × 该玩家队伍可用的撤离点」的计时状态（{@link ExtractTimer}）。可用集合见
+ *       {@link com.deltanexus.system.match.raid.RaidDefinition#allowedExtractPoints(String)}：
+ *       全局 {@code extract_points} 对所有队伍开放，{@code team_extract_points} 只给指定队伍追加专属点（W15 D4）；</li>
+ *   <li>按判定节拍检查「是否在区域内」（维度 + 形状）与「前置需求是否满足」
+ *       （{@link ExtractRequirementChecker} + {@link RaidInventoryService} + {@link CurrencyManager}）；</li>
+ *   <li>计时待满后调用 {@link ExtractSettlement#settle} 结算；</li>
+ *   <li>把状态通过 {@link S2CExtractionStatesPacket} 推给客户端（阶段变化立即推、否则每 10 tick 全量刷）。</li>
+ * </ul>
+ *
+ * <p><b>性能设计</b>：区域/需求判定（可能遍历背包、查货币）按 {@value #PROBE_INTERVAL} tick 一次
+ * （500ms @20tps），其余 tick 只用缓存值走计时，避免每 tick 全量扫描。</p>
+ *
+ * <p><b>拉闸（lever 需求）</b>：本波次不实现拉杆方块实体；W5 的拉杆接线在条件满足时调用
+ * {@link #openLevers(String, String)} 标记该撤离点已开启，本服务把它视为需求满足。
+ * 这样需求判定与协议保持稳定，后续接真实拉杆只改调用方。</p>
+ *
+ * <p>线程模型：只在服务端主线程调用（{@code MatchEvents.onServerTick} / 指令 / 方块交互）。
+ * 状态表用并发容器 + {@code volatile} 只是为了容忍测试线程读取，不支持多线程推进。</p>
+ */
+public final class ExtractService {
+
+    /** 区域/需求判定间隔（tick）。 */
+    public static final int PROBE_INTERVAL = 10;
+
+    /** 需求摘要：无前置需求。 */
+    public static final String LANG_NEED_NONE = "msg.dn.extract.need.none";
+    /** 需求摘要：还需拉闸（参数：点位组 / needAll / needCount）。 */
+    public static final String LANG_NEED_LEVERS = "msg.dn.extract.need.levers";
+    /** 需求摘要：拉闸已完成。 */
+    public static final String LANG_NEED_LEVERS_DONE = "msg.dn.extract.need.levers.done";
+    /** 需求摘要：需要物品（参数：每项 {@code 物品id=数量}）。 */
+    public static final String LANG_NEED_ITEMS = "msg.dn.extract.need.items";
+    /** 需求摘要：需要货币（参数：金额）。 */
+    public static final String LANG_NEED_CURRENCY = "msg.dn.extract.need.currency";
+
+    /** 「语言键|参数」内联格式的分隔符（客户端 HUD 解析用）。 */
+    public static final String SUMMARY_SEPARATOR = "|";
+
+    /** 单个「玩家 × 撤离点」的运行时状态。 */
+    private static final class Cell {
+        ExtractTimer.State state;
+        boolean inRegion;
+        boolean requirementOk;
+    }
+
+    /** 状态表键：战局 id + 玩家 UUID + 撤离点 id。 */
+    private record Key(String matchId, UUID playerId, String pointId) {
+    }
+
+    private static final ConcurrentMap<Key, Cell> CELLS = new ConcurrentHashMap<>();
+    /** 已开启（拉闸完成）的撤离点：战局 id -> 点位 id 集合。 */
+    private static final ConcurrentMap<String, Set<String>> OPEN_LEVERS = new ConcurrentHashMap<>();
+    /** 每个玩家上次下发的状态条数（用于在清空时补一包空列表）。 */
+    private static final ConcurrentMap<UUID, Integer> LAST_SENT_SIZE = new ConcurrentHashMap<>();
+
+    private static volatile long tickCounter;
+    private static volatile boolean probeRequested;
+
+    private ExtractService() {
+    }
+
+    /**
+     * 服务端每 tick 调用。
+     *
+     * <p>遍历所有 {@code RUNNING} 状态的 {@link RaidMatchInstance}，对其在线玩家推进各撤离点计时；
+     * 计时达到 {@link ExtractTimer.Phase#DONE} 立即结算（撤离成功会让玩家离开战局）。
+     * 已不在战局的追踪项会在末尾被清理。</p>
+     *
+     * @param server 服务端实例（null 忽略）
+     * @param nowMs  当前毫秒时间戳（由调用方统一提供，便于测试）
+     */
+    public static void tick(MinecraftServer server, long nowMs) {
+        if (server == null) {
+            return;
+        }
+        long tick = ++tickCounter;
+        boolean probe = probeRequested || tick % PROBE_INTERVAL == 0L;
+        if (probeRequested) {
+            probeRequested = false;
+        }
+        Set<Key> seen = new HashSet<>();
+        Set<UUID> phaseChanged = new HashSet<>();
+        List<ServerPlayer> online = server.getPlayerList().getPlayers();
+        for (MatchInstance instance : MatchManager.instances()) {
+            if (!(instance instanceof RaidMatchInstance raid)) {
+                continue;
+            }
+            if (raid.phase() != MatchPhase.RUNNING) {
+                continue;
+            }
+            var definition = raid.raid();
+            if (definition == null) {
+                continue;
+            }
+            for (ServerPlayer player : online) {
+                if (!raid.playersView().containsKey(player.getUUID())) {
+                    continue;
+                }
+                // D4：可用点按玩家所在队伍过滤（全局 extract_points ∪ team_extract_points[teamId]）。
+                // 必须放到玩家循环内：同一战局不同队伍看到的点可能不同，且「只配了队伍点」时全局为空。
+                List<String> pointRefs = definition.allowedExtractPoints(raid.teamIdOf(player.getUUID()));
+                if (pointRefs.isEmpty()) {
+                    continue;
+                }
+                String dimensionId = dimensionId(player);
+                for (String pointRef : pointRefs) {
+                    ExtractPoint point = ExtractConfig.byId(pointRef);
+                    if (point == null || !point.enabled()) {
+                        continue;
+                    }
+                    Key key = new Key(raid.id(), player.getUUID(), point.id());
+                    Cell cell = CELLS.computeIfAbsent(key, ignored -> new Cell());
+                    if (probe || cell.state == null) {
+                        cell.inRegion = point.contains(dimensionId, player.getX(), player.getY(), player.getZ());
+                        cell.requirementOk = requirementSatisfied(player, raid, point);
+                    }
+                    seen.add(key);
+                    ExtractTimer.State previous = cell.state;
+                    ExtractTimer.State next = ExtractTimer.advance(previous, nowMs,
+                            point.time().warmupMs(), point.time().stayMs(), cell.inRegion, cell.requirementOk);
+                    cell.state = next;
+                    if (next.phase() == ExtractTimer.Phase.DONE) {
+                        CELLS.remove(key);
+                        ExtractSettlement.Result result = ExtractSettlement.settle(server, player, raid, point);
+                        if (result.success()) {
+                            // 结算后客户端撤离点列表应为空
+                            sendTo(player);
+                        }
+                        break;
+                    }
+                    boolean changed = previous == null
+                            ? next.phase() != ExtractTimer.Phase.WAITING_WARMUP
+                            : previous.phase() != next.phase();
+                    if (changed) {
+                        phaseChanged.add(player.getUUID());
+                    }
+                }
+            }
+        }
+        CELLS.keySet().retainAll(seen);
+        boolean periodic = tick % PROBE_INTERVAL == 0L;
+        for (UUID playerId : phaseChanged) {
+            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+            if (player != null) {
+                sendTo(player);
+            }
+        }
+        if (periodic) {
+            sendToAll(server);
+        }
+    }
+
+    /**
+     * 玩家当前可见的撤离点状态列表（HUD 数据源）。
+     *
+     * <p>不在战局 / 战局非 {@code RUNNING} 时返回空列表。未被 {@link #tick} 追踪过的点位会临时推导一个
+     * 初始状态（不落表），保证 HUD 首帧就有数据。</p>
+     *
+     * @param player 玩家（null 返回空列表）
+     * @return 不可变状态列表
+     */
+    public static List<ExtractStateView> statesFor(ServerPlayer player) {
+        if (player == null) {
+            return List.of();
+        }
+        MatchInstance found = MatchManager.byPlayer(player.getUUID()).orElse(null);
+        if (!(found instanceof RaidMatchInstance raid) || raid.phase() != MatchPhase.RUNNING) {
+            return List.of();
+        }
+        var definition = raid.raid();
+        if (definition == null) {
+            return List.of();
+        }
+        // D4：HUD 只下发该玩家队伍实际可用的点（否则客户端会显示不可用的撤离点）
+        List<String> pointRefs = definition.allowedExtractPoints(raid.teamIdOf(player.getUUID()));
+        if (pointRefs.isEmpty()) {
+            return List.of();
+        }
+        long now = System.currentTimeMillis();
+        String dimensionId = dimensionId(player);
+        List<ExtractStateView> views = new ArrayList<>();
+        for (String pointRef : pointRefs) {
+            ExtractPoint point = ExtractConfig.byId(pointRef);
+            if (point == null || !point.enabled()) {
+                continue;
+            }
+            Key key = new Key(raid.id(), player.getUUID(), point.id());
+            Cell cell = CELLS.get(key);
+            ExtractTimer.State state;
+            if (cell != null && cell.state != null) {
+                state = cell.state;
+            } else {
+                boolean inRegion = point.contains(dimensionId, player.getX(), player.getY(), player.getZ());
+                boolean requirementOk = inRegion && requirementSatisfied(player, raid, point);
+                state = ExtractTimer.advance(null, now, point.time().warmupMs(),
+                        point.time().stayMs(), inRegion, requirementOk);
+            }
+            views.add(new ExtractStateView(
+                    point.id(),
+                    point.displayNameKey(),
+                    state.phase().ordinal(),
+                    requirementSummary(player, point),
+                    ExtractTimer.secondsLeft(state, now, point.time().warmupMs(), point.time().stayMs())));
+        }
+        return List.copyOf(views);
+    }
+
+    /**
+     * 推送撤离点状态给单个玩家。
+     *
+     * <p>若当前没有可见撤离点且上次也没发过，则不发包（避免空转）；若上次发过而现在为空，
+     * 补发一包空列表让客户端清屏。</p>
+     */
+    public static void sendTo(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        List<ExtractStateView> views = statesFor(player);
+        List<S2CExtractionStatesPacket.Entry> entries = new ArrayList<>(views.size());
+        for (ExtractStateView view : views) {
+            entries.add(new S2CExtractionStatesPacket.Entry(
+                    view.pointId(),
+                    view.displayNameKey(),
+                    view.phaseOrdinal(),
+                    view.requirementSummary(),
+                    view.secondsRemaining()));
+        }
+        Integer previous = LAST_SENT_SIZE.get(player.getUUID());
+        if (entries.isEmpty() && previous == null) {
+            return;
+        }
+        LAST_SENT_SIZE.put(player.getUUID(), entries.size());
+        PacketHandler.sendToPlayer(player, new S2CExtractionStatesPacket(entries));
+    }
+
+    /** 推送撤离点状态给全服在线玩家。 */
+    public static void sendToAll(MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            sendTo(player);
+        }
+    }
+
+    /**
+     * 玩家主动与撤离点交互（{@code C2SExtractInteractPacket} 的服务端入口）。
+     *
+     * <p>完整校验：权限已由包处理器校验；这里校验在局 + 阶段 + 点位引用 + 区域 + 需求，
+     * 之后推进一次计时；<b>只有计时已待满（DONE）才结算</b>——正常情况下 {@link #tick} 会先一步结算，
+     * 本入口主要用于玩家主动确认/兜底。</p>
+     *
+     * @param player  玩家
+     * @param pointId 撤离点 id
+     * @return 是否结算成功
+     */
+    public static boolean interact(ServerPlayer player, String pointId) {
+        if (player == null || pointId == null || pointId.isBlank()) {
+            return false;
+        }
+        MatchInstance found = MatchManager.byPlayer(player.getUUID()).orElse(null);
+        if (!(found instanceof RaidMatchInstance raid) || raid.phase() != MatchPhase.RUNNING) {
+            return false;
+        }
+        var definition = raid.raid();
+        if (definition == null) {
+            return false;
+        }
+        ExtractPoint point = ExtractConfig.byId(pointId.trim());
+        // D4：只有该玩家队伍可用的点才允许结算（全局点 ∪ 队伍专属点；队伍点为空时等价于旧的全局判断）
+        if (point == null || !point.enabled()
+                || !definition.allowedExtractPoints(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+            return false;
+        }
+        String dimensionId = dimensionId(player);
+        if (!point.contains(dimensionId, player.getX(), player.getY(), player.getZ())) {
+            return false;
+        }
+        if (!requirementSatisfied(player, raid, point)) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        Key key = new Key(raid.id(), player.getUUID(), point.id());
+        Cell cell = CELLS.computeIfAbsent(key, ignored -> new Cell());
+        ExtractTimer.State next = ExtractTimer.advance(cell.state, now,
+                point.time().warmupMs(), point.time().stayMs(), true, true);
+        cell.state = next;
+        cell.inRegion = true;
+        cell.requirementOk = true;
+        if (next.phase() != ExtractTimer.Phase.DONE) {
+            return false;
+        }
+        CELLS.remove(key);
+        ExtractSettlement.Result result = ExtractSettlement.settle(player.getServer(), player, raid, point);
+        if (result.success()) {
+            sendTo(player);
+        }
+        return result.success();
+    }
+
+    /**
+     * 标记某撤离点的拉闸需求已满足（W5 拉杆接线调用）。
+     *
+     * <p>调用后下一次判定节拍会重新评估需求并开始连续停留计时。</p>
+     *
+     * @param matchId 战局 id
+     * @param pointId 撤离点 id
+     */
+    public static void openLevers(String matchId, String pointId) {
+        if (matchId == null || matchId.isBlank() || pointId == null || pointId.isBlank()) {
+            return;
+        }
+        OPEN_LEVERS.computeIfAbsent(matchId, ignored -> ConcurrentHashMap.newKeySet()).add(pointId);
+        probeRequested = true;
+    }
+
+    /** 战局结束/强制停止时清掉该局的拉杆需求与点位进度（W14）。 */
+    public static void clearLeversForRaid(String matchId) {
+        if (matchId == null || matchId.isBlank()) {
+            return;
+        }
+        OPEN_LEVERS.remove(matchId);
+        ExtractLeverProgress.clearRaid(matchId);
+    }
+
+    /** @return 某战局某撤离点的拉闸需求是否已满足。 */
+    public static boolean isLeverOpen(String matchId, String pointId) {
+        if (matchId == null || pointId == null) {
+            return false;
+        }
+        Set<String> open = OPEN_LEVERS.get(matchId);
+        return open != null && open.contains(pointId);
+    }
+
+    /**
+     * 生成撤离点需求摘要（「语言键|参数…」内联格式）。
+     *
+     * <p>格式约定（客户端 HUD 按 {@link #SUMMARY_SEPARATOR} 切分）：</p>
+     * <ul>
+     *   <li>{@code msg.dn.extract.need.none}；</li>
+     *   <li>{@code msg.dn.extract.need.levers|<点位组>|<needAll>|<needCount>}；</li>
+     *   <li>{@code msg.dn.extract.need.levers.done}；</li>
+     *   <li>{@code msg.dn.extract.need.items|<物品id>=<数量>|<物品id>=<数量>…}；</li>
+     *   <li>{@code msg.dn.extract.need.currency|<金额>}。</li>
+     * </ul>
+     *
+     * @param player 玩家（可为 null，用于查拉闸/货币状态）
+     * @param point  撤离点（null 返回 {@link #LANG_NEED_NONE}）
+     * @return 需求摘要（永不 null/空）
+     */
+    public static String requirementSummary(ServerPlayer player, ExtractPoint point) {
+        if (point == null) {
+            return LANG_NEED_NONE;
+        }
+        ExtractRequirement requirement = point.requirement();
+        if (requirement == null) {
+            return LANG_NEED_NONE;
+        }
+        String matchId = "";
+        if (player != null) {
+            matchId = MatchManager.byPlayer(player.getUUID()).map(MatchInstance::id).orElse("");
+        }
+        switch (requirement.mode()) {
+            case NONE -> {
+                return LANG_NEED_NONE;
+            }
+            case LEVER -> {
+                if (!matchId.isEmpty() && isLeverOpen(matchId, point.id())) {
+                    return LANG_NEED_LEVERS_DONE;
+                }
+                ExtractRequirement.Levers levers = requirement.levers();
+                return LANG_NEED_LEVERS
+                        + SUMMARY_SEPARATOR + (levers == null ? "" : levers.pointGroup())
+                        + SUMMARY_SEPARATOR + (levers != null && levers.needAll())
+                        + SUMMARY_SEPARATOR + (levers == null ? 0 : levers.needCount());
+            }
+            case ITEM -> {
+                StringBuilder builder = new StringBuilder(LANG_NEED_ITEMS);
+                ExtractRequirement.Items items = requirement.items();
+                if (items != null) {
+                    for (ExtractRequirement.Entry entry : items.entries()) {
+                        if (entry == null) {
+                            continue;
+                        }
+                        builder.append(SUMMARY_SEPARATOR).append(entry.item()).append('=').append(entry.count());
+                    }
+                }
+                return builder.toString();
+            }
+            case CURRENCY -> {
+                ExtractRequirement.Currency currency = requirement.currency();
+                return LANG_NEED_CURRENCY + SUMMARY_SEPARATOR + (currency == null ? 0L : currency.amount());
+            }
+            default -> {
+                return LANG_NEED_NONE;
+            }
+        }
+    }
+
+    /**
+     * 清掉某玩家全部撤离点追踪（玩家退出/死亡移除时调用，避免状态表残留）。
+     *
+     * @param playerId 玩家 UUID
+     */
+    public static void clearPlayer(UUID playerId) {
+        if (playerId == null) {
+            return;
+        }
+        CELLS.keySet().removeIf(key -> key.playerId().equals(playerId));
+        LAST_SENT_SIZE.remove(playerId);
+    }
+
+    /**
+     * 全量失效：清空追踪表并请求下一次判定节拍重新判定（配置热重载 / 战局重置后调用）。
+     */
+    public static void invalidateAll() {
+        CELLS.clear();
+        OPEN_LEVERS.clear();
+        ExtractLeverProgress.clearAll();
+        probeRequested = true;
+    }
+
+    /** 清空全部运行时状态（GameTest 用）。 */
+    public static void clearForTests() {
+        CELLS.clear();
+        OPEN_LEVERS.clear();
+        ExtractLeverProgress.clearAll();
+        LAST_SENT_SIZE.clear();
+        tickCounter = 0L;
+        probeRequested = false;
+    }
+
+    /** @return 当前追踪的「玩家 × 撤离点」数量（测试/诊断用）。 */
+    public static int trackedCount() {
+        return CELLS.size();
+    }
+
+    /**
+     * 判断玩家当前是否满足某撤离点的前置需求。
+     *
+     * <p>LEVER 模式的判定依赖 {@link #openLevers(String, String)} 的标记；
+     * ITEM 模式按背包计数；CURRENCY 模式按货币余额。</p>
+     */
+    private static boolean requirementSatisfied(ServerPlayer player, RaidMatchInstance raid, ExtractPoint point) {
+        ExtractRequirement requirement = point.requirement();
+        if (requirement == null) {
+            return true;
+        }
+        switch (requirement.mode()) {
+            case NONE -> {
+                return true;
+            }
+            case LEVER -> {
+                return isLeverOpen(raid.id(), point.id());
+            }
+            case ITEM -> {
+                ExtractRequirement.Items items = requirement.items();
+                if (items == null) {
+                    return true;
+                }
+                return ExtractRequirementChecker.items(
+                        RaidInventoryService.inventoryCounts(player), items.entries());
+            }
+            case CURRENCY -> {
+                ExtractRequirement.Currency currency = requirement.currency();
+                if (currency == null) {
+                    return true;
+                }
+                return ExtractRequirementChecker.currency(
+                        CurrencyManager.getBalance(player), currency.amount());
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    private static String dimensionId(ServerPlayer player) {
+        return player.level().dimension().location().toString();
+    }
+
+    /** 单个撤离点在某玩家客户端上的显示状态（协议 {S2CExtractionStatesPacket.Entry} 的服务端来源）。 */
+    public record ExtractStateView(String pointId,
+                                   String displayNameKey,
+                                   int phaseOrdinal,
+                                   String requirementSummary,
+                                   int secondsRemaining) {
+    }
+}

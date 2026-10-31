@@ -1,12 +1,12 @@
 package com.deltanexus.system.grid;
 
+import com.deltanexus.system.config.ConfigPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,7 +27,8 @@ import java.util.TreeMap;
  * （原版、其他模组、自制）登记成装备即可。这样图标就是那个物品本身的图标，
  * 档位由配置决定（加档位不发版），与本模组「仓库行数 / 安全箱尺寸皆由配置决定」的风格一致。</p>
  *
- * <p>配置文件 {@code config/deltanexus/gear.json}（热加载，挂现有 {@code /dn reload}）：</p>
+ * <p>配置文件 {@code config/deltanexus/grid/gear.json}（热加载，挂现有 {@code /dn reload}；
+ * 路径由 {@link ConfigPaths} 提供，旧扁平位置首次启动自动迁移并备份）：</p>
  * <pre>
  * { "minecraft:bundle":   { "kind": "backpack", "w": 6, "h": 4 },
  *   "minecraft:leather_horse_armor": { "kind": "rig", "w": 4, "h": 3 } }
@@ -47,7 +48,8 @@ public final class GearConfig {
     private static final Type TYPE = new TypeToken<LinkedHashMap<String, SpecDef>>() {
     }.getType();
 
-    private static final Path CONFIG_PATH = FMLPaths.CONFIGDIR.get().resolve("deltanexus/gear.json");
+    private static final Path CONFIG_PATH =
+            ConfigPaths.standard().resolve(ConfigPaths.Module.GRID, "gear.json");
 
     /** 物品 id → 装备规格。 */
     private static final Map<String, GearSpec> GEAR = new LinkedHashMap<>();
@@ -123,7 +125,7 @@ public final class GearConfig {
         }
         save();
         com.deltanexus.system.DeltaNexus.LOGGER.info(
-                "[DN] 已生成 config/deltanexus/gear.json（空表）：用 /dn gear set <backpack|rig> <宽> <高> 手持物品登记，"
+                "[DN] 已生成 config/deltanexus/grid/gear.json（空表）：用 /dn gear set <backpack|rig> <宽> <高> 手持物品登记，"
                         + "或直接编辑该文件后 /dn reload");
     }
 

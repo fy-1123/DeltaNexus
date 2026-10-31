@@ -36,8 +36,11 @@ import java.util.Map;
 /**
  * /dn 指令树（配置修改全部指令化，任务一；参数动态补全，任务五）。
  *
- * <p>子指令：open / reload / export / setting / warehouse / info /
- * workbench / recipe / tree / data / web / help。</p>
+ * <p>子指令：open / reload / export / setting / warehouse / info / workbench / recipe /
+ * tree / data / safe / perm / feature / grid / class / web / trade / gear / lore / world /
+ * raid / bomb / loot / bullet / tool / migrate / help。战局（{@code raid}）与爆破（{@code bomb}）
+ * 是独立根节点，撤离点管理挂在 {@code /dn raid extract ...}；W14 起 {@code /dn help <模块>}
+ * 提供分组帮助，裸 {@code /dn} 与 {@code /dn help} 输出同一份总览。</p>
  */
 @Mod.EventBusSubscriber(modid = DeltaNexus.MODID)
 public final class CommandDN {
@@ -82,6 +85,9 @@ public final class CommandDN {
         builder.suggest("safe_box", Component.literal("安全箱"));
         builder.suggest("trade", Component.literal("交易行"));
         builder.suggest("gear", Component.literal("胸挂/背包装备"));
+        // 0.6.0Beta（W6-D）：权限 6→8 类
+        builder.suggest("match_play", Component.literal("进入战局"));
+        builder.suggest("match_admin", Component.literal("战局管理"));
         builder.suggest("all", Component.literal("全部"));
         return builder.buildFuture();
     };
@@ -148,6 +154,38 @@ public final class CommandDN {
         return builder.buildFuture();
     };
 
+    /** {@code /dn help <模块>} 的模块名补全（W14：分组帮助页）。 */
+    private static final SuggestionProvider<CommandSourceStack> HELP_MODULES = (ctx, builder) -> {
+        builder.suggest("open", Component.literal("打开界面"));
+        builder.suggest("reload", Component.literal("重载全部配置"));
+        builder.suggest("export", Component.literal("导出配置备份"));
+        builder.suggest("setting", Component.literal("全局设置"));
+        builder.suggest("warehouse", Component.literal("仓库配置"));
+        builder.suggest("info", Component.literal("当前配置概览"));
+        builder.suggest("workbench", Component.literal("工作台管理"));
+        builder.suggest("recipe", Component.literal("配方管理"));
+        builder.suggest("tree", Component.literal("升级树管理"));
+        builder.suggest("data", Component.literal("玩家数据"));
+        builder.suggest("safe", Component.literal("安全箱配置"));
+        builder.suggest("perm", Component.literal("权限管理"));
+        builder.suggest("feature", Component.literal("功能总开关"));
+        builder.suggest("grid", Component.literal("网格背包配置"));
+        builder.suggest("class", Component.literal("物品分类颜色"));
+        builder.suggest("web", Component.literal("Web 编辑器"));
+        builder.suggest("trade", Component.literal("交易行管理"));
+        builder.suggest("gear", Component.literal("背包装备"));
+        builder.suggest("lore", Component.literal("全局 lore"));
+        builder.suggest("world", Component.literal("世界规则"));
+        builder.suggest("raid", Component.literal("搜打撤战局"));
+        builder.suggest("bomb", Component.literal("爆破战局"));
+        builder.suggest("loot", Component.literal("战利品表"));
+        builder.suggest("bullet", Component.literal("子弹分级/弹匣"));
+        builder.suggest("tool", Component.literal("配置标记棒"));
+        builder.suggest("migrate", Component.literal("旧配置迁移"));
+        builder.suggest("help", Component.literal("本帮助"));
+        return builder.buildFuture();
+    };
+
     private CommandDN() {
     }
 
@@ -155,6 +193,8 @@ public final class CommandDN {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("dn")
+                // 裸 /dn 打印同一份总览（W14：此前裸 /dn 报「命令不完整」）
+                .executes(ctx -> help(ctx.getSource()))
                 // open：打开界面
                 .then(Commands.literal("open")
                         .then(Commands.literal("help").executes(ctx -> helpOpen(ctx.getSource())))
@@ -677,16 +717,43 @@ public final class CommandDN {
                         .then(Commands.literal("help").executes(ctx -> helpWeb(ctx.getSource()))))
                 // trade（0.2.0Beta：交易行管理：分类/商品/价格/上下限/补货/外部源）
                 .then(TradeAdminHandler.tradeNode().requires(s -> s.hasPermission(2)))
-                // spawner（0.4.0Beta：刷兵系统：实体+点位+规则，仅这一级子指令）
-                .then(com.deltanexus.system.spawner.SpawnerCommand.spawnerNode()
-                        .requires(s -> s.hasPermission(2)))
                 // gear（0.5.0Beta：格子背包装备登记/穿戴/打开）
                 .then(GearCommand.gearNode().requires(s -> s.hasPermission(2)))
                 // lore（0.5.1Beta：全局 lore 规则管理，P8）
                 .then(LoreCommand.loreNode().requires(s -> s.hasPermission(2)))
-                // help（仅总览，各指令详细帮助用 /dn <指令> help）
+                // world（0.6.0Beta：按维度的功能开关，模块七）
+                .then(com.deltanexus.system.match.worldrule.WorldRuleCommand.worldNode()
+                        .requires(s -> s.hasPermission(2)))
+                // raid（W12：搜打撤独立根节点；管理子命令 OP2，撤离点管理在 /dn raid extract ...）
+                // help 叶子由 CommandDN 补挂（W14：该组此前没有 help）
+                .then(MatchCommand.raidNode()
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "raid"))))
+                // bomb（W12：爆破独立根节点；管理子命令 OP2，无参 /dn bomb 由客户端开大厅）
+                .then(BombCommand.bombNode()
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "bomb"))))
+                // loot（0.6.0Beta：战利品表管理，模块三 W5-A）
+                .then(com.deltanexus.system.server.LootCommand.lootNode()
+                        .requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "loot"))))
+                // bullet（W7 模块四：子弹分级 / 弹匣包含关系管理）
+                .then(com.deltanexus.system.server.BulletCommand.bulletNode()
+                        .requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "bullet"))))
+                // tool（W7 收尾：配置辅助物品——撤离点/战局出生点/炸弹安放点/刷兵点标记棒）
+                // toolNode 在 system/tool 包内（本任务只读该包），help 叶子在 CommandDN 侧补挂
+                .then(com.deltanexus.system.tool.ToolCommand.toolNode()
+                        .requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "tool"))))
+                // migrate（0.6.0Beta：旧扁平配置迁移，W6-D）
+                .then(com.deltanexus.system.server.MigrateCommand.migrateNode()
+                        .requires(s -> s.hasPermission(2)))
+                // help（总览；分组帮助用 /dn help <模块>，单指令详情用 /dn <指令> help）
                 .then(Commands.literal("help")
-                        .executes(ctx -> help(ctx.getSource()))));
+                        .executes(ctx -> help(ctx.getSource()))
+                        .then(Commands.argument("module", StringArgumentType.word())
+                                .suggests(HELP_MODULES)
+                                .executes(ctx -> helpModule(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "module"))))));
     }
 
     private static int openWarehouse(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -717,28 +784,12 @@ public final class CommandDN {
     }
 
     private static int reload(CommandSourceStack source) {
-        RecipeCache.get().reload();
-        UpgradeConfig.get().reload();
-        WorkbenchRegistry.get().reload();
-        PermissionManager.reload();
-        com.deltanexus.system.config.SafeBoxRestrictions.reload();
-        com.deltanexus.system.trade.TradeConfig.get().reload();
-        com.deltanexus.system.trade.TradeStockStore.load();
-        // 0.5.1Beta：全局 lore 规则（P8）热加载
-        com.deltanexus.system.config.GlobalLoreConfig.get().reload();
-        // 0.5.0Beta：格子背包装备登记表（哪些物品是背包/胸挂、各自多大）
-        com.deltanexus.system.grid.GearConfig.load();
-        // 0.4.0Beta：刷兵系统配置热加载（全球层 + 已加载世界层）
-        com.deltanexus.system.spawner.SpawnerManager.reloadAll(source.getServer());
+        // W14（A4）：统一热重载入口，与 Web 顶栏「重载配置」共用 DnReloadService.reloadAll
+        DnReloadService.Result result = DnReloadService.reloadAll(source.getServer());
         source.sendSuccess(() -> Component.translatable("msg.dn.reload.done",
-                RecipeCache.get().size(), UpgradeConfig.get().maxLevel(), WorkbenchRegistry.get().size()), true);
-        // 交易行目录可能因配置/源刷新变化：向在线玩家重推
-        TradeService.sendSyncToAll(source.getServer());
-        // 0.5.1Beta：全局/价格 lore 规则变更后立即重下发（客户端 tooltip 实时生效，无需重登）
-        LoreRuleService.sendToAll(source.getServer());
+                result.recipes(), result.maxLevel(), result.workbenches()), true);
         // 检测机制：外部修改升级树后重载，解锁容量超过当前行数容量时自动扩容并同步在线玩家
-        if (ManufacturingService.autoExpandRows()) {
-            ManufacturingService.applyRowsToOnline(source.getServer());
+        if (result.rowsExpanded()) {
             source.sendSuccess(() -> Component.translatable("msg.dn.tree.rows_expanded",
                     UpgradeConfig.get().maxUnlockSlots(), ModConfig.warehouseRows(),
                     ModConfig.warehouseRows() * WarehouseMenu.WAREHOUSE_COLS), true);
@@ -1604,7 +1655,8 @@ public final class CommandDN {
     }
 
     /** 权限展示名（下标 = {@code PermissionManager.TYPE_*} 顺序）。 */
-    private static final String[] PERM_LABELS = {"仓库", "工作台", "特勤处", "安全箱", "交易行", "胸挂背包"};
+    private static final String[] PERM_LABELS = {"仓库", "工作台", "特勤处", "安全箱", "交易行", "胸挂背包",
+            "进入战局", "战局管理"};
 
     /** 按类型索引取覆盖值（数组可能来自旧存档，长度不足时为 null）。 */
     private static Boolean permOverrideAt(Boolean[] overrides, int type) {
@@ -1677,7 +1729,7 @@ public final class CommandDN {
         }
         int t = parsePermType(type);
         if (t < -1) {
-            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/all"));
+            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/match_play/match_admin/all"));
             return 0;
         }
         int applied = 0, skipped = 0;
@@ -1740,7 +1792,7 @@ public final class CommandDN {
         }
         int t = parsePermType(type);
         if (t < -1) {
-            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/all"));
+            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/match_play/match_admin/all"));
             return 0;
         }
         PermissionManager.setDefault(t, value);
@@ -1762,6 +1814,8 @@ public final class CommandDN {
             case "safe_box", "safebox" -> PermissionManager.TYPE_SAFE_BOX;
             case "trade" -> PermissionManager.TYPE_TRADE;
             case "gear" -> PermissionManager.TYPE_GEAR;
+            case "match_play" -> PermissionManager.TYPE_MATCH_PLAY;
+            case "match_admin" -> PermissionManager.TYPE_MATCH_ADMIN;
             case "all" -> -1;
             default -> -2;
         };
@@ -1998,6 +2052,51 @@ public final class CommandDN {
 
     private static int helpWeb(CommandSourceStack source) {
         source.sendSuccess(() -> Component.translatable("msg.dn.help.web"), false);
+        return 1;
+    }
+
+    /**
+     * {@code /dn help <模块>}：打印该顶层分组的子命令与用途（W14 A2）。
+     *
+     * <p>世界规则/旧配置迁移复用各自已有的 {@code msg.dn.world.help} / {@code msg.dn.migrate.help}，
+     * 其余分组使用 {@code msg.dn.help.<模块>}；未知模块给出可点击提示而不静默成功。</p>
+     */
+    private static int helpModule(CommandSourceStack source, String module) {
+        String key = switch (module == null ? "" : module.toLowerCase(Locale.ROOT)) {
+            case "open" -> "msg.dn.help.open";
+            case "reload" -> "msg.dn.help.reload";
+            case "export" -> "msg.dn.help.export";
+            case "setting" -> "msg.dn.help.setting";
+            case "warehouse" -> "msg.dn.help.warehouse";
+            case "info" -> "msg.dn.help.info";
+            case "workbench" -> "msg.dn.help.workbench";
+            case "recipe" -> "msg.dn.help.recipe";
+            case "tree" -> "msg.dn.help.tree";
+            case "data" -> "msg.dn.help.data";
+            case "safe" -> "msg.dn.help.safe";
+            case "perm" -> "msg.dn.help.perm";
+            case "feature" -> "msg.dn.help.feature";
+            case "grid" -> "msg.dn.help.grid";
+            case "class" -> "msg.dn.help.class";
+            case "web" -> "msg.dn.help.web";
+            case "trade" -> "msg.dn.help.trade";
+            case "gear" -> "msg.dn.help.gear";
+            case "lore" -> "msg.dn.help.lore";
+            case "world" -> "msg.dn.world.help";
+            case "raid" -> "msg.dn.help.raid";
+            case "bomb" -> "msg.dn.help.bomb";
+            case "loot" -> "msg.dn.help.loot";
+            case "bullet" -> "msg.dn.help.bullet";
+            case "tool" -> "msg.dn.help.tool";
+            case "migrate" -> "msg.dn.migrate.help";
+            case "help" -> "msg.dn.help";
+            default -> "";
+        };
+        if (key.isEmpty()) {
+            source.sendFailure(Component.translatable("msg.dn.help.unknown", module));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(key), false);
         return 1;
     }
 
