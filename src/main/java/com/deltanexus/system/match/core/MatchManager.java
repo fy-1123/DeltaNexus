@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 战局实例注册表（进程级单例，静态方法即入口）。
@@ -24,7 +25,20 @@ public final class MatchManager {
     private static final Map<String, MatchInstance> INSTANCES = new ConcurrentHashMap<>();
     private static final Comparator<MatchInstance> BY_ID = Comparator.comparing(MatchInstance::id);
 
+    /** 排序快照缓存（null = 需重建）。稳态下每 tick 多个调用点共用同一实例。 */
+    private static volatile List<MatchInstance> SNAPSHOT;
+
+    /** 快照重建次数（诊断用：稳态下每 tick 不应增长）。 */
+    private static final AtomicLong SNAPSHOT_REBUILDS = new AtomicLong();
+
     private MatchManager() {
+    }
+
+    /** 让排序快照失效（登记表任何变更后调用，下次 {@link #instances()} 会重建一次）。 */
+    private static void invalidateSnapshot() {
+        synchronized (INSTANCES) {
+            SNAPSHOT = null;
+        }
     }
 
     /**
@@ -38,6 +52,7 @@ public final class MatchManager {
             return;
         }
         INSTANCES.put(instance.id(), instance);
+        invalidateSnapshot();
     }
 
     /**
@@ -50,6 +65,7 @@ public final class MatchManager {
             return;
         }
         INSTANCES.remove(id);
+        invalidateSnapshot();
     }
 
     /**
@@ -81,11 +97,36 @@ public final class MatchManager {
         return Optional.empty();
     }
 
-    /** @return 所有已登记实例的只读快照（按 id 字典序，保证客户端列表顺序稳定）。 */
+    /**
+     * @return 所有已登记实例的只读快照（按 id 字典序，保证客户端列表顺序稳定）
+     *
+     * <p>返回<b>缓存快照</b>，调用方不得修改；登记表变更（{@link #register} /
+     * {@link #unregister} / {@link #clear}）后自动重建一次。稳态下多个调用点（tickAll、
+     * MatchEvents、ExtractService）共用同一实例，不再每 tick 重复排序分配。</p>
+     */
     public static List<MatchInstance> instances() {
-        List<MatchInstance> list = new ArrayList<>(INSTANCES.values());
-        list.sort(BY_ID);
-        return List.copyOf(list);
+        List<MatchInstance> cached = SNAPSHOT;
+        if (cached != null) {
+            return cached;
+        }
+        List<MatchInstance> snapshot;
+        synchronized (INSTANCES) {
+            cached = SNAPSHOT;
+            if (cached != null) {
+                return cached;
+            }
+            List<MatchInstance> list = new ArrayList<>(INSTANCES.values());
+            list.sort(BY_ID);
+            snapshot = List.copyOf(list);
+            SNAPSHOT = snapshot;
+            SNAPSHOT_REBUILDS.incrementAndGet();
+        }
+        return snapshot;
+    }
+
+    /** @return 排序快照重建次数（诊断用：稳态下每 tick 不应增长）。 */
+    public static long snapshotRebuilds() {
+        return SNAPSHOT_REBUILDS.get();
     }
 
     /** @return 当前时刻的列表条目快照（按 id 字典序）。 */
@@ -129,5 +170,6 @@ public final class MatchManager {
     /** 清空所有登记（测试/关服清理用）。 */
     public static void clear() {
         INSTANCES.clear();
+        invalidateSnapshot();
     }
 }

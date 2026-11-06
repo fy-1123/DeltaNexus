@@ -1090,6 +1090,68 @@ public class MatchCoreTests {
     }
 
     // ------------------------------------------------------------------
+    // W23-perf：注册表排序快照缓存
+    // ------------------------------------------------------------------
+
+    /**
+     * {@link MatchManager#instances()} 必须复用排序快照，而不是每 tick 每调用点重新排序分配。
+     *
+     * <p>契约：稳态下（登记表未变）连续调用返回<b>同一个</b>不可变快照实例、重建计数只加 1；
+     * 登记 / 注销任何实例都必须让快照失效并重建一次。排序语义（按 id 字典序）逐字不变。</p>
+     *
+     * <p>红测试说明：{@link MatchManager#snapshotRebuilds()} 由后续生产代码卡提供，
+     * 当前编译会报「找不到符号」——这是本卡（先写测试）的预期状态。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void match_instances_snapshot_cache(GameTestHelper helper) {
+        MatchManager.clear();
+        try {
+            TestMatch a = new TestMatch(def("a_match", MatchType.BOMB, 1, 8), T0);
+            TestMatch b = new TestMatch(def("b_match", MatchType.RAID, 1, 8), T0);
+            MatchManager.register(b);
+            MatchManager.register(a);
+            long base = MatchManager.snapshotRebuilds();
+            List<MatchInstance> first = MatchManager.instances();
+            List<MatchInstance> second = MatchManager.instances();
+            List<MatchInstance> third = MatchManager.instances();
+            if (MatchManager.snapshotRebuilds() - base != 1L) {
+                helper.fail("instances() 应复用排序快照，重建次数应只加 1，实际 "
+                        + (MatchManager.snapshotRebuilds() - base));
+                return;
+            }
+            if (first != second || second != third) {
+                helper.fail("instances() 稳态下应返回同一个快照实例");
+                return;
+            }
+            if (!"a_match".equals(first.get(0).id()) || !"b_match".equals(first.get(1).id())) {
+                helper.fail("快照仍须按 id 字典序，实际 " + first.get(0).id() + "/" + first.get(1).id());
+                return;
+            }
+            // 登记表变更必须让快照失效
+            long afterRegister = MatchManager.snapshotRebuilds();
+            MatchManager.register(new TestMatch(def("c_match", MatchType.RAID, 1, 8), T0));
+            List<MatchInstance> changed = MatchManager.instances();
+            if (MatchManager.snapshotRebuilds() - afterRegister != 1L) {
+                helper.fail("登记新实例后快照必须失效重建");
+                return;
+            }
+            if (changed.size() != 3 || !"c_match".equals(changed.get(2).id())) {
+                helper.fail("新实例应出现在快照末尾，实际 size=" + changed.size());
+                return;
+            }
+            // 注销也必须失效
+            MatchManager.unregister("a_match");
+            if (MatchManager.instances().size() != 2) {
+                helper.fail("注销后快照应只剩 2 条");
+                return;
+            }
+        } finally {
+            MatchManager.clear();
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
     // 异常断言工具
     // ------------------------------------------------------------------
 

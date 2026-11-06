@@ -207,24 +207,22 @@ public class DeltaNexus {
             if (event.phase != net.minecraftforge.event.TickEvent.Phase.END) {
                 return;
             }
-            com.deltanexus.system.match.core.MatchManager.tickAll(System.currentTimeMillis());
+            // 每个 tick 只取一次服务器与时间戳（原实现重复取 4 次服务器、3 次时钟）
+            net.minecraft.server.MinecraftServer server =
+                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+            long now = System.currentTimeMillis();
+            com.deltanexus.system.match.core.MatchManager.tickAll(now);
             // 0.6.0Beta（W2-E）：阶段钩子（on_start/on_end）+ 终局把在线玩家送回大厅
-            com.deltanexus.system.match.core.MatchEvents.onServerTick(
-                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer());
+            com.deltanexus.system.match.core.MatchEvents.onServerTick(server);
             // 0.6.0Beta（W3-B）：撤离点运行时（区域判定 / 连续停留计时 / 需求 / 自动结算 + HUD 推送）
-            com.deltanexus.system.extract.ExtractService.tick(
-                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer(),
-                    System.currentTimeMillis());
+            com.deltanexus.system.extract.ExtractService.tick(server, now);
             // 0.6.0Beta（W4-C）：爆破世界侧（消费回合事件 / 下包拆包进度 / 状态推送）
             // 必须放在 MatchManager.tickAll 之后：BombService 以 instance.lastKnownMs() 作为交互时间戳
-            com.deltanexus.system.match.bomb.BombService.tick(
-                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer(),
-                    System.currentTimeMillis());
+            com.deltanexus.system.match.bomb.BombService.tick(server, now);
             // 0.6.0Beta（W5-B）：战利品搜索动画（进度节流同步 / 进度满自动揭示 / 超时清理）
-            com.deltanexus.system.loot.LootSearchService.tick(System.currentTimeMillis());
+            com.deltanexus.system.loot.LootSearchService.tick(now);
             // 0.6.0Beta（W7）：TACZ 换弹完成检测（未安装 TACZ 时为空操作）
-            com.deltanexus.system.compat.TaczRuntime.tick(
-                    net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer());
+            com.deltanexus.system.compat.TaczRuntime.tick(server);
         }
 
         /**

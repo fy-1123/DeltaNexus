@@ -2,6 +2,7 @@ package com.deltanexus.system.loot;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,6 +59,12 @@ public final class LootSearchService {
 
     /** 允许打开/搜刮的最大距离平方（6 格 → 36）。 */
     public static final double MAX_DISTANCE_SQ = 36.0D;
+
+    /** 每多少 tick 回收一次闲置容器登记（600 tick = 30 秒）。 */
+    private static final long PRUNE_INTERVAL_TICKS = 600L;
+
+    /** 登记表比「有记录的容器」多出多少条才真的回收（小服不做无意义遍历）。 */
+    private static final int PRUNE_SLACK = 256;
 
     /** 玩家 UUID → 正在开着的容器会话。 */
     private static final Map<UUID, LootSearchSession> SESSIONS = new ConcurrentHashMap<>();
@@ -413,6 +420,9 @@ public final class LootSearchService {
      */
     public static void tick(long nowMs) {
         TICK_COUNTER.incrementAndGet();
+        if (TICK_COUNTER.get() % PRUNE_INTERVAL_TICKS == 0L) {
+            pruneIdleContainers();
+        }
         for (UUID playerId : new ArrayList<>(SESSIONS.keySet())) {
             LootSearchSession session = SESSIONS.get(playerId);
             if (session == null) {
@@ -574,7 +584,7 @@ public final class LootSearchService {
     }
 
     /**
-     * 注销容器坐标（同时清掉该容器的绑定表映射）。
+     * 注销容器坐标（同时清掉该容器的绑定表映射与稳定 UUID）。
      *
      * @param containerId 容器 UUID
      */
@@ -582,6 +592,7 @@ public final class LootSearchService {
         if (containerId != null) {
             CONTAINER_POSITIONS.remove(containerId);
             CONTAINER_TABLES.remove(containerId);
+            POSITION_IDS.values().removeIf(id -> containerId.equals(id));
         }
     }
 
@@ -1087,6 +1098,49 @@ public final class LootSearchService {
         COOLDOWN_UNTIL.keySet().removeIf(key -> key.endsWith(suffix));
     }
 
+    /**
+     * 回收「没有任何搜刮记录」的容器登记，防止服务器长期运行时三张登记表无界增长。
+     *
+     * <p>安全前提：只有当容器<b>完全没有</b>进度（已搜格 / 暂停会话 / 剩货 / 冷却）时才回收它的
+     * 坐标、绑定表与稳定 UUID —— 此时丢掉身份不会丢任何玩家进度；重新打开会拿到新的 UUID，
+     * 与新容器等价。</p>
+     */
+    private static void pruneIdleContainers() {
+        Set<UUID> live = new HashSet<>();
+        collectContainerIds(SEARCHED.keySet(), live);
+        collectContainerIds(PAUSED.keySet(), live);
+        collectContainerIds(LEFTOVERS.keySet(), live);
+        collectContainerIds(COOLDOWN_UNTIL.keySet(), live);
+        for (LootSearchSession session : SESSIONS.values()) {
+            live.add(session.containerId());
+        }
+        int registered = CONTAINER_POSITIONS.size() + CONTAINER_TABLES.size() + POSITION_IDS.size();
+        if (registered <= live.size() + PRUNE_SLACK) {
+            return;
+        }
+        CONTAINER_POSITIONS.keySet().removeIf(id -> !live.contains(id));
+        CONTAINER_TABLES.keySet().removeIf(id -> !live.contains(id));
+        POSITION_IDS.values().removeIf(id -> !live.contains(id));
+    }
+
+    /**
+     * 把「containerId|playerId」形态（或裸 UUID，冷却 global 键）的键解析成容器 UUID 收进集合。
+     *
+     * @param keys 键集
+     * @param out  输出集合
+     */
+    private static void collectContainerIds(Set<String> keys, Set<UUID> out) {
+        for (String key : keys) {
+            int bar = key.indexOf('|');
+            String idPart = bar < 0 ? key : key.substring(0, bar);
+            try {
+                out.add(UUID.fromString(idPart));
+            } catch (IllegalArgumentException ignored) {
+                // 非 UUID 形态的键（理论上不存在）直接跳过
+            }
+        }
+    }
+
     /** 测试专用：清空全部静态状态。 */
     public static void clearForTests() {
         SESSIONS.clear();
@@ -1109,6 +1163,24 @@ public final class LootSearchService {
      */
     public static List<LootSearchSession> sessions() {
         return List.copyOf(SESSIONS.values());
+    }
+
+    /** @return 三张容器登记表的合计条目数（诊断 / 测试用）。 */
+    public static int containerRegistrySize() {
+        return CONTAINER_POSITIONS.size() + CONTAINER_TABLES.size() + POSITION_IDS.size();
+    }
+
+    /**
+     * @param containerId 容器 UUID
+     * @return 该容器是否还登记在任一登记表里
+     */
+    public static boolean isRegisteredContainer(UUID containerId) {
+        if (containerId == null) {
+            return false;
+        }
+        return CONTAINER_POSITIONS.containsKey(containerId)
+                || CONTAINER_TABLES.containsKey(containerId)
+                || POSITION_IDS.containsValue(containerId);
     }
 
     /**

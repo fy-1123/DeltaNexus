@@ -2,16 +2,16 @@
 
 > 用途：记录**哪些结论在当前工作树下可用**，避免反复跑 gradle。每次交付/大改后更新。
 > **本文件是验证状态的唯一事实源**（见 `docs/LEAD-PROMPT.md` §5）；其它文档里的状态表只是它的视图，不许并存两份。
-> 最近更新：2026-11-05（**W19–W22 验收复跑全部通过**：类型检查 `FILES=433 EXIT=0`、语言键 951/951、395 全量 GameTest、jar 3,706,197 B、指令烟测 169/0；证据锚点见 §0 与 §2，验收结论见 §6）。版本号 `0.6.0Beta`（`gradle.properties:34`，W13–W22 均未改动）。
+> 最近更新：2026-11-06（**W23 性能审计完成**：四处热路径修复 + 三个新 GameTest 先红后绿，类型检查 `FILES=433 EXIT=0`、**398** 全量 GameTest、jar 3,709,634 B、语言键仍 951/951；证据锚点见 §0 与 §2，审计台账见 `docs/AUDIT-PERF-W23.md`，决策见 `docs/DECISIONS.md` D-38，验收结论见 §6）。版本号 `0.6.0Beta`（`gradle.properties:34`，W13–W23 均未改动）。
 
 ## 0. 快照
 
 | 项 | 值 |
 | --- | --- |
 | 版本 | `0.6.0Beta`（未升版） |
-| 分支 / 最后提交 | `main` / 最新提交（W19–W22 验收后存档：B1 + W19–W22 + 文档，父提交 `7edd44f`）；**未推送**，`origin/main` 落后 2 个提交（自身哈希见 `git log -1`，此处不写以免 amend 后失真） |
-| 最近全量 GameTest 绿 | `run/logs/latest.log:230` → `All 395 required tests passed :)`（2026-11-05 22:00:07，W22 + m07096 验收复跑；基线仍 395） |
-| 最近打包 | W22 + m07096 `mc_gradle build --offline --no-daemon` → `build/libs/deltanexus-0.6.0Beta.jar`（3,706,197 B，2026-11-05 22:06:57，1433 条目；`BUILD SUCCESSFUL in 2m 9s`） |
+| 分支 / 最后提交 | `main` / 最新提交（W23 性能审计后存档：W23 性能审计 + gitignore 视频目录 + W19–W22 + B1 + 文档，父提交 `7edd44f`）；**未推送**，`origin/main` 落后 **4 个提交**（自身哈希见 `git log -1`，此处不写以免 amend 后失真） |
+| 最近全量 GameTest 绿 | `run/logs/latest.log:229` → `All 398 required tests passed :)`（2026-11-06 17:52:27，W23 性能审计后；基线 395 → 398 = 新增 3 例快照/缓存/回收契约） |
+| 最近打包 | W23 性能审计后 `./gradlew build --offline --no-daemon` → `build/libs/deltanexus-0.6.0Beta.jar`（3,709,634 B，2026-11-06 18:07，1433 条目；`BUILD SUCCESSFUL in 2m 2s`；较 W19–W22 验收的 3,706,197 B 增 3,437 B） |
 | 语言键 | zh_cn = en_us = **951**，键集一致（W22 新增 9 个 `/dn class search` 回执与帮助键：942 → 951） |
 | 迭代期类型检查 | `python build/check-javac.py` → `FILES=433 EXIT=0` |
 | Web 内联脚本 | `node --check` 通过（208,272 字符内联脚本；W19 删掉高级折叠区 / by_trigger / 旧版兜底渲染后变小） |
@@ -27,10 +27,10 @@
 
 | 检查 | 状态 | 证据锚点（没有锚点的「已验证」等于没验） | 失效触发（命中即重跑） |
 | --- | --- | --- | --- |
-| 离线全量类型检查 | ✅ | `python build/check-javac.py` → `FILES=433 EXIT=0`（2026-11-05 22:41，W19–W22 验收复跑；文件数与 W21 相同，W22 只改内容不加类） | 任意 `.java` 改动 / 增删第三方编译期 jar（须同步 `check-javac.py` 的 extra 列表） |
+| 离线全量类型检查 | ✅ | `python build/check-javac.py` → `FILES=433 EXIT=0`（2026-11-06 17:19，W23 性能审计后；文件数仍 433，四处修复只改内容不加类） | 任意 `.java` 改动 / 增删第三方编译期 jar（须同步 `check-javac.py` 的 extra 列表） |
 | 语言键一致 + 占位符审计 | ✅ | `python build/w13-lang-check.py` → `zh keys = 951, en keys = 951` / `LANG CHECK: PASS (key sets identical)`（2026-11-05 22:41 验收复跑） | 任意 `zh_cn.json` / `en_us.json` 改动 |
-| 全量 GameTest（395 用例） | ✅ | `run/logs/latest.log:212` → `All 395 required tests passed :)`（2026-11-05 22:00:07，m07096 验收复跑，锚点 `run/logs/latest.log:230`）；W22 新增 3 例（`loot_spreads_drops_across_slots` / `searched_container_reopens_with_leftovers` / `class_search_seconds_fall_back_to_default`），并把例 6 的「第 0 格」硬断言改成扫格找占位格（随机铺格后第 0 格未必有内容）。W21 删 `ClientLootSearchStateTests`（8 例），把 3 个用例改成 `beginLoot` + `tick` 语义（`begin_loot_fills_placeholder_then_reveals_into_slots` / `exhausted_container_enters_cooldown` / `no_reset_seconds_means_no_cooldown`）与 `loot_container_menu_removed_pauses_session`；m07096 修复后例 10 `exhausted_container_enters_cooldown` 补两段断言（冷却中仍有剩货必须能打开、拿空后冷却才拦人） | 任意 `src/main` / `src/test` 改动；用例基线变化；新增测试类未注册或缺结构模板（会静默不跑/启动即崩） |
-| 打包 jar | ✅ | `mc_gradle build --offline --no-daemon`（50s）→ `build/libs/deltanexus-0.6.0Beta.jar` **3,706,197 B**（2026-11-05 22:06:57，jar 共 1433 条目；`./gradlew build --offline --no-daemon`）；抽查含 `LootSearchService.class` / `LootSearchService$PositionKey.class` / `LootSearchService$ResetReport.class` / `LootSearchSession.class` / `LootContainerMenu$LootSlot.class` / `GridClassConfig.class` / `LootItems.class` / `LootContainerMenu.class` / `LootContainerMenu$LootSlot.class` / `DnContainerScreen.class` / `assets/deltanexus/models/item/loot_search_item.json`，且**无任何 `SearchProgressPacket` / `LootRevealPacket` / `ClientLootSearchState` 残留**；jar 内 `assets/deltanexus/lang/zh_cn.json` = 951 键 | 任意源码或资源改动；交付前必重跑 |
+| 全量 GameTest（398 用例） | ✅ | `build/w23perf-gametest.log:1149` 与 `run/logs/latest.log:229` → `All 398 required tests passed :)`（2026-11-06 17:52:27，W23 性能审计后，基线 395 → 398）；**W23 新增 3 例**（`MatchCoreTests.match_instances_snapshot_cache`、`ExtractServiceTests.extract_team_allowed_points_cached`、`LootServiceTests.loot_container_registry_pruned`，均插在既有已注册类里、未新建测试类故无需新结构模板）；批次求和 100+100+100+98 = 398（GameTest 成功时不逐条打印用例名，只能靠批次求和核对，不能靠名字搜索）；历史：`run/logs/latest.log:230` → `All 395 required tests passed :)`（2026-11-05 22:00:07，m07096 验收复跑）；W22 新增 3 例（`loot_spreads_drops_across_slots` / `searched_container_reopens_with_leftovers` / `class_search_seconds_fall_back_to_default`），并把例 6 的「第 0 格」硬断言改成扫格找占位格（随机铺格后第 0 格未必有内容）。W21 删 `ClientLootSearchStateTests`（8 例），把 3 个用例改成 `beginLoot` + `tick` 语义（`begin_loot_fills_placeholder_then_reveals_into_slots` / `exhausted_container_enters_cooldown` / `no_reset_seconds_means_no_cooldown`）与 `loot_container_menu_removed_pauses_session`；m07096 修复后例 10 `exhausted_container_enters_cooldown` 补两段断言（冷却中仍有剩货必须能打开、拿空后冷却才拦人） | 任意 `src/main` / `src/test` 改动；用例基线变化；新增测试类未注册或缺结构模板（会静默不跑/启动即崩） |
+| 打包 jar | ✅ | `./gradlew build --offline --no-daemon` → `build/libs/deltanexus-0.6.0Beta.jar` **3,709,634 B**（2026-11-06 18:07，jar 共 1433 条目；`build/w23perf-build.log:39` `BUILD SUCCESSFUL in 2m 2s`）；抽查含 `LootSearchService.class` / `LootSearchService$PositionKey.class` / `LootSearchService$ResetReport.class` / `LootSearchSession.class` / `LootContainerMenu$LootSlot.class` / `GridClassConfig.class` / `LootItems.class` / `LootContainerMenu.class` / `LootContainerMenu$LootSlot.class` / `DnContainerScreen.class` / `assets/deltanexus/models/item/loot_search_item.json`，且**无任何 `SearchProgressPacket` / `LootRevealPacket` / `ClientLootSearchState` 残留**；jar 内 `assets/deltanexus/lang/zh_cn.json` = 951 键 | 任意源码或资源改动；交付前必重跑 |
 | 网络包注册项 | ✅ | `PacketHandler.java` 里 `        c2s(` **42** 处 + `        s2c(` **30** 处 = **72**；`PROTOCOL` 仍 `"dn6"`（2026-11-04 实测；W21 删 4 个搜索包） | 增删任何 `C2S*` / `S2C*` 包 |
 | ModularUI 分层完整性 | ✅ | `ModularUIRuntime.java` 内 `grep -c "brachy\."` = **0**（2026-11-03 复跑） | 任何改动 `ModularUIRuntime` 的操作 |
 | 指令/管理端烟测（裸 JVM 可执行断言） | ✅ | `python build/w14-smoke/run-smoke.py` → `SMOKE pass=169 fail=0`（2026-11-05 21:56 验收复跑，W22 的 `/dn class search` 子树合入后计数仍 169） | `/dn` 指令树或 help/reload 改动后 |
@@ -40,7 +40,7 @@
 | 游戏内配置页（`/dn config world` / `/dn config loot`，ModularUI） | ⏸ | 未做目视手测。GameTest 覆盖「未装库降级」「改开关包往返」「表级字段写回/拒绝/拉清单」「条目树整棵写回/拒绝」，但**界面渲染、三组新主题（button/textField/closeButton）、双页签、条目树缩进列表、二级编辑 Dialog 均无自动覆盖**，必须装 jar 人工点一次 | 交付验收时 |
 | 移动端布局（C 批） | ⏸ | 未做（用户明确本轮不做 C） | 后续轮次 |
 
-## 3. 测试注册与基线（395）
+## 3. 测试注册与基线（398）
 
 - 注册入口：`DeltaNexus` 构造器测试注册块（`XxxTests.register()`）。
 - 新增测试类必须**两处**放结构模板：`src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt`（`run/` 被 gitignore，换机/清档后需重建，否则 `runGameTestServer` 启动即崩）。
@@ -195,6 +195,25 @@
 | W22 | 类时长优先级可调 + `/dn class search` | ✅ 通过 | `server/CommandDN.java:658`；`GridClassConfig.searchSecondsOf` 兜底不秒搜 |
 | m07096 | 冷却期也能取货 + 串号修复 | ✅ 通过 | `LootSearchService.java:178-182` 门控 `!hasLeftovers`；`:640` `containerIdOf(player, pos)` 坐标优先 |
 
-**验收复跑证据（2026-11-05）**：`build/check-javac.log`（`FILES=433 EXIT=0`，22:41）、`build/w13-lang-check.py`（951/951，22:41）、`build/w23-gametest.log:1124` 与 `run/logs/latest.log:230`（`All 395 required tests passed :)`，22:00:07）、`build/w23-build.log`（`BUILD SUCCESSFUL in 2m 9s`，jar 3,706,197 B / 1433 条目，22:06:57）、`build/w14-smoke/smoke.log`（`SMOKE pass=169 fail=0`，21:56:31）。
+**W19–W22 验收复跑证据（2026-11-05，历史快照；W23 性能审计后的新值见 §0 与 §7）**：`build/check-javac.log`（`FILES=433 EXIT=0`，22:41）、`build/w13-lang-check.py`（951/951，22:41）、`build/w23-gametest.log:1124` 与 `run/logs/latest.log:230`（`All 395 required tests passed :)`，22:00:07）、`build/w23-build.log`（`BUILD SUCCESSFUL in 2m 9s`，jar 3,706,197 B / 1433 条目，22:06:57）、`build/w14-smoke/smoke.log`（`SMOKE pass=169 fail=0`，21:56:31）。
 
 **验收范围内未做（不阻断 commit）**：界面目视手测（`/dn config world`、`/dn config loot` 双页签与条目树、容器搜索覆盖层、HUD）仍需装新 jar 人工点一次；Web 编辑器人工浏览器回归未做。
+
+## 7. W23 性能审计结论（2026-11-06）
+
+用户 m00521「帮我审计代码并修复，检查潜在性能漏洞」+ m00528「不要向我询问，此次对话，存疑就先记录不管他」。审计台账 `docs/AUDIT-PERF-W23.md`（已修复 / 存疑未改 / 判定误报三类分开记），决策理由 `docs/DECISIONS.md` D-38。
+
+| # | 位置（改后行号） | 问题 | 结论 |
+| --- | --- | --- | --- |
+| P-1 | `src/main/java/com/deltanexus/system/match/core/MatchManager.java:29/32/38/108-125/128` | `instances()` 每 tick 被 `tickAll`、`MatchEvents`、`ExtractService` 各调一次，每次都重排 + 复制 | ✅ `volatile SNAPSHOT` + 双检锁；`register`/`unregister`/`clear`（`:55`/`:68`/`:173`）失效；诊断探针 `snapshotRebuilds()` |
+| P-2 | `src/main/java/com/deltanexus/system/match/raid/RaidDefinition.java:160/201/610` | `allowedExtractPoints(teamId)` 在 `ExtractService.tick` 玩家循环内每次重建去重列表 | ✅ 构造期预计算 `teamAllowedExtractPoints`（`buildTeamAllowed`），未配/null/空白仍返回 `extractPoints` 字段本身 |
+| P-3 | `src/main/java/com/deltanexus/system/loot/LootSearchService.java:64/67/423-424/595/1108/1132/1169/1177` | **唯一确证的内存泄漏**：三张容器登记表无界增长（`clearPlayer` 完全不动它们） | ✅ 每 `PRUNE_INTERVAL_TICKS = 600L` 回收闲置登记；`registered <= live + PRUNE_SLACK(256)` 跳过遍历；`unregisterContainer` 补 `POSITION_IDS` 反向清理 |
+| P-4 | `src/main/java/com/deltanexus/system/DeltaNexus.java:210-225` | `onServerTick` 重复取 server 4 次、时钟 3 次 | ✅ 提为局部变量，调用顺序与 null 语义逐字不变 |
+
+**存疑未改（只记录，不改）**：Q-1 每格 `playRevealSound`（手感设计）；Q-2 `SEARCHED` 不随登记回收（否则是「开满 N 个箱子就能刷新战利品」的刷金漏洞）；Q-3 `GridLockManager.MONITORS` 锁对象表（无泄漏证据）；Q-4 `tick` 里 `new ArrayList<>(SESSIONS.keySet())`（会话数个位数）；Q-5 `ExtractService` 两个 `HashSet`（`retainAll` 正确性前提，已按 `PROBE_INTERVAL = 10` 节流）；Q-6 `unregisterContainer` 无生产调用点（已由 P-3 覆盖）。
+
+**判定为误报**：`NEW_IN_RENDER`（`MatchHookRunner.java:111` 是指令钩子非渲染）、`BLOCKENTITY_LOOKUP_LOOP` 7 处（全单次事件路径）、`LEVEL_GETBLOCKSTATE` 20 处（无每 tick 调用）、`SYNCHRONIZED` 81 处（Config 懒加载一次性）。
+
+**先红后绿**：红 = 写测试后 `check-javac FILES=433 EXIT=1`，10 条错误全部「找不到符号」且只指向 `containerRegistrySize()` / `isRegisteredContainer(UUID)` / `snapshotRebuilds()`；绿 = `EXIT=0` + 398 全绿 + 打包成功。
+
+**未做（不阻断）**：界面目视手测（无头环境）；集显/客户端渲染性能未测（本轮修复全在服务端逻辑，与显卡无关）。

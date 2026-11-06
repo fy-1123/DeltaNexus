@@ -559,6 +559,55 @@ public class ExtractServiceTests {
     }
 
     // ------------------------------------------------------------------
+    // W23-perf：allowedExtractPoints 按队伍预计算缓存
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code allowedExtractPoints(teamId)} 必须返回<b>按队伍预计算并缓存</b>的不可变列表。
+     *
+     * <p>契约：同一 teamId（大小写不敏感）多次调用返回同一实例；未配置队伍 / null / 空白一律
+     * 直接返回 {@code extractPoints()} 那个实例本身。语义（全局在前、专属追加、去重保序）不变。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_team_allowed_points_cached(GameTestHelper helper) {
+        JsonObject json = new JsonObject();
+        json.addProperty("id", "cached_gates");
+        JsonArray global = new JsonArray();
+        global.add("global_gate");
+        global.add("shared_gate");
+        json.add("extract_points", global);
+        JsonObject teams = new JsonObject();
+        JsonArray teamOne = new JsonArray();
+        teamOne.add("shared_gate");
+        teamOne.add(" vip_gate ");
+        teamOne.add("vip_gate");
+        teams.add("Team-1", teamOne);
+        json.add("team_extract_points", teams);
+        RaidDefinition def = RaidDefinition.fromJson(json);
+        if (def == null) {
+            helper.fail("战局定义不应解析失败");
+            return;
+        }
+        List<String> first = def.allowedExtractPoints("team-1");
+        List<String> second = def.allowedExtractPoints("TEAM-1");
+        if (!first.equals(List.of("global_gate", "shared_gate", "vip_gate"))) {
+            helper.fail("team-1 可用点应为全局 + 专属（去重保序），实际 " + first);
+            return;
+        }
+        if (first != second) {
+            helper.fail("同一队伍多次调用应复用缓存实例（避免每 tick 每玩家重建）");
+            return;
+        }
+        if (def.allowedExtractPoints("team-9") != def.extractPoints()
+                || def.allowedExtractPoints(null) != def.extractPoints()
+                || def.allowedExtractPoints("   ") != def.extractPoints()) {
+            helper.fail("未配置队伍 / null / 空白必须直接返回全局 extractPoints 实例");
+            return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
 

@@ -10,6 +10,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -149,6 +150,14 @@ public class RaidDefinition extends MatchDefinition {
     private final List<String> extractPoints;
     /** 队伍专属撤离点：teamId（已归一化小写）-> 该队追加可用的撤离点 id（保序、不可变、可为空表）。 */
     private final Map<String, List<String>> teamExtractPoints;
+    /**
+     * 按队伍预计算的可用撤离点（键为归一化 teamId，值为「全局 ∪ 该队专属」去重后的不可变列表）。
+     *
+     * <p>{@link #allowedExtractPoints(String)} 原本每次调用都新建 {@code ArrayList + HashSet +
+     * List.copyOf}，而它在 tick 里按队伍、按玩家被反复调用（撤离点状态与 HUD），战局定义却是不变
+     * 对象——结果天然可在构造期算好。未配置队伍专属点的队伍不进这张表，直接回落全局列表。</p>
+     */
+    private final Map<String, List<String>> teamAllowedExtractPoints;
     private final int invulnerableSeconds;
     private final MidJoin midJoin;
     private final DeathRejoin deathRejoin;
@@ -189,6 +198,7 @@ public class RaidDefinition extends MatchDefinition {
         this.spawns = spawns;
         this.extractPoints = extractPoints;
         this.teamExtractPoints = teamExtractPoints == null ? Map.of() : teamExtractPoints;
+        this.teamAllowedExtractPoints = buildTeamAllowed(extractPoints, this.teamExtractPoints);
         this.invulnerableSeconds = invulnerableSeconds;
         this.midJoin = midJoin;
         this.deathRejoin = deathRejoin;
@@ -574,6 +584,10 @@ public class RaidDefinition extends MatchDefinition {
      * <p>回归约定：{@code team_extract_points} 未配置（或该队没配）时返回值与 {@link #extractPoints()}
      * 内容完全一致，旧战局行为零变化。</p>
      *
+     * <p><b>性能</b>：结果在构造期按队伍预计算（{@link #teamAllowedExtractPoints}），同一 teamId
+     * 多次调用返回<b>同一实例</b>；调用方不得修改返回的列表。该方法原本每次调用都新建
+     * {@code ArrayList + HashSet + List.copyOf}，而它在 tick 里按玩家、按帧被反复调用。</p>
+     *
      * @param teamId 玩家所在队伍 id（可为 null/空白；不做 trim 以外的额外校验，大小写不敏感）
      * @return 可用撤离点 id（不可变；队伍未配置时直接返回全局列表）
      */
@@ -582,23 +596,43 @@ public class RaidDefinition extends MatchDefinition {
         if (key == null) {
             return extractPoints;
         }
-        List<String> extra = teamExtractPoints.get(key);
-        if (extra == null || extra.isEmpty()) {
-            return extractPoints;
+        List<String> cached = teamAllowedExtractPoints.get(key);
+        return cached == null ? extractPoints : cached;
+    }
+
+    /**
+     * 构造期按队伍预计算「全局 ∪ 该队专属」的去重合并列表。
+     *
+     * @param global    全局撤离点（按配置顺序）
+     * @param teamExtra 队伍专属撤离点（键为归一化 teamId）
+     * @return 归一化 teamId → 不可变合并列表；无队伍专属点时为空表
+     */
+    private static Map<String, List<String>> buildTeamAllowed(List<String> global,
+                                                              Map<String, List<String>> teamExtra) {
+        if (teamExtra == null || teamExtra.isEmpty()) {
+            return Map.of();
         }
-        List<String> merged = new ArrayList<>(extractPoints.size() + extra.size());
-        Set<String> seen = new HashSet<>();
-        for (String point : extractPoints) {
-            if (seen.add(point)) {
-                merged.add(point);
+        Map<String, List<String>> out = new HashMap<>(teamExtra.size() * 2);
+        for (Map.Entry<String, List<String>> entry : teamExtra.entrySet()) {
+            List<String> extra = entry.getValue();
+            if (extra == null || extra.isEmpty()) {
+                continue;
             }
-        }
-        for (String point : extra) {
-            if (seen.add(point)) {
-                merged.add(point);
+            List<String> merged = new ArrayList<>(global.size() + extra.size());
+            Set<String> seen = new HashSet<>();
+            for (String point : global) {
+                if (seen.add(point)) {
+                    merged.add(point);
+                }
             }
+            for (String point : extra) {
+                if (seen.add(point)) {
+                    merged.add(point);
+                }
+            }
+            out.put(entry.getKey(), List.copyOf(merged));
         }
-        return List.copyOf(merged);
+        return Map.copyOf(out);
     }
 
     /** @return 开局无敌秒数。 */

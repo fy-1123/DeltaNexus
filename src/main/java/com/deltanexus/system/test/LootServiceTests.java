@@ -545,6 +545,60 @@ public class LootServiceTests {
     }
 
     // ------------------------------------------------------------------
+    // W23-perf：闲置容器登记回收
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code LootSearchService} 的三张容器登记表必须能回收「完全没有搜刮记录」的容器。
+     *
+     * <p>背景：{@code CONTAINER_POSITIONS} / {@code CONTAINER_TABLES} / {@code POSITION_IDS} 只在
+     * {@code beginLoot} 时写入、只在 reset 或冷却过期时清理，玩家每开一个新容器就永久多几条 ——
+     * 长期运行必然无界增长。契约：定期回收闲置登记，但<b>有任何进度（冷却 / 已搜格 / 暂停会话 /
+     * 剩货）的容器绝不能丢</b>（丢了身份就等于丢玩家进度）。</p>
+     *
+     * <p>红测试说明：{@link LootSearchService#containerRegistrySize()} 与
+     * {@link LootSearchService#isRegisteredContainer(UUID)} 由后续生产代码卡提供，
+     * 当前编译会报「找不到符号」——这是本卡（先写测试）的预期状态。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void loot_container_registry_pruned(GameTestHelper helper) {
+        LootSearchService.clearForTests();
+        UUID keep = UUID.randomUUID();
+        UUID keepPlayer = UUID.randomUUID();
+        try {
+            for (int i = 0; i < 300; i++) {
+                UUID id = UUID.randomUUID();
+                LootSearchService.registerContainer(id, new BlockPos(i, 1, 0));
+                LootSearchService.registerTableId(id, "search");
+            }
+            LootSearchService.registerContainer(keep, new BlockPos(0, 2, 0));
+            LootSearchService.registerTableId(keep, "search");
+            // 有记录的容器（冷却中）必须活下来
+            LootSearchService.startCooldown(keep, keepPlayer, 600L, false, System.currentTimeMillis());
+            if (LootSearchService.containerRegistrySize() < 300) {
+                helper.fail("登记表应有 300+ 条，实际 " + LootSearchService.containerRegistrySize());
+                return;
+            }
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < 600; i++) {
+                LootSearchService.tick(now);
+            }
+            if (!LootSearchService.isRegisteredContainer(keep)) {
+                helper.fail("有冷却记录的容器不应被回收");
+                return;
+            }
+            if (LootSearchService.containerRegistrySize() > 2) {
+                helper.fail("闲置容器登记应被回收，回收后应只剩 2 条，实际 "
+                        + LootSearchService.containerRegistrySize());
+                return;
+            }
+        } finally {
+            LootSearchService.clearForTests();
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
     // 辅助
     // ------------------------------------------------------------------
 

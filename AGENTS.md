@@ -98,7 +98,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 395 用例**（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 398 用例**（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例快照/缓存/回收契约）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -155,7 +155,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 395）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 398）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -270,3 +270,17 @@ python build/check-javac.py
 - **`containerIdOf(ServerPlayer, BlockPos)` 必须坐标优先**（m07096 的第三个根因）：旧实现把 `player.containerMenu`（右键瞬间还是 `InventoryMenu`）`computeIfAbsent` 进 `MENU_IDS`，导致**背包菜单被永久绑到第一个容器的 UUID**，一个箱子进冷却会连累别的箱子。现在 `POSITION_IDS` 是唯一事实源，`MENU_IDS` 只做「当前菜单 → 刚才那个坐标」的桥。**以后任何「按菜单取容器身份」的写法都要先想这一步的菜单是谁。**
 - **`GridClassConfig` 没有 `clearForTests()`**：GameTest 调 setter 会写真实 `run/config/deltanexus/grid/grid_classes.json`，所以类时长用例只做只读断言。
 - **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；`mc_gradle runGameTestServer` **395 全绿**（`run/logs/latest.log:212`，2026-11-05 19:28，392 → 395 = 新增 3 例；m07096 修复后复跑仍 395）；`python build/w13-lang-check.py` **951/951** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,706,198 B，1433 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72（C2S 42 + S2C 30）。
+
+## 17. W23 完成摘要：性能审计（四处热路径修复 + 六项存疑只记录）
+
+- **来源**：用户 m00521「帮我审计代码并修复，检查潜在性能漏洞」；m00528「不要向我询问，此次对话，存疑就先记录不管他」（本会话禁用 ask_user_question，不确定项只进台账）。台账 `docs/AUDIT-PERF-W23.md`，决策 `docs/DECISIONS.md` D-38。
+- **方法**：先静态扫描（`build/perf-scan.py` 扫 433 个 java 文件、12 类模式 → `build/perf-scan.txt` 931 行），再对候选逐条取代码证据，最后**先写会失败的 GameTest 再改代码**（红 → 绿）。`STATIC_MAP` 62 张静态表逐条判定后，**唯一确证泄漏**是 `LootSearchService` 的 `CONTAINER_POSITIONS` / `CONTAINER_TABLES` / `POSITION_IDS`（`clearPlayer` 完全不动它们）。
+- **P-1 `MatchManager.instances()` 每 tick 重排**：`tickAll` / `MatchEvents` / `ExtractService` 三处每 tick 各调一次，每次 `new ArrayList` + `sort` + `List.copyOf`。改为 `volatile SNAPSHOT` + 双检锁缓存（`MatchManager.java:29/32/38/108-125`），`register`(`:55`)/`unregister`(`:68`)/`clear`(`:173`) 失效缓存，诊断探针 `snapshotRebuilds()`(`:128`)。**稳态返回同一实例**，字典序语义不变（`MatchCoreTests.java:721` 仍绿）。
+- **P-2 `RaidDefinition.allowedExtractPoints` 在玩家循环内重建列表**：构造期预计算 `teamAllowedExtractPoints`（`RaidDefinition.java:160/201`，`buildTeamAllowed`(`:610`) 全局在前→专属追加→去重保序→`List.copyOf`→`Map.copyOf`），`allowedExtractPoints`(`:594-601`) 变纯查表；未配/null/空白仍返回 `extractPoints` 字段本身。**不要改成惰性 `ConcurrentHashMap`**——该类 javadoc 明写「实例创建后不可变」。
+- **P-3 三张容器登记表无界增长（唯一确证泄漏）**：`tick` 每 `PRUNE_INTERVAL_TICKS = 600L`（`LootSearchService.java:64`）调 `pruneIdleContainers()`(`:1108`)；`registered <= live.size() + PRUNE_SLACK(256)`(`:67`) 直接早退不遍历；`unregisterContainer`(`:595`) 补 `POSITION_IDS.values().removeIf(...)`。**`SEARCHED` 绝不随登记回收**（否则是「开满 N 个箱子就能刷新战利品」的刷金漏洞）；`COOLDOWN_UNTIL` 有裸 UUID（global）与 `containerId|playerId` 两种键形态，解析要都吃得下（`collectContainerIds`(`:1132`)）。
+- **P-4 `DeltaNexus.onServerTick` 重复取值**：`ServerLifecycleHooks.getCurrentServer()` 4 次 + `System.currentTimeMillis()` 3 次 → 提为两个局部变量（`DeltaNexus.java:211-213`），**调用顺序与 null 语义逐字不变**（`BombService` 依赖 `tickAll` 之后的时刻）。
+- **判定为误报（记进台账别再翻）**：`NEW_IN_RENDER` 是 `MatchHookRunner.java:111` 指令钩子非渲染；`BLOCKENTITY_LOOKUP_LOOP` 7 处全单次事件路径；`LEVEL_GETBLOCKSTATE` 20 处无每 tick 调用；`SYNCHRONIZED` 81 处是各 Config 懒加载。
+- **存疑只记录（Q-1..Q-6）**：每格 `playRevealSound` 是手感设计；`SEARCHED` 不回收（见上）；`GridLockManager.MONITORS` 锁对象表无泄漏证据；`tick` 里 `new ArrayList<>(SESSIONS.keySet())` 会话数个位数；`ExtractService` 两个 `HashSet` 是 `retainAll` 正确性前提且已按 `PROBE_INTERVAL = 10` 节流；`unregisterContainer` 生产路径无调用点（已由 P-3 覆盖）。
+- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`（17:19）；`./gradlew runGameTestServer --offline --console=plain` **398 全绿**（`build/w23perf-gametest.log:1149` 与 `run/logs/latest.log:229`，17:52:27）；`./gradlew build --offline --no-daemon` 成功（`build/w23perf-build.log:39` `BUILD SUCCESSFUL in 2m 2s`，`build/libs/deltanexus-0.6.0Beta.jar` 3,709,634 B / 1433 条目，较前增 3,437 B）；jar 内 zh/en 均 951 键。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72。
+- **红状态怎么造**：先只写测试 → `check-javac` 报 10 条「找不到符号」且**只指向尚不存在的新方法**（`containerRegistrySize()` / `isRegisteredContainer(UUID)` / `snapshotRebuilds()`）。用例 2（缓存实例相等）不需要新符号，编译就能过、运行必红。
+- **未做**：界面目视手测（无头环境）；集显/客户端渲染性能未测（本轮修复全在服务端逻辑，与显卡无关）。
