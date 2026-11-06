@@ -17,15 +17,18 @@ import java.util.Map;
  *
  * <pre>{@code
  * web-editor:
- *   enabled: true      # 服务器启动时是否自动开启网页编辑器（/dn web on|off 会改写此项）
  *   host: 127.0.0.1    # 监听地址（W14 起默认仅本机；需局域网访问时改为 0.0.0.0）
  *   port: 21003        # 监听端口（默认 21003）
  *   public-url: ''     # 对外访问地址（公网 IP/域名/反向代理场景；留空则按 host:port 拼接）
  *   token_auth: true   # 是否启用 token 鉴权（默认 true；token 仅存内存，重启即失效，绝不落盘）
  * }</pre>
  *
+ * <p><b>本文件不含 {@code enabled}（用户 m01413 要求「重启后不要自动启动」）</b>：Web 编辑器
+ * <b>永远不会</b>在服务器启动时自动开启，只能由 {@code /dn web on} 在本次运行内启动；
+ * 服务器重启即失效，必须再敲一次指令。旧配置里的 {@code enabled} 键读取时忽略、写盘时不再产出。</p>
+ *
  * <p>安全约束：监听地址/端口/鉴权只能由服主手动编辑本文件，
- * 指令不可修改（防社会工程学/防注入）。{@code /dn web on|off} 仅切换 enabled 并启停服务。</p>
+ * 指令不可修改（防社会工程学/防注入）。</p>
  *
  * <p>访问令牌（token）只在内存中生成，不写入任何配置文件；每次启动 Web 服务重新生成，
  * 服务停止或服务器重启后旧 token 立即失效。</p>
@@ -39,18 +42,11 @@ public final class WebConfig {
     public static final int DEFAULT_PORT = 21003;
     public static final String DEFAULT_HOST = "127.0.0.1";
     public static final boolean DEFAULT_TOKEN_AUTH = true;
-    /**
-     * W14（A3）：新建配置默认**关闭**网页编辑器，管理员显式启用（{@code /dn web on} 或把 enabled
-     * 改成 true）后才对外监听；已有配置里的 enabled 值不受影响。默认只监听回环地址，
-     * 避免开箱即用状态下把管理端暴露到局域网。
-     */
-    public static final boolean DEFAULT_ENABLED = false;
 
     /** 旧版 JSON 配置文件（web_config.json），仅首次迁移读取，之后不再使用。 */
     private static final String LEGACY_JSON_NAME = "web_config.json";
 
     private final Path path;
-    private boolean enabled = DEFAULT_ENABLED;
     private String host = DEFAULT_HOST;
     private int port = DEFAULT_PORT;
     private boolean tokenAuth = DEFAULT_TOKEN_AUTH;
@@ -83,17 +79,17 @@ public final class WebConfig {
         }
         try {
             Map<String, String> kv = parseSimpleYaml(Files.readString(path, StandardCharsets.UTF_8));
-            enabled = boolOf(kv.get("enabled"), DEFAULT_ENABLED);
             host = strOf(kv.get("host"), DEFAULT_HOST);
             port = intOf(kv.get("port"), DEFAULT_PORT);
             tokenAuth = boolOf(kv.get("token_auth"), DEFAULT_TOKEN_AUTH);
             publicUrl = strOf(kv.get("public-url"), "");
-            DeltaNexus.LOGGER.info("[DN] Web 编辑器配置加载：{}:{}，enabled={}，token 鉴权 {}",
-                    host, port, enabled, tokenAuth ? "开" : "关");
-            if (enabled && !host.startsWith("127.") && !"localhost".equalsIgnoreCase(host)) {
-                DeltaNexus.LOGGER.warn("[DN] Web 编辑器正在对外监听 {}:{}（无失败限速/审计日志），请确认已启用 token 鉴权并限制来源 IP",
-                        host, port);
+            if (kv.containsKey("enabled")) {
+                // 用户 m01413：重启后不再自动启动 —— 旧字段一律忽略，下次写盘即从文件里消失
+                DeltaNexus.LOGGER.info("[DN] web-editor.yml 里的 enabled 已废弃（Web 不再自动启动，"
+                        + "仅 /dn web on 本次运行有效），下次写盘时移除该键");
             }
+            DeltaNexus.LOGGER.info("[DN] Web 编辑器配置加载：{}:{}，token 鉴权 {}（不自动启动）",
+                    host, port, tokenAuth ? "开" : "关");
         } catch (Exception e) {
             DeltaNexus.LOGGER.warn("[DN] Web 编辑器配置解析失败，使用默认值: {}", e.toString());
         }
@@ -102,7 +98,6 @@ public final class WebConfig {
     /** 保存为 YAML（键序固定，与参考格式一致，便于人工审阅）。 */
     public synchronized void save() {
         String content = "web-editor:\n"
-                + "  enabled: " + enabled + "\n"
                 + "  host: " + host + "\n"
                 + "  port: " + port + "\n"
                 + "  public-url: '" + publicUrl.replace("'", "''") + "'\n"
@@ -225,15 +220,6 @@ public final class WebConfig {
     // ------------------------------------------------------------------
     // 访问器
     // ------------------------------------------------------------------
-
-    /** 服务器启动时是否自动开启网页编辑器（/dn web on|off 会改写并保存）。 */
-    public boolean enabled() {
-        return enabled;
-    }
-
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-    }
 
     public String host() {
         return host;

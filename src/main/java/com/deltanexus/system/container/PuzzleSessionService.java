@@ -8,9 +8,9 @@ import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkHooks;
+
+import javax.annotation.Nullable;
 
 import java.security.SecureRandom;
 import java.util.Map;
@@ -60,6 +60,15 @@ public final class PuzzleSessionService {
     /** 当前在线玩家的会话表（uuid → 会话）。 */
     private static final Map<UUID, Session> SESSIONS = new ConcurrentHashMap<>();
 
+    /**
+     * 绑定容器（战利品容器，{@code open_mode = lock / decrypt}）的会话目标表（uuid → 目标）。
+     *
+     * <p>解谜容器方块有自己的方块实体存 {@code seed / challengeJson}；绑定容器没有，
+     * 因此这里额外记住「这次挑战解的是哪个坐标、开哪个表、冷却多久」，
+     * 让 {@link #solve} 能分辨该走哪条开门路径。</p>
+     */
+    private static final Map<UUID, LootTarget> LOOT_TARGETS = new ConcurrentHashMap<>();
+
     /** 种子/token 用密码学随机源，避免被客户端猜出下一次种子。 */
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -90,24 +99,39 @@ public final class PuzzleSessionService {
                           long lockoutUntilMs) {
     }
 
+    /**
+     * 绑定容器（{@code open_mode = lock / decrypt}）的会话目标。
+     *
+     * @param pos            被右键的绑定方块坐标
+     * @param tableId        绑定的战利品表 id
+     * @param lockoutSeconds 解错后的冷却秒数（0 = 不冷却）
+     */
+    public record LootTarget(BlockPos pos, String tableId, int lockoutSeconds) {
+    }
+
     // ------------------------------------------------------------------
     // 会话生命周期
     // ------------------------------------------------------------------
 
     /**
-     * 打开一次解谜挑战（同一玩家的旧会话会被覆盖）。
+     * 为绑定容器（战利品容器的 lock / decrypt 模式）开一次解谜挑战。
      *
-     * <p>若该玩家仍处在上一轮冷却中，则不下发新题，只回「冷却中」失败包。</p>
+     * <p>绑定容器没有解谜方块实体，seed / 参数不写回方块，只活在内存会话里；解对后由
+     * {@link #solve} 走 {@code LootContainerEvents} 打开战利品容器。</p>
      *
      * @param player 触发方（null 直接忽略）
-     * @param be     被右键的解谜容器方块实体（null 直接忽略）
-     * @return 新会话；冷却中或参数非法时返回上一轮会话 / null
+     * @param pos    被右键的绑定方块坐标（null 直接忽略）
+     * @param kind   解谜类型（{@code SAFE_LOCK} 或 {@code COMPUTER_DECRYPT}）
+     * @param tableId 绑定的战利品表 id（仅用于日志与解对后开门）
+     * @param entry  解谜规格（通常由 {@link PuzzleContainerConfig#defaultEntry} 造）
+     * @return 新会话；参数非法 / 世界规则关闭时返回 null
      */
-    public static Session open(ServerPlayer player, PuzzleContainerBlockEntity be) {
-        if (player == null || be == null) {
+    public static Session openForLoot(ServerPlayer player, BlockPos pos,
+                                      PuzzleContainerConfig.PuzzleKind kind,
+                                      String tableId, PuzzleContainerConfig.Entry entry) {
+        if (player == null || pos == null || kind == null || entry == null) {
             return null;
         }
-        // 世界规则：本维度关闭解谜容器时直接拒绝（回执走既有 REASON_DISABLED）
         if (!WorldRuleService.enabled(player.serverLevel(), WorldFeature.CONTAINER)) {
             fail(player, REASON_DISABLED, 0);
             return null;
@@ -119,32 +143,38 @@ public final class PuzzleSessionService {
             fail(player, REASON_LOCKED, 0);
             return previous;
         }
-        PuzzleContainerConfig.Entry entry = be.rules();
-        if (entry == null) {
-            fail(player, REASON_DISABLED, 0);
-            return null;
-        }
-        PuzzleContainerConfig.PuzzleKind kind = be.kind();
         long seed = RANDOM.nextLong();
         String challengeJson = buildChallengeJson(seed, entry, kind);
         String token = UUID.randomUUID().toString();
-        Session session = new Session(playerId, be.getBlockPos(), kind, seed, challengeJson, token, now,
+        Session session = new Session(playerId, pos, kind, seed, challengeJson, token, now,
                 attemptsOf(entry), 0L);
         SESSIONS.put(playerId, session);
-        be.setSeed(seed);
-        be.setChallengeJson(challengeJson);
-        be.setChanged();
+        LOOT_TARGETS.put(playerId, new LootTarget(pos, tableId, entry.lockoutSeconds()));
         PacketHandler.sendToPlayer(player,
                 new S2CPuzzleChallengePacket(kind.ordinal(), seed, challengeJson, token));
         return session;
     }
 
     /**
+     * 查某玩家当前的绑定容器会话目标（调试/测试用）。
+     *
+     * @param playerId 玩家 uuid（null → null）
+     * @return 目标；当前会话不是绑定容器时返回 {@code null}
+     */
+    @Nullable
+    public static LootTarget lootTarget(UUID playerId) {
+        return playerId == null ? null : LOOT_TARGETS.get(playerId);
+    }
+
+    /**
      * 校验并处理客户端上报的解出答案。
      *
-     * <p>校验顺序：token 属于当前玩家 → 会话未过期 → 不在冷却 → 方块仍是解谜容器 →
-     * 答案与「同 seed + 同参数」重算结果一致。全部通过才 {@code NetworkHooks.openScreen} 打开容器，
-     * 并立即消费掉会话（同一个 token 不能复用）。</p>
+     * <p>校验顺序：token 属于当前玩家 → 会话未过期 → 不在冷却 → 会话目标仍是同一个绑定容器 →
+     * 答案与「同 seed + 同参数」重算结果一致。全部通过才打开战利品容器，并立即消费掉会话
+     * （同一个 token 不能复用）。</p>
+     *
+     * <p><b>W19</b>：解谜方块（computer / safe）及其方块实体已彻底删除，本方法只剩绑定容器
+     * 一条路径，不再查方块实体。</p>
      *
      * @param player 提交方
      * @param token  会话 token
@@ -175,17 +205,45 @@ public final class PuzzleSessionService {
             fail(player, REASON_LOCKED, 0);
             return false;
         }
-        PuzzleContainerBlockEntity be = resolve(player.serverLevel(), session.pos());
-        if (be == null || be.kind() != session.kind()) {
+        // 绑定容器（战利品容器 lock / decrypt）没有解谜方块实体，走另一条校验与开门路径。
+        LootTarget lootTarget = LOOT_TARGETS.get(playerId);
+        if (lootTarget == null || !lootTarget.pos().equals(session.pos())) {
+            // W19：解谜方块（computer / safe）已彻底删除，只剩绑定容器一条路径。
             SESSIONS.remove(playerId);
+            fail(player, REASON_NOT_FOUND, 0);
+            return false;
+        }
+        return solveForLoot(player, session, lootTarget, answer, now);
+    }
+
+    /**
+     * 绑定容器（{@code open_mode = lock / decrypt}）的答案校验与开门。
+     *
+     * <p>与解谜方块的差别只有三处：不查方块实体、冷却秒数来自会话目标、解对后调用
+     * {@link com.deltanexus.system.loot.LootContainerEvents#openLootMenu} 直接开战利品容器
+     * （<b>不能</b>再走 {@code openBoundContainer}，否则会按 open_mode 再发一次挑战，死循环）。</p>
+     *
+     * @param player     提交方
+     * @param session    当前会话
+     * @param target     绑定容器目标
+     * @param answer     客户端解出的答案
+     * @param now        当前时刻（毫秒）
+     * @return 校验通过并已打开容器返回 true
+     */
+    private static boolean solveForLoot(ServerPlayer player, Session session, LootTarget target,
+                                        String answer, long now) {
+        UUID playerId = player.getUUID();
+        // 方块可能已被拆掉 / 解绑：此时不能再开容器。
+        if (com.deltanexus.system.loot.LootBinding.tableAt(player.serverLevel(), target.pos()) == null) {
+            SESSIONS.remove(playerId);
+            LOOT_TARGETS.remove(playerId);
             fail(player, REASON_NOT_FOUND, 0);
             return false;
         }
         JsonObject challenge = parseChallenge(session.challengeJson());
         if (!PuzzleVerifier.verify(session.kind(), session.seed(), challenge, answer)) {
             int left = attemptsAfterFailure(session.attemptsLeft());
-            int lockoutSeconds = be.rules().lockoutSeconds();
-            long lockoutUntil = left == 0 ? lockoutUntil(now, lockoutSeconds) : 0L;
+            long lockoutUntil = left == 0 ? lockoutUntil(now, target.lockoutSeconds()) : 0L;
             SESSIONS.put(playerId, new Session(playerId, session.pos(), session.kind(), session.seed(),
                     session.challengeJson(), session.token(), session.createdAtMs(), left, lockoutUntil));
             boolean locked = left == 0 && lockoutUntil > now;
@@ -193,17 +251,10 @@ public final class PuzzleSessionService {
             return false;
         }
         SESSIONS.remove(playerId);
-        // 0.6.0Beta（W5-B/C 联调）：首次开启按方块的战利品表发放一次（幂等由 BE 的 lootGenerated 标记保证）。
-        if (!be.isLootGenerated()) {
-            String tableId = be.lootTable();
-            if (tableId != null && !tableId.isBlank()) {
-                com.deltanexus.system.loot.LootService.onContainerOpen(player, tableId);
-            }
-            be.markLootGenerated();
-        }
-        // 校验通过才真正打开容器（客户端不能自行打开；菜单构造只依赖方块位置，服务端数据权威）。
-        NetworkHooks.openScreen(player, be, buf -> buf.writeBlockPos(be.getBlockPos()));
-        return true;
+        LOOT_TARGETS.remove(playerId);
+        // 解对后直接开容器；绝不能再走 openBoundContainer（那会按 open_mode 重新下发挑战）。
+        return com.deltanexus.system.loot.LootContainerEvents.openLootMenu(player, target.pos(),
+                target.tableId());
     }
 
     /**
@@ -213,7 +264,11 @@ public final class PuzzleSessionService {
      * @return 被移除的会话；没有则返回 null
      */
     public static Session remove(UUID playerId) {
-        return playerId == null ? null : SESSIONS.remove(playerId);
+        if (playerId == null) {
+            return null;
+        }
+        LOOT_TARGETS.remove(playerId);
+        return SESSIONS.remove(playerId);
     }
 
     /**
@@ -234,6 +289,7 @@ public final class PuzzleSessionService {
     /** 清空全部会话（仅测试用；正式流程不应清空在线玩家会话）。 */
     public static void clearForTests() {
         SESSIONS.clear();
+        LOOT_TARGETS.clear();
     }
 
     /**
@@ -382,18 +438,6 @@ public final class PuzzleSessionService {
             return JsonParser.parseString(challengeJson).getAsJsonObject();
         } catch (RuntimeException e) {
             return new JsonObject();
-        }
-    }
-
-    /** 从服务端世界取方块实体（类型/方块都校验；不匹配返回 null）。 */
-    private static PuzzleContainerBlockEntity resolve(ServerLevel level, BlockPos pos) {
-        if (level == null || pos == null) {
-            return null;
-        }
-        try {
-            return level.getBlockEntity(pos) instanceof PuzzleContainerBlockEntity be ? be : null;
-        } catch (RuntimeException e) {
-            return null;
         }
     }
 }

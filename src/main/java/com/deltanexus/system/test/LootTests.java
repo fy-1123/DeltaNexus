@@ -14,7 +14,7 @@ import com.deltanexus.system.config.JsonConfigWriter;
 import com.deltanexus.system.loot.LootCollection;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootEntry;
-import com.deltanexus.system.loot.LootLinkData;
+import com.deltanexus.system.loot.LootBinding;
 import com.deltanexus.system.loot.LootNode;
 import com.deltanexus.system.loot.LootRoll;
 import com.deltanexus.system.loot.LootTable;
@@ -26,23 +26,23 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * 战利品定义层回归测试（W12：v4 只有 {@code loot_list}，触发语义整体删除）。
  *
  * <p>覆盖：默认配置生成（version=4、无 {@code by_trigger}）、示例表结构、
  * <b>v3 旧配置迁移后触发字段被忽略且不再写回</b>、v2/v1 结构迁移、损坏文件备份重建、
- * 坏表隔离、条目扩展字段往返、集合上下界钳制、加权抽取、{@link LootLinkData} NBT 往返。</p>
+ * 坏表隔离、条目扩展字段往返、集合上下界钳制、加权抽取、绑定不扩散（单方块行为）。</p>
  *
  * <p>所有文件都写在 {@code build/tmp-w12-loot-*} 下并在用例结束时删除，绝不触碰真实配置目录。
  * 测试只做纯逻辑运算，不创建 {@code Item}/{@code Block}（运行期注册表已冻结）。</p>
  */
 public class LootTests {
 
-    /** 相对坐标：世界存档往返用例坐标。 */
-    private static final BlockPos LINK_POS = new BlockPos(3, 2, 3);
+    /** 相对坐标：绑定不扩散用例坐标（带方块实体，B1 起绑定数据挂在方块实体上）。 */
+    private static final BlockPos CHAIN_POS = new BlockPos(3, 2, 3);
 
     // ------------------------------------------------------------------
     // 1. 缺失文件 → 写默认配置（v4，无触发字段）
@@ -70,8 +70,8 @@ public class LootTests {
                 helper.fail("v4 默认配置不应再写 by_trigger");
                 return;
             }
-            if (LootConfig.legacyTriggerMappings() != 0 || LootConfig.loadedVersion() != 4) {
-                helper.fail("干净启动不应有遗留触发映射，version=" + LootConfig.loadedVersion());
+            if (LootConfig.loadedVersion() != 4) {
+                helper.fail("干净启动的配置版本应为 4，实际 " + LootConfig.loadedVersion());
                 return;
             }
             if (LootConfig.tables().size() != 1 || LootConfig.table("example") == null) {
@@ -134,21 +134,17 @@ public class LootTests {
     }
 
     // ------------------------------------------------------------------
-    // 3. 旧配置迁移：by_trigger 与表级触发字段全部忽略且不再写回
+    // 3. 旧版本文件（v3）：表照常加载，文件按 v4 重写且不再写 by_trigger
     // ------------------------------------------------------------------
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
-    public void loot_legacy_triggers_ignored_after_migration(GameTestHelper helper) {
+    public void loot_v3_file_rewritten_to_v4(GameTestHelper helper) {
         Path base = tempBase("legacy");
         Path file = writeJson(base.resolve("tables.json"), V3_CONFIG);
         try {
             LootConfig.clearForTests();
             LootConfig.load(file);
-            if (LootConfig.legacyTriggerMappings() != 2) {
-                helper.fail("v3 的 by_trigger 应先被统计为 2 条遗留映射，实际 "
-                        + LootConfig.legacyTriggerMappings());
-                return;
-            }
+            // W19：不再迁移旧结构，也不统计 by_trigger——只认 loot_list
             LootTable migrated = LootConfig.table("legacy");
             if (migrated == null || migrated.entryCount() != 2) {
                 helper.fail("旧配置的表内容必须完整加载，实际 " + (migrated == null ? "null"
@@ -170,7 +166,10 @@ public class LootTests {
             }
             JsonObject legacyTable = rewritten.getAsJsonObject("tables")
                     .getAsJsonObject("legacy");
-            for (String legacy : List.of("auto_loot", "break_and_respawn", "global",
+            // W19：auto_loot / break_and_respawn / loot_conditions / triggers_default 是旧字段，
+            // 重写后必须消失。global 例外——它在 v4 里是**新字段**（搜空冷却是否全服共享），
+            // 旧文件里的 "global": true 会被当作新语义合法写回，不能再断言它被删。
+            for (String legacy : List.of("auto_loot", "break_and_respawn",
                     "loot_conditions", "triggers_default")) {
                 if (legacyTable.has(legacy)) {
                     helper.fail("迁移后表里不应再写旧字段 " + legacy);
@@ -181,19 +180,15 @@ public class LootTests {
                 helper.fail("迁移后必须保留 loot_list");
                 return;
             }
-            // 二次加载：纯 v4 文件，不应再有遗留映射
+            // 二次加载：纯 v4 文件应原样读回
             LootConfig.load(file);
-            if (LootConfig.legacyTriggerMappings() != 0) {
-                helper.fail("v4 文件不应再有遗留触发映射");
-                return;
-            }
             if (LootConfig.table("legacy") == null) {
                 helper.fail("二次加载应仍能读到 legacy 表");
                 return;
             }
             helper.succeed();
         } catch (RuntimeException e) {
-            helper.fail("旧配置迁移用例异常：" + e);
+            helper.fail("v3 文件重写用例异常：" + e);
         } finally {
             LootConfig.clearForTests();
             deleteTree(base);
@@ -201,61 +196,7 @@ public class LootTests {
     }
 
     // ------------------------------------------------------------------
-    // 4. v2 / v1 结构迁移
-    // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
-    public void loot_migrate_v2_and_v1(GameTestHelper helper) {
-        Path v2Base = tempBase("v2");
-        Path v1Base = tempBase("v1");
-        Path v2File = writeJson(v2Base.resolve("tables.json"), V2_CONFIG);
-        Path v1File = writeJson(v1Base.resolve("tables.json"), V1_CONFIG);
-        try {
-            LootConfig.clearForTests();
-            LootConfig.load(v2File);
-            LootTable v2 = LootConfig.table("example");
-            if (v2 == null || v2.entryCount() != 2) {
-                helper.fail("v2 的 collections 应迁移为 2 个叶子，实际 " + (v2 == null ? "null"
-                        : String.valueOf(v2.entryCount())));
-                return;
-            }
-            if (v2.collectionCount() != 1) {
-                helper.fail("v2 的 collections 应保留为 1 个集合节点，实际 " + v2.collectionCount());
-                return;
-            }
-            JsonObject v2Extra = readJson(v2File);
-            if (v2Extra == null || !v2Extra.has("custom_root")) {
-                helper.fail("未知顶层字段 custom_root 必须保留");
-                return;
-            }
-            if (v2Extra.has("by_trigger")) {
-                helper.fail("v2 迁移后不应再写 by_trigger");
-                return;
-            }
-
-            LootConfig.load(v1File);
-            LootTable v1 = LootConfig.table("legacy");
-            if (v1 == null || v1.entryCount() != 2) {
-                helper.fail("v1 的 entries[] 应迁移为 2 个叶子，实际 " + (v1 == null ? "null"
-                        : String.valueOf(v1.entryCount())));
-                return;
-            }
-            if (v1.collectionCount() != 1) {
-                helper.fail("v1 的 rolls 区间应迁移为 1 个集合，实际 " + v1.collectionCount());
-                return;
-            }
-            helper.succeed();
-        } catch (RuntimeException e) {
-            helper.fail("v1/v2 迁移用例异常：" + e);
-        } finally {
-            LootConfig.clearForTests();
-            deleteTree(v2Base);
-            deleteTree(v1Base);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 5. 损坏文件 → 备份后重建默认配置
+    // 4. 损坏文件 → 备份后重建默认配置
     // ------------------------------------------------------------------
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
@@ -414,59 +355,24 @@ public class LootTests {
     }
 
     // ------------------------------------------------------------------
-    // 10. 世界存档绑定（SavedData）NBT 往返
-    // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
-    public void loot_linkdata_roundtrip(GameTestHelper helper) {
-        LootLinkData data = new LootLinkData();
-        if (!data.putLink(LINK_POS, "example")) {
-            helper.fail("首次绑定应成功");
-            return;
-        }
-        data.markGenerated(LINK_POS);
-        CompoundTag tag = data.save(new CompoundTag());
-        LootLinkData restored = LootLinkData.load(tag);
-        if (restored == null) {
-            helper.fail("SavedData 应能从 NBT 还原");
-            return;
-        }
-        if (!"example".equals(restored.tableAt(LINK_POS))) {
-            helper.fail("还原后绑定应仍为 example，实际 " + restored.tableAt(LINK_POS));
-            return;
-        }
-        if (!restored.isGenerated(LINK_POS) || restored.linkCount() != 1) {
-            helper.fail("还原后应为 1 条绑定且标记为已生成，实际 " + restored.linkCount());
-            return;
-        }
-        if (!restored.removeLink(LINK_POS) || restored.linkCount() != 0) {
-            helper.fail("解绑后应为 0 条绑定");
-            return;
-        }
-        helper.succeed();
-    }
-
-    // ------------------------------------------------------------------
-    // 11. 绑定是单方块行为：不存在连锁绑定（用户反馈 #6）
+    // 10. 绑定是单方块行为：不存在连锁绑定（用户反馈 #6）
+    //     （0.6.0 重建计划 B1：绑定改存方块实体 capability，NBT 往返由
+    //      LootBindingCapabilityTests 覆盖，本类只验「不扩散」语义）
     // ------------------------------------------------------------------
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
     public void loot_bind_is_single_position_no_chain(GameTestHelper helper) {
-        LootLinkData data = new LootLinkData();
-        BlockPos pos = new BlockPos(1, 2, 3);
-        if (!data.putLink(pos, "example")) {
+        BlockPos pos = helper.absolutePos(CHAIN_POS);
+        helper.setBlock(CHAIN_POS, Blocks.CHEST);
+        if (!LootBinding.bind(helper.getLevel(), pos, "example")) {
             helper.fail("首次绑定应成功");
-            return;
-        }
-        if (data.linkCount() != 1) {
-            helper.fail("一次绑定只应产生 1 条记录，实际 " + data.linkCount());
             return;
         }
         BlockPos[] neighbors = {
                 pos.above(), pos.below(), pos.north(), pos.south(), pos.east(), pos.west()
         };
         for (BlockPos neighbor : neighbors) {
-            if (data.tableAt(neighbor) != null) {
+            if (LootBinding.tableAt(helper.getLevel(), neighbor) != null) {
                 helper.fail("相邻方块不应被连锁绑定：" + neighbor);
                 return;
             }
@@ -570,44 +476,7 @@ public class LootTests {
             }
             """;
 
-    /** v2 结构（collections + by_trigger 单字符串），带未知顶层字段。 */
-    private static final String V2_CONFIG = """
-            {
-              "version": 2,
-              "custom_root": { "keep": 1 },
-              "by_trigger": { "block_break": "example" },
-              "tables": {
-                "example": {
-                  "rolls": { "min": 1, "max": 1 },
-                  "collections": [ { "name": "示例", "probability": 100.0,
-                    "min_loots": 1, "max_loots": 1, "entries": [
-                      { "kind": "item", "item": "minecraft:iron_ingot",
-                        "min_count": 2, "max_count": 2, "probability": 100.0 },
-                      { "kind": "currency", "min": 25, "max": 25, "probability": 100.0 }
-                    ] } ]
-                }
-              }
-            }
-            """;
-
-    /** v1 结构（表根 entries[] + rolls 区间）。 */
-    private static final String V1_CONFIG = """
-            {
-              "version": 1,
-              "tables": {
-                "legacy": {
-                  "rolls": { "min": 2, "max": 3 },
-                  "entries": [
-                    { "kind": "item", "item": "minecraft:iron_ingot",
-                      "min_count": 1, "max_count": 1, "probability": 100.0 },
-                    { "kind": "currency", "min": 5, "max": 5, "probability": 100.0 }
-                  ]
-                }
-              }
-            }
-            """;
-
-    /** 一张好表 + 一张含非法物品条目的坏表。 */
+            /** 一张好表 + 一张含非法物品条目的坏表。 */
     private static final String BAD_TABLE_CONFIG = """
             {
               "version": 4,

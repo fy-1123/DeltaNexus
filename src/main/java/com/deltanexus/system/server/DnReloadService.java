@@ -62,8 +62,7 @@ public final class DnReloadService {
         com.deltanexus.system.value.ItemValueService.invalidateTradeCache();
         // 战利品表热加载
         com.deltanexus.system.loot.LootConfig.reload();
-        // 弹甲兼容层（清理旧文件）+ 分级子弹/弹匣配置
-        com.deltanexus.system.ballistic.BallisticConfig.reload();
+        // 分级子弹/弹匣配置
         com.deltanexus.system.bullet.BulletConfig.reload();
         com.deltanexus.system.bullet.MagazineConfig.reload();
         // 解谜容器配置热加载

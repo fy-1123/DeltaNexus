@@ -11,14 +11,21 @@ import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootEntry;
 import com.deltanexus.system.loot.LootItems;
 import com.deltanexus.system.loot.LootNode;
+import com.deltanexus.system.loot.LootOpenMode;
+import com.deltanexus.system.loot.LootSearchService;
 import com.deltanexus.system.loot.LootTable;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import net.minecraft.commands.CommandSourceStack;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.DimensionArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
@@ -39,11 +46,11 @@ import net.minecraft.world.phys.HitResult;
  *       （另有 {@code loot reload} 别名）——v4 表结构展示（collections / entries /
  *       loot_list；<b>不再有</b> auto_loot / break_and_respawn / global / loot_conditions /
  *       triggers —— W12 起触发语义整体删除）；</li>
- *   <li>{@code loot bind <表id> [pos] [world]}——把<b>任意非空气/非流体方块</b>绑定到表
- *       （省略 pos 时取玩家视线 6 格内的方块），绑定后右键该方块即打开 54 格战利品容器，
- *       写世界存档 {@link com.deltanexus.system.loot.LootLinkData}；</li>
+ *   <li>{@code loot bind <表id> [pos] [world]}——把<b>带方块实体的方块</b>绑定到表
+ *       （省略 pos 时取玩家视线 6 格内的方块），绑定后右键该方块即按 {@code open_mode}
+ *       打开战利品容器，绑定数据写进该方块自己的方块实体（{@link com.deltanexus.system.loot.LootBindingCapability}）；</li>
  *   <li>{@code loot unbind [pos] [world]}——清除方块绑定（同时清生成标记）；</li>
- *   <li>{@code loot info [pos] [world]}——查看坐标当前绑定与生成状态；</li>
+ *   <li>{@code loot info [pos] [world]}——查看坐标当前绑定、生成状态与打开方式；</li>
  *   <li>{@code loot binder <表id>}——发给执行者一个已写入表 id 的战利品绑定器物品
  *       （{@link LootItems#LOOT_BINDER}）。</li>
  * </ul>
@@ -58,6 +65,16 @@ public final class LootCommand {
 
     /** 战利品节点树最大展示深度。 */
     private static final int MAX_INFO_DEPTH = 4;
+
+    /**
+     * 表 id 自动补全（用户反馈 m00976：{@code /dn loot table info} 等命令的 id 没有补全）。
+     *
+     * <p>数据源是 {@link LootConfig#tableIds()}（已按字典序排序），因此补全列表与
+     * {@code /dn loot table list} 的输出顺序一致。配置尚未加载时返回空列表，
+     * 不会因为空表而抛异常。</p>
+     */
+    private static final SuggestionProvider<CommandSourceStack> TABLE_ID_SUGGESTIONS =
+            (context, builder) -> SharedSuggestionProvider.suggest(LootConfig.tableIds(), builder);
 
     private LootCommand() {
     }
@@ -74,9 +91,31 @@ public final class LootCommand {
                         .executes(LootCommand::listTables))
                 .then(Commands.literal("info")
                         .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
                                 .executes(LootCommand::tableInfo)))
                 .then(Commands.literal("reload")
-                        .executes(LootCommand::reload)));
+                        .executes(LootCommand::reload))
+                // W19：表级字段也能用指令改（此前只有游戏内配置页能改，指令侧空白）
+                .then(Commands.literal("name")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .then(Commands.argument("title", StringArgumentType.greedyString())
+                                        .executes(LootCommand::setTableName))))
+                .then(Commands.literal("clear-name")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .executes(LootCommand::clearTableName)))
+                .then(Commands.literal("reset-seconds")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .then(Commands.argument("seconds",
+                                                IntegerArgumentType.integer(0, (int) LootTable.MAX_RESET_SECONDS))
+                                        .executes(LootCommand::setTableResetSeconds))))
+                .then(Commands.literal("global")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .then(Commands.argument("value", BoolArgumentType.bool())
+                                        .executes(LootCommand::setTableGlobal)))));
         // 便利别名：/dn loot reload
         root.then(Commands.literal("reload")
                 .executes(LootCommand::reload));
@@ -84,6 +123,7 @@ public final class LootCommand {
         // /dn loot bind <id> [pos] [world]
         root.then(Commands.literal("bind")
                 .then(Commands.argument("id", StringArgumentType.string())
+                        .suggests(TABLE_ID_SUGGESTIONS)
                         .executes(context -> bindLookedAt(context,
                                 StringArgumentType.getString(context, "id")))
                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
@@ -121,10 +161,76 @@ public final class LootCommand {
                                         BlockPosArgument.getLoadedBlockPos(context, "pos"),
                                         DimensionArgument.getDimension(context, "world"))))));
 
+        // /dn loot openmode <direct|lock|decrypt> [pos] [world]：设置已绑定方块的打开方式
+        ArgumentBuilder<CommandSourceStack, ?> openModeWorld =
+                Commands.argument("world", DimensionArgument.dimension())
+                        .executes(context -> openModeAt(context,
+                                StringArgumentType.getString(context, "mode"),
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                DimensionArgument.getDimension(context, "world")));
+        ArgumentBuilder<CommandSourceStack, ?> openModePos =
+                Commands.argument("pos", BlockPosArgument.blockPos())
+                        .executes(context -> openModeAt(context,
+                                StringArgumentType.getString(context, "mode"),
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                context.getSource().getLevel()))
+                        .then(openModeWorld);
+        ArgumentBuilder<CommandSourceStack, ?> openModeMode =
+                Commands.argument("mode", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            builder.suggest("direct");
+                            builder.suggest("lock");
+                            builder.suggest("decrypt");
+                            return builder.buildFuture();
+                        })
+                        .executes(context -> openModeLookedAt(context,
+                                StringArgumentType.getString(context, "mode")))
+                        .then(openModePos);
+        root.then(Commands.literal("openmode").then(openModeMode));
+
         // /dn loot binder <id>：发一个写好表 id 的绑定器
         root.then(Commands.literal("binder")
                 .then(Commands.argument("id", StringArgumentType.string())
+                        .suggests(TABLE_ID_SUGGESTIONS)
                         .executes(LootCommand::giveBinder)));
+
+        // /dn loot reset 的四种形态（用户 m04977：除 [pos] [world] 外还要双角坐标与整维度两种）：
+        //   reset                          清视线所指方块的记录
+        //   reset <pos> [world]            清单个方块
+        //   reset <pos> <pos2> [world]     清两角围成盒内所有容器
+        //   reset <world>                  清整个维度内所有容器
+        // 注意 pos 与 world 同级不同名（BlockPos 与 Dimension 类型不重叠，Brigadier 能区分）。
+        ArgumentBuilder<CommandSourceStack, ?> resetBoxWorld =
+                Commands.argument("world", DimensionArgument.dimension())
+                        .executes(context -> resetInBox(context,
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                BlockPosArgument.getLoadedBlockPos(context, "pos2"),
+                                DimensionArgument.getDimension(context, "world")));
+        ArgumentBuilder<CommandSourceStack, ?> resetBoxPos2 =
+                Commands.argument("pos2", BlockPosArgument.blockPos())
+                        .executes(context -> resetInBox(context,
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                BlockPosArgument.getLoadedBlockPos(context, "pos2"),
+                                context.getSource().getLevel()))
+                        .then(resetBoxWorld);
+        ArgumentBuilder<CommandSourceStack, ?> resetSingleWorld =
+                Commands.argument("world", DimensionArgument.dimension())
+                        .executes(context -> resetAt(context,
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                DimensionArgument.getDimension(context, "world")));
+        ArgumentBuilder<CommandSourceStack, ?> resetPos =
+                Commands.argument("pos", BlockPosArgument.blockPos())
+                        .executes(context -> resetAt(context,
+                                BlockPosArgument.getLoadedBlockPos(context, "pos"),
+                                context.getSource().getLevel()))
+                        .then(resetBoxPos2)
+                        .then(resetSingleWorld);
+        root.then(Commands.literal("reset")
+                .executes(LootCommand::resetLookedAt)
+                .then(resetPos)
+                .then(Commands.argument("world", DimensionArgument.dimension())
+                        .executes(context -> resetInDimension(context,
+                                DimensionArgument.getDimension(context, "world")))));
         return root;
     }
 
@@ -152,8 +258,7 @@ public final class LootCommand {
             return 0;
         }
         BlockState state = level.getBlockState(pos);
-        if (state == null || state.isAir()
-                || !state.getFluidState().isEmpty() || state.liquid()) {
+        if (!LootBinding.isBindableState(state)) {
             source.sendFailure(Component.translatable("msg.dn.loot.admin.bind.invalid_block",
                     posText(pos)));
             return 0;
@@ -194,8 +299,7 @@ public final class LootCommand {
     }
 
     private static int infoLookedAt(CommandContext<CommandSourceStack> context)
-            throws CommandSyntaxException {
-        ServerPlayer player = context.getSource().getPlayerOrException();
+            throws CommandSyntaxException {        ServerPlayer player = context.getSource().getPlayerOrException();
         BlockPos pos = lookedAtBlock(player);
         if (pos == null) {
             CommandSourceStack source = context.getSource();
@@ -218,6 +322,133 @@ public final class LootCommand {
         }
         source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field", "generated",
                 String.valueOf(LootBinding.isGenerated(level, pos))), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field", "open_mode",
+                LootBinding.openModeAt(level, pos).id()), false);
+        // 冷却与重置信息（W19 用户 m01413 第 5 条：要有冷却间隔与提示）
+        LootTable bound = tableId == null ? null : LootConfig.table(tableId);
+        long remaining = LootSearchService.cooldownRemainingAt(level, pos, tableId,
+                System.currentTimeMillis());
+        Component cooldownText = remaining > 0L
+                ? LootSearchService.durationComponent((remaining + 999L) / 1000L)
+                : Component.translatable("gui.dn.duration.none");
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.cooldown",
+                cooldownText), false);
+        if (bound != null && bound.resets()) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                    "reset_seconds", String.valueOf(bound.resetSeconds())), false);
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                    "global", String.valueOf(bound.global())), false);
+        }
+        if (bound != null && bound.hasDisplayName()) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                    "display_name", bound.displayName()), false);
+        }
+        return 1;
+    }
+
+    // ------------------------------------------------------------------
+    // 搜刮记录重置（/dn loot reset）
+    // ------------------------------------------------------------------
+
+    private static int resetLookedAt(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        BlockPos pos = lookedAtBlock(player);
+        if (pos == null) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.no_target"));
+            return 0;
+        }
+        return resetAt(context, pos, (ServerLevel) player.level());
+    }
+
+    private static int resetAt(CommandContext<CommandSourceStack> context, BlockPos pos,
+                               ServerLevel level) {
+        CommandSourceStack source = context.getSource();
+        int cleared = LootSearchService.resetContainerAt(level, pos);
+        if (cleared <= 0) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.none",
+                    posText(pos)), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.ok",
+                posText(pos)), true);
+        return 1;
+    }
+
+    /**
+     * 双角坐标形态：{@code /dn loot reset <角1> <角2> [维度]}，清空两角围成盒内所有容器的搜刮记录。
+     */
+    private static int resetInBox(CommandContext<CommandSourceStack> context, BlockPos first,
+                                  BlockPos second, ServerLevel level) {
+        CommandSourceStack source = context.getSource();
+        LootSearchService.ResetReport report =
+                LootSearchService.resetContainersIn(level, first, second);
+        if (report.isEmpty()) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.none.box",
+                    posText(first), posText(second)), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.ok.box",
+                posText(first), posText(second), report.containers(), report.removed()), true);
+        return report.containers();
+    }
+
+    /**
+     * 按维度形态：{@code /dn loot reset <维度>}，清空该维度内所有容器的搜刮记录。
+     */
+    private static int resetInDimension(CommandContext<CommandSourceStack> context,
+                                        ServerLevel level) {
+        CommandSourceStack source = context.getSource();
+        LootSearchService.ResetReport report = LootSearchService.resetContainersIn(level);
+        String dimensionId = level.dimension().location().toString();
+        if (report.isEmpty()) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.none.dimension",
+                    dimensionId), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.reset.ok.dimension",
+                dimensionId, report.containers(), report.removed()), true);
+        return report.containers();
+    }
+
+    // ------------------------------------------------------------------
+    // 打开方式（open_mode）
+    // ------------------------------------------------------------------
+
+    private static int openModeLookedAt(CommandContext<CommandSourceStack> context, String mode)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        BlockPos pos = lookedAtBlock(player);
+        if (pos == null) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.no_target"));
+            return 0;
+        }
+        return openModeAt(context, mode, pos, (ServerLevel) player.level());
+    }
+
+    private static int openModeAt(CommandContext<CommandSourceStack> context, String mode,
+                                  BlockPos pos, ServerLevel level) {
+        CommandSourceStack source = context.getSource();
+        LootOpenMode target = LootOpenMode.byId(mode);
+        String wanted = mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT);
+        if (!target.id().equals(wanted)) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.openmode.invalid", mode));
+            return 0;
+        }
+        if (LootBinding.tableAt(level, pos) == null) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.unbind.none", posText(pos)));
+            return 0;
+        }
+        if (!LootBinding.setOpenMode(level, pos, target)) {
+            // 已经是这个值：不报错，只提示一次（幂等命令）。
+            source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.openmode.unchanged",
+                    target.id(), posText(pos)), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.openmode.ok",
+                target.id(), posText(pos)), true);
         return 1;
     }
 
@@ -255,6 +486,79 @@ public final class LootCommand {
                 "entries", String.valueOf(table.entryCount())), false);
         appendNodes(source, table.lootList(), 0);
         return 1;
+    }
+
+    // ------------------------------------------------------------------
+    // 表级字段（W19：display_name / reset_seconds / global 的指令侧入口）
+    // ------------------------------------------------------------------
+
+    /** {@code /dn loot table name <id> <标题…>}：写容器标题（字面量，允许空格）。 */
+    private static int setTableName(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        String title = StringArgumentType.getString(context, "title");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        return applyFields(context, id, title, table.resetSeconds(), table.global());
+    }
+
+    /** {@code /dn loot table clear-name <id>}：清掉容器标题，回落默认标题。 */
+    private static int clearTableName(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        return applyFields(context, id, "", table.resetSeconds(), table.global());
+    }
+
+    /** {@code /dn loot table reset-seconds <id> <秒>}：只改搜空后冷却。 */
+    private static int setTableResetSeconds(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        int seconds = IntegerArgumentType.getInteger(context, "seconds");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        return applyFields(context, id, table.displayName(), seconds, table.global());
+    }
+
+    /** {@code /dn loot table global <id> <true|false>}：只改全服共享开关。 */
+    private static int setTableGlobal(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        boolean value = BoolArgumentType.getBool(context, "value");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        return applyFields(context, id, table.displayName(), table.resetSeconds(), value);
+    }
+
+    /**
+     * 四个表级字段指令的统一落点：合并「只改一个字段」的三元组，交给
+     * {@link LootConfig#updateTableFields} 写盘并回读校验。
+     *
+     * @return 命令返回值（成功 1 / 失败 0）
+     */
+    private static int applyFields(CommandContext<CommandSourceStack> context, String id,
+                                   String displayName, long resetSeconds, boolean global) {
+        CommandSourceStack source = context.getSource();
+        if (!LootConfig.updateTableFields(id, displayName, resetSeconds, global)) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.fields.failed", id));
+            return 0;
+        }
+        LootTable updated = LootConfig.table(id);
+        String title = updated == null ? "" : (updated.hasDisplayName() ? updated.displayName() : "");
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.fields.ok",
+                id, title, String.valueOf(updated == null ? 0L : updated.resetSeconds()),
+                String.valueOf(updated != null && updated.global())), true);
+        return 1;
+    }
+
+    private static int notFound(CommandContext<CommandSourceStack> context, String id) {
+        context.getSource().sendFailure(Component.translatable("msg.dn.loot.admin.not_found", id));
+        return 0;
     }
 
     /** 递归展示 v4 节点树（集合 → 子节点）。 */

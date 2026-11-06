@@ -26,4 +26,23 @@ public final class ModularUIBridge {
         // ClientGUI.open 是「下一 client tick 打开」，内部 new ScreenWrapper(screen) + MCHelper.setScreen
         ClientGUI.open(new WorldRuleConfigScreen());
     }
+
+    /**
+     * 打开「战利品表级配置」页（{@code /dn config loot} 与绑定器潜行右键）。
+     *
+     * <p>先 {@link LootConfigScreen#resetDraft()} 再开界面：草稿是静态的，每次打开都要从
+     * {@code ClientLootConfigState} 的当前清单重置，否则会残留上一次编辑值。
+     * {@code preferredTableId} 非空时优先选中那张表（物品入口带过来的表 id）。</p>
+     *
+     * @param preferredTableId 默认选中的表 id（空串 = 取清单第一张）
+     */
+    public static void openLootConfig(String preferredTableId) {
+        LootConfigScreen.resetDraft(preferredTableId);
+        ClientGUI.open(new LootConfigScreen());
+    }
+
+    /** @return 同上，默认选中清单第一张表 */
+    public static void openLootConfig() {
+        openLootConfig("");
+    }
 }

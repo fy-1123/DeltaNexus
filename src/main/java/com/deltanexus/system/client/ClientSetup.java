@@ -46,19 +46,19 @@ public final class ClientSetup {
         KeyBindings.checkConflicts();
         MenuScreens.register(ModMenus.WAREHOUSE.get(), WarehouseScreen::new);
         MenuScreens.register(ModMenus.GEAR.get(), com.deltanexus.system.client.gui.GearScreen::new);
-        // 0.6.0Beta（W5-C）：解谜容器（电脑 / 保险箱）菜单——W7 起这两个方块是战利品方块，
-        // 界面直接复用 DnContainerScreen（三列布局 + 逐格搜刮覆盖层），不再注册解谜专用界面。
+        // 战利品容器菜单——W7 起这两个方块是战利品方块，界面直接复用 DnContainerScreen
+        // （三列布局 + 逐格搜刮覆盖层），不再注册解谜专用界面。
         // DnContainerScreen 以 AbstractContainerMenu 为泛型基类，故这里按原始 MenuType 注册。
         @SuppressWarnings({"unchecked", "rawtypes"})
-        net.minecraft.world.inventory.MenuType<net.minecraft.world.inventory.AbstractContainerMenu> puzzleMenu =
+        net.minecraft.world.inventory.MenuType<net.minecraft.world.inventory.AbstractContainerMenu> lootMenu =
                 (net.minecraft.world.inventory.MenuType) com.deltanexus.system.container.ContainerRegistry
-                        .PUZZLE_CONTAINER_MENU.get();
+                        .LOOT_CONTAINER_MENU.get();
         // 隐式类型 lambda 无法参与双类型变量的推断，这里给构造器接口显式类型
         MenuScreens.ScreenConstructor<net.minecraft.world.inventory.AbstractContainerMenu,
-                com.deltanexus.system.client.gui.DnContainerScreen> puzzleFactory =
+                com.deltanexus.system.client.gui.DnContainerScreen> lootFactory =
                 (menu, inventory, title) ->
                         new com.deltanexus.system.client.gui.DnContainerScreen(menu, inventory.player, title, 9);
-        MenuScreens.register(puzzleMenu, puzzleFactory);
+        MenuScreens.register(lootMenu, lootFactory);
     }
 
     @SubscribeEvent

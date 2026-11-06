@@ -1863,42 +1863,6 @@
             font-style: normal;
             min-height: 0;
         }
-        .dn-adv {
-            border: 1px solid var(--border);
-            border-radius: var(--radius-sm);
-            background: var(--bg-subtle);
-            margin: 10px 0 14px;
-            min-width: 0;
-        }
-        .dn-adv > summary {
-            cursor: pointer;
-            list-style: none;
-            padding: 9px 12px;
-            font-size: 12.5px;
-            font-weight: 600;
-            color: var(--text-2nd);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .dn-adv > summary::-webkit-details-marker {
-            display: none;
-        }
-        .dn-adv > summary::before {
-            content: '▸';
-            color: var(--text-muted);
-            font-size: 11px;
-        }
-        .dn-adv[open] > summary::before {
-            content: '▾';
-        }
-        .dn-adv > summary:hover {
-            color: var(--text);
-        }
-        .dn-adv-body {
-            padding: 0 12px 12px;
-        }
         .dn-loot-toolbar {
             display: flex;
             align-items: center;
@@ -2602,11 +2566,11 @@
             <div id="cfgExtractForm" class="cfg-form"><p class="w9-empty">正在读取 points.json…</p></div>
         </section>
 
-        <!-- 战利品（0.6.0Beta W9：v3 schema，左侧表列表 + 右侧嵌套掉落树） -->
+        <!-- 战利品（W19：v4 只认 loot_list + 表级三字段） -->
         <section id="sec-cfgloot" class="section-panel">
             <div class="sec-head">
                 <h2>战利品</h2>
-                <p class="sec-desc">左侧选择或新建战利品表；右侧顶部是「表属性」，下方条目以<b>一行摘要</b>展示（类型 / 物品 / 数量 / 权重），<b>点摘要行展开编辑</b>，collection 可继续嵌套（item / currency / command 均支持，概率按百分比填写）。表级旧字段（auto_loot、break_and_respawn、global、loot_conditions）收在「高级」折叠区，v4 服务端已忽略、保存时原样写回。<b>不需要手改 JSON 文件</b>，未知字段保存时原样保留。旧版 by_trigger 触发映射已废弃（触发全部 no-op，v4 只认绑定容器），页面不再展示，读取/保存时原样保留。</p>
+                <p class="sec-desc">左边选表或新建表；右边先填<b>容器标题</b>（玩家打开时看到的文字）和<b>搜空后冷却</b>，再往下配掉落条目——每行显示类型 / 物品 / 数量 / 权重，点一下展开改。配完点「保存并生效」，游戏里立刻按新配置出物品。</p>
             </div>
             <div class="w9-toolbar">
                 <button class="btn" onclick="cfgReopen('loot')">↺ 重新加载</button>
@@ -2614,7 +2578,6 @@
                 <span class="grow"></span>
                 <span id="cfgLootMsg" class="w9-status"></span>
             </div>
-            <div id="cfgLootLegacy"></div>
             <div class="w9-grid2">
                 <div class="w9-panel">
                     <div class="w9-panel-title">战利品表 <span class="w9-hint" id="cfgLootTableCount"></span></div>
@@ -2786,7 +2749,7 @@
             'sec-cfgmatch': '搜打撤配置：选一个 raid 文件，编辑出生点、撤离点、队伍适用撤离点与准入价值。爆破战局在左侧「爆破配置」页。',
             'sec-cfgbomb': '爆破配置：选一个 bomb 文件，编辑买点、出生点、阶段时长与包点 / 拆包点。',
             'sec-cfgextract': '撤离点：每个点一张卡片，可增删 / 复制，也可按在线玩家坐标一键取点。',
-            'sec-cfgloot': '战利品：左侧选表 → 上方表属性、中间条目摘要行（点击展开）、高级字段默认收起。',
+            'sec-cfgloot': '战利品：左侧选表 → 先填容器标题与搜空后冷却，再配掉落条目（点摘要行展开）。',
             'sec-cfgballistic': '弹夹 · 护甲：子弹等级与伤害倍率、护甲分级；倍率是相对枪械基础伤害的系数。',
             'sec-cfgworldrules': '世界规则：通用 / 搜打撤 / 爆破 三组开关，保存并重载后生效。',
             'sec-lore': '全局 lore：按物品 id 追加说明行；由客户端统一渲染，不写物品 NBT。'
@@ -2861,11 +2824,11 @@
                 { t: '引用关系', d: '这里定义的点位 id 会出现在战局的「可用撤离点 id」与「队伍适用撤离点」下拉 / 列表里；删点前先确认没有战局引用。' }
             ],
             'sec-cfgloot': [
+                { t: '容器标题', d: '表属性里的「容器标题」就是玩家右键这个方块时界面顶上的文字。留空则显示「战利品容器」，不会出现任何 id 或翻译键。' },
+                { t: '搜空后冷却', d: '填秒数：容器被搜空后过这么多秒自动重新装满，玩家再右键会看到剩余时间提示。填 0 = 搜空就永久空着。上限 86400（24 小时）。' },
+                { t: '全服共享', d: '勾选后冷却与「已搜过哪些格」按容器全服共享：别人搜过的格子你也看到是空的，冷却也一起等。不勾则每人各自独立。' },
                 { t: '条目就是一行摘要', d: '每条一行：类型 · 序号 · 权重与物品 / 金额 / 指令 · 概率。点这一行展开编辑，右侧 ↑ ↓ 调序、⧉ 复制、✕ 删除；新增或复制的条目会自动展开。' },
-                { t: '上方表属性', d: '顶部卡片显示表 id、顶层条目数与类型统计（v4 表结构里表 id 就是 JSON 键名，条目全在 loot_list 下）。' },
-                { t: '高级字段默认收起', d: 'auto_loot / break_and_respawn / global / loot_conditions 等旧版表级字段收在「高级」折叠区：服务端 v4 已不再读取它们，只要不动就原样保留在文件里。' },
-                { t: 'collection 嵌套', d: '「＋ collection」生成可嵌套的子条目列表，最多展开 4 层；子条目的权重与概率各自独立，摘要行会显示推出的条数。' },
-                { t: 'v1 / v2 旧文件', d: '打开 version 小于 3 的旧战利品文件时，本页回退到通用结构编辑器，原字段不会被改写；要不要升级成 v4 由服务端迁移决定。' }
+                { t: 'collection 嵌套', d: '「＋ collection」生成可嵌套的子条目列表，最多展开 4 层；子条目的权重与概率各自独立，摘要行会显示推出的条数。' }
             ],
             'sec-cfgballistic': [
                 { t: '倍率不是定值', d: 'armor_damage_multiplier / flesh_damage_multiplier 是相对当前枪械基础伤害的倍率，改一次会影响所有使用该弹种的枪。' },
@@ -5502,14 +5465,43 @@
             if (!path || !CFG.doc) return;
             const kind = el.dataset.kind;
             let value;
-            if (kind === 'bool') value = !!el.checked;
-            else if (kind === 'int') { const n = parseInt(el.value, 10); value = isFinite(n) ? n : 0; }
+            if (kind === 'bool' || kind === 'loot_bool') value = !!el.checked;
+            // loot_num 必须与 int 一样转成数字：否则写进 JSON 的是字符串 "1"，
+            // 服务端 configValidateLoot 会报「reset_seconds 必须是数字」并拒绝保存。
+            else if (kind === 'int' || kind === 'loot_num') { const n = parseInt(el.value, 10); value = isFinite(n) ? n : 0; }
             else if (kind === 'num') { const n = Number(el.value); value = isFinite(n) ? n : 0; }
             else if (kind === 'lines') value = String(el.value || '').split('\n').map(s => s.trim()).filter(Boolean);
             else value = el.value;
+            if (kind === 'loot_text' || kind === 'loot_num') {
+                // 表级三字段：留空 / 0 / false 一律「删掉这个键」，保持文件干净
+                // （服务端 v4 也只写非默认值，见 LootTable#toJson）。
+                const blank = value === '' || value === 0 || value === '0';
+                if (blank) cfgDeletePath(path);
+                else cfgSetPath(path, value);
+                cfgScheduleValidate();
+                return;
+            }
+            if (kind === 'loot_bool') {
+                if (!value) cfgDeletePath(path);
+                else cfgSetPath(path, true);
+                cfgScheduleValidate();
+                return;
+            }
             cfgSetPath(path, value);
             if (el.dataset.rerender === '1') { cfgRerender(CFG.doc.page); return; }
             cfgScheduleValidate();
+        }
+
+        /** 删除 JSON 路径上的键（表级默认值不写盘时用）。 */
+        function cfgDeletePath(path) {
+            if (!CFG.doc || !path.length) return;
+            let cur = CFG.doc.json;
+            for (let i = 0; i < path.length - 1; i++) {
+                const seg = path[i];
+                if (cur == null || typeof cur !== 'object') return;
+                cur = cur[seg];
+            }
+            if (cur && typeof cur === 'object') delete cur[path[path.length - 1]];
         }
 
         /** 多选组：把同一张 multi 卡片里所有勾选值以字符串数组写回 JSON 路径。 */
@@ -6093,14 +6085,14 @@
         }
 
         // ============================================================
-        //  战利品（v3 schema，PhatLoots 语义）
+        //  战利品（v4 schema，PhatLoots 语义；W19 只认 loot_list）
         //   - 左侧：tables 列表（新建 / 复制 / 删除）
-        //   - 右侧：表属性 + 嵌套 loot_list（collection 可再嵌套）
-        //   - by_trigger（旧触发 → 表数组）：触发已全部 no-op，前端不再展示，读取/保存原样保留
-        //   - v1/v2 旧结构：按现有字段简化展示，保存原样写回（转换由服务端负责）
+        //   - 右侧：表属性（display_name / reset_seconds / global）+ 嵌套 loot_list
+        //   - 旧字段（by_trigger / auto_loot / break_and_respawn / loot_conditions）已彻底删除：
+        //     v4 服务端不再读取，前端不再展示，也不再写回（0.6.0 未发布，大胆切割）
         // ============================================================
         function lootDefaultDoc() {
-            return { version: 3, by_trigger: {}, tables: {} };
+            return { version: 4, tables: {} };
         }
 
         function lootJson() {
@@ -6111,11 +6103,6 @@
             const json = lootJson();
             if (!json.tables || typeof json.tables !== 'object' || Array.isArray(json.tables)) json.tables = {};
             return json.tables;
-        }
-
-        function lootIsV3() {
-            const json = lootJson();
-            return !!json && Number(json.version) >= 3;
         }
 
         async function lootLoad() {
@@ -6146,52 +6133,11 @@
 
         function lootRender() {
             if (!CFG.doc || CFG.doc.page !== 'loot') return;
-            if (!lootIsV3()) { lootRenderLegacy(); return; }
             const tables = lootTables();
-            if (!lootJson().by_trigger || typeof lootJson().by_trigger !== 'object' || Array.isArray(lootJson().by_trigger)) {
-                lootJson().by_trigger = {};
-            }
             const ids = Object.keys(tables);
             if (!CFG.lootSel || ids.indexOf(CFG.lootSel) < 0) CFG.lootSel = ids[0] || '';
-            const legacy = cfgElement('cfgLootLegacy');
-            if (legacy) legacy.innerHTML = '';
             lootRenderTableList();
             lootRenderEditor();
-        }
-
-        function lootRenderLegacy() {
-            const legacy = cfgElement('cfgLootLegacy');
-            const version = lootJson().version;
-            if (legacy) {
-                legacy.innerHTML = '<div class="w9-warn">检测到旧版本战利品结构（version=' +
-                    esc(version == null ? '?' : String(version)) + '）。页面按现有字段简化展示，保存时<b>原样写回</b>；' +
-                    '升级到 v3 由服务端在保存时负责，前端不会强行改结构。</div>';
-            }
-            const tables = lootTables();
-            const ids = Object.keys(tables);
-            const list = cfgElement('cfgLootTableList');
-            if (list) {
-                list.innerHTML = ids.length ? ids.map(id =>
-                    '<div class="w9-list-item"><span class="name">' + esc(id) + '</span>' +
-                    '<span class="cnt">' + ((tables[id] && typeof tables[id] === 'object' && Array.isArray(tables[id].entries)) ? tables[id].entries.length + ' 条' : '') + '</span></div>'
-                ).join('') : '<p class="w9-empty">（旧结构中未找到 tables）</p>';
-            }
-            const count = cfgElement('cfgLootTableCount');
-            if (count) count.textContent = '共 ' + ids.length + ' 张（旧版本）';
-            const editor = cfgElement('cfgLootEditor');
-            if (editor) {
-                const json = lootJson();
-                CFG.fid = 0;
-                CFG.paths = {};
-                CFG.infos = {};
-                const schema = {
-                    k: 'obj', key: null, label: '现有结构（自动推断）',
-                    fields: Object.keys(json).map(k => Object.assign(cfgInfer(json[k]), { key: k }))
-                };
-                editor.innerHTML = cfgRenderNode(schema, []) +
-                    '<div class="w9-hint">旧版本沿用现有结构编辑；点「保存并生效」会先校验再原样写回。</div>';
-            }
-            // 旧版 by_trigger：不再提供编辑 UI（统一在「现有结构」里原样保留）
         }
 
         function lootRenderTableList() {
@@ -6282,6 +6228,40 @@
             return keys.map(t => t + ' ' + cnt[t]).join(' · ');
         }
 
+        // ---- 表级三字段（容器标题 / 冷却 / 全服共享）的小控件 ----
+        // 直接读写 JSON 路径，不走 S 表单框架：这三个字段在「表属性」卡片里平铺展示，
+        // 且必须能表达「留空 = 没配」与「0 = 不冷却」，用 S 的通用控件会写出多余默认值。
+
+        function lootTextField(path, label, hint, placeholder) {
+            const fid = cfgRegPath(path, { k: 'str', key: path[path.length - 1], label: label });
+            const v = cfgValOf(path);
+            return '<label class="cfg-field"><span>' + esc(label) +
+                ' <em style="opacity:.7;font-style:normal">· ' + esc(hint) + '</em></span>' +
+                '<input type="text" data-fid="' + fid + '" data-kind="loot_text" value="' +
+                esc(v == null ? '' : String(v)) + '" placeholder="' + esc(placeholder || '') +
+                '" oninput="cfgOnInput(this)" spellcheck="false" autocomplete="off"></label>';
+        }
+
+        function lootNumField(path, label, hint) {
+            const fid = cfgRegPath(path, { k: 'int', key: path[path.length - 1], label: label });
+            const v = cfgValOf(path);
+            return '<label class="cfg-field"><span>' + esc(label) +
+                ' <em style="opacity:.7;font-style:normal">· ' + esc(hint) + '</em></span>' +
+                '<input type="number" class="cfg-num" min="0" max="86400" step="1"' +
+                ' data-fid="' + fid + '" data-kind="loot_num" value="' +
+                esc(v == null ? '0' : String(v)) +
+                '" oninput="cfgOnInput(this)" spellcheck="false" autocomplete="off"></label>';
+        }
+
+        function lootBoolField(path, label, hint) {
+            const fid = cfgRegPath(path, { k: 'bool', key: path[path.length - 1], label: label });
+            const v = cfgValOf(path);
+            return '<label class="cfg-field"><span>' + esc(label) +
+                ' <em style="opacity:.7;font-style:normal">· ' + esc(hint) + '</em></span>' +
+                '<label class="cfg-check"><input type="checkbox" data-fid="' + fid + '" data-kind="loot_bool"' +
+                (v ? ' checked' : '') + ' onchange="cfgOnInput(this)"> 启用</label></label>';
+        }
+
         function lootRenderEditor() {
             const el = cfgElement('cfgLootEditor');
             if (!el) return;
@@ -6294,12 +6274,10 @@
                 return;
             }
             if (!Array.isArray(t.loot_list)) t.loot_list = [];
-            if (!Array.isArray(t.loot_conditions)) t.loot_conditions = [];
             CFG.fid = 0;
             CFG.paths = {};
             CFG.infos = {};
             const base = ['tables', id];
-            const conds = t.loot_conditions;
             const ver = lootJson().version;
             let html = '';
             // ① 表属性：常用信息先展示（v4 里表 id 就是 map 键，没有单独的 id 字段）
@@ -6311,25 +6289,15 @@
                 '<span class="w9-hint">结构版本：<b>v' + esc(ver == null ? '?' : String(ver)) + '</b></span>' +
                 '<span class="w9-hint">顶层条目：<b>' + t.loot_list.length + '</b> 条</span>' +
                 '<span class="w9-hint" style="flex:1 1 220px">类型统计：<b>' + esc(lootTypeSummary(t.loot_list) || '（空表）') + '</b></span>' +
-                '</div></div>';
-            // ② 高级 / 旧版字段：默认收起（v4 服务端已忽略，保存原样写回以兼容旧文件）
-            html += '<details class="dn-adv"><summary>高级 · 条件与旧版字段（默认收起；v4 已忽略，保存原样保留）</summary>' +
-                '<div class="dn-adv-body">' +
-                '<div class="w9-row">' +
-                lootCheck(base.concat(['auto_loot']), '自动拾取（auto_loot）', t.auto_loot) +
-                lootCheck(base.concat(['break_and_respawn']), '破坏后重新生成（break_and_respawn）', t.break_and_respawn) +
-                lootCheck(base.concat(['global']), '全局表（global）', t.global) +
                 '</div>' +
-                '<div class="w9-node"><div class="w9-node-head"><span class="w9-badge">conditions</span>' +
-                '<span class="w9-hint">掉落条件（loot_conditions）</span><span class="grow"></span>' +
-                '<button class="cfg-mini" onclick="lootCondAdd()">＋ 条件</button></div>' +
-                '<div class="w9-taglist">' + (conds.length
-                    ? conds.map((c, i) => '<span class="w9-tag">' + esc(String(c)) +
-                        ' <button class="cfg-mini red" title="删除条件" onclick="lootCondDel(' + i + ')">✕</button></span>').join('')
-                    : '<span class="w9-hint">（无条件，点「＋ 条件」新增）</span>') + '</div></div>' +
-                '<p class="w9-hint">当前服务端战利品结构为 v4：只有 <b>loot_list</b> 生效，以上字段不再读取；' +
-                '这里保留编辑入口只为兼容旧文件，保存时原样写回。</p>' +
-                '</div></details>';
+                '<div class="w9-row">' +
+                lootTextField(base.concat(['display_name']), '容器标题',
+                    '玩家打开这个战利品容器时标题栏显示的文字；留空则显示「战利品容器」', '例如 补给箱') +
+                lootNumField(base.concat(['reset_seconds']), '搜空后冷却（秒）',
+                    '容器被搜空后多少秒重新装满；0 = 不冷却（搜空就是搜空）') +
+                lootBoolField(base.concat(['global']), '全服共享',
+                    '勾选 = 冷却与已搜格全服共享（别人搜过的格你也看到是空的）；不勾 = 每人独立') +
+                '</div></div>';
             // ③ 顶层 loot_list：摘要行 + 点开编辑
             const listFid = cfgRegPath(base.concat(['loot_list']), { k: 'list', key: 'loot_list', label: '' });
             html += '<div class="dn-loot-toolbar"><span class="w9-badge k-collection">loot_list</span>' +
@@ -6348,7 +6316,7 @@
                     html += lootRenderNode(base.concat(['loot_list', i]), listFid, i, 0);
                 });
             }
-            const unknown = Object.keys(t).filter(k => ['auto_loot', 'break_and_respawn', 'global', 'loot_conditions', 'loot_list'].indexOf(k) < 0);
+            const unknown = Object.keys(t).filter(k => ['loot_list', 'display_name', 'reset_seconds', 'global'].indexOf(k) < 0);
             if (unknown.length) {
                 html += '<div class="w9-hint">该表还有 ' + unknown.length + ' 个未展示字段（' + esc(unknown.join('、')) + '），保存时原样保留。</div>';
             }
@@ -6489,11 +6457,6 @@
             return '<label class="w9-field" style="flex:1 1 220px"><span>' + esc(label) + '</span><textarea class="w9-input" rows="2" data-fid="' +
                 fid + '" data-kind="lines" onchange="cfgOnInput(this)" spellcheck="false" style="font-family:var(--mono)">' + esc(val) + '</textarea></label>';
         }
-        function lootCheck(path, label, val) {
-            const fid = cfgRegPath(path, S.bool(null, label));
-            return '<label class="w9-check"><input type="checkbox" data-fid="' + fid + '" data-kind="bool"' +
-                (val ? ' checked' : '') + ' onchange="cfgOnInput(this)"> ' + esc(label) + '</label>';
-        }
 
         // ---- 战利品操作 ----
         function lootSelect(id) {
@@ -6590,28 +6553,6 @@
             lootRenderTableList();
             lootRenderEditor();
         }
-
-        function lootCondAdd() {
-            const tables = lootTables();
-            const t = tables[CFG.lootSel];
-            if (!t) return;
-            if (!Array.isArray(t.loot_conditions)) t.loot_conditions = [];
-            t.loot_conditions.push('');
-            lootRenderTab();
-            cfgScheduleValidate();
-        }
-
-        function lootCondDel(index) {
-            const tables = lootTables();
-            const t = tables[CFG.lootSel];
-            if (!t || !Array.isArray(t.loot_conditions)) return;
-            t.loot_conditions.splice(index, 1);
-            lootRenderTab();
-            cfgScheduleValidate();
-        }
-
-        // 旧版 by_trigger 触发映射编辑 UI 已移除（0.6.0Beta W13）：LootService 的旧触发
-        // 全部 no-op，v4 只认绑定容器；配置里的 by_trigger 读取/保存时原样保留。
 
         // ============================================================
         //  世界规则：按「通用 / 搜打撤 / 爆破」分组的开关卡片 + 维度覆盖

@@ -12,24 +12,48 @@ import com.deltanexus.system.DeltaNexus;
 /**
  * 战利品表（0.6.0Beta W12，v4：「只服务绑定方块」）。
  *
- * <p>一张表 = 一组顶层节点（{@link #lootList()}，通常是集合），<b>不再带任何触发语义</b>：</p>
+ * <p>一张表 = 一组顶层节点（{@link #lootList()}，通常是集合），<b>不带任何触发语义</b>：</p>
  * <ul>
  *   <li>v3 的 {@code auto_loot} / {@code break_and_respawn} / {@code global} /
- *       {@code loot_conditions} / {@code triggers_default} 已全部删除，读旧配置时<b>静默忽略</b>；
- *   </li>
- *   <li>表只能通过世界存档绑定（{@link LootBinding}）挂到某个方块上，右键该方块打开
+ *       {@code loot_conditions} / {@code triggers_default} 已删除，读到时<b>直接丢弃</b>；</li>
+ *   <li>表只能通过方块实体 capability（{@link LootBinding}）挂到某个方块上，右键该方块打开
  *       54 格战利品容器界面逐格搜刮。</li>
  * </ul>
  *
  * <p>v4 JSON（{@code tables.<id>} 的内容，id 由 map 键给出）：</p>
  * <pre>{@code
- * {"loot_list":[ {"type":"collection", ...} ]}
+ * {
+ *   "display_name": "补给箱",     // 可选：容器界面标题（缺省回落到表 id）
+ *   "reset_seconds": 600,          // 可选：搜空后多少秒重置（0 = 永不重置，可反复搜）
+ *   "global": false,               // 可选：重置是否全服共享（false = 每人独立）
+ *   "loot_list":[ {"type":"collection", ...} ]
+ * }
  * }</pre>
  *
- * <p>兼容：v1 {@code entries[]}、v2 {@code collections[]} + 表级 {@code rolls} 仍会被迁移成
- * {@code loot_list}，首次写盘即 {@code version:4}。</p>
+ * <p><b>W19 新增三个表级字段</b>（用户 m01413 第 5 条：冷却间隔与提示、容器标题可配置）：</p>
+ * <ul>
+ *   <li>{@code display_name}：绑定容器打开时标题栏显示的文字（动态名称写字面量，见 AGENTS §3.7）；</li>
+ *   <li>{@code reset_seconds}：容器被搜空后进入冷却的秒数，冷却结束自动清空「已搜过」记录，
+ *       同一容器可以再搜一遍；{@code 0} 表示不冷却（搜空就是搜空，永不再刷新）；</li>
+ *   <li>{@code global}：{@code true} = 冷却与「已搜格」全服共享（先到先得，别人搜过的格子你也看到是空的）；
+ *       {@code false} = 每个玩家独立进度（默认）。</li>
+ * </ul>
+ *
+ * <p><b>W19</b>：v1 {@code entries[]} / v2 {@code collections[]} + 表级 {@code rolls} 的迁移
+ * 已彻底删除——只认 {@code loot_list}。0.6.0 未发布，不需要兼容任何旧存档；读到没有
+ * {@code loot_list} 的表就是空表（不报错、不猜结构）。</p>
  */
-public record LootTable(String id, List<LootNode> lootList) {
+/**
+ * 战利品表（0.6.0Beta W12，v4：「只服务绑定方块」）。
+ *
+ * @param id            表 id（map 键）
+ * @param lootList      顶层节点（通常是集合）
+ * @param displayName   容器界面标题；空白表示「没有自定义标题」（回落到表 id）
+ * @param resetSeconds  搜空后重置秒数；{@code 0} = 永不重置
+ * @param global        重置与已搜格是否全服共享（{@code false} = 每人独立）
+ */
+public record LootTable(String id, List<LootNode> lootList, String displayName,
+                        long resetSeconds, boolean global) {
 
     /** 当前配置版本。 */
     public static final int VERSION = 4;
@@ -40,8 +64,23 @@ public record LootTable(String id, List<LootNode> lootList) {
     /** 每张表叶子条目上限。 */
     public static final int MAX_ENTRIES = 4096;
 
+    /** 重置秒数上限（24 小时）：防呆，避免误填一个天文数字变成「永不重置」的隐式语义。 */
+    public static final long MAX_RESET_SECONDS = 86_400L;
+
+    /**
+     * 两参数便捷构造（不带标题、不冷却、每人独立）——兼容 W12~W18 的既有调用点。
+     *
+     * @param id       表 id
+     * @param lootList 顶层节点
+     */
+    public LootTable(String id, List<LootNode> lootList) {
+        this(id, lootList, null, 0L, false);
+    }
+
     public LootTable {
         id = id == null || id.isBlank() ? "unnamed" : id.trim();
+        displayName = displayName == null || displayName.isBlank() ? null : displayName.trim();
+        resetSeconds = Math.min(Math.max(0L, resetSeconds), MAX_RESET_SECONDS);
         if (lootList == null) {
             lootList = List.of();
         } else {
@@ -59,6 +98,16 @@ public record LootTable(String id, List<LootNode> lootList) {
             }
             lootList = List.copyOf(kept);
         }
+    }
+
+    /** @return 是否配了自定义容器标题（{@code false} 时调用方回落到表 id / 兜底翻译键） */
+    public boolean hasDisplayName() {
+        return displayName != null && !displayName.isBlank();
+    }
+
+    /** @return 是否启用搜空后重置（{@code resetSeconds > 0}） */
+    public boolean resets() {
+        return resetSeconds > 0L;
     }
 
     /**
@@ -101,10 +150,22 @@ public record LootTable(String id, List<LootNode> lootList) {
     /**
      * 按 v4 JSON 形状写回（不含 id —— id 是 map 键；不含任何触发字段）。
      *
+     * <p>只写非默认值：{@code display_name} 没配就不写、{@code reset_seconds} 为 0 就不写、
+     * {@code global} 为 false 就不写——保持默认配置与手写配置都干净。</p>
+     *
      * @return JSON 对象
      */
     public JsonObject toJson() {
         JsonObject json = new JsonObject();
+        if (hasDisplayName()) {
+            json.addProperty("display_name", displayName);
+        }
+        if (resetSeconds > 0L) {
+            json.addProperty("reset_seconds", resetSeconds);
+        }
+        if (global) {
+            json.addProperty("global", true);
+        }
         JsonArray nodes = new JsonArray();
         for (LootNode node : lootList) {
             if (node != null) {
@@ -116,11 +177,10 @@ public record LootTable(String id, List<LootNode> lootList) {
     }
 
     /**
-     * 按 v4 JSON 解析战利品表（容错；兼容 v1/v2 结构迁移）。
+     * 按 v4 JSON 解析战利品表（容错；只认 {@code loot_list}）。
      *
-     * <p>v3 遗留的 {@code auto_loot} / {@code break_and_respawn} / {@code global} /
-     * {@code loot_conditions} / {@code triggers_default} 字段<b>只读不存</b>：
-     * 旧配置可以正常加载，但触发语义被忽略，下次写盘时这些字段不再出现。</p>
+     * <p><b>W19</b>：v1 {@code entries[]}、v2 {@code collections[]} + 表级 {@code rolls} 的迁移
+     * 代码已全部删除。表里没有 {@code loot_list} 就是空表，不再猜旧结构。</p>
      *
      * @param json       表对象（null → null）
      * @param fallbackId 文件 / map 键名（JSON 里没有 id 时使用）
@@ -134,39 +194,16 @@ public record LootTable(String id, List<LootNode> lootList) {
         if (id == null) {
             id = fallbackId;
         }
+        String displayName = LootJson.str(json, "display_name");
+        long resetSeconds = LootJson.longOr(json, "reset_seconds", 0L);
+        boolean global = LootJson.boolOr(json, "global", false);
         try {
             List<LootNode> nodes = new ArrayList<>();
             collectRootNodes(json, "loot_list", nodes);
-            boolean hasExplicitLootList = !nodes.isEmpty();
-            if (!hasExplicitLootList) {
-                // v2：collections[]
-                collectRootNodes(json, "collections", nodes);
-            }
-            int[] rolls = LootJson.intRange(json, "rolls", "min", "max");
-            if (hasExplicitLootList) {
-                // v4 表级不再有 rolls，读到的旧字段忽略
-            } else if (!nodes.isEmpty()) {
-                // v2：表级 rolls 只是「重复抽取」包装；rolls 为默认 1..1 时保持原集合结构，
-                // 避免多套一层集合节点（迁移后集合数是可断言的稳定契约）
-                int lower = Math.max(0, rolls == null ? 1 : rolls[0]);
-                int upper = Math.max(lower, rolls == null ? 1 : rolls[1]);
-                if (lower != 1 || upper != 1) {
-                    nodes = List.of(new LootCollection("migrated", 100.0D, lower, upper, false, nodes));
-                }
-            } else {
-                // v1：entries[] —— 旧语义是「每个条目独立按概率判定」，表级 rolls 直接合并进集合
-                List<LootNode> entries = new ArrayList<>();
-                collectRootNodes(json, "entries", entries);
-                if (!entries.isEmpty()) {
-                    int lower = Math.max(0, rolls == null ? 1 : rolls[0]);
-                    int upper = Math.max(lower, rolls == null ? 1 : rolls[1]);
-                    nodes.add(new LootCollection("legacy", 100.0D, lower, upper, true, entries));
-                }
-            }
-            return new LootTable(id, nodes);
+            return new LootTable(id, nodes, displayName, resetSeconds, global);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 战利品表 {} 解析失败，已回退为最小表：{}", id, e.toString());
-            return new LootTable(id, List.of());
+            return new LootTable(id, List.of(), displayName, resetSeconds, global);
         }
     }
 
@@ -181,6 +218,10 @@ public record LootTable(String id, List<LootNode> lootList) {
     /**
      * 生成默认配置里的示例表 JSON（{@code example} 表）。
      *
+     * <p>示例里带上 {@code display_name} 与 {@code reset_seconds}，让管理员第一次打开
+     * {@code loot/tables.json} 就知道这两个字段怎么用（用户 m01413 第 5 条：标题要可配置、
+     * 要有冷却间隔）。</p>
+     *
      * @return JSON 对象
      */
     public static JsonObject explicitExampleTableJson() {
@@ -191,7 +232,7 @@ public record LootTable(String id, List<LootNode> lootList) {
                 LootEntry.command("say %player% 摸到了战利品", 10.0D)));
         LootCollection treasure = new LootCollection("treasure", 15.0D, 1, 1, false, List.of(
                 LootEntry.item("minecraft:diamond", 1, 1, 40.0D)));
-        return new LootTable("example", List.of(main, treasure)).toJson();
+        return new LootTable("example", List.of(main, treasure), "示例补给箱", 600L, false).toJson();
     }
 
     /**

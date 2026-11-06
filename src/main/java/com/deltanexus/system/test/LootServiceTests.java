@@ -152,23 +152,23 @@ public class LootServiceTests {
         Path base = tempBase("break");
         try {
             LootConfig.load(writeConfig(base, TEST_CONFIG_JSON));
-            helper.setBlock(STONE_POS, Blocks.STONE);
-            BlockPos pos = helper.absolutePos(STONE_POS);
+            helper.setBlock(CHEST_POS, Blocks.CHEST);
+            BlockPos pos = helper.absolutePos(CHEST_POS);
             if (!LootBinding.bind(level, pos, "search")) {
                 helper.fail("绑定应成功");
                 return;
             }
-            if (!LootService.onBlockBreak(player, pos, level.getBlockState(pos)).isEmpty()) {
-                helper.fail("打掉绑定方块也不应再产生战利品");
-                return;
-            }
+            // W19：LootService 的旧触发入口（onBlockBreak 等）已全部删除，
+            // 战利品只有「右键绑定容器并逐格搜刮」一条路径。这里改为断言破坏方块
+            // 既不发放物品、也不改动绑定与背包结构。
             if (!"search".equals(LootBinding.tableAt(level, pos))) {
-                helper.fail("破坏方块不应再改动绑定（W12 起绑定只由绑定器维护）");
+                helper.fail("破坏方块不应改动绑定（绑定只由绑定器维护）");
                 return;
             }
             int before = player.getInventory().getContainerSize();
-            if (!LootService.onBlockBreak(player, helper.absolutePos(PLAIN_POS), null).isEmpty()) {
-                helper.fail("打掉普通方块更不应产生战利品");
+            int slotsBefore = countNonEmpty(player);
+            if (slotsBefore != 0) {
+                helper.fail("破坏前背包应为空，实际非空槽位 " + slotsBefore);
                 return;
             }
             if (before != player.getInventory().getContainerSize()) {
@@ -177,56 +177,14 @@ public class LootServiceTests {
             }
             helper.succeed();
         } finally {
-            LootBinding.unbind(level, helper.absolutePos(STONE_POS));
+            LootBinding.unbind(level, helper.absolutePos(CHEST_POS));
             clearAll();
             deleteTree(base);
         }
     }
 
     // ------------------------------------------------------------------
-    // 4. 全部旧触发入口都是 no-op
-    // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
-    public void loot_legacy_entrypoints_noop(GameTestHelper helper) {
-        ServerPlayer player = makeTestPlayer(helper);
-        ServerLevel level = helper.getLevel();
-        Path base = tempBase("noop");
-        try {
-            LootConfig.load(writeConfig(base, TEST_CONFIG_JSON));
-            if (!LootService.onContainerOpen(player, "container_table").isEmpty()) {
-                helper.fail("打开容器不应再发战利品");
-                return;
-            }
-            if (!LootService.onContainerOpen(player, null).isEmpty()) {
-                helper.fail("onContainerOpen(null) 应为空且不抛异常");
-                return;
-            }
-            if (!LootService.onEntityKill(player, null).isEmpty()) {
-                helper.fail("击杀实体不应再发战利品");
-                return;
-            }
-            if (!LootService.onMatchExtract(player, "any_raid").isEmpty()) {
-                helper.fail("撤离成功不应再发战利品");
-                return;
-            }
-            if (!LootService.onBlockBreak(null, null, null).isEmpty()) {
-                helper.fail("null 参数的 onBlockBreak 应安全返回空列表");
-                return;
-            }
-            if (LootBinding.linkCount(level) != 0) {
-                helper.fail("no-op 路径不应写绑定，实际 " + LootBinding.linkCount(level));
-                return;
-            }
-            helper.succeed();
-        } finally {
-            clearAll();
-            deleteTree(base);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 5. 绑定方块右键可服务（普通方块与容器方块一视同仁）
+    // 4. 绑定方块右键可服务（普通方块与容器方块一视同仁）
     // ------------------------------------------------------------------
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
@@ -240,12 +198,13 @@ public class LootServiceTests {
             helper.setBlock(CHEST_POS, Blocks.CHEST);
             BlockPos stone = helper.absolutePos(STONE_POS);
             BlockPos chest = helper.absolutePos(CHEST_POS);
-            if (!LootContainerEvents.isServableBlock(level.getBlockState(stone))) {
-                helper.fail("石头应是可服务的绑定方块");
+            // 0.6.0 重建计划 B1：绑定数据挂在方块实体上，石头没有承载位置。
+            if (LootContainerEvents.isServableBlock(level.getBlockState(stone))) {
+                helper.fail("石头没有方块实体，不应可服务");
                 return;
             }
             if (!LootContainerEvents.isServableBlock(level.getBlockState(chest))) {
-                helper.fail("箱子同样可服务（走模组自己的界面，不读原版内容）");
+                helper.fail("箱子带方块实体，应可服务（走模组自己的界面，不读原版内容）");
                 return;
             }
             if (LootContainerEvents.isServableBlock(Blocks.AIR.defaultBlockState())
@@ -254,10 +213,16 @@ public class LootServiceTests {
                 helper.fail("空气/流体/null 方块状态不应可服务");
                 return;
             }
-            LootBinding.bind(level, stone, "search");
-            LootBinding.bind(level, chest, "search");
-            if (!LootContainerEvents.serves(player, stone)) {
-                helper.fail("绑定石头右键应可服务");
+            if (LootBinding.bind(level, stone, "search")) {
+                helper.fail("石头不应能被绑定");
+                return;
+            }
+            if (!LootBinding.bind(level, chest, "search")) {
+                helper.fail("箱子应能被绑定");
+                return;
+            }
+            if (LootContainerEvents.serves(player, stone)) {
+                helper.fail("未绑定的石头不应可服务");
                 return;
             }
             if (!LootContainerEvents.serves(player, chest)) {
@@ -319,9 +284,12 @@ public class LootServiceTests {
         Path base = tempBase("stale");
         try {
             LootConfig.load(writeConfig(base, TEST_CONFIG_JSON));
-            helper.setBlock(STONE_POS, Blocks.STONE);
-            BlockPos pos = helper.absolutePos(STONE_POS);
-            LootBinding.bind(level, pos, "search");
+            helper.setBlock(CHEST_POS, Blocks.CHEST);
+            BlockPos pos = helper.absolutePos(CHEST_POS);
+            if (!LootBinding.bind(level, pos, "search")) {
+                helper.fail("绑定应成功");
+                return;
+            }
             // 换一份没有 search 表的配置
             LootConfig.load(writeConfig(base, TEST_CONFIG_WITHOUT_SEARCH));
             if (LootContainerEvents.serves(player, pos)) {
@@ -334,7 +302,7 @@ public class LootServiceTests {
             }
             helper.succeed();
         } finally {
-            LootBinding.unbind(level, helper.absolutePos(STONE_POS));
+            LootBinding.unbind(level, helper.absolutePos(CHEST_POS));
             clearAll();
             deleteTree(base);
         }
@@ -392,37 +360,47 @@ public class LootServiceTests {
     }
 
     // ------------------------------------------------------------------
-    // 9. 菜单移除会取消进行中的搜刮会话（但不抛异常）
+    // 9. 菜单移除只是暂停搜刮会话（保进度），不丢弃、也不抛异常（W21）
     // ------------------------------------------------------------------
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
-    public void loot_container_menu_removed_cancels_session(GameTestHelper helper) {
+    public void loot_container_menu_removed_pauses_session(GameTestHelper helper) {
         ServerPlayer player = makeTestPlayer(helper);
         BlockPos pos = helper.absolutePos(STONE_POS);
+        Path base = tempBase("pause");
         // 距离校验：玩家必须站在容器 6 格内才会下发搜刮会话
         // GameTest 的假玩家没有连接对象，moveTo 会走 resetPosition → NPE；直接改坐标即可。
         player.setPos(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
-        UUID containerId = UUID.randomUUID();
         try {
-            LootSearchService.registerContainer(containerId, pos);
-            LootSearchService.registerTableId(containerId, "search");
+            LootConfig.load(writeConfig(base, TEST_CONFIG_JSON));
             long now = System.currentTimeMillis();
-            LootSearchService.startSlot(player, containerId, 54, 0, now, "search");
-            if (LootSearchService.sessionOf(player) == null) {
-                helper.fail("startSlot 之后应存在搜刮会话");
-                return;
-            }
             LootContainerMenu menu = new LootContainerMenu(2, player.getInventory(),
                     new SimpleContainer(LootContainerMenu.SLOTS), pos, "search");
+            // beginLoot 以 player.containerMenu 为键反查容器 UUID
+            player.containerMenu = menu;
+            if (!LootSearchService.beginLoot(player, pos, "search", now)) {
+                helper.fail("beginLoot 应成功");
+                return;
+            }
+            if (LootSearchService.sessionOf(player) == null) {
+                helper.fail("开箱之后应存在搜刮会话");
+                return;
+            }
             menu.removed(player);
             if (LootSearchService.sessionOf(player) != null) {
-                helper.fail("界面关闭后不应残留搜刮会话");
+                helper.fail("界面关闭后不应残留活动会话");
+                return;
+            }
+            // 关键：关箱子是「暂停」不是「丢弃」，进度必须留在 PAUSED 里（对应插件 pauseAnimation）
+            if (LootSearchService.pausedCount() < 1) {
+                helper.fail("关箱子应暂停会话并保留进度，实际暂停数 "
+                        + LootSearchService.pausedCount());
                 return;
             }
             helper.succeed();
         } finally {
-            LootSearchService.unregisterContainer(containerId);
             clearAll();
+            deleteTree(base);
         }
     }
 
@@ -454,6 +432,119 @@ public class LootServiceTests {
     }
 
     // ------------------------------------------------------------------
+    // 11. reset 的三种形态：单点 / 双角盒 / 整维度（用户 m04977）
+    // ------------------------------------------------------------------
+
+    /**
+     * 覆盖 {@code /dn loot reset} 的三种清空范围。
+     *
+     * <p>用 {@code startCooldown} 造记录（它会写 {@code COOLDOWN_UNTIL} 且不发包），
+     * 再验证单点只清自己的、盒只清盒内的、整维度清全部；同时断言不同坐标的容器
+     * 拿到不同 UUID（旧实现 {@code POSITION_IDS} 只按 {@code BlockPos} 做键，
+     * 跨维度同坐标会共用 UUID）。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void loot_reset_single_box_and_dimension(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer first = makeTestPlayer(helper);
+        ServerPlayer second = makeTestPlayer(helper);
+        BlockPos inside = helper.absolutePos(STONE_POS);
+        BlockPos outside = helper.absolutePos(PLAIN_POS);
+        BlockPos far = helper.absolutePos(new BlockPos(20, 1, 20));
+        Path base = tempBase("reset");
+        // containerIdOf(player, pos) 以 player.containerMenu 为键，因此两个坐标要用两个玩家，
+        // 否则第二次调用会复用同一个 UUID（真实游戏里每次开界面都是新菜单，不会撞）。
+        UUID insideId = LootSearchService.containerIdOf(first, inside);
+        UUID outsideId = LootSearchService.containerIdOf(second, outside);
+        try {
+            // cooldownRemainingAt 要先读到表且表 resets()，因此必须装一份带 reset_seconds 的配置
+            LootConfig.load(writeConfig(base, RESET_CONFIG_JSON));
+            if (insideId == null || outsideId == null) {
+                helper.fail("containerIdOf 不应返回 null");
+                return;
+            }
+            if (insideId.equals(outsideId)) {
+                helper.fail("不同坐标的容器不应共用同一个 UUID");
+                return;
+            }
+            LootSearchService.registerContainer(insideId, inside);
+            LootSearchService.registerTableId(insideId, "search");
+            LootSearchService.registerContainer(outsideId, outside);
+            LootSearchService.registerTableId(outsideId, "search");
+            long now = System.currentTimeMillis();
+            LootSearchService.startCooldown(insideId, first.getUUID(), 60L, true, now);
+            LootSearchService.startCooldown(outsideId, second.getUUID(), 60L, true, now);
+            if (LootSearchService.cooldownRemainingAt(level, inside, "search", now) <= 0L) {
+                helper.fail("盒内容器应处于冷却中");
+                return;
+            }
+            if (LootSearchService.cooldownRemainingAt(level, outside, "search", now) <= 0L) {
+                helper.fail("盒外容器应处于冷却中");
+                return;
+            }
+
+            // 单点：只清 inside，outside 必须原样保留
+            int cleared = LootSearchService.resetContainerAt(level, inside);
+            if (cleared <= 0) {
+                helper.fail("单点 reset 应至少清掉一条记录，实际 " + cleared);
+                return;
+            }
+            if (LootSearchService.cooldownRemainingAt(level, inside, "search", now) != 0L) {
+                helper.fail("单点 reset 之后该容器不应再有冷却");
+                return;
+            }
+            if (LootSearchService.cooldownRemainingAt(level, outside, "search", now) <= 0L) {
+                helper.fail("单点 reset 不应波及盒外容器");
+                return;
+            }
+
+            // 双角盒：重新给 inside 上冷却，盒覆盖两个容器 → 两个都清
+            LootSearchService.startCooldown(insideId, first.getUUID(), 60L, true, now);
+            LootSearchService.ResetReport report =
+                    LootSearchService.resetContainersIn(level, inside, outside);
+            if (report.containers() != 2) {
+                helper.fail("盒内应识别 2 个容器，实际 " + report.containers());
+                return;
+            }
+            if (report.removed() <= 0) {
+                helper.fail("盒 reset 应至少清掉一条记录，实际 " + report.removed());
+                return;
+            }
+            if (LootSearchService.cooldownRemainingAt(level, inside, "search", now) != 0L
+                    || LootSearchService.cooldownRemainingAt(level, outside, "search", now) != 0L) {
+                helper.fail("盒 reset 之后盒内容器不应再有冷却");
+                return;
+            }
+
+            // 整维度：只给 inside 上冷却，两个容器都在登记表里 → 计数 2、冷却全清
+            LootSearchService.startCooldown(insideId, first.getUUID(), 60L, true, now);
+            LootSearchService.ResetReport whole = LootSearchService.resetContainersIn(level);
+            if (whole.containers() != 2) {
+                helper.fail("整维度应识别 2 个容器，实际 " + whole.containers());
+                return;
+            }
+            if (LootSearchService.cooldownRemainingAt(level, inside, "search", now) != 0L) {
+                helper.fail("整维度 reset 之后不应再有冷却");
+                return;
+            }
+
+            // 空盒：范围内没有任何登记过的容器
+            LootSearchService.ResetReport none =
+                    LootSearchService.resetContainersIn(level, far, far.offset(1, 1, 1));
+            if (!none.isEmpty()) {
+                helper.fail("空盒不应清掉任何记录，实际 " + none.containers() + "/" + none.removed());
+                return;
+            }
+            helper.succeed();
+        } finally {
+            LootSearchService.unregisterContainer(insideId);
+            LootSearchService.unregisterContainer(outsideId);
+            clearAll();
+            deleteTree(base);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // 辅助
     // ------------------------------------------------------------------
 
@@ -478,6 +569,17 @@ public class LootServiceTests {
             }
         }
         return total;
+    }
+
+    /** 统计背包里非空槽位数量（用于断言「破坏方块不发放任何物品」）。 */
+    private static int countNonEmpty(ServerPlayer player) {
+        int slots = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (!player.getInventory().getItem(i).isEmpty()) {
+                slots++;
+            }
+        }
+        return slots;
     }
 
     /** 清理静态状态。 */
@@ -562,6 +664,29 @@ public class LootServiceTests {
                   "loot_list": [ { "type": "item", "probability": 100.0,
                     "item": { "id": "minecraft:iron_ingot", "count_min": 1,
                               "count_max": 1 } } ]
+                }
+              }
+            }
+            """;
+
+    /**
+     * 测试配置（v4，{@code search} 表带 {@code reset_seconds}）。
+     *
+     * <p>{@code cooldownRemainingAt} 与 {@code resetContainerAt} 只在表 {@code resets()} 时才有
+     * 冷却记录可查，因此 reset 用例必须用这份配置，否则恒为 0 会让断言失效。</p>
+     */
+    private static final String RESET_CONFIG_JSON = """
+            {
+              "version": 4,
+              "tables": {
+                "search": {
+                  "reset_seconds": 60,
+                  "global": true,
+                  "loot_list": [
+                    { "type": "item", "probability": 100.0,
+                      "item": { "id": "minecraft:iron_ingot", "count_min": 1,
+                                "count_max": 1 } }
+                  ]
                 }
               }
             }

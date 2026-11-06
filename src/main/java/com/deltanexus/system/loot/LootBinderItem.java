@@ -25,9 +25,10 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * 「战利品绑定器」物品（0.6.0Beta W9，v3）。
  *
- * <p>手持右键<b>任意</b>非空气 / 非流体方块，把物品自身 NBT 里的
- * {@value LootBinding#ITEM_TABLE_KEY} 绑到该方块（世界存档 {@link LootLinkData}，
- * 见 {@link LootBinding}）。绑定不再要求方块有方块实体——绑定信息与方块类型无关。</p>
+ * <p>手持右键<b>带方块实体</b>的方块，把物品自身 NBT 里的
+ * {@value LootBinding#ITEM_TABLE_KEY} 绑到该方块（数据写进该方块自己的方块实体，
+ * 见 {@link LootBinding} 与 {@link LootBindingCapability}）。0.6.0 重建计划 B1 起
+ * 绑定数据挂在方块实体上，因此石头/泥土/玻璃这类没有方块实体的方块<b>不再可绑</b>。</p>
  *
  * <p>表 id 的来源（W9-B 用户反馈后）：<b>手持右键</b>弹出「选择战利品表」界面，
  * 列表来自 {@code LootConfig.tableIds()}，点选即写进物品 NBT（服务端校验在
@@ -58,51 +59,127 @@ public class LootBinderItem extends Item {
     /** 目标方块是空气 / 流体的反馈键（v3：绑定器不再要求方块实体）。 */
     public static final String MSG_INVALID_BLOCK = "msg.dn.loot.bind.invalid";
 
+    /** 该方块已经绑定同一张表的反馈键（参数 = 表 id）。 */
+    public static final String MSG_ALREADY = "msg.dn.loot.bind.already";
+
     /** tooltip 里的「右键选择」提示键（用户反馈 #10）。 */
     public static final String KEY_TOOLTIP_SELECT = "tooltip.deltanexus.loot_binder.hint";
+
+    /** tooltip 里的「潜行右键打开配置页」提示键（W19：配置页的物品入口）。 */
+    public static final String KEY_TOOLTIP_CONFIG = "tooltip.deltanexus.loot_binder.config";
 
     public LootBinderItem(Properties properties) {
         super(properties);
     }
 
     /**
-     * 手持右键（不点方块）：打开「选择战利品表」界面（用户反馈：不再靠
-     * {@code /dn loot binder <表id>} 填表 id）。
+     * 手持右键（不点方块）。
      *
-     * <p>列表由服务端算（{@code LootConfig.tableIds()}），客户端只负责渲染与回传；
-     * 点选后由 {@link com.deltanexus.system.tool.ToolSelectionService} 校验并写
-     * {@value LootBinding#ITEM_TABLE_KEY}。{@code /dn loot binder <id>} 保留为管理员兜底。</p>
+     * <ul>
+     *   <li><b>潜行右键</b>（W19）：打开「战利品表级配置」页，并默认选中物品身上这张表
+     *       （用户 m03289 要求配置页要有物品入口，不能只靠记指令）；</li>
+     *   <li>普通右键：打开「选择战利品表」界面（列表由服务端算，点选后写
+     *       {@value LootBinding#ITEM_TABLE_KEY}）。</li>
+     * </ul>
+     *
+     * <p><b>为什么配置页要靠网络包转一手</b>：本方法在<b>服务端</b>执行，而 ModularUI 的
+     * {@code ClientGUI.open(...)} 只能在客户端线程调用；服务端只能发
+     * {@code S2COpenLootConfigPacket} 让客户端自己开界面。</p>
      */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level != null && !level.isClientSide && player instanceof ServerPlayer serverPlayer) {
-            ToolSelectionService.openFor(serverPlayer, hand);
+            if (player.isSecondaryUseActive()) {
+                // 潜行 = 打开配置页（带上当前表 id，界面打开时直接选中它）
+                com.deltanexus.system.network.PacketHandler.sendToPlayer(serverPlayer,
+                        new com.deltanexus.system.network.packet.S2COpenLootConfigPacket(tableIdOf(stack)));
+            } else {
+                ToolSelectionService.openFor(serverPlayer, hand);
+            }
         }
         return InteractionResultHolder.sidedSuccess(stack, level != null && level.isClientSide);
     }
 
+    /**
+     * 客户端消费右键，服务端交给事件层处理。
+     *
+     * <p><b>绑定逻辑统一在 {@link LootContainerEvents#onRightClickBlock} 里做</b>，不在物品回调里。
+     * 原版 {@code ServerPlayerGameMode.useItemOn} 的真实顺序（javap 1.20.1-47.4.10 字节码确认）：
+     * </p>
+     * <ol>
+     *   <li>{@code ForgeHooks.onRightClickBlock}（offset 41）—— 事件被取消就直接 return；</li>
+     *   <li>{@code ItemStack.onItemUseFirst}（offset 128）—— 返回值非 {@code PASS} 就 return；</li>
+     *   <li>{@code BlockState.use}（offset 259）—— 箱子/熔炉<b>在这里</b>{@code openMenu}；</li>
+     *   <li>{@code ItemStack.useOn}（offset 349）。</li>
+     * </ol>
+     * <p>绑定原本写在 {@link #useOn}（第 4 步），排在箱子 {@code openMenu} 之后，所以永远开箱子、
+     * 绑不上（用户反馈 m00976）。现在提前到第 1 步：事件里直接做绑定并在成功时取消事件，
+     * 箱子根本走不到 {@code BlockState.use}。本方法因此对服务端只返回 {@code PASS}，
+     * 不再重复处理（否则「不可绑定的方块」会提示两次）。</p>
+     *
+     * @param stack   物品
+     * @param context 使用上下文
+     * @return 客户端 {@code SUCCESS}（本地消费，避免客户端自己开箱子）；服务端 {@code PASS}
+     */
+    @Override
+    public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
+        Level level = context.getLevel();
+        return level != null && level.isClientSide
+                ? InteractionResult.SUCCESS : InteractionResult.PASS;
+    }
+
+    /**
+     * @param context 使用上下文
+     * @return 客户端 {@code SUCCESS}；服务端 {@code PASS}（绑定见
+     *         {@link LootContainerEvents#onRightClickBlock}）
+     */
     @Override
     public InteractionResult useOn(UseOnContext context) {
         Level level = context.getLevel();
-        if (level.isClientSide) {
-            // 逻辑全在服务端；客户端返回 SUCCESS 避免重复发包
-            return InteractionResult.SUCCESS;
-        }
-        if (!(context.getPlayer() instanceof ServerPlayer player) || !(level instanceof ServerLevel serverLevel)) {
+        return level != null && level.isClientSide
+                ? InteractionResult.SUCCESS : InteractionResult.PASS;
+    }
+
+    /**
+     * 绑定动作的唯一入口，由 {@link LootContainerEvents#onRightClickBlock} 调用。
+     *
+     * <p>用户反馈 m00976：手持绑定器右键箱子必须<b>绑方块</b>，不能打开箱子。绑定原本写在
+     * {@link #useOn}（原版 {@code useItemOn} 的第 4 步），排在箱子 {@code openMenu}
+     * （第 3 步 {@code BlockState#use}）之后，所以永远先开箱子、绑不上。现在提到
+     * {@code RightClickBlock} 事件（第 1 步），成功时把事件取消，箱子走不到第 3 步。</p>
+     *
+     * <p>物品的 {@link #onItemUseFirst} / {@link #useOn} 因此<b>不再做绑定</b>（否则
+     * 「不可绑定的方块」会被提示两次）；它们只负责让客户端消费这次右键。</p>
+     *
+     * @param player      服务端玩家
+     * @param serverLevel 目标维度
+     * @param pos         点击的方块坐标
+     * @param stack       手持的绑定器物品
+     * @param hand        交互手
+     * @return {@link InteractionResult#SUCCESS} = 已消费这次右键（方块不再交互）；
+     *         {@link InteractionResult#PASS} = 交给原版继续（例如点了不可绑定的方块）
+     */
+    public static InteractionResult useOnBlock(ServerPlayer player, ServerLevel serverLevel,
+                                               BlockPos pos, ItemStack stack, InteractionHand hand) {
+        if (player == null || serverLevel == null || pos == null || stack == null) {
             return InteractionResult.PASS;
         }
-        String tableId = tableIdOf(context.getItemInHand());
+        String tableId = tableIdOf(stack);
         // 潜行右键方块 = 重新选表（此时不绑定）；未选表直接右键方块也弹选择界面
         if (player.isSecondaryUseActive() || tableId == null) {
-            ToolSelectionService.openFor(player, context.getHand());
+            ToolSelectionService.openFor(player, hand);
             return InteractionResult.SUCCESS;
         }
-        BlockPos pos = context.getClickedPos();
-        BlockState state = level.getBlockState(pos);
+        BlockState state = serverLevel.getBlockState(pos);
         if (!isBindable(state)) {
             player.displayClientMessage(Component.translatable(MSG_INVALID_BLOCK), true);
             return InteractionResult.PASS;
+        }
+        // 已经绑成同一张表：按幂等成功处理（旧实现会误报「表不存在」）
+        if (tableId.equals(LootBinding.tableAt(serverLevel, pos))) {
+            player.displayClientMessage(Component.translatable(MSG_ALREADY, tableId), true);
+            return InteractionResult.SUCCESS;
         }
         if (!LootBinding.bind(serverLevel, pos, tableId)) {
             player.displayClientMessage(Component.translatable(MSG_UNKNOWN, tableId), true);
@@ -113,23 +190,17 @@ public class LootBinderItem extends Item {
     }
 
     /**
-     * 判断方块能否被绑定：空气、流体方块（含水方块不算）、{@code liquid()} 方块除外。
+     * 判断方块能否被绑定：<b>必须带方块实体</b>（绑定数据挂在方块实体上）。
+     *
+     * <p>0.6.0 重建计划 B1：旧版允许石头/泥土/玻璃这类无方块实体的方块（数据存世界存档级
+     * {@code SavedData}）；改成 capability 后没有承载位置，因此不再支持。空气/流体由
+     * {@code hasBlockEntity()} 天然排除（它们没有方块实体）。</p>
      *
      * @param state 方块状态（null → false）
      * @return 是否可绑定
      */
     public static boolean isBindable(@Nullable BlockState state) {
-        if (state == null) {
-            return false;
-        }
-        if (state.isAir()) {
-            return false;
-        }
-        if (state.liquid()) {
-            return false;
-        }
-        // 含水的固体方块（如含水楼梯）允许绑定；纯流体方块已由 liquid() 排除。
-        return state.getFluidState().isEmpty();
+        return LootBinding.isBindableState(state);
     }
 
     @Override
@@ -144,6 +215,8 @@ public class LootBinderItem extends Item {
         }
         // 用户反馈 #10：必须让人知道「右键就能选」，而不是只剩 /dn loot binder
         tooltip.add(Component.translatable(KEY_TOOLTIP_SELECT).withStyle(ChatFormatting.DARK_GRAY));
+        // W19：配置页的物品入口（潜行右键），不能只靠记 /dn config loot
+        tooltip.add(Component.translatable(KEY_TOOLTIP_CONFIG).withStyle(ChatFormatting.DARK_GRAY));
     }
 
     /**

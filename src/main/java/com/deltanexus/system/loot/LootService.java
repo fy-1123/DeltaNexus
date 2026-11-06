@@ -42,8 +42,9 @@ import net.minecraftforge.fml.loading.FMLPaths;
  *   <li>{@code CURRENCY}：走 {@link CurrencyManager#pay} 加钱（模组统一货币）。</li>
  * </ul>
  *
- * <p><b>唯一入口</b>：{@link #revealForSearch(ServerPlayer, String)} —— 绑定方块右键打开
- * 54 格战利品容器后，玩家按住左键逐格搜刮，每揭示一格就滚一次绑定表并结算。</p>
+ * <p><b>唯一入口</b>：{@link #prepareForContainer(ServerPlayer, String, int)} —— 绑定方块右键
+ * 打开 54 格战利品容器时整表掷一次，结果切成「每格一份」交给
+ * {@code LootSearchService} 逐格揭开（W21 起，用户 m05417「要和插件的效果一样」）。</p>
  *
  * <p><b>W12 起触发点全部失效</b>：容器打开 / 方块破坏 / 实体击杀 / 撤离结算四个旧入口
  * 保留签名但变成 no-op（{@code @Deprecated}），它们只等 Lead 删除调用点
@@ -71,14 +72,164 @@ public final class LootService {
     private LootService() {
     }
 
-    // ------------------------------------------------------------------ 唯一入口：逐格搜刮
+    // ------------------------------------------------------------------ 唯一入口：开箱掷一次
+
+    /**
+     * 开箱掷一次表，把结果切成「每格一份」的物品清单（W21：PhatLoots 式手感）。
+     *
+     * <p>用户 m05417「搜刮我不是要这种，要和插件的效果一样」——插件是<b>开箱时整表掷一次</b>、
+     * 结果留在容器槽里慢慢揭开；旧实现是「每格现掷一次、搜到即入包」，两套语义完全不同。
+     * 本方法负责前半段：掷一次 → 展开成 {@link ItemStack} 堆 → 按槽位顺序铺进清单。</p>
+     *
+     * <p><b>货币与指令仍即时结算</b>：它们没有物品形态，留在槽里既看不见也拿不走。</p>
+     *
+     * @param player    玩家（null / 功能关闭 → 空清单）
+     * @param tableId   绑定表 id（空 / 表不存在 → 空清单）
+     * @param slotCount 容器槽位数（超出部分截断）
+     * @return 每格一份的物品清单（长度 = slotCount；空格为 {@link ItemStack#EMPTY}）
+     */
+    public static PreparedLoot prepareForContainer(ServerPlayer player, String tableId,
+                                                   int slotCount) {
+        int slots = Math.max(0, slotCount);
+        if (player == null || slots <= 0 || !lootEnabled(player)) {
+            return new PreparedLoot(tableId, emptyContents(slots), List.of());
+        }
+        LootTable table = LootConfig.table(tableId);
+        if (table == null || table.isEmpty()) {
+            return new PreparedLoot(tableId, emptyContents(slots), List.of());
+        }
+        List<LootRoll.LootDrop> drops = LootRoll.roll(table, player.getRandom());
+        return prepare(player, drops, tableId, slots);
+    }
+
+    /**
+     * 把一批抽取结果铺成「每格一份」的物品清单，并即时结算货币 / 指令。
+     *
+     * @param player    玩家
+     * @param drops     抽取结果（null / 空 → 全空清单）
+     * @param tableId   来源表 id（写日志 / 诊断用，可空）
+     * @param slotCount 容器槽位数
+     * @return 每格一份的物品清单 + 原始掉落
+     */
+    public static PreparedLoot prepare(ServerPlayer player, List<LootRoll.LootDrop> drops,
+                                       String tableId, int slotCount) {
+        int slots = Math.max(0, slotCount);
+        List<ItemStack> contents = emptyContents(slots);
+        if (player == null || drops == null || drops.isEmpty() || slots <= 0) {
+            return new PreparedLoot(tableId, contents, List.of());
+        }
+        List<ItemStack> stacks = new ArrayList<>();
+        List<LootRoll.LootDrop> kept = new ArrayList<>();
+        for (LootRoll.LootDrop drop : drops) {
+            if (drop == null || drop.kind() == null) {
+                continue;
+            }
+            switch (drop.kind()) {
+                case ITEM -> {
+                    for (ItemStack stack : buildStacks(drop, player.getRandom())) {
+                        if (stacks.size() >= MAX_STACKS_PER_GRANT) {
+                            DeltaNexus.LOGGER.warn("[DN][战利品] 单次发放物品堆超过 {}，已截断",
+                                    MAX_STACKS_PER_GRANT);
+                            break;
+                        }
+                        stacks.add(stack);
+                    }
+                    kept.add(drop);
+                }
+                // 货币与指令没有物品形态，留在槽里既看不见也拿不走 → 开箱即时结算
+                case COMMAND -> runCommand(player, drop.command());
+                case CURRENCY -> payCurrency(player, drop.amount());
+            }
+        }
+        // W22（用户 m06308）：位置随机分布，不要从第 0 格开始排在一起。
+        // 先把 0..slots-1 洗牌，再按洗好的顺序逐堆落位（Fisher-Yates，用玩家的随机源保证可复现）。
+        int[] order = shuffledSlots(slots, player.getRandom());
+        for (int i = 0; i < stacks.size() && i < slots; i++) {
+            contents.set(order[i], stacks.get(i));
+        }
+        if (stacks.size() > slots) {
+            DeltaNexus.LOGGER.warn("[DN][战利品] 表 {} 掉落 {} 堆超过容器 {} 格，尾部 {} 堆已丢弃",
+                    tableId, stacks.size(), slots, stacks.size() - slots);
+        }
+        if (!stacks.isEmpty()) {
+            writeLog(player, tableId == null ? "" : tableId, stacks);
+        }
+        return new PreparedLoot(tableId, contents, List.copyOf(kept));
+    }
+
+    /**
+     * 把 {@code 0..count-1} 洗成一个随机顺序（Fisher-Yates）。
+     *
+     * <p>W22 用户 m06308「物品的位置要随机分布，不要排在一起」：旧实现从第 0 格顺序铺，
+     * 一个只掉 3 件的箱子永远是左上角三格，一眼就能看出「有没有东西、有几件」。</p>
+     *
+     * @param count  槽位数
+     * @param random 随机源（null → 用新建的 {@link net.minecraft.util.RandomSource}）
+     * @return 长度为 count 的下标排列
+     */
+    private static int[] shuffledSlots(int count, net.minecraft.util.RandomSource random) {
+        int[] order = new int[Math.max(0, count)];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = i;
+        }
+        net.minecraft.util.RandomSource source =
+                random == null ? net.minecraft.util.RandomSource.create() : random;
+        for (int i = order.length - 1; i > 0; i--) {
+            int j = source.nextInt(i + 1);
+            int tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+        }
+        return order;
+    }
+
+    private static List<ItemStack> emptyContents(int slots) {
+        List<ItemStack> out = new ArrayList<>(slots);
+        for (int i = 0; i < slots; i++) {
+            out.add(ItemStack.EMPTY);
+        }
+        return out;
+    }
+
+    /**
+     * 一次开箱的掷表结果（每格一份，物品留在容器里等玩家揭开）。
+     *
+     * @param tableId  来源表 id（可 null）
+     * @param contents 每格一份的物品清单（长度 = 容器槽位数；空格为 {@link ItemStack#EMPTY}）
+     * @param drops    原始掉落（诊断 / 日志用；只含 ITEM 类）
+     */
+    public record PreparedLoot(String tableId, List<ItemStack> contents,
+                               List<LootRoll.LootDrop> drops) {
+
+        public PreparedLoot {
+            contents = contents == null ? List.of() : List.copyOf(contents);
+            drops = drops == null ? List.of() : List.copyOf(drops);
+        }
+
+        /** @return 有战利品的格数（不含空格） */
+        public int lootSlots() {
+            int count = 0;
+            for (ItemStack stack : contents) {
+                if (stack != null && !stack.isEmpty()) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /** @return 是否什么都没抽到 */
+        public boolean isEmpty() {
+            return lootSlots() <= 0;
+        }
+    }
+
+    // ------------------------------------------------------------------ 旧入口：逐格搜刮
 
     /**
      * 搜刮一格：滚一次绑定表并结算（物品进背包 / 指令执行 / 货币入账）。
      *
-     * <p>由 {@link LootSearchService#reveal} 在客户端「长按左键 0.1 秒」判定通过后调用，
-     * 一格的物品总量由表本身决定；同一方块同一格只会结算一次
-     * （{@link LootSearchService#isSearched} 负责去重）。</p>
+     * <p><b>W21 起这是旧路径</b>：生产链路已改为「开箱整表掷一次、物品留槽里」
+     * （{@link #prepareForContainer}），本方法只为兼容旧调用点与单测保留。</p>
      *
      * @param player  玩家（null / 功能关闭 → 空列表）
      * @param tableId 绑定表 id（空 / 表不存在 → 空列表）
@@ -94,62 +245,6 @@ public final class LootService {
         }
         List<LootRoll.LootDrop> drops = LootRoll.roll(table, player.getRandom());
         return settle(player, drops, "search:" + table.id());
-    }
-
-    // ------------------------------------------------------------------ 旧触发入口（已失效）
-
-    /**
-     * 容器打开触发 —— <b>W12 起失效</b>，永远不产生战利品。
-     *
-     * @param player  玩家
-     * @param tableId 表 id（忽略）
-     * @return 空列表
-     * @deprecated 战利品只服务绑定方块，右键由 {@link LootContainerEvents} 打开本模组容器；
-     *             调用点由 Lead 删除
-     */
-    @Deprecated(forRemoval = false)
-    public static List<ItemStack> onContainerOpen(ServerPlayer player, String tableId) {
-        return Collections.emptyList();
-    }
-
-    /**
-     * 方块破坏触发 —— <b>W12 起失效</b>，打掉任何方块（含绑定方块）都不再产生战利品。
-     *
-     * @param player 玩家
-     * @param pos    方块坐标（忽略）
-     * @param state  方块状态（忽略）
-     * @return 空列表
-     * @deprecated 调用点（{@code CapabilityAttacher}）由 Lead 删除
-     */
-    @Deprecated(forRemoval = false)
-    public static List<ItemStack> onBlockBreak(ServerPlayer player, BlockPos pos, BlockState state) {
-        return Collections.emptyList();
-    }
-
-    /**
-     * 实体击杀触发 —— <b>W12 起失效</b>。
-     *
-     * @param killer 击杀者
-     * @param victim 被击杀实体
-     * @return 空列表
-     * @deprecated 调用点（{@code CapabilityAttacher}）由 Lead 删除
-     */
-    @Deprecated(forRemoval = false)
-    public static List<ItemStack> onEntityKill(ServerPlayer killer, LivingEntity victim) {
-        return Collections.emptyList();
-    }
-
-    /**
-     * 战局成功撤离触发 —— <b>W12 起失效</b>。
-     *
-     * @param player 撤离玩家
-     * @param raidId 战局 id
-     * @return 空列表
-     * @deprecated 调用点（{@code ExtractSettlement}）由 Lead 删除
-     */
-    @Deprecated(forRemoval = false)
-    public static List<ItemStack> onMatchExtract(ServerPlayer player, String raidId) {
-        return Collections.emptyList();
     }
 
     // ------------------------------------------------------------------ 结算

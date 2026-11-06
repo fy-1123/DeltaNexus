@@ -1,15 +1,11 @@
 package com.deltanexus.system.ballistic;
 
-import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.config.ConfigPaths;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 弹甲配置兼容层（0.6.0Beta W12 清理后，W13 增加旧文件一次性清理）。
+ * 弹甲配置兼容层（0.6.0Beta W12 清理后；W19 起连旧文件清理也一并删除）。
  *
  * <p>W6 的 {@code ballistic/ammo_tiers.json}、{@code armor_tiers.json}、{@code rules.json}
  * 分级子系统已经整体删除：</p>
@@ -22,12 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Web 编辑器保存后的 {@code reload()} / {@code writeDefaultIfMissing()}）与
  * 部位倍率兜底值，避免破坏既有接线。</p>
  *
- * <p><b>W13 旧文件一次性清理</b>（用户反馈 #9：升级后 {@code config/deltanexus/ballistic/}
- * 里仍躺着 {@code ammo_tiers.json} / {@code armor_tiers.json} / {@code rules.json}）：
- * 上面这些兼容入口会在首次调用时尝试删除这三个确切文件名（仅删除<b>服务端配置目录</b>里的
- * 这些旧文件，不碰 {@code bullets.json} / {@code magazines.json}），成功/失败都只记日志、
- * 吞掉异常，绝不阻塞启动；整个进程生命周期只扫一次盘。旧 {@code ammo_0} 类文件在仓库内
- * 从未由任何代码生成（已 grep 确认），因此不做通配删除，避免误删用户自己的 JSON。</p>
+ * <p><b>W19 起不再清理旧文件</b>：0.6.0 未发布，{@code ammo_tiers.json} /
+ * {@code armor_tiers.json} / {@code rules.json} 三个文件名已从代码里彻底消失，
+ * 用户要求「大胆切割」，因此兼容入口全部退化为空实现，不再扫盘、不再删任何文件。</p>
  */
 public final class BallisticConfig {
 
@@ -39,14 +32,6 @@ public final class BallisticConfig {
 
     /** 旧 rules.json 的公式标识（保留常量，便于文档/测试引用）。 */
     public static final String DEFAULT_FORMULA = "vanilla_then_multiplier";
-
-    /** W6 旧分级子系统遗留的文件名（只清理这三个确切名字）。 */
-    private static final String[] LEGACY_FILE_NAMES = {
-            "ammo_tiers.json", "armor_tiers.json", "rules.json"
-    };
-
-    /** 一次性清理是否已经执行过（整个进程只扫一次盘）。 */
-    private static final AtomicBoolean LEGACY_CLEANED = new AtomicBoolean(false);
 
     private static volatile BallisticConfig instance = new BallisticConfig();
 
@@ -100,19 +85,18 @@ public final class BallisticConfig {
         }
     }
 
-    /** 兼容入口：W12 起无文件可重载，保留为空实现；首次调用顺带清理 W6 旧分级文件。 */
+    /** 兼容入口：W12 起无文件可重载，保留为空实现。 */
     public static void reload() {
-        cleanupLegacyFilesOnce();
+        // W19 起不再做旧文件清理（ammo_tiers/armor_tiers/rules 已彻底切割）
     }
 
-    /** 兼容入口：W12 起无文件可重载，保留为空实现；首次调用顺带清理 W6 旧分级文件。 */
+    /** 兼容入口：W12 起无文件可重载，保留为空实现。 */
     public static void reload(Path baseDir) {
-        cleanupLegacyFilesOnce(baseDir);
+        // W19 起不再做旧文件清理（ammo_tiers/armor_tiers/rules 已彻底切割）
     }
 
-    /** 兼容入口：返回当前快照（不再解析目录）；首次调用顺带清理 W6 旧分级文件。 */
+    /** 兼容入口：返回当前快照（不再解析目录）。 */
     public static BallisticConfig load(Path baseDir) {
-        cleanupLegacyFilesOnce(baseDir);
         return instance;
     }
 
@@ -120,72 +104,19 @@ public final class BallisticConfig {
      * 兼容入口：W12 起不再写 {@code ammo_tiers.json}/{@code armor_tiers.json}/{@code rules.json}。
      *
      * <p>默认文件由 {@code DeltaNexus} 构造期的
-     * {@code BulletConfig.writeDefaultIfMissing(...)} 负责（{@code bullets.json}）。
-     * 本方法在首次调用时顺带清理 W6 遗留的旧分级文件。</p>
+     * {@code BulletConfig.writeDefaultIfMissing(...)} 负责（{@code bullets.json}）。</p>
      */
     public static void writeDefaultIfMissing() {
-        cleanupLegacyFilesOnce();
+        // 空实现：默认文件由 BulletConfig 负责
     }
 
     /** 兼容入口：同上（指定目录版本）。 */
     public static void writeDefaultIfMissing(Path baseDir) {
-        cleanupLegacyFilesOnce(baseDir);
+        // 空实现：默认文件由 BulletConfig 负责
     }
 
-    // ------------------------------------------------------------------
-    // W13：旧分级文件一次性清理
-    // ------------------------------------------------------------------
-
-    /** 标准配置目录版本（{@code config/deltanexus/ballistic/}）。 */
-    private static void cleanupLegacyFilesOnce() {
-        try {
-            cleanupLegacyFilesOnce(standardDir());
-        } catch (RuntimeException e) {
-            // 配置根目录都解析不出来时绝不阻塞启动
-            DeltaNexus.LOGGER.warn("[DN] 无法定位弹甲配置目录，跳过旧文件清理：{}", e.toString());
-        }
-    }
-
-    /**
-     * 一次性清理旧分级文件。
-     *
-     * <p>只删除 {@link #LEGACY_FILE_NAMES} 里的确切文件名，且只删普通文件；
-     * 目录不存在 / 没有这些文件时静默跳过。删除后回读（{@link Files#exists}）确认，
-     * 任何异常都吞掉只记日志——配置清理绝不能影响服务端启动。</p>
-     *
-     * @param baseDir 弹甲配置目录（{@code config/deltanexus/ballistic/}；null 时静默跳过）
-     */
-    private static void cleanupLegacyFilesOnce(Path baseDir) {
-        if (baseDir == null || !LEGACY_CLEANED.compareAndSet(false, true)) {
-            return;
-        }
-        int removed = 0;
-        for (String name : LEGACY_FILE_NAMES) {
-            Path file = baseDir.resolve(name);
-            try {
-                if (!Files.isRegularFile(file)) {
-                    continue;
-                }
-                Files.deleteIfExists(file);
-                // 回读校验：确认真的删掉了
-                if (Files.exists(file)) {
-                    DeltaNexus.LOGGER.warn("[DN] 弹甲旧配置文件删除失败（仍存在）：{}", file);
-                    continue;
-                }
-                removed++;
-                DeltaNexus.LOGGER.info("[DN] 已清理弹甲旧配置文件（W6 分级子系统已删除）：{}", file);
-            } catch (IOException | RuntimeException e) {
-                DeltaNexus.LOGGER.warn("[DN] 清理弹甲旧配置文件失败 {}：{}", file, e.toString());
-            }
-        }
-        if (removed > 0) {
-            DeltaNexus.LOGGER.info("[DN] 弹甲旧文件清理完成：共删除 {} 个（ammo_tiers/armor_tiers/rules）", removed);
-        }
-    }
-
-    /** 测试用：重置为默认快照（并允许下一次调用重新执行旧文件清理）。 */
+    /** 测试用：重置为默认快照。 */
     public static void clearForTests() {
         instance = new BallisticConfig();
-        LEGACY_CLEANED.set(false);
     }
 }

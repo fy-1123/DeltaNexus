@@ -106,10 +106,13 @@ public class DeltaNexus {
         com.deltanexus.system.test.DfsCompatTests.register();
         // 0.6.0Beta（W12）：InfiniVerse 并发维度软依赖反射桥降级语义
         com.deltanexus.system.test.InfiniverseCompatTests.register();
-        // 0.6.0Beta（W5-A/W5-B/W5-D）：战利品数据层 / 战利品服务与搜索动画 / 客户端搜索态
+        // 0.6.0Beta（W5-A/W5-B）：战利品数据层 / 战利品服务
         com.deltanexus.system.test.LootTests.register();
         com.deltanexus.system.test.LootServiceTests.register();
-        com.deltanexus.system.test.ClientLootSearchStateTests.register();
+        // 0.6.0Beta（W21）：客户端搜索态已删除（搜刮改为服务端权威，不再有进度条/长按），
+        // 对应的 ClientLootSearchStateTests 一并删除。
+        // 0.6.0 重建计划 B1：战利品绑定 capability 化（绑定数据随方块实体 NBT 走）
+        com.deltanexus.system.test.LootBindingCapabilityTests.register();
         // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
         com.deltanexus.system.test.BallisticTests.register();
         com.deltanexus.system.test.BulletTests.register();
@@ -160,12 +163,7 @@ public class DeltaNexus {
             // 0.6.0Beta（W5-A）：战利品表默认文件（config/deltanexus/loot/tables.json）
             com.deltanexus.system.loot.LootConfig.get().writeDefaultIfMissing();
             com.deltanexus.system.loot.LootConfig.reload();
-            // 0.6.0Beta（W6-A / W13 #9）：弹甲兼容层默认文件 + 清理旧版残留
-            // （ammo_tiers.json / armor_tiers.json / rules.json，整进程只扫一次；真正的
-            //   弹种×等级配置在 W7 的 bullet/bullets.json 与 magazines.json，见下一段）
-            com.deltanexus.system.ballistic.BallisticConfig.writeDefaultIfMissing();
-            com.deltanexus.system.ballistic.BallisticConfig.reload();
-            // 0.6.0Beta（W7）：子弹分级 / 弹夹包含关系默认文件（与 W6-A 同目录：bullets.json / magazines.json）
+            // 0.6.0Beta（W7）：子弹分级 / 弹夹包含关系默认文件（bullets.json / magazines.json）
             com.deltanexus.system.bullet.BulletConfig.writeDefaultIfMissing(
                     com.deltanexus.system.bullet.BulletConfig.standardDir());
             com.deltanexus.system.bullet.BulletConfig.reload();
@@ -286,11 +284,9 @@ public class DeltaNexus {
                     com.deltanexus.system.grid.ItemSizeConfig.allCustom().size(),
                     com.deltanexus.system.grid.GridClassConfig.allClasses().size(),
                     com.deltanexus.system.grid.GridClassConfig.allItemClasses().size());
-            // Web 网页编辑器：配置 enabled=true 时自动启动（host/port/token 均来自 web-editor.yml）
-            com.deltanexus.system.web.WebConfig webCfg = com.deltanexus.system.web.WebConfig.get();
-            if (webCfg.enabled() && !com.deltanexus.system.web.WebEditorServer.isRunning()) {
-                com.deltanexus.system.web.WebEditorServer.start();
-            }
+            // Web 网页编辑器：**永不自动启动**（用户 m01413）。只能 /dn web on 在本次运行内开启，
+            // 服务器重启即失效；host/port/token 仍来自 web-editor.yml。
+            LOGGER.info("[DN] Web 编辑器不自动启动（需 /dn web on 手动开启，重启后失效）");
         }
     }
 }

@@ -655,6 +655,30 @@ public final class CommandDN {
                                         .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                                 .executes(ctx -> gridClassRemove(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name")))))
+                                // 0.6.0Beta（W22 / 用户 m06309）：搜刮单格时长（与 /dn class search 等价）
+                                .then(Commands.literal("search")
+                                        .executes(ctx -> classSearchList(ctx.getSource()))
+                                        .then(Commands.literal("time")
+                                                .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                        .then(Commands.argument("seconds", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(
+                                                                        com.deltanexus.system.grid.GridClassConfig.MIN_SEARCH_SECONDS,
+                                                                        com.deltanexus.system.grid.GridClassConfig.MAX_SEARCH_SECONDS))
+                                                                .executes(ctx -> classSearchTime(ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "name"),
+                                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "seconds"))))))
+                                        .then(Commands.literal("clear")
+                                                .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                        .executes(ctx -> classSearchClear(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "name")))))
+                                        .then(Commands.literal("default")
+                                                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(
+                                                                com.deltanexus.system.grid.GridClassConfig.MIN_SEARCH_SECONDS,
+                                                                com.deltanexus.system.grid.GridClassConfig.MAX_SEARCH_SECONDS))
+                                                        .executes(ctx -> classSearchDefault(ctx.getSource(),
+                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "seconds")))))
+                                        .then(Commands.literal("on").executes(ctx -> classSearchEnabled(ctx.getSource(), true)))
+                                        .then(Commands.literal("off").executes(ctx -> classSearchEnabled(ctx.getSource(), false)))
+                                        .then(Commands.literal("help").executes(ctx -> classSearchHelp(ctx.getSource()))))
                                 .then(Commands.literal("setclass")
                                         .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                                 .executes(ctx -> gridSetClass(ctx.getSource(), null,
@@ -695,6 +719,43 @@ public final class CommandDN {
                                 .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                         .executes(ctx -> gridClassRemove(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "name")))))
+                        // 0.6.0Beta（W22 / 用户 m06309）：搜刮单格时长（类时长与默认时长的优先级可调）
+                        .then(Commands.literal("search")
+                                .executes(ctx -> classSearchList(ctx.getSource()))
+                                .then(Commands.literal("time")
+                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(
+                                                                com.deltanexus.system.grid.GridClassConfig.MIN_SEARCH_SECONDS,
+                                                                com.deltanexus.system.grid.GridClassConfig.MAX_SEARCH_SECONDS))
+                                                        .executes(ctx -> classSearchTime(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "name"),
+                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "seconds"))))))
+                                .then(Commands.literal("clear")
+                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                .executes(ctx -> classSearchClear(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name")))))
+                                .then(Commands.literal("default")
+                                        .then(Commands.argument("seconds", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(
+                                                        com.deltanexus.system.grid.GridClassConfig.MIN_SEARCH_SECONDS,
+                                                        com.deltanexus.system.grid.GridClassConfig.MAX_SEARCH_SECONDS))
+                                                .executes(ctx -> classSearchDefault(ctx.getSource(),
+                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "seconds")))))
+                                .then(Commands.literal("on").executes(ctx -> classSearchEnabled(ctx.getSource(), true)))
+                                .then(Commands.literal("off").executes(ctx -> classSearchEnabled(ctx.getSource(), false)))
+                                .then(Commands.literal("help").executes(ctx -> classSearchHelp(ctx.getSource())))
+                                .then(Commands.literal("setclass")
+                                        .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
+                                                .executes(ctx -> gridSetClass(ctx.getSource(), null,
+                                                        StringArgumentType.getString(ctx, "name")))
+                                                .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
+                                                        .executes(ctx -> gridSetClass(ctx.getSource(),
+                                                                net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString(),
+                                                                StringArgumentType.getString(ctx, "name"))))))
+                                .then(Commands.literal("unsetclass")
+                                        .executes(ctx -> gridUnsetClass(ctx.getSource(), null))
+                                        .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
+                                                .executes(ctx -> gridUnsetClass(ctx.getSource(),
+                                                        net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString())))))
                         .then(Commands.literal("setclass")
                                 .then(Commands.argument("name", StringArgumentType.word()).suggests(CLASS_NAMES)
                                         .executes(ctx -> gridSetClass(ctx.getSource(), null,
@@ -1922,44 +1983,32 @@ public final class CommandDN {
 
     /** 查看 Web 编辑器状态与访问地址（可点击跳转）。 */
     private static int webStatus(CommandSourceStack source) {
-        com.deltanexus.system.web.WebConfig cfg = com.deltanexus.system.web.WebConfig.get();
         if (com.deltanexus.system.web.WebEditorServer.isRunning()) {
             sendWebMessage(source, "msg.dn.web.running", com.deltanexus.system.web.WebEditorServer.urlWithToken());
-            source.sendSuccess(() -> Component.translatable("msg.dn.web.enabled_state",
-                    cfg.enabled() ? "true" : "false"), true);
         } else {
             source.sendSuccess(() -> Component.translatable("msg.dn.web.not_running"), true);
-            if (cfg.enabled()) {
-                source.sendSuccess(() -> Component.translatable("msg.dn.web.enabled_auto_hint"), true);
-            }
         }
         return 1;
     }
 
-    /** 启动 Web 网页编辑器（每次开启重新生成内存令牌），并持久化 enabled=true（重启后自动启动）。 */
+    /** 启动 Web 网页编辑器（每次开启重新生成内存令牌）。**不写配置、重启后不自动启动**（用户 m01413）。 */
     private static int webOn(CommandSourceStack source) {
         if (!com.deltanexus.system.web.WebEditorServer.start()) {
             source.sendFailure(Component.translatable("msg.dn.web.start_failed"));
             return 0;
         }
-        com.deltanexus.system.web.WebConfig cfg = com.deltanexus.system.web.WebConfig.get();
-        cfg.setEnabled(true);
-        cfg.save();
         sendWebMessage(source, "msg.dn.web.started", com.deltanexus.system.web.WebEditorServer.urlWithToken());
-        source.sendSuccess(() -> Component.translatable("msg.dn.web.enabled_saved", cfg.path().toString()), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.web.session_only"), true);
         return 1;
     }
 
-    /** 停止 Web 网页编辑器，并持久化 enabled=false（重启后不再自动启动）。 */
+    /** 停止 Web 网页编辑器（不写配置；它本来也不会自动启动）。 */
     private static int webOff(CommandSourceStack source) {
         if (!com.deltanexus.system.web.WebEditorServer.isRunning()) {
             source.sendFailure(Component.translatable("msg.dn.web.off_not_running"));
             return 0;
         }
         com.deltanexus.system.web.WebEditorServer.stop();
-        com.deltanexus.system.web.WebConfig cfg = com.deltanexus.system.web.WebConfig.get();
-        cfg.setEnabled(false);
-        cfg.save();
         source.sendSuccess(() -> Component.translatable("msg.dn.web.stopped"), true);
         return 1;
     }
@@ -2211,10 +2260,13 @@ public final class CommandDN {
         return 1;
     }
 
-    /** 查看物品「类」配置（类颜色 + 物品归属）。 */
+    /** 查看物品「类」配置（类颜色 + 物品归属 + 搜刮单格时长）。 */
     private static int gridClassList(CommandSourceStack source) {
         var classes = com.deltanexus.system.grid.GridClassConfig.allClasses();
         var items = com.deltanexus.system.grid.GridClassConfig.allItemClasses();
+        var seconds = com.deltanexus.system.grid.GridClassConfig.allSearchSeconds();
+        boolean searchByClass = com.deltanexus.system.grid.GridClassConfig.searchClassSecondsEnabled();
+        double fallback = com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds();
         StringBuilder sb = new StringBuilder("§e=== 物品类配置 ===§r\n");
         if (classes.isEmpty()) {
             sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> [A] 添加（A = 透明度，缺省 255）§r\n");
@@ -2225,13 +2277,24 @@ public final class CommandDN {
                 sb.append("  ").append(e.getKey()).append(" -> ");
                 if (v.length >= 4) {
                     sb.append("RGBA(").append(v[0]).append(",").append(v[1]).append(",")
-                            .append(v[2]).append(",").append(v[3]).append(")\n");
+                            .append(v[2]).append(",").append(v[3]).append(")");
                 } else {
                     sb.append("RGB(").append(v[0]).append(",").append(v[1]).append(",")
-                            .append(v[2]).append(")\n");
+                            .append(v[2]).append(")");
+                }
+                // W22（用户 m06309）：类时长与默认时长的优先级
+                Double sec = seconds.get(e.getKey());
+                if (!searchByClass) {
+                    sb.append("  搜刮§7" ).append(fallback).append("s（类时长已关闭）§r\n");
+                } else if (sec == null) {
+                    sb.append("  搜刮§7").append(fallback).append("s（未配置，回落兜底）§r\n");
+                } else {
+                    sb.append("  搜刮§a").append(sec).append("s§r\n");
                 }
             }
         }
+        sb.append("§7类时长优先: ").append(searchByClass ? "启用" : "关闭")
+                .append("，兜底 ").append(fallback).append("s；用 /dn class search 调整§r\n");
         if (items.isEmpty()) {
             sb.append("§7物品归属：无，使用默认灰色背景§r");
         } else {
@@ -2241,6 +2304,92 @@ public final class CommandDN {
             }
         }
         source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
+        return 1;
+    }
+
+    /**
+     * 查看搜刮单格时长配置（W22 / 用户 m06309）。
+     *
+     * <p>打印开关、兜底时长、每个类的时长（未配的类显示「未配置」），
+     * 让管理者一眼看出「类时长优先」还是「全部走兜底」。</p>
+     */
+    private static int classSearchList(CommandSourceStack source) {
+        var seconds = com.deltanexus.system.grid.GridClassConfig.allSearchSeconds();
+        var classes = com.deltanexus.system.grid.GridClassConfig.allClasses();
+        StringBuilder sb = new StringBuilder("§e=== 搜刮单格时长 ===§r\n");
+        boolean enabled = com.deltanexus.system.grid.GridClassConfig.searchClassSecondsEnabled();
+        sb.append("§a类时长优先§r: ").append(enabled ? "§2启用" : "§c关闭")
+                .append("§r（")
+                .append(enabled ? "先取物品所属类的时长，类没配则回落兜底" : "全部物品走兜底时长")
+                .append("）\n");
+        sb.append("§a兜底时长§r: ")
+                .append(com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds()).append(" 秒\n");
+        if (classes.isEmpty()) {
+            sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> 添加§r");
+        } else {
+            sb.append("§a各类时长§r:\n");
+            for (String name : classes.keySet()) {
+                Double value = seconds.get(name);
+                sb.append("  ").append(name).append(" -> ");
+                if (value == null) {
+                    sb.append("§7未配置（回落兜底 ").append(
+                            com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds()).append(" 秒）§r\n");
+                } else {
+                    sb.append(value).append(" 秒\n");
+                }
+            }
+        }
+        source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
+        return 1;
+    }
+
+    /** 设置某类的搜刮单格时长（W22 / 用户 m06309）。 */
+    private static int classSearchTime(CommandSourceStack source, String name, double seconds) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setSearchSeconds(name, seconds)) {
+            source.sendFailure(Component.translatable("msg.dn.class.search.class_missing", name));
+            return 0;
+        }
+        ManufacturingService.broadcastGridConfig();
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.time_set", name, seconds), true);
+        return 1;
+    }
+
+    /** 清除某类的单格时长（回落到兜底，W22 / 用户 m06309）。 */
+    private static int classSearchClear(CommandSourceStack source, String name) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setSearchSeconds(name, 0.0D)) {
+            source.sendFailure(Component.translatable("msg.dn.class.search.not_set", name));
+            return 0;
+        }
+        ManufacturingService.broadcastGridConfig();
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.time_cleared", name), true);
+        return 1;
+    }
+
+    /** 设置兜底单格时长（W22 / 用户 m06309）。 */
+    private static int classSearchDefault(CommandSourceStack source, double seconds) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setSearchDefaultSeconds(seconds)) {
+            source.sendFailure(Component.translatable("msg.dn.class.search.unchanged"));
+            return 0;
+        }
+        ManufacturingService.broadcastGridConfig();
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.default_set", seconds), true);
+        return 1;
+    }
+
+    /** 开关「类时长优先」（W22 / 用户 m06309）。 */
+    private static int classSearchEnabled(CommandSourceStack source, boolean enabled) {
+        if (!com.deltanexus.system.grid.GridClassConfig.setSearchClassSecondsEnabled(enabled)) {
+            source.sendFailure(Component.translatable("msg.dn.class.search.unchanged"));
+            return 0;
+        }
+        ManufacturingService.broadcastGridConfig();
+        source.sendSuccess(() -> Component.translatable(
+                enabled ? "msg.dn.class.search.enabled" : "msg.dn.class.search.disabled"), true);
+        return 1;
+    }
+
+    private static int classSearchHelp(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.translatable("msg.dn.help.class_search"), false);
         return 1;
     }
 

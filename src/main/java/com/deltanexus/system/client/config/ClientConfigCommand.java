@@ -1,6 +1,9 @@
 package com.deltanexus.system.client.config;
 
+import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.client.modularui.ModularUIRuntime;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -8,25 +11,41 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
 /**
- * 游戏内配置入口 {@code /dn config}（0.6.0Beta / W16）。
+ * 游戏内配置入口 {@code /dn config}（0.6.0Beta / W16 起，W19 扩充）。
  *
  * <pre>
  * /dn config            打印可用配置页
  * /dn config world      打开「世界规则 16 个开关」页（需安装 ModularUI）
+ * /dn config loot       打开「战利品表级配置」页（需安装 ModularUI + OP2）
  * </pre>
  *
- * <p>纯客户端指令（不需要 OP，真正的权限门在服务端 {@code C2SSetWorldRulePacket}：
- * 玩家功能开关 + OP2，没权限的改动会被服务端丢弃）。本类只负责打开界面，
- * 不读写任何配置文件——配置权威永远在服务端。</p>
+ * <p>纯客户端指令（不需要 OP，真正的权限门在服务端：{@code C2SSetWorldRulePacket} 校验
+ * 玩家功能开关 + OP2；{@code C2SSetLootTableFieldsPacket} 同样校验，没权限的改动会被服务端丢弃）。
+ * 本类只负责打开界面，不读写任何配置文件——配置权威永远在服务端。</p>
  *
- * <p>为什么挂在客户端而不是服务端指令树：界面是客户端资源，服务端注册的指令无法打开客户端 Screen；
- * 且未装 ModularUI 的玩家点进来只会拿到一条提示，不影响其它功能。后续配置页（战局/撤离点/战利品等）
- * 都在这里继续挂 {@code .then(...)} 子节点，与 {@code /dn config world} 并列。</p>
+ * <p><b>为什么 {@code /dn config loot} 不是「发请求 + 立刻开界面」</b>：客户端没有
+ * {@code tables.json}，界面在构造期（{@code CustomModularScreen} 的父构造器调
+ * {@code buildUI}）就要把下拉的选项建出来。所以流程是：发 {@link C2SLootConfigRequestPacket}
+ * → 服务端回 {@code S2CLootTablesPacket} → {@link #tick()} 在客户端 tick 里看到清单到了再开界面
+ * （超时也开，界面会显示「没有可配置的表」而不是永远打不开）。</p>
+ *
+ * <p>后续配置页（战局/撤离点/爆破等）都在这里继续挂 {@code .then(...)} 子节点，与
+ * {@code /dn config world} 并列。</p>
  */
 public final class ClientConfigCommand {
 
     private static final String ROOT = "config";
     private static final String WORLD = "world";
+    private static final String LOOT = "loot";
+
+    /** 等清单回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
+    private static long pendingLootDeadline;
+
+    /** 打开界面后要默认选中的表 id（空串 = 取清单第一张）。 */
+    private static String pendingLootTable = "";
+
+    /** 等待回包的宽限（毫秒）：跨一次请求-响应往返足够，超时就带空清单开界面。 */
+    private static final long PENDING_TIMEOUT_MS = 2_000L;
 
     private ClientConfigCommand() {
     }
@@ -36,14 +55,18 @@ public final class ClientConfigCommand {
         return Commands.literal(ROOT)
                 .executes(context -> list(context.getSource()))
                 .then(Commands.literal(WORLD)
-                        .executes(context -> openWorld(context.getSource())));
+                        .executes(context -> openWorld(context.getSource())))
+                .then(Commands.literal(LOOT)
+                        .executes(context -> openLoot(context.getSource())));
     }
 
     /** 无参：列出可用配置页（不打开界面）。 */
     private static int list(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.translatable("msg.dn.config.prefix")
+        source.sendSuccess(() -> Component.translatable("msg.dn.config.prefix"), false);
+        source.sendSuccess(() -> Component.literal("  /dn config " + WORLD + "  ")
                 .append(Component.translatable("msg.dn.config.world.title")), false);
-        source.sendSuccess(() -> Component.literal("  /dn config " + WORLD), false);
+        source.sendSuccess(() -> Component.literal("  /dn config " + LOOT + "  ")
+                .append(Component.translatable("msg.dn.config.loot.title")), false);
         return 1;
     }
 
@@ -59,5 +82,82 @@ public final class ClientConfigCommand {
             return 0;
         }
         return 1;
+    }
+
+    /**
+     * {@code /dn config loot}：请求表清单，收到后再打开战利品配置页。
+     *
+     * <p>先判本地玩家与 ModularUI，再发请求——库缺失时不必白跑一趟网络往返。</p>
+     */
+    private static int openLoot(CommandSourceStack source) {
+        if (Minecraft.getInstance().player == null) {
+            source.sendFailure(Component.translatable("msg.dn.config.no_player"));
+            return 0;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
+            return 0;
+        }
+        PacketHandler.sendToServer(new C2SLootConfigRequestPacket());
+        pendingLootDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        pendingLootTable = "";
+        return 1;
+    }
+
+    /**
+     * 由 {@code S2COpenLootConfigPacket} 调用：物品入口（战利品绑定器潜行右键）打开配置页，
+     * 并默认选中物品身上那张表。
+     *
+     * <p>和 {@link #openLoot} 走同一条「先请求清单、收到后再开界面」的链路，区别只是记下
+     * {@code tableId}——{@link #tick()} 打开界面时会把它传给 {@code LootConfigScreen}，
+     * 省掉玩家在下拉里再找一遍。</p>
+     *
+     * @param tableId 要默认选中的表 id（空串 = 取清单第一张）
+     */
+    public static void openLootFor(String tableId) {
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+            return;
+        }
+        pendingLootTable = tableId == null ? "" : tableId.trim();
+        PacketHandler.sendToServer(new C2SLootConfigRequestPacket());
+        pendingLootDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+    }
+
+    /**
+     * 客户端每 tick 调一次（{@code ClientEvents#onClientTick} 的 END 阶段）。
+     *
+     * <p>清单已到（或等超时）就打开界面；打开后清掉待打开状态，避免重复弹窗。</p>
+     */
+    public static void tick() {
+        if (pendingLootDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientLootConfigState.received();
+        if (!ready && now < pendingLootDeadline) {
+            return;
+        }
+        pendingLootDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        String wanted = pendingLootTable;
+        pendingLootTable = "";
+        if (!ModularUIRuntime.openLootConfig(wanted)) {
+            Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+        }
+    }
+
+    /** 断线 / 切服时清掉待打开状态（由客户端断线事件调用）。 */
+    public static void reset() {
+        pendingLootDeadline = 0L;
+        pendingLootTable = "";
+        ClientLootConfigState.clear();
     }
 }

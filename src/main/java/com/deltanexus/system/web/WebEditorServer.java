@@ -32,7 +32,6 @@ import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
-import com.deltanexus.system.loot.LootTrigger;
 import com.deltanexus.system.match.bomb.BombCatalog;
 import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.core.MatchRegistry;
@@ -86,8 +85,9 @@ import java.util.function.Supplier;
  * {@code config/deltanexus/web-editor.yml}，指令不可修改（安全约束）。</p>
  *
  * <p>访问令牌（token）仅存内存、不落盘：每次启动 Web 服务重新生成，
- * 服务停止或服务器重启后旧 token 立即失效。配置 {@code web-editor.enabled=true}
- * 时服务器启动后自动开启（无需再手动 /dn web on）。</p>
+ * 服务停止或服务器重启后旧 token 立即失效。<b>Web 编辑器不会自动启动</b>
+ * （用户 m01413 要求「重启后不要自动启动」）：每次服务器启动都必须由管理员敲
+ * {@code /dn web on} 才在本次运行内开启，重启即失效。</p>
  *
  * <p>所有状态变更统一投递到服务器主线程执行（网络发包/配置读写线程安全）。</p>
  */
@@ -622,7 +622,7 @@ public final class WebEditorServer {
         settings.addProperty("vault_api", CurrencyManager.isVaultApiPresent());
         settings.addProperty("vault_provider", CurrencyManager.isVaultAvailable());
         settings.addProperty("playerpoints", CurrencyManager.isPlayerPointsAvailable());
-        settings.addProperty("web_enabled", WebConfig.get().enabled());
+        settings.addProperty("web_enabled", isRunning());
         settings.addProperty("public_url", WebConfig.get().publicUrl());
         settings.addProperty("warehouse_rows", ModConfig.warehouseRows());
         settings.addProperty("warehouse_slots", ModConfig.baseSlots());
@@ -2902,7 +2902,7 @@ public final class WebEditorServer {
         }
     }
 
-    /** 战利品 tables.json：tables.<id> 走 LootTable.fromJson；by_trigger 触发与表引用校验。 */
+    /** 战利品 tables.json：tables.<id> 走 LootTable.fromJson。（旧 by_trigger 触发映射已删除，不再校验） */
     private static void configValidateLoot(JsonObject json, List<String> errors) {
         JsonElement tablesElement = json.get("tables");
         JsonObject tables = null;
@@ -2919,31 +2919,31 @@ public final class WebEditorServer {
                     errors.add("tables." + tableId + " 必须是对象");
                     continue;
                 }
-                if (LootTable.fromJson(entry.getValue().getAsJsonObject(), tableId) == null) {
-                    errors.add("tables." + tableId + " 解析失败（mode/entries/triggers 等字段不合法）");
+                JsonObject table = entry.getValue().getAsJsonObject();
+                // W19 表级三字段（容器标题 / 搜空后冷却 / 全服共享）逐项校验
+                JsonElement displayName = table.get("display_name");
+                if (displayName != null && (!displayName.isJsonPrimitive()
+                        || !displayName.getAsJsonPrimitive().isString())) {
+                    errors.add("tables." + tableId + ".display_name 必须是字符串");
                 }
-            }
-        }
-        JsonElement triggersElement = json.get("by_trigger");
-        if (triggersElement == null) {
-            return;
-        }
-        if (!triggersElement.isJsonObject()) {
-            errors.add("by_trigger 必须是对象");
-            return;
-        }
-        for (Map.Entry<String, JsonElement> entry : triggersElement.getAsJsonObject().entrySet()) {
-            String triggerId = entry.getKey();
-            if (LootTrigger.byId(triggerId) == null) {
-                errors.add("by_trigger." + triggerId + " 不是合法触发");
-            }
-            if (!entry.getValue().isJsonPrimitive()) {
-                errors.add("by_trigger." + triggerId + " 必须是战利品表 id 字符串");
-                continue;
-            }
-            String tableId = entry.getValue().getAsString();
-            if (tables != null && !tables.has(tableId)) {
-                errors.add("by_trigger." + triggerId + " 引用的表不存在: " + tableId);
+                JsonElement resetSeconds = table.get("reset_seconds");
+                if (resetSeconds != null) {
+                    if (!resetSeconds.isJsonPrimitive()
+                            || !resetSeconds.getAsJsonPrimitive().isNumber()) {
+                        errors.add("tables." + tableId + ".reset_seconds 必须是数字");
+                    } else if (resetSeconds.getAsLong() > LootTable.MAX_RESET_SECONDS) {
+                        errors.add("tables." + tableId + ".reset_seconds 不能超过 "
+                                + LootTable.MAX_RESET_SECONDS + "（24 小时）");
+                    }
+                }
+                JsonElement global = table.get("global");
+                if (global != null && (!global.isJsonPrimitive()
+                        || !global.getAsJsonPrimitive().isBoolean())) {
+                    errors.add("tables." + tableId + ".global 必须是 true / false");
+                }
+                if (LootTable.fromJson(table, tableId) == null) {
+                    errors.add("tables." + tableId + " 解析失败（mode/entries 等字段不合法）");
+                }
             }
         }
     }

@@ -51,7 +51,7 @@
 ## D-11 战利品只服务「绑定容器」；旧触发点全部 no-op
 
 - **背景**（m00001 #6）：打任意方块都掉战利品是旧链路残留。
-- **决策**：唯一入口 `LootContainerEvents`（右键绑定方块 → `LootService#revealForSearch`）；
+- **决策**：唯一入口 `LootContainerEvents`（右键绑定方块 → `LootService#prepareForContainer`，W21 起；旧名 `revealForSearch` 仅为兼容保留）；
   `LootService` 的 container_open/block_break/kill/extract 四个方法 W12 起为 no-op，
   v4 配置不再读 `by_trigger`（只做容错解析 + warn）。绑定是单方块单坐标，不扩散相邻方块。
 
@@ -211,3 +211,72 @@
 - **决策 3（固化成约束而非只改代码）**：写进 `AGENTS.md` §3 第 15 条「勾选框边框色必须与填充色不同」，并明确「改色时必须断言 `TOGGLE_ON_BG != TOGGLE_ON_EDGE`，任何填充 = 边框的开关样式都算回归」。
 - **为什么不能加 GameTest**：配色是纯客户端渲染（`ThemeManager` + `GuiGraphics`），`runGameTestServer` 无渲染上下文，断言不到像素。可自动化的只有常量关系，故用文档约束兜住（基线仍 384）。
 - **代价**：暗金底比纯金底的「开」信号弱一些，靠金色边框承担识别；这是可数性（能数清开了几个）优先于单块醒目度的取舍。
+
+## D-33 战利品绑定改为方块实体 capability，废弃 SavedData（B1）
+
+- **背景**：W9 起绑定关系存世界存档级 `SavedData`（`loot/LootLinkData`，落盘 `deltanexus_loot_links.dat`）。用户 `dn-map-清单 (3).md` 明确要求「使用 nbt 等方式，使克隆方块或是世界后绑定仍然生效」——世界级表在**克隆方块 / 结构方块复制粘贴 / 搬世界**时完全不跟随，是原稿三大偏差之一。
+- **决策 1（挂方块实体 capability，不新建方块）**：`api/ILootBinding`（`extends ICapabilitySerializable<CompoundTag>`）+ `loot/LootBindingCapability` 用 `AttachCapabilitiesEvent<BlockEntity>` 挂 `deltanexus:loot_binding`。数据由 `BlockEntity.saveAdditional` 自动写进 `ForgeCaps`、`load` 自动读回，**零手写存盘钩子**，克隆/搬世界/复制粘贴天然生效，外观仍是原方块、零模型代码。
+- **决策 2（`serializeNBT()` 绝不返回 null）**：`CapabilityDispatcher.serializeNBT()` 会对每个 provider 调 `CompoundTag.put(name, provider.serializeNBT())`，而 `CompoundTag.put(String, Tag)` 传 null 抛 `IllegalArgumentException`。因此无绑定数据时必须返回**空 `CompoundTag`**。
+- **决策 3（只允许带方块实体的方块）**：`LootBinding.isBindableState(state) = state.hasBlockEntity()`。capability 只能挂在 BlockEntity 上，非 BE 方块（石头/泥土/玻璃）无处存数据。这是能力边界，不是遗漏。
+- **决策 4（旧 `.dat` 直接废弃）**：`LootLinkData` 类整体删除，`deltanexus_loot_links.dat` 不读不写。用户拍板「直接废弃」。**代价**：旧存档绑定全部失效，需管理员重绑——已写进 `docs/STATUS.md` §5 与 `docs/0.6.0REBUILD-PLAN.md` 风险 R1。
+- **决策 5（删 `links()` / `linkCount()`）**：全维度枚举已加载方块实体需要 `ChunkMap.getChunks()`，它是 `protected`，不可调用。因此门面不再提供全维度聚合查询，诊断改走 `/dn loot info <pos>`。
+- **决策 6（`open_mode` 与表 id 同存一个 capability）**：`LootOpenMode.DIRECT/LOCK/DECRYPT` 写进同一 provider（NBT 键 `table` / `open_mode` / `generated`），解绑（`setTableId("")`）时一并复位，避免「解绑了还留着锁」的半状态。
+- **决策 7（解谜复用既有链路，客户端零改动）**：`open_mode=lock` → `PuzzleSessionService.openForLoot(..., PuzzleKind.SAFE_LOCK, ...)`；`decrypt` → `COMPUTER_DECRYPT`。客户端 `ClientPuzzleScreens` / `SafeLockScreen` / `ComputerDecryptScreen` 原样可用，等于把 W12 起断链的死代码接回生产链路。
+- **决策 8（解对后必须调 `openLootMenu`，不能调 `openBoundContainer`）**：`openBoundContainer` 会按 `open_mode` 重新下发挑战 → 解对后无限重发，玩家永远进不了容器。`solveForLoot` 走 `LootContainerEvents.openLootMenu`（直接开菜单 + `registerSearch`）。这是实现期自查发现的死循环，已固化为代码注释。
+- **决策 9（验收修复轮 m00976 的三处补充）**：①**绑定动作必须写在 `RightClickBlock` 事件里**——`javap` 确认原版 `ServerPlayerGameMode#useItemOn` 的顺序是 `RightClickBlock(41)` → `onItemUseFirst(128)` → `BlockState#use(259，箱子在此 openMenu)` → `useOn(349)`；绑定原本在 `useOn`（第 4 步）必然被箱子抢占，现在提前到第 1 步，成功时 `setCanceled(true)` + `setCancellationResult`。物品侧的 `onItemUseFirst`/`useOn` 因此只做客户端消费，不再重复处理（否则「不可绑定的方块」会提示两次）。②**揭示出的物品必须服务端留存 + 客户端重绘**（**⚠ W21 已被 D-36 推翻**：物品现在真实留在服务端容器的 `SimpleContainer` 里，不靠「快照 + 补发」；「必须由服务端持有、不能只在客户端内存里」这条原则仍然成立）——`S2CLootRevealPacket` 原本只把物品塞进客户端 `ClientLootSearchState`，而 `drawSearchOverlay` 对已揭示格 `continue`，等于永远看不到物品；现在客户端画物品、服务端 `LootSearchService.REVEALED_ITEMS` 存快照并在 `openLootMenu` 时 `replayReveals` 补发（关界面会 `clear()` 本地缓存，不补发就会「重开又全空」）。③**表 id 参数必须挂 `suggests`**——`LootConfig.tableIds()` 现成，挂到 `loot bind` / `loot binder` / `loot table info` 三处。
+- **验证**：`check-javac` `FILES=433 EXIT=0`；全量 GameTest `All 390 required tests passed :)`（基线 384 → 390）；lang 883/883；jar 3,658,312 B，`LootLinkData.class` 已不在包内。
+
+## D-34 W19 七条反馈：彻底切割旧版、表级三字段、搜空冷却、游戏内第二配置页（2026-11-02）
+
+- **背景**：用户 m01413 给出七条反馈——①「web编辑器重启后不要自动启动」②「游戏内的配置入口呢？我不是说了游戏内配置人口要和web，指令提供的基本相同吗？」③「W1~W18旧版本的东西可不要，因为没有发布，大胆切割」④「我要的可以绑定/配置模式的东西呢？怎么指令也没有了」⑤「还是没有刷新表的内容，像插件一样来个冷却间隔与提示，还有容器标题是图一，要改成可配置的东西」⑥「图二描述的过于长了」。
+- **决策 1（Web 的 `enabled` 字段整体删除，而不是默认改 false）**：只把默认值改 false 会留下「配置里写着 true 却因为重启不生效」的半状态，服主改 `enabled: true` 后仍然不会自动启动、只会更困惑。因此 `WebConfig` 删掉整个字段与访问器，配置里残留 `enabled:` 只打一条废弃提示；`/dn web on` 只对本次进程生效、不写盘。**代价**：重启后必须手动开一次，这是用户要的行为。
+- **决策 2（W1–W18 遗留一次删干净，不保留兼容层）**：0.6.0 未发布，用户拍板「大胆切割」，因此六类遗留全部删除：`LootTrigger` 枚举与 Web `by_trigger` 校验、`LootService` 四个 `@Deprecated` 空壳及全部调用点、`BallisticConfig.cleanupLegacyFilesOnce`（连带不再删 `ammo_tiers.json` / `armor_tiers.json` / `rules.json`）、`PuzzleContainerBlockEntity` + `PuzzleContainerMenu` + `PuzzleContainerScreen` + `PUZZLE_CONTAINER_MENU` 别名、v1/v2/v3 结构迁移、Web 高级折叠区。**代价**：老存档里 v3 战利品配置里的 `by_trigger` / `loot_conditions` 会被 `version != 4` 的重写路径直接丢弃（不再原样保留）；`BallisticConfig` 退化为空壳但方法签名保留（`BallisticTests.legacyTierFilesNoLongerWritten` 依赖这些签名）。
+- **决策 3（表级三字段写进 `LootTable` record，`toJson` 只写非默认值）**：`display_name`（容器标题字面量）/ `reset_seconds`（搜空冷却秒数）/ `global`（冷却与已搜格是否全服共享）。三个字段都不配时**文件与旧 v4 文件字节等价**——这样「不想要新功能的人」升级后配置零 diff，也避免默认值污染 Web 端 diff。`reset_seconds` 上限 `MAX_RESET_SECONDS = 86_400` 是防呆（填 999999 等于永久空容器，应显式写 0 或极大值由管理员自己判断）。
+- **决策 4（容器标题写字面量，不写翻译键）**：沿用 AGENTS §3 第 7 条「动态名称直接写用户可读字面量」。`LootContainerMenu.titleFor(tableId)` 三级回落：表级 `display_name` → `container.deltanexus.loot`（战利品容器）→ **绝不显示裸 id 或裸键**（原 bug 就是 `container.deltanexus.loot` 这个键在 zh/en 里都不存在，界面直接显示裸键，见用户截图 m01409）。
+- **决策 5（冷却状态放内存 `COOLDOWN_UNTIL`，不落盘）**：与 `SEARCHED` / `PAUSED`（W21 起替换 `REVEALED_ITEMS`）同一层。理由：搜刮进度本来就是「战局内」的临时状态，重启服务器重置冷却对玩家无害（且比「重启后容器永远打不开」好得多）；落盘要按 `saves/<世界>/deltanexus/` 起一套新存储（`SpawnerWorldStore` 范式），收益不抵成本。**`global=true` 时冷却键是 `containerId`，`false` 时是 `containerId|playerId`**，与已搜格的共享范围一致——不能出现「冷却全服共享但已搜格各人独立」这种半共享状态。
+- **决策 6（`openmode` 不做新功能，只补可发现性）**：命令本体 B1 就在（`LootCommand.java:140-165`），用户说「指令也没有了」实际是 help 没列 + Tab 补全缺 + Web 没有。因此只补：`msg.dn.help.loot` 加 `openmode`/`reset` 两行、`/dn loot info` 打 `cooldown`/`reset_seconds`/`global`/`display_name` 四行、`mode` 参数补全 `direct|lock|decrypt`。**没有为了「让用户看见」而把命令挪位置或改语义**。
+- **决策 7（游戏内配置页用「先请求后开界面」，不在 `buildUI` 里查数据）**：`CustomModularScreen.buildUI` 由父构造器调用一次，此时拿不到服务端数据，只能在空壳和阻塞网络之间选。因此流程是 `C2SLootConfigRequestPacket` → `S2CLootTablesPacket` → `ClientLootConfigState` → `ClientConfigCommand.tick()` 在 2 秒内等包到达再开界面；**权限不足也回空清单**（不回包会让界面永远打不开，比「打开后提示无权限」更糟）。
+- **决策 8（游戏内页只能改表级字段，条目编辑留在 Web）**：`loot_list` 的条目/集合编辑器在 Web 已有完整实现，游戏内再做一套等于双倍维护成本且 ModularUI 的树形编辑体验差。因此游戏内页只读展示 `entryCount`，改条目仍走 Web。`LootConfig.updateTableFields` 也因此**不新建表**（新建走 Web）。**⚠ 本决策已被 W19 UI 重做推翻**（用户 m03567「编辑表项也加上」）：游戏内现已支持条目树增删改（见 `docs/STATUS.md` §3c 与 D-35 之后的记录）；仍成立的只有「游戏内页不新建表」。
+- **决策 9（写盘失败必须回滚内存态）**：`updateTableFields` 先换内存 map 再 `writeRootLocked()`，失败时把旧 map 放回去并返回 false。否则会出现「界面显示已改、重启后变回去」的静默丢改动——`JsonConfigWriter` 吞 `IOException`，不回滚就完全无声。
+- **决策 10（分层铁律在新增第二页时仍然成立）**：`ModularUIRuntime` 新增 `openLootConfig()` 时，把两处 javadoc 里的 `brachy.*` 字样改成「ModularUI 的类」/「ModularUI 类型」，`grep -c "brachy\."` 必须保持 0；库类型只出现在 `ModularUIBridge`（3 处）与被它打开的 Screen 里。这条不是洁癖：未装库的服务端/GameTest 环境里 `ModularUIRuntime` 会被类加载，一旦它引用库类型就会 `NoClassDefFoundError`。
+- **验证**：`check-javac` `FILES=439 EXIT=0`；全量 GameTest `All 398 required tests passed :)`（基线 397 → 398）；lang `942/942` PASS；`node --check` 通过（内联脚本 208,272 字符）；jar `3,707,595 B`，抽查含 `LootTreeEdit.class` / `LootConfigScreen$EditDraft.class` / 三个条目编辑网络包；`ModularUIRuntime` 内 `brachy.` 计数 = 0。
+
+## D-35 战利品容器三问：覆盖层门控、维度键、reset 四种形态（W20，2026-11-03）
+
+- **背景**：用户 m04977 三条反馈——①「打开战利品容器没有东西」②「reset 提示没有搜刮记录」③「reset 除了【指标】【维度】还要【角1】【角2】【维度】与【维度】这两种方式」。
+- **决策 1（「容器空」是覆盖层门控问题，不是数据问题）**：`DnContainerScreen.render` 原本 `if (!containerMode() || !ClientLootSearchState.hasAny()) return;`。新开容器时服务端只 `replayReveals` 补发**已揭示**格，无历史即 0 包 → `hasAny()` 恒 false → 整块搜索覆盖层不画。玩家看到 54 个空槽位、没有「可以搜」的任何提示，自然判定「容器里没东西」。**修法：去掉 `hasAny()` 门，只判 `containerMode()`**。`drawSearchOverlay` 已能表达全空态（暗底 + `EDGE_DARK` 描边 + 进度条 0 + `gui.dn.loot.hint`）。~~**不改成「槽位里塞占位物品」**：战利品容器槽位本来就是 `SimpleContainer(54)` 空占位（物品只在搜出时直接进玩家背包），塞占位物会污染「空 = 还没搜」的语义。~~ **⚠ 本决策已被 D-36（W21）推翻**：用户 m05640 要求照 PhatLoots 手感，现在槽位**就是**占位物 + 真物品，容器成为真实内容源。此条只保留历史记录。
+- **决策 2（`POSITION_IDS` 键必须带维度）**：原为 `Map<BlockPos, UUID>`，跨维度同坐标共用同一 UUID —— 在一个维度 reset 会清掉另一个维度的记录，且 `cooldownRemainingAt` 会读到别的维度的冷却。改为 `Map<PositionKey, UUID>`，`PositionKey = record(ResourceLocation dimension, BlockPos pos)`，维度取 `level.dimension().location()`。**没有改成 `Map<String, UUID>` 拼字符串键**：record 自带 `equals`/`hashCode`，且能在编译期避免「维度与坐标拼错位置」。
+- **决策 3（`resetContainerAt` / `cooldownRemainingAt` 改收 `Level`）**：只收 `BlockPos` 无法区分维度。`LootCommand.resetAt` 原来收了 `level` 却完全没用（`world` 参数对清空范围毫无影响，是隐形 bug），现在真正传给服务层。
+- **决策 4（reset 四种形态，用 Brigadier 同名不同型共存）**：`reset` / `reset <pos> [world]` / `reset <pos> <pos2> [world]` / `reset <world>`。`pos`（`BlockPosArgument`）与 `world`（`DimensionArgument`）在同一个节点下同名但类型不重叠，Brigadier 靠解析器区分，不会冲突。**没有引入 `区域`/`box` 之类的显式子命令**：用户原话就是「角1 角2 维度」，直接映射到参数形态最贴近他的用法。
+- **决策 5（盒归一必须手写 `Math.min`/`Math.max`）**：`javap` 核实 1.20.1 的 `net.minecraft.core.BlockPos` **没有 `min`/`max`**（只有 `betweenClosed` / `betweenClosedStream` / `randomBetweenClosed`）。因此逐轴算 `minX/minY/minZ/maxX/maxY/maxZ` 再 `inside(...)` 判定（含边界）。**角点顺序任意**，用户点两个对角不需要想哪个是 min。
+- **决策 6（批量结果用 `ResetReport(int containers, int removed)`）**：单点形态返回「被清的记录条数」（保持 W19 语义与 lang 文案不变）；盒/维度形态返回「命中容器数 + 记录条数」两个数，让回执能说清「清了几个容器、共几条记录」。`isEmpty()` = 两者皆 0，供命令层判「本来就没有记录」。
+- **决策 7（只清「登记过」的容器，不扫世界）**：`POSITION_IDS` 只在该容器被**打开过**时登记。因此「从没被打开过的方块」reset 必然 0 条 —— 这不是缺陷：搜刮记录本身只可能存在于被打开过的容器上，扫世界找方块既慢又无意义。用户 m04977 的「reset 提示没有搜刮记录」根因是**维度键缺失导致的查不到**，而不是「没扫世界」。
+- **决策 8（测试必须装带 `reset_seconds` 的配置）**：`cooldownRemainingAt` 在 `table == null || !table.resets()` 时恒返回 0L。若用例用普通配置，「reset 前应有冷却」的断言必然失败、「reset 后无冷却」的断言则恒真而假绿。因此新增 `RESET_CONFIG_JSON`（`search` 表带 `reset_seconds: 60` + `global: true`）。
+- **验证**：`python build/check-javac.py` `FILES=439 EXIT=0`；全量 GameTest `All 398 required tests passed :)`（`run/logs/latest.log:213`，2026-11-03 23:22，基线 397 → 398，新增 `LootServiceTests.loot_reset_single_box_and_dimension`）；lang `942/942` PASS；jar `3,707,595 B`（1439 条目）。
+## D-36 搜刮改成「开箱自动逐格揭开」（W21，2026-11-04）
+
+- **背景**：用户 m05640 原话「搜刮我不是要这种，要和插件的效果一样」——现有实现是「按住左键 0.1 秒 + 进度条 + 搜到即进背包」，用户要的是 `REF-PHATLOOTS.md` 里那套手感。三问澄清：① 开箱即自动逐格揭开（无长按、无进度条）② 物品留在容器槽里玩家自己拿 ③ 单格时长按物品稀有度，在 grid 的物品类 `class` 里加属性。
+- **决策 1（容器变成真实内容源，不再是空占位）**：`LootContainerMenu` 的 54 格改由服务端 `SimpleContainer` 真实持有，`beginLoot` 铺占位物、`tick` 换真物品。**推翻了 D-35 决策 1 里「不改成槽位里塞占位物品」那一条**（当时理由「塞占位物会污染空=还没搜的语义」，但用户明确要求照插件，占位物本身就是「还没搜」的正确表达）。不改用「客户端内存里画物品」——物品必须在服务端容器里，否则拿不走也存不住。
+- **决策 2（整表只掷一次，不按格现掷）**：原 `reveal` 每揭一格就 `LootService.revealForSearch` 掷一次整表，54 格等于掷 54 次，掉落总量完全失控。现在 `beginLoot` 里 `prepareForContainer` 掷一次，结果切成 ≤54 堆按顺序铺进格子；`COMMAND` / `CURRENCY` 没有物品形态，仍在 `prepare` 里即时结算（`runCommand` / `payCurrency`），不进槽位。
+- **决策 3（单格时长用 `GridClassConfig` 的独立键 `search_seconds`）**：用户原话「支持格式背包 grid 的物品类 class 里面加个对应属性」。放在 `grid_classes.json` 顶层新键，**不塞进 `classes` 的值**（那是 `int[]` 颜色数组，混进秒数会破坏 `parseColor` 的 `[R,G,B,A]` 解析）。`toJsonString` 只在非空时写出，老文件字节等价。默认 `common 0.4 / rare 0.8 / epic 1.2 / legendary 1.8`，未配类兜底 `0.5`，夹 `[0.05, 30]`。
+- **决策 4（时间轴用绝对毫秒数组，不用线性进度）**：`LootSearchSession` 改为 `revealAtMs[]` + `BitSet revealed`；`scheduleFrom(fromMs)` 从头累加，**只排有内容且未揭开的格**（空格不占时间）。这样「暂停后重开」只需 `resume(now)` 重排轴，不用保存「当前第几格 + 已走多少毫秒」。删除 `record Progress` / `progressValue` / `beginSlot` / `expired` / `exhausted`。
+- **决策 5（关界面是 `pause` 不是 `cancel`）**：对应插件 `pauseAnimation`。`removed(Player)` 把会话挪进 `PAUSED`（键 `containerId|playerId`），重开 `beginLoot` 时命中就 `resume`。**`SEARCHED` 仍必须保留**（否则重开容器能重复刷取）。
+- **决策 6（未揭开的格拿不走，靠覆盖 `Slot.mayPickup`）**：新增 `LootContainerMenu.LootSlot`，`mayPickup` / `allowModification` 对占位物返回 false，`quickMoveStack` 对占位格直接返回 `EMPTY`。javap 核实 `AbstractContainerMenu` 字节码里 `Slot.mayPickup` 出现在 5 处 `doClick` 分支，覆盖它就够，不必改 `doClick`。
+- **决策 7（删掉 4 个搜索网络包与客户端状态机，而不是留空壳）**：`C2SSearchStartPacket` / `C2SSearchCancelPacket` / `S2CSearchProgressPacket` / `S2CLootRevealPacket` + `ClientLootSearchState` 全部删除（0.6.0 未发布，按「大胆切割」）。协议字符串仍 `dn6`，注册项 76 → 72。
+- **决策 8（服务端不手动 `broadcastChanges()`）**：javap 核实 `ServerPlayer.tick` offset 41-45 就调 `AbstractContainerMenu.broadcastChanges()`，每 tick 自动同步容器内容；手动再调只会重复发包。
+- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；全量 GameTest `All 392 required tests passed :)`（`run/logs/latest.log:298`，2026-11-04 16:50，基线 398 → 392）；lang `942/942` PASS；jar `3,697,856 B`（1433 条目）；jar 内无任何 `SearchProgressPacket` / `LootRevealPacket` / `ClientLootSearchState` 残留。
+
+## D-37 搜刮细节：随机铺格 / 搜过可开 / 不可跳过 / 每人独立进度 + 类时长优先级（W22，2026-11-05）
+
+- **背景**：用户 m06308 原话「物品的位置要随机分布，不要排在一起，容器被搜索过了也要可以打开，确保搜索无法被一下跳过：打开容器后马上关闭再打开不会跳过搜索（原插件有这个bug），别人打开过的我再打开不会跳过（即每一个独立搜索进度）」+ m06309「物品类与默认搜索时间的优先级可调」。三问澄清：搜完的容器再打开看到**「剩余没拿走的物品」**；类时长优先级 = **「改成是否启用类时长，（默认）启用的话先用类再默认，类时长可以不配置，不能因为没有配置就秒搜，不启用就全部走默认」**。
+- **决策 1（随机铺格用下标洗牌，不打乱内容）**：`LootService.prepare` 里 `int[] order = shuffledSlots(slots, player.getRandom())`（Fisher-Yates，null 随机源用 `RandomSource.create()`），再 `contents.set(order[i], stacks.get(i))`。**没有选「先把 stacks 打乱再顺序铺」**：两者结果分布相同，但下标洗牌让「哪一格有东西」在代码里一眼可读，也不会因为 `stacks` 是不可变列表而要额外拷贝。
+- **决策 2（搜过的容器可打开，靠 `LEFTOVERS` 快照而非重掷）**：新增静态表 `LEFTOVERS: Map<String, List<ItemStack>>`（键 `containerId|playerId`）。`beginLoot` 在 `SEARCHED` 非空时 `restoreLeftovers` 摆回快照；`pause` / `finish` 刷新快照。**没有选「重掷一次让玩家继续搜」**：那就是重复刷取。`snapshotOf` 必须跳过 `LootSlot.isPlaceholder` 的占位物，否则占位物会被当成真物品存进快照。
+- **决策 3（`pause` 在没有活跃会话时也要写快照）**：玩家搜完之后回来拿东西，此时没有会话，但 `removed(Player)` 仍会调 `pause`。如果不刷新快照，这次拿走的物品会在下次打开时凭空长回来（快照还是旧的）。所以 `pause` 里 `session == null` 分支也检查 `SEARCHED` 并写 `LEFTOVERS`，返回 false 表示「没有暂停任何会话」。
+- **决策 4（「不能跳过搜索」靠不保存进度，而不是加锁）**：`pause` 只置 `paused`，不记录「已经走了多少毫秒」；`resume(nowMs)` 直接 `scheduleFrom(nowMs)` 重排剩余格。**没有选「暂停时保存已过时长、重开继续累加」**：那正是原插件的 bug——反复开关箱子能把时间「攒」起来，最后一次性全揭开。用户明确点名要修这个。
+- **决策 5（每人独立进度靠键，不靠复制容器）**：三张表（`SEARCHED` / `PAUSED` / `LEFTOVERS`）的键都含 `playerId`，因此天然独立。**没有选「每个玩家一份容器实例」**：那要按玩家克隆 54 格容器并管理生命周期，而现在的 `LootContainerMenu` 本来就是每次打开新建的，内容由 `beginLoot` 按需铺。
+- **决策 6（类时长优先级做成「开关 + 兜底」两件套）**：`search_enabled` 控制「看不看类」，`search_default_seconds` 是兜底。**类没配时长不秒搜**——`searchSecondsOf` 里 `seconds == null` 一定回落 `searchDefaultSeconds()`，而不是返回 0。用户 m06309 的原话就是「不能因为没有配置就秒搜」。
+- **决策 7（两个新键只在偏离默认时写盘）**：`toJsonString` 里 `search_enabled` 只在 `false` 时写、`search_default_seconds` 只在偏离 `DEFAULT_SEARCH_SECONDS` 时写。理由与 W21 的 `search_seconds` 一致：老配置文件字节等价，避免「只是打开一次就多出一堆键」。
+- **决策 8（三个 setter 必须接到指令上，不能只留 JSON）**：用户说「优先级可调」指的是**能调**，只有 JSON 可改等于没做。新增 `/dn class search` 子树（`time` / `clear` / `default` / `on` / `off` / `help`）并挂到 `/dn grid class` 下（两处等价），写成功后统一 `ManufacturingService.broadcastGridConfig()`；`/dn class list` 每类后面显示搜刮时长，未配的标「未配置，回落兜底」。
+- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；全量 GameTest `All 395 required tests passed :)`（`run/logs/latest.log:212`，2026-11-05 19:28，基线 392 → 395 = 新增 `loot_spreads_drops_across_slots` / `searched_container_reopens_with_leftovers` / `class_search_seconds_fall_back_to_default`）；lang `951/951` PASS；jar `3,706,198 B`（1433 条目）。jar 内无任何 `SearchProgressPacket` / `LootRevealPacket` / `ClientLootSearchState` 残留。
+- **决策 9（冷却只拦「再搜」，不拦「取货」；容器身份必须坐标优先）**：用户 m07096 报「搜过的容器打不开，提示搜空等待冷却」。根因有三层：① `openBoundContainer` 与 `beginLoot` 只看 `cooldownRemainingMs > 0` 就拦人；② 冷却期间把「回来取货」也当成「想再搜一次」；③ **`containerIdOf(player, pos)` 用 `MENU_IDS.computeIfAbsent(player.containerMenu, ...)` 取身份，而右键瞬间 `player.containerMenu` 还是 `InventoryMenu`，于是背包菜单被永久绑到第一个容器的 UUID，一个箱子进冷却会连累别的箱子**。修法：新增 `hasLeftovers(containerId, playerId)` 查 `LEFTOVERS` 快照，冷却门控改 `cooling > 0L && !hasLeftovers(...)`；`containerIdOf` 改为 `POSITION_IDS.computeIfAbsent(key, ...)` 为唯一事实源、`MENU_IDS.put(player.containerMenu, id)` 只做桥。**判据是「容器里还有东西」而不是「玩家搜过」**——否则搜完没拿走的箱子会把战利品永久锁死。
+

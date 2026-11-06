@@ -54,6 +54,9 @@
 | 0.6.0Beta（W16：UI 前置库 / 游戏内配置页） | **接入 ModularUI 3.3.1 + 首个游戏内配置页**（以代码实际为准；台账 `docs/PLAN-W16.md`）：<br>①**UI 前置库选型与接法**：对比 Cloth Config / ConfigUI / MidnightLib / ModularUI 后选 **ModularUI 3.3.1**（LGPL-3.0，Forge 1.20.1 原生、无额外前置）；`gradle.properties` 新增 `modularui_dev_jar_path=libs/modularui-mc1.20.1-3.3.1-dev.jar`，`build.gradle` 用 `compileOnly files(...)`（ForgeGradle 的 `fg.deobf(files(...))` 不成立，同 TACZ），`mods.toml` 声明 `modularui` **可选**依赖（`mandatory=false` / `[3.0,)` / `ordering=AFTER` / `side=CLIENT`）——未装库时模组照常运行；**必须用 `-dev.jar`**（项目 `mapping_channel=official`，生产 jar 的 `ModularScreen` 是 SRG 名 `m_88315_`，用它编译会报「未实现 render」）；jar 在 `libs/`（`.gitignore` 忽略，不入库）。<br>②**分层约定**：`client/modularui/ModularUIRuntime`（**不含任何 `brachy.*` 引用**，只做 `ModList.isLoaded("modularui")` 探测 + 兜底）→ `client/modularui/ModularUIBridge`（唯一引用 ModularUI 的类，只做 `ClientGUI.open(...)` 转发，未装库时永不类加载）→ 各配置页 Screen。以后每加一页：Bridge 加 `openXxx()`、Runtime 加入口、`ClientConfigCommand` 挂子节点。<br>③**首个配置页 `/dn config world`**（客户端指令，`client/config/ClientConfigCommand`）：`client/modularui/WorldRuleConfigScreen extends CustomModularScreen`，`ModularPanel.defaultPanel("dn_world_rules",260,240)` 内 `ListWidget` 按 `WorldFeature.system()` 分「通用/搜打撤/爆破」三段列出 16 个世界功能开关（组内顺序 = `WorldFeature` 枚举序 = 网络位图位序，**禁止重排**；分组只影响展示，写位仍按 `ordinal()`），每行 `ToggleButton` 绑 `BoolValue.Dynamic`（读 `ClientWorldRuleState.isEnabled`），标题/当前维度/提示全走语言键，功能名复用既有 `gui.dn.tool.feature.<id>` 16 键。<br>④**回写通道**：新增 C2S `C2SSetWorldRulePacket`（`dimensionId`/`featureId`/`enabled`），服务端校验「玩家功能开关 + OP2 + 合法 feature id + 非空维度」后走四步 `WorldRuleConfig.setDimension → save() → WorldRuleService.invalidate() → sendToAll()`，界面侧先做乐观更新再发包；**协议 `dn5` → `dn6`**（29 包 = C2S 15 + S2C 14）。<br>⑤**降级**：未装 ModularUI 时 `/dn config world` 给出 `msg.dn.config.modularui_missing` 提示（并指引 `/dn world` 指令），不抛异常、不影响其它功能。<br>⑥**测试/语言**：381 → **384** 全绿（`build/w16-gametest.log`；新增 `WorldRuleTests.worldrule_set_packet_roundtrip`、`WorldRuleTests.worldrule_config_ui_degrades_without_modularui`、`I18nTests.i18n_w16_config_ui_keys_present`）；语言键 872 → **879**（+7，中英一致）；`build/w16-build2.log` 打包 3,636,706 B。 |
 | 0.6.0Beta（W17：配置页配色统一） | **游戏内配置页配色统一到仓库色系**（以代码实际为准；台账 `docs/PLAN-W17.md`；起因 m01452「有点太丑了吧，可以与当前仓库色系统一吗」）：<br>①**新增 `client/modularui/DnModularTheme`**：以 **Java 侧注册** `dn` 主题（`IThemeApi.get().registerTheme("dn", json)`），**不用资源包 JSON**——颜色直接引用 `DnUiTheme` 常量（`PANEL_BACKGROUND` / `EDGE_LIGHT` / `HOVER_BORDER` / `TEXT_PRIMARY` / `TEXT_MUTED` / `SECTION_TEXT`），改色板时配置页自动跟着变，单一事实源；父主题取 `DEFAULT`（不用 `vanilla`，避免带回原版九宫格贴图）。`WorldRuleConfigScreen` 构造器 `useTheme(DnModularTheme.THEME_ID)` 生效。<br>②**登记时机（关键坑）**：必须在 **`FMLCommonSetupEvent`**（`client/ClientSetup.java:39-42` `event.enqueueWork(ModularUIRuntime::registerTheme)`），**不能**放 `FMLClientSetupEvent`——Forge 的 `ClientModLoader#onResourceReload` 把 mod 加载拆成两半，`FMLClientSetupEvent` 与 `ThemeManager#apply` 在第一次资源重载里并发，晚一步主题就丢一次（要等 `/mui reload_themes` 才回来）。`ThemeManager` 每次重载清空**已解析**主题但不清理 `ThemeAPI.INSTANCE.defaultThemes`（Java 侧登记表），重载时会把「Java 登记过但没有同名 JSON」的主题补进去，所以登记一次即长期有效。<br>③**widget 主题必须成对写 `:hover`**：`ThemeManager.ThemeJson#parse`（`ThemeManager.java:385`）在「有常规态、无悬停态」时把 hover 的 `background` 标成 `"none"`，`Widget#getThemeBackground`（`Widget.java:311-320`）随即回退到常规态背景 → **悬停毫无视觉反馈**（不是消失）。`panel` / `toggleButton` / `scrollbar` 三个都成对定义。<br>④**开关外观必须由界面显式传**：`ToggleButton.background(boolean, IDrawable)` 会 `disableThemeBackground(true)` 并写 state 背景，`AbstractCycleButtonWidget#getCurrentBackground`（`AbstractCycleButtonWidget.java:210-221`）优先返回 state 背景 → 主题里的 `toggleButton` 背景永远不会被画出来。界面改调 `DnModularTheme.toggleBackground(on)` / `toggleHoverBackground(on)`；分组之间加同色分隔线。<br>⑤**验证**：`python build/check-javac.py` FILES=430 EXIT=0；`./gradlew runGameTestServer` **384 全绿**（`build/w17-gametest3.log`，基线未变——W17 是纯客户端渲染，无 GameTest 覆盖面）；`python build/w13-lang-check.py` 879/879 PASS；`./gradlew build` 成功（`build/w17-build4.log`，`build/libs/deltanexus-0.6.0Beta.jar` 3,639,505 B）；`ModularUIRuntime.java` 内 `grep -c "brachy\."` = 0（分层未破）；版本号保持 `0.6.0Beta`。 |
 | 0.6.0Beta（W18：必需前置 / 勾选框事故 / 0.6.0 清单） | **ModularUI 转必需前置 + 勾选框配色事故修复 + 0.6.0Beta 内容归档**（以代码实际为准；台账 `docs/PLAN-W18.md`，决策 D-31/D-32，清单 `docs/CHANGELOG-0.6.0.md`；来源 m02470 + m02607）：<br>①**必需前置**：`mods.toml` 的 `modularui` 依赖从 `mandatory=false` + `[3.0,)` 改为 `mandatory=true` + `versionRange="[3.3,)"`，`ordering="AFTER"` 与 `side="CLIENT"` 保持——客户端缺库/版本低于 3.3 直接启动失败并给出缺失提示（不再静默降级）；`side` 写 `CLIENT` 而非 `BOTH` 是因为本模组服务端从不加载 `brachy.*`，专用服务端与 `runGameTestServer` 不需要装库；版本收紧到 3.3 是因为 `DnModularTheme` 用到 `IThemeApi.registerTheme(String, JsonBuilder)`。`ModularUIRuntime` 的探测与 `msg.dn.config.modularui_missing` 兜底**保留**（服务端/GameTest/库被强制跳过时仍须安全空操作）。<br>②**勾选框事故修复**：`client/modularui/DnModularTheme` 开态由「`fill(HOVER_BORDER)` + `frame(HOVER_BORDER)` 整块纯金」改为「暗金底 `TOGGLE_ON_BG=0xFF3A2F14` + 金框 `TOGGLE_ON_EDGE=DnUiTheme.HOVER_BORDER`」，悬停填充 `TOGGLE_ON_HOVER_BG=0xFF4E3F1B`（只提亮一档、边框仍金）。原因：12px 方块竖排 16 行时整块纯金会连成一片黄、数不清开了几个（用户 m02470 反馈）；约束写进 `AGENTS.md` §3 第 15 条 + `docs/DECISIONS.md` D-32。<br>③**0.6.0Beta 内容归档**：新建 `docs/CHANGELOG-0.6.0.md`（§1 按 W1–W18 十一批次列玩家可感知变化、§2 四类分类、§3「用户要求 vs 实际交付」对照、§4 风险清单（协议 dn1→dn6 / 被删功能 / 被改语义配置 / 已知问题）、§5 需用户逐项指认的 8 条、§6 用户原话）。<br>④**参考文档库登记**：`AGENTS.md` 新增 §0.5，登记 `C:\CodeSpace\Java\forgedocs`（Forge 1.20.1 官方文档 70 篇）与 `C:\CodeSpace\Java\modularUIdocs`（ModularUI 3.3.1 API 索引 497 类 / 7975 成员 + 9 份分册），并说明 `.lib/ModularUI-3.3.1-src`（源码，只读）与 `docs/ref-libs/`（自写分析）的区别。<br>**验证**：`python build/check-javac.py` `FILES=430 EXIT=0`；`./gradlew runGameTestServer` **384 全绿**（`build/w18-gametest.log`，基线未变）；`python build/w13-lang-check.py` 879/879 PASS；`./gradlew build` 成功（`build/w18-build.log`，`build/libs/deltanexus-0.6.0Beta.jar` 3,639,915 B）；`ModularUIRuntime.java` 内 `brachy.` 计数 = 0。版本号保持 `0.6.0Beta`。 |
+| 0.6.0Beta（W19：Web 不自动启动 / 大胆切割 / 表级三字段 / 第二配置页） | **用户 m01413 七条反馈闭环**（以代码实际为准；台账 `docs/PLAN-W13.md` 之后的 W19 段，决策 D-34）：<br>①**Web 永不自动启动**：`web-editor.yml` 的 `enabled` 字段整体删除，`/dn web on|off` 只管本次进程；<br>②**W1–W18 六类遗留彻底删除**（`LootTrigger` / 四个 `@Deprecated` 空壳 / 旧弹甲清理 / `PuzzleContainerBlockEntity`+`Menu`+`Screen` / v1-v3 战利品迁移 / Web 高级折叠区）；<br>③**战利品表级三字段** `display_name` / `reset_seconds` / `global` + 容器标题三级回落（不再出现裸翻译键）；<br>④**`openmode` 可发现性补齐**（help / info / Tab 补全 / `direct|lock|decrypt`）；<br>⑤**游戏内第二配置页 `/dn config loot`**（表级字段 + UI 重做后新增「掉落条目」页签，条目树增删改，见 D-34 的 ⚠ 说明）。<br>**验证**：`FILES=439 EXIT=0`；**398 全绿**；`942/942` PASS；jar 3,707,595 B；注册项 76。 |
+| 0.6.0Beta（W20：战利品容器三问） | **用户 m04977「容器打开没有东西 / reset 没有记录 / reset 要多两种形态」**（决策 D-35）：<br>①「打开容器没有东西」= 覆盖层门控 bug（`hasAny()` 恒 false 导致整块覆盖层不画），改为只判 `containerMode()`；<br>②「reset 没有搜刮记录」= `POSITION_IDS` 缺维度键 + `resetAt` 的 `level` 参数未使用，改为 `Map<PositionKey, UUID>`；<br>③`/dn loot reset` 扩成四种形态：`reset` / `reset <pos> [world]` / `reset <pos> <pos2> [world]`（双角盒）/ `reset <world>`（整维度）；<br>④`BlockPos` 在 1.20.1 没有 `min`/`max`，盒归一必须手写逐轴 `Math.min`/`Math.max`。<br>**验证**：`FILES=439 EXIT=0`；**398 全绿**（`run/logs/latest.log:213`）；`942/942` PASS；jar 3,707,595 B（1439 条目）。 |
+| 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | **用户 m05640「搜刮我不是要这种，要和插件的效果一样」——照 PhatLoots 手感重做**（决策 D-36）：<br>①**服务端流程**：`LootSearchService.beginLoot` 开箱即 `LootService.prepareForContainer` 整表掷一次 → 切成 ≤54 堆铺进容器 → `LootSearchSession` 按每格时长排绝对时间轴 → `tick` 里 `nextDueSlot` 到点 `revealSlot` 并 `container.setItem(slot, real)` → 全部揭开后 `finish`（表 `resets()` 时启动 W20 的冷却）；`ServerPlayer` 每 tick 自动 `broadcastChanges`，无需手动广播；<br>②**真物品留槽里玩家自己拿**：`LootContainerMenu` 的 54 格改由服务端 `SimpleContainer` 真实持有，新增 `LootSlot` 对占位物 `mayPickup`/`allowModification` 返回 false、`quickMoveStack` 直接返回 `EMPTY`；<br>③**占位物 `deltanexus:loot_search_item`**（`stacksTo(1)` + `Rarity.EPIC`，模型 `{"parent":"minecraft:item/compass"}`）；<br>④**单格时长按物品「类」**：`grid_classes.json` 新增独立键 `search_seconds`（默认 `common 0.4 / rare 0.8 / epic 1.2 / legendary 1.8`，兜底 0.5，夹 `[0.05, 30]`），不塞进颜色数组；<br>⑤**关界面只是暂停**：`pause` 挪进 `PAUSED`，重开 `resume` 续上（空格不占时间）；<br>⑥**删掉 4 个搜索网络包 + `ClientLootSearchState` + 8 个单测**，注册项 76 → 72（C2S 42 + S2C 30），协议仍 `dn6`。<br>**验证**：`FILES=433 EXIT=0`；**392 全绿**（`run/logs/latest.log:298`，398 − 删 8 例）；`942/942` PASS；jar 3,697,856 B（1433 条目，`build --offline --no-daemon`）。 |
 
   ⚠️ **版本号记录事故警示**：交易行相关开发曾被错误地标成 `3.0` / `3.1Alpha`——本表里写过 `3.0.0Alpha`、
   `3.1.0Alpha` 两条“版本历史”行，README 的交易行/货币/配置章节与源码注释也带着 `（3.0）`、`（3.1）` 标注；
@@ -129,8 +132,8 @@ src/main/java/com/deltanexus/system/
 │   ├── bomb/                      # ★ W4：爆破客户端状态
 │   │   ├── ClientBombState.java   # S2CBombStatePacket / S2CBombShopPacket 快照
 │   │   └── ClientBombCommand.java # 客户端命令 /dnbomb（info/shop/buy/plant/defuse/stopdefuse）
-│   ├── loot/                      # ★ W5：搜索动画客户端状态
-│   │   └── ClientLootSearchState.java  # S2CSearchProgressPacket / S2CLootRevealPacket 快照
+│   ├── loot/                      # ★ W5：配置页客户端状态（W21 起搜索动画客户端状态已删除）
+│   │   └── ClientLootConfigState.java  # S2CLootTablesPacket / S2CLootTableDetailPacket 快照
 │   ├── container/                 # ★ W5：解谜容器客户端
 │   │   ├── ClientPuzzleState.java / ChallengeJson.java
 │   │   ├── NetworkLockPuzzleSource.java / NetworkDecryptPuzzleSource.java
@@ -141,9 +144,10 @@ src/main/java/com/deltanexus/system/
 │   │   ├── ModularUIRuntime.java  # 探测 `modularui` 是否加载 + 打开入口（**不含任何 brachy.* 引用**，未装库也能加载）
 │   │   ├── ModularUIBridge.java   # 唯一引用 ModularUI 的桥接类（`ClientGUI.open(new WorldRuleConfigScreen())`）
 │   │   ├── DnModularTheme.java    # ★ W17：`dn` 主题（Java 侧注册，颜色全部取自 DnUiTheme）
-│   │   └── WorldRuleConfigScreen.java # 世界规则 16 开关页（CustomModularScreen + ListWidget + ToggleButton）
+│   │   ├── WorldRuleConfigScreen.java # 世界规则 16 开关页（CustomModularScreen + ListWidget + ToggleButton）
+│   │   └── LootConfigScreen.java     # W19：战利品表配置页（表 id 下拉 + 容器标题 + 搜空冷却 + 全服共享）
 │   ├── config/                    # ★ W16：游戏内配置入口（客户端指令）
-│   │   └── ClientConfigCommand.java   # /dn config [world]
+│   │   └── ClientConfigCommand.java   # /dn config [world|loot]（loot 走「先请求后开界面」）
 │   └── gui/
 │       ├── DnUiLayout.java         # 布局常量（面板/网格/坐标口径）
 │       ├── DnUiTheme.java          # 战术面板主题：绘制基元 + 通用助手（inRect/truncate*/currencyLabel/滚动条/人物预览）
@@ -238,18 +242,18 @@ src/main/java/com/deltanexus/system/
 │   ├── ExtractService.java       # 区域/需求判定 + 计时推进 + 自动结算 + S2C 推送
 │   └── ExtractSettlement.java    # 结算：扣成本→战利品增量→入库/计价→离局→钩子→结果包
 ├── loot/                          # ★ W5：战利品表与逐格搜索
-│   ├── LootTrigger.java / LootEntry.java / LootTable.java
+│   ├── LootEntry.java / LootTable.java   # W19：LootTrigger 枚举已删除（旧四触发彻底下线）
 │   ├── LootConfig.java            # config/deltanexus/loot/tables.json（热重载，缺失写默认）
 │   ├── LootRoll.java              # 权重/概率逐条独立（mode each）
-│   ├── LootService.java           # 四触发入口 + 发奖（物品/指令/货币）+ 日志
-│   └── LootSearchService.java / LootSearchSession.java  # 服务端权威逐格搜索（距离/节流/超时）
+│   ├── LootService.java           # W21：唯一入口 prepareForContainer（整表掷一次 + 切成 ≤54 堆铺槽里）+ 发奖 + 日志
+│   └── LootSearchService.java / LootSearchSession.java  # W21：服务端权威「到点自动换真物品」（时间轴 + 暂停续上 + 冷却）
 ├── container/                     # ★ W5：容器（W13 起电脑/保险箱方块已移除）
 │   ├── ContainerRegistry.java     # 仅注册战利品容器 loot_container（方块/物品/方块实体/菜单）
 │   ├── PuzzleContainerConfig.java # puzzle_containers.json（加载时过滤旧 computer/safe 条目，默认空模板）
 │   ├── PuzzleVerifier.java / PuzzleSessionService.java   # 解谜内核保留
-│   └── PuzzleContainerBlockEntity.java / PuzzleContainerMenu.java  # 死代码（无入口、仅历史测试引用）
+│   └── （W19 已删除 PuzzleContainerBlockEntity / PuzzleContainerMenu / client/container/PuzzleContainerScreen 三个死类）
 ├── ballistic/                     # ★ W6：弹甲系统（W13 起为兼容层）
-│   ├── BallisticConfig.java       # 兼容壳：不再读写 ammo_tiers/armor_tiers/rules，加载时一次性清理旧文件
+│   ├── BallisticConfig.java       # W19 起只是空壳：方法签名保留但不再读写任何文件、也不再清理旧文件
 │   ├── AmmoTier.java / ArmorTier.java / BallisticService.java   # 护甲等级与部位系数（伤害倍率在 bullet/BulletMath）
 │   └── BallisticTooltipHandler.java  # tooltip 分级行（护甲等级读 NBT dn.ArmorTier）
 ├── compat/                        # ★ W6：第三方软兼容
@@ -362,17 +366,18 @@ src/main/java/com/deltanexus/system/
 | 摸金战局（W2/W13） | 战局定义 JSON（权重出生点 / 准入价值 / 队伍 / 中途加入 / 死亡重入 / 钩子 / 刷兵 `spawner_*`）+ 大厅（M 键，列 all enabled）+ 加入回执 + 战局 HUD；死亡盒九步放置、**任何路径不丢物品**；管理 `/dn raid …`（OP4，留痕）；战局世界可用 InfiniVerse 动态维度（`world.*` 配置）；撤离点与结算见下一条（W3） |
 | 撤离点与结算（W3） | 撤离点配置（box/cylinder 区域 + 四类需求 + warmup/open/stay 时间 + stay/round_end 结算）；局内 `ExtractHudOverlay` + `/dnextract`；连续停留达标自动结算：扣需求成本 → 战利品按价值入库/计价 → 离局 → on_extract 钩子；进局全量背包快照 + 战利品增量按 NBT 计数差（绝不丢物品）；准入价值改用独立 `ValueCalculator`（含已装备容器递归、安全箱排除）并支持交易行价格折算 |
 | 爆破战局（W4） | 攻守两队回合制：准备/回合/下包/拆包/回合结束/对局结束状态机，C4 与钳子物品（逻辑实体，无方块实体）、独立回合经济与商店、下包/拆包长按进度、爆炸与广播；管理 `/dn bomb …`（OP4，留痕），客户端 `/dnbomb` + 顶部比分 HUD |
-| 战利品与容器（W5/W13） | **W13 起只服务绑定容器**：绑定方块右键开 54 格容器并按表抽取；旧四触发（开容器/破方块/击杀/撤离）已改为 no-op，不介入原版方块破坏掉落，`chain/连锁绑定` 已删除（单方块单坐标、不扩散）；逐格搜索动画（按住 1.2s、服务端权威、未搜格下发未知占位） |
+| 战利品与容器（W5/W13） | **W13 起只服务绑定容器**：绑定方块右键开 54 格容器并按表抽取；旧四触发（开容器/破方块/击杀/撤离）已改为 no-op，不介入原版方块破坏掉落，`chain/连锁绑定` 已删除（单方块单坐标、不扩散）；**W21 起搜刮是「开箱自动逐格揭开」**：整表掷一次 → **随机**全铺占位 → 服务端按每格时长自动换真物品 → 真物品留槽里自己拿；未揭开的格拿不走，关界面只是暂停（`PAUSED`）。**W22 起**：搜完的容器仍可打开（`LEFTOVERS` 快照摆回自己没拿走的东西、不重掷不长回来）、每人进度独立（键 `containerId|playerId`）、打开立刻关闭再打开不跳格（`pause` 不推进时间 + `resume` 重排轴） |
+新指令 `/dn loot openmode <direct\|lock\|decrypt> [pos] [world]`；W19 新增 `/dn loot reset [pos] [world]`（清进度与冷却），**W20 起扩展为四种形态**：`reset`（视线所指）/ `reset <pos> [world]` / `reset <pos> <pos2> [world]`（双角盒，角点顺序任意）/ `reset <world>`（整维度）。**W19 起表级三字段**：`display_name`（容器标题，`LootContainerMenu.titleFor` 三级回落：表级字面量 → `container.deltanexus.loot`「战利品容器」→ 绝不显示裸 id/裸键）/ `reset_seconds`（搜空后冷却，`LootSearchService.startCooldown` + `announceCooldown`，`startSlot` 与 `openBoundContainer` 两处拦截（**W21 起改为 `beginLoot` 与 `openBoundContainer`**）/ `global`（冷却键用 `containerId` 而非 `containerId\|playerId`，与已搜格共享范围一致）；冷却状态只存内存（重启重置）。**W20 起 `LootSearchService.POSITION_IDS` 的键改为 `PositionKey(ResourceLocation dimension, BlockPos pos)`**（旧实现只按 BlockPos 做键，跨维度同坐标会共用同一 UUID，在一个维度 reset 会误清另一个维度的记录），`resetContainerAt` / `cooldownRemainingAt` 都改收 `Level` 参数。**W21 起搜刮流程重做**：`LootSearchService.beginLoot` 开箱即整表掷一次并铺占位物，`tick` 按 `LootSearchSession.nextDueSlot` 到点换真物品（真物品留在 `LootContainerMenu` 的 `SimpleContainer` 里），单格时长取 `GridClassConfig.searchSecondsOf(stack)`（`grid_classes.json` 的 `search_seconds` 键），`removed` 由 `cancel` 改为 `pause` 保进度；4 个搜索网络包与客户端状态机已删除。决策见 `docs/DECISIONS.md` D-33 / D-34 / D-35 / D-36 |
 | 战利品 v2 + NBT 绑定（W7 收尾） | PhatLoots 式表结构（`rolls{min,max}` → 嵌套 `collections[]`，probability 0–100 百分比、可嵌套、深度 8 上限）；方块 NBT 绑定 `dn.loot_table`，绑定器物品 `deltanexus:loot_binder`（木棍贴图）+ `/dn loot bind|unbind|info|binder`；电脑/保险箱改为战利品方块（右键直接开 54 格容器，逐格搜索揭示）；移除 `/dn container give`、`/dn lock`、`/dn decrypt` 指令入口 |
 | 弹级子弹自动生成（W7 收尾） | `BulletItemCatalog` 从 TACZ 弹药索引（`TimelessAPI.getAllCommonAmmoIndex()`）枚举**真实弹种**，为每个弹种 × 等级 1..6 生成 `tacz:ammo` + `AmmoId` + `dn.BulletTier` 物品，创造页 `deltanexus:bullet_tiers`；物品创造页 `deltanexus:items`（W11 起 = 战利品绑定器 + 四根配置辅助物品；此前含 C4/钳子/被封锁格/电脑/保险箱）；`/dn bullet generate [levels]` 生成 `ballistic/bullets.json`（回读校验）、`/dn bullet give <目标> <弹药id（tacz:308 或 308）> <等级> [数量]`；TACZ 未装时整块关闭 |
-| 战利品 v3 + 世界存档绑定（W9） | PhatLoots 语义表结构（`loot_list` 嵌套 collection/item/currency/command，概率 0–100，`roll_for_each` 独立判定或 `lower..upper` 次加权抽取）；表级 auto_loot/break_and_respawn/global/loot_conditions；绑定改世界存档 `deltanexus_loot_links`（SavedData，任意非空气/非流体方块）、绑定器物品 `deltanexus:loot_binder`；v1/v2 自动迁移；`/dn loot table|bind|unbind|info|binder` |
+| 战利品 v3 + 世界存档绑定（W9，**已被 B1 取代**） | PhatLoots 语义表结构（`loot_list` 嵌套 collection/item/currency/command，概率 0–100，`roll_for_each` 独立判定或 `lower..upper` 次加权抽取）；表级 auto_loot/break_and_respawn/global/loot_conditions；~~绑定改世界存档 `deltanexus_loot_links`（SavedData，任意非空气/非流体方块）~~ → **0.6.0 重建 B1 起改为方块实体 capability，只支持带 BE 的方块**；绑定器物品 `deltanexus:loot_binder`；v1/v2 自动迁移；`/dn loot table|bind|unbind|info|binder` |
 | 配置辅助物品（W9/W13） | **9 根标记棒**：撤离点 / 战局出生点 / 炸弹（C4）安放点 / C4 拆包点 / 刷兵点 / 战利品试抽 / 物品价值查询 / 世界规则 / 传送；`/dn tool …` 发放；写盘经 `JsonConfigWriter` + 回读校验并热重载；W11 起手持右键弹选择界面（潜行右键重选），木棍模型 |
 | 子弹/弹甲 W10/W11 | 单发压弹计时（换弹时长 × 倍率 ÷ 弹匣容量，服务端权威 + HUD 进度）；R 键短按换弹 / 长按等级轮盘；`vanilla_ammo_levels` 原版弹药等级映射；护甲等级独立 NBT `dn.ArmorTier`；分级子弹 tooltip 可配；W11：换弹动画由客户端 TACZ 入口触发、分级伤害改「枪械基础伤害 × 倍率」、HUD/轮盘/tooltip 显示「N级弹」与倍率 |
 | 弹甲（W6/W13） | 护甲分级（NBT `dn.ArmorTier`）× 部位系数；伤害倍率按（弹种, 等级）在 `bullet/BulletMath` 结算，配置 `config/deltanexus/ballistic/bullets.json`；tooltip 显示弹药/护甲分级。旧 `ballistic/BallisticConfig` 仅保留兼容与旧文件清理 |
 | DFS 联动（W6） | `compat/DfsCompat` 全反射 dealt_force_skills：背包/仓库界面体力条第 4 行、摸金开局回合重置；未装 DFS 自动隐藏该行，mods.toml 软 AFTER 依赖 |
 | 子弹分级 / 混合弹夹（W7） | TACZ 软依赖：等级与弹药 id 解耦，同一 ammo id 可带不同等级；弹匣逐发等级、同级/跨级伤害矩阵、护甲耐久、子弹切换 HUD + 左 Alt 循环、背包拖拽单发装填；`config/deltanexus/ballistic/bullets.json` / `magazines.json`；`/dn bullet` |
 | 统一 HUD（W7） | 战局 / 撤离点分页 / 维度昼夜天气 / 子弹等级单面板，四角锚点 + 偏移 + 元素开关；**仅开局（RUNNING）后显示**；`/dn hud` 编辑器；旧三块 HUD 自动让位（`config/deltanexus/core/hud.json`） |
-| 游戏内配置页（W16/W18） | 首个 UI 前置库（ModularUI 3.3.1）落地的示范页：`/dn config world` 打开「世界规则 16 个开关」，按通用/搜打撤/爆破分组逐项开关、点击即时生效（C2S 回写 → 服务端 setDimension/save/invalidate/sendToAll），改的是**当前维度**。**W18 起 ModularUI 为必需前置**（`mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`）：客户端缺库/版本过低启动失败，不再静默降级；服务端与 GameTestServer 不装库仍可跑，此时入口回一条提示并指引 `/dn world`。**W17 起配色统一到仓库色系**（`client/modularui/DnModularTheme` 以 Java 侧注册 `dn` 主题，颜色全部引用 `DnUiTheme`；W18 修勾选框「整块纯金连成一片黄」事故，开态改暗金底 + 金框） |
+| 游戏内配置页（W16/W18/W19） | UI 前置库（ModularUI 3.3.1）落地的**两页**：`/dn config world` 打开「世界规则 16 个开关」，按通用/搜打撤/爆破分组逐项开关、点击即时生效（C2S 回写 → 服务端 setDimension/save/invalidate/sendToAll），改的是**当前维度**；**W19 新增 `/dn config loot`**（表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新），数据流是「先请求后开界面」（`C2SLootConfigRequestPacket` → `S2CLootTablesPacket` → `ClientLootConfigState` → `ClientConfigCommand.tick()` 2 秒内等包再开），写回 `C2SSetLootTableFieldsPacket` → `LootConfig.updateTableFields`。**W19 UI 重做后条目编辑也进了游戏内**：`LootConfigScreen` 拆「表级字段 / 掉落条目」两页签，条目树按表懒加载（`C2SLootTableDetailRequestPacket` → `S2CLootTableDetailPacket` 下发 `loot_list` JSON），界面用 `LootTreeEdit` 改树、整棵写回 `C2SSetLootTableLootListPacket` → `LootConfig.updateTableLootList`，单节点编辑用 `Dialog` 二级面板。**游戏内页仍不能新建表**。**W18 起 ModularUI 为必需前置**（`mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`）：客户端缺库/版本过低启动失败，不再静默降级；服务端与 GameTestServer 不装库仍可跑，此时入口回一条提示并指引 `/dn world`。**W17 起配色统一到仓库色系**（`client/modularui/DnModularTheme` 以 Java 侧注册 `dn` 主题，颜色全部引用 `DnUiTheme`；W18 修勾选框「整块纯金连成一片黄」事故，开态改暗金底 + 金框） |
 
 ---
 
@@ -420,10 +425,22 @@ raid extract list|info|create|delete|enable|disable|pos|edit
                                       配置 config/deltanexus/extract/points.json（/dn reload 热重载）
 bomb list|info|create|delete|enable|disable|start|stop|reset|edit|world
                                       爆破战局管理（W4-A，OP4）：配置 config/deltanexus/match/bomb/*.json，留痕同上
-loot table list|info|reload         战利品表查看 / 热重载（W5-A；W9 起按 v3 结构与抽取语义展示）
-loot bind <表id> [x y z [world]]    把方块绑定到战利品表（缺省取视线 6 格内方块，写世界存档 deltanexus_loot_links；W9）
-loot unbind|info [x y z [world]]    解除方块绑定 / 查看绑定信息（坐标+所在维度；W9）
-loot binder <表id>                  获得战利品绑定器物品（木棍贴图，手持右键任意非空气/非流体方块=绑定；W9）
+loot table list|info|reload         战利品表查看 / 热重载（W5-A；W19 起为 v4 结构，表 id 参数有自动补全）
+loot table name <表id> <标题>|clear-name <表id>|reset-seconds <表id> <秒>|global <表id> <true|false>
+                                    改表级字段（W19 补丁，OP2）：容器标题 / 清标题 / 搜空冷却秒数（0–86400）/ 全服共享；
+                                    表 id 有自动补全，改完立即写盘生效
+loot bind <表id> [x y z [world]]    把方块绑定到战利品表（缺省取视线 6 格内方块；**B1 起只支持带方块实体的方块**，数据存该方块实体 capability）
+loot unbind|info [x y z [world]]    解除方块绑定 / 查看绑定信息（坐标+维度+表 id+open_mode；W19 起 info 还会打
+                                    display_name / reset_seconds / global 与当前冷却剩余时间）
+loot openmode <direct|lock|decrypt> [x y z [world]]
+                                    设置绑定容器的打开方式（B1 新增）：direct=右键直开 / lock=保险箱密码盘 / decrypt=电脑解密盘
+loot binder <表id>                  获得战利品绑定器物品（木棍贴图，手持右键带方块实体的方块=绑定；B1 起石头等无 BE 方块不可绑；
+                                    W19 补丁起潜行右键空中=直接打开战利品表配置页并选中当前表）
+loot reset                          清掉视线 6 格内方块的搜刮进度与冷却（W19 新增；W20 起四种形态）
+loot reset [x y z [world]]          清掉指定坐标容器的搜刮进度与冷却
+loot reset <角1> <角2> [world]      清掉两角围成盒内全部容器的进度与冷却（W20 新增，角点顺序任意；盒归一用手写
+                                    Math.min/Math.max —— BlockPos 在 1.20.1 没有 min/max）
+loot reset <world>                  清掉该维度内全部容器的进度与冷却（W20 新增）
 ballistic list|info|reload          弹甲分级查看 / 热重载（W6-A，OP4）
 bullet tiers|magazines|reload|generate [levels]|give <目标> <弹药id> <等级> [数量]|magazine <id> <create|remove|capacity|ammo|tag>
                                       子弹分级 / 弹匣规则 / 生成某级配置（W7）；W10 起 R 键短按换弹 / 长按等级轮盘，单发压弹按 reload_time_multiplier 计时
@@ -449,7 +466,7 @@ help                                  指令总览（/dn <指令  help 查看详
 | common.toml | config/deltanexus/ | 快捷栏规则 hotbar_rules（默认 `0-8:ANY`；口袋固定只收 1x1 普通物品，不受本项影响） |
 | deltanexus-sizes.json | config/deltanexus/grid/ | 物品占用尺寸（"item_id": {w,h}） |
 | client-ui.toml | config/deltanexus/ | 客户端界面白名单与背包/容器替换开关 |
-| grid_classes.json | config/deltanexus/grid/ | 类颜色 + 物品归属 |
+| grid_classes.json | config/deltanexus/grid/ | 类颜色 + 物品归属 + 搜刮单格时长 `search_seconds`（W21，类名 → 秒数）+ `search_enabled`（W22，类时长优先开关，缺省 true）+ `search_default_seconds`（W22，兜底秒数，缺省 0.5）；指令入口 `/dn class search` |
 | upgrade_tree.json | config/deltanexus/grid/ | 仓库（unlock_slots）+ 安全箱（unlock_rows/unlock_cols）升级树 |
 | recipes/<workbench / | config/deltanexus/grid/ | 配方 JSON（热加载） |
 | workbenches.json | config/deltanexus/core/ | 工作台注册表 |
@@ -464,8 +481,8 @@ help                                  指令总览（/dn <指令  help 查看详
 | value/item_values.json | config/deltanexus/value/ | ★ 0.6.0Beta（W2-C，W3-C 扩展）：物品价值——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低，默认启用、ratio=0.5） |
 | extract/points.json | config/deltanexus/extract/ | ★ 0.6.0Beta（W3-A）：撤离点配置——每点 id / display_name / enabled / dimension / shape（box 或 cylinder 区域）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；缺失自动生成仅含说明的空白表 |
 | match/bomb/<id>.json | config/deltanexus/match/bomb/ | ★ 0.6.0Beta（W4-A）：爆破战局定义——攻守出生点与购买区 / 回合与时间 / 经济 / 商店 / 下包点位组 / 钩子；缺失自动生成 `example.json` |
-| loot/tables.json | config/deltanexus/loot/ | ★ 0.6.0Beta（W9，v3）：战利品表（PhatLoots 语义）——`version:3` + 表级 `auto_loot`/`break_and_respawn`/`global`/`loot_conditions` + `loot_list`（嵌套 collection/item/currency/command，概率 0–100，深度上限 8，单次 256 条/4096 件）；v1/v2 自动迁移，损坏文件备份 `tables.json.broken-*` 后重建默认；方块绑定存世界存档 `deltanexus_loot_links`（SavedData，绑定器 `deltanexus:loot_binder`） |
-| container/puzzle_containers.json | config/deltanexus/container/ | 历史解谜容器方块配置；W13 起电脑/保险箱方块已删除，加载时过滤旧 `deltanexus:computer|safe` 条目，默认空模板（战利品容器改用世界存档绑定） |
+| loot/tables.json | config/deltanexus/loot/ | ★ 0.6.0Beta（W19 起为 **v4**）：战利品表（PhatLoots 语义）——`version:4` + 表级三字段 `display_name`（容器标题，字面量）/ `reset_seconds`（搜空后冷却秒数，0 = 不冷却，上限 86400）/ `global`（冷却与已搜格全服共享）+ `loot_list`（嵌套 collection/item/currency/command，概率 0–100，深度上限 8，单次 256 条/4096 件）；**v1/v2/v3 迁移已彻底删除**，只认 `loot_list`，`version != 4` 直接按 v4 重写；损坏文件备份 `tables.json.broken-*` 后重建默认；**方块绑定 B1 起存方块实体 capability（`deltanexus:loot_binding`，含 `table`/`open_mode`/`generated`），不再写世界存档 SavedData**，绑定器 `deltanexus:loot_binder`；**W19 起可游戏内 `/dn config loot` 改表级三字段** |
+| container/puzzle_containers.json | config/deltanexus/container/ | 历史解谜容器方块配置；W13 起电脑/保险箱方块已删除，加载时过滤旧 `deltanexus:computer|safe` 条目，默认空模板（战利品容器改用方块实体 capability 绑定；**B1 起 `open_mode=lock/decrypt` 复用 `PuzzleSessionService`，但不再读这个文件的条目**；**W19 起解谜方块类、菜单与界面类已整体删除，只剩 `PuzzleVerifier` 内核与 `PuzzleSessionService`**） |
 | ~~ballistic/ammo_tiers.json、armor_tiers.json、rules.json~~ | config/deltanexus/ballistic/ | **已废弃（W13）**：加载弹甲配置时一次性删除（只删标准目录下的普通文件，删后回读校验）；弹药/护甲数值改在 `ballistic/bullets.json` 与物品 NBT |
 | ballistic/bullets.json、magazines.json | config/deltanexus/ballistic/ | ★ 0.6.0Beta（W7/W11/W13）：子弹分级（等级/穿透/`armor_damage_multiplier`/`flesh_damage_multiplier` 倍率 + 6×6 伤害矩阵；旧 `armor_damage`/`flesh_damage` 按 /3、/20 自动迁移）；**W13 起同一等级可有多条按 `items` 区分弹种**（`tierFor(itemId,level)` 三级回退），并含 `reload_time_multiplier`/`reload_key_hold_ms`/`vanilla_ammo_levels`/`tier_tooltip_enabled`/`tier_tooltip_format`（默认 `%s级弹`）与弹匣包含关系 |
 | core/hud.json | config/deltanexus/core/ | ★ 0.6.0Beta（W7）：统一 HUD 布局（unified / anchor / offset / panel_width / 元素开关 / 撤离点分页大小与翻页间隔），客户端 `/dn hud` 保存 |
@@ -522,7 +539,9 @@ help                                  指令总览（/dn <指令  help 查看详
   **MatchValueQuery / ExtractInteract（0.6.0Beta/dn4：W3 准入价值查询 + 撤离点交互 2 个 C2S 包）** /
   **BombBuy / BombPlant / BombDefuse / SearchStart / SearchCancel / PuzzleSolved（0.6.0Beta/dn4：W4 爆破 3 个 + W5 战利品搜索 2 个 + 解谜提交 1 个 C2S 包）** /
   **SelectBulletLevel / LoadBullet（0.6.0Beta/dn5：切换子弹等级 + 背包拖拽单发装填 2 个 C2S 包）** /
-  **SetWorldRule（0.6.0Beta/dn6：`C2SSetWorldRulePacket`，游戏内世界规则页改开关回写，载荷 `dimensionId` + `featureId` + `enabled`；服务端校验玩家功能开关 + OP2 后改配置并下发）**
+  **SetWorldRule（0.6.0Beta/dn6：`C2SSetWorldRulePacket`，游戏内世界规则页改开关回写，载荷 `dimensionId` + `featureId` + `enabled`；服务端校验玩家功能开关 + OP2 后改配置并下发）** /
+  **SetLootTableFields（W19/dn6：`C2SSetLootTableFieldsPacket`，游戏内战利品页改表级字段，载荷 `tableId` + `displayName` + `resetSeconds` + `global`；OP2 校验 + 越界拒绝 + 写盘失败回滚）/ LootConfigRequest（W19/dn6：`C2SLootConfigRequestPacket`，无载荷，请求表清单；**权限不足也回空清单**，否则客户端界面永远打不开）**
+  （协议字符串仍 `dn6`，注册项 69 → **73**：C2S 42 + S2C 31。S2C 新增 `S2CLootTablesPacket`（`Row` = tableId/displayName/resetSeconds/global/entryCount，只下发表级字段与条目数，不下发 `loot_list`））
 - S2C：OpenScreen（含 SCREEN_SPECIAL / SCREEN_TRADE / SCREEN_GEAR）/ SyncWarehouse / SyncManufacture /
   SyncWorkbenchData / GiveItem / SyncSafeBox / SyncGridSizes（物品尺寸 + 快捷栏规则 + 类配置）/
   SyncTradeCatalog（交易行目录，0.2.0Beta：打开前/成交/补货/重载后下发，含 match_mode/match_keys）/
@@ -774,7 +793,7 @@ help                                  指令总览（/dn <指令  help 查看详
 6. 结果提示类横幅（开锁成功 / 失败）不要用纯黑实底：用 `DnUiTheme.drawPanelShell(...)` 画壳 + `HEADER_BACKGROUND` 画条底 + 状态色（成功 `HOVER_BORDER` / 失败 `TEXT_WARNING`）`renderOutline` 描边，**底图与文字必须共用同一个矩形**（先算 `bx/by/bw/bh`，文字用 `drawCenteredString(font, msg, bx + bw / 2, by + (bh - 8) / 2, color)`），否则会出现「底色和文字各按一套对齐方式居中」的错位。
 
 21. **W7 收尾的界面/入口变更**：`/dn container give`、`/dn lock`、`/dn decrypt` 指令入口与 `key.dn.open_safe_lock` / `key.dn.open_decrypt` 两个调试按键均已移除（W13 起电脑/保险箱方块本身也已删除）；绑定器物品暂用木棍贴图（`assets/deltanexus/models/item/loot_binder.json`），已加入创造页 `deltanexus:items`（W13 起 = 战利品绑定器 + 9 根配置标记棒），正式美术资源后续替换；战利品搜索的「容器 UUID → 表 id」映射在容器打开时由 `LootContainerEvents` 登记，服务端重启后按方块 NBT 绑定重新填充；分级子弹已改为真实 `tacz:ammo` + `AmmoId` 弹种（每个弹种 × 等级 1..6），`/dn bullet give` 的弹药参数接受 `tacz:308` 或省略命名空间的 `308`；Web 配置表单卡片改为横跨整行（修复卡片内输入框/按钮溢出卡片背景、右侧大量空位的问题）。
-22. **W9 战利品 v3 注意事项**：方块绑定存世界存档 SavedData，`/setblock`/爆炸/其它模组移除方块会留下 stale link（用 `/dn loot info` 查看、`/dn loot unbind` 清理，暂无世界 tick 扫描）；`tiered` 字段已解析但暂不参与掉落（预留）；旧 v2 文件首次装载时由服务端自动迁移为 v3，Web 战利品页按 v3 树形编辑。
+**Web 战利品页尚未暴露 `open_mode`，目前只能用 `/dn loot openmode` 设置**（方块级，归 B6 的 Web 门禁页）；**W19 起 Web 战利品页与游戏内 `/dn config loot` 都已暴露表级 `display_name` / `reset_seconds` / `global`**。
 23. **W10 子弹/弹甲注意事项**：压弹计时只改「单发装填」等待，不改 TACZ 整体换弹时长（无公开覆写 API）；TACZ 原换弹键被按名解绑并写入 `options.txt`，卸载本模组后需玩家在控制里手动恢复 R 键；同一玩家同时只排队 1 发（连点提示「正在换弹」）；等级轮盘不暂停游戏；`bullets.json` 三个新字段已加入 Web 弹夹页。
 24. **W11 子弹/辅助物品/tooltip 注意事项**：分级子弹伤害 = 枪械基础伤害 × `armor_damage_multiplier`/`flesh_damage_multiplier`（不再有定值字段；旧配置按 /3、/20 自动迁移，Web 弹夹页已改为倍率字段）；第一人称换弹动画只由客户端 `IClientPlayerGunOperator.fromLocalPlayer(...).reload()` 触发，服务端换弹只同步状态；辅助物品（绑定器/9 根标记棒）手持右键弹选择界面（`ToolSelectionService`/`ToolSelectScreen`），潜行右键重选，选定值存物品 NBT；物品栏 tooltip 的附加信息（价格/全局 lore/弹甲分级/分级子弹等级）统一由模组客户端 handler 渲染，不写物品 NBT。
 
@@ -794,8 +813,11 @@ help                                  指令总览（/dn <指令  help 查看详
     - **`/dn help` 已是运行时生成**：裸 `/dn` 也会打印帮助；新增 `/dn help <模块>`（raid/bomb/loot/bullet/tool 等分组 help 叶子）；不要再把 `msg.dn.help` 大段硬编码当成指令清单。
     - **撤离点名是字面量**：`extract/ExtractNames` 缺省=id，旧 `match.extract.<id>` 键回退 id；Web 战局页 `extract_points` 应填 id（A03 已把 Web 保存默认关、只监听回环）。
     - **键位默认全部不绑定（仅 R 键换弹/旋转保留）**：文档/提示统一写「默认未绑定，可自行设置」；测试若断言默认键位需改。
-    - **语言键基线 879/879**（W16）；新增/删 key 必须两边同步并跑 `python build/w13-lang-check.py`。
+    - **语言键基线 951/951**（W22 类时长指令后）；新增/删 key 必须两边同步并跑 `python build/w13-lang-check.py`。
     - **新增 3 个 GameTest**（W15 撤离点队伍规则 2 例 + 大厅价值区间 1 例）：基线 378 → 381；新测试类仍需两处结构模板（W13 提醒仍然有效）。
+`LootBinding.links()` / `linkCount()` 已删除。测试基线 395。
+    - **B1 验收修复轮（m00976）三条不可回退的约定**：①**绑定动作写在 `RightClickBlock` 事件**（`LootContainerEvents.onRightClickBlock` → `LootBinderItem.useOnBlock`），成功才 `setCanceled`。原版 `ServerPlayerGameMode#useItemOn` 顺序是 `RightClickBlock(41)` → `onItemUseFirst(128)` → `BlockState#use(259，箱子在此 openMenu)` → `useOn(349)`；任何把绑定挪回 `useOn`/`onItemUseFirst` 的改动都会让「手持绑定器右键箱子变成开箱子」复发。物品侧两个回调只做客户端消费（`level.isClientSide ? SUCCESS : PASS`），服务端必须返回 `PASS`，否则不可绑定方块的提示会重复两次。②**揭示出的物品要服务端留存**：~~`LootSearchService.REVEALED_ITEMS`（「containerId\|playerId」→ 槽位物品快照）+ `replayReveals`，`openLootMenu` 打开时补发；客户端 `DnContainerScreen.drawRevealedSlot` 负责画。`DnContainerScreen.removed()` 会 `ClientLootSearchState.clear()`~~ —— **⚠ W21 已被推翻**：物品现在真实留在 `LootContainerMenu` 的 `SimpleContainer` 里（服务端 `ServerPlayer` 每 tick 自动 `broadcastChanges`），不需要「留存 + 补发」也不需要客户端画；关界面走 `pause` 而不是 `clear`。**不可回退的那条仍然成立**：真物品必须在服务端容器里、不能只在客户端内存里。③**表 id 参数必须挂 `suggests`**：`LootCommand.TABLE_ID_SUGGESTIONS` 已挂到 `loot bind` / `loot binder` / `loot table info`；新增带表 id 的子指令也要挂。
+    - **`PacketHandler.sendToPlayer` 有空连接判断**：GameTest 的 mock 玩家没有 `connection`，直接 `CHANNEL.send` 会 NPE；无连接时静默跳过。新增发包点时不要绕过这个门面。
 
 27. **W16 注意事项（UI 前置库 ModularUI / 游戏内配置页）**：
     - **必须用 `-dev.jar` 编译**：`libs/modularui-mc1.20.1-3.3.1-dev.jar`（official 映射）。生产 jar 的 `ModularScreen` 是 SRG 名 `m_88315_`，用它编译 `extends CustomModularScreen` 会报「未实现 `render(GuiGraphics,int,int,float)`」。两个 jar 都在 `libs/`（`.gitignore` 忽略，不入库）。
@@ -807,6 +829,15 @@ help                                  指令总览（/dn <指令  help 查看详
     - **W18 起是必需前置**：`mods.toml` `mandatory=true` + `side="CLIENT"` + `versionRange="[3.3,)"`。`side` 写 `CLIENT` 不写 `BOTH`——服务端从不加载 `brachy.*`，写 `BOTH` 会让专用服务端也启动失败。`ModularUIRuntime` 的探测与 `msg.dn.config.modularui_missing` 文案**不许删**（服务端/GameTest/库被强制跳过时仍须安全空操作）。
     - **W18 勾选框事故**：开态曾经是 `fill(HOVER_BORDER)` + `frame(HOVER_BORDER)` 整块纯金 → 16 行开关连成一片黄、数不清开了几个。现为暗金底 `TOGGLE_ON_BG=0xFF3A2F14` + 金框 `TOGGLE_ON_EDGE=DnUiTheme.HOVER_BORDER`，悬停填充 `TOGGLE_ON_HOVER_BG=0xFF4E3F1B`。**边框色必须≠填充色**，改色时断言 `TOGGLE_ON_BG != TOGGLE_ON_EDGE`。
     - **W17 主题坑（配色统一）**：①主题登记必须在 **`FMLCommonSetupEvent`**（`ClientSetup.java:39-42`），放 `FMLClientSetupEvent` 会与 `ThemeManager#apply` 在第一次资源重载里并发、晚一步主题就丢；②每个 widget 主题都要**成对**写 `:hover`，否则 `ThemeJson#parse` 把 hover 背景标成 `"none"`、`Widget#getThemeBackground` 回退到常规态背景（悬停无视觉反馈）；③开关外观必须界面**显式传** `background(true/false, ...)`，`AbstractCycleButtonWidget#getCurrentBackground` 优先返回 state 背景，主题里的 `toggleButton` 永远不生效；④颜色一律引用 `DnUiTheme` 常量，**不许在主题里另抄色号**（单一事实源）。
+
+28. **W19 注意事项（七条反馈 / 大胆切割 / 第二配置页）**：
+    - **Web 永不自动启动**：`WebConfig` 里的 `enabled` 字段已整体删除（不是改默认值），`DeltaNexus` 构造期不再 `WebEditorServer.start()`；`/dn web on|off` **只管本次进程**、不写盘，重启后一定是关闭的。旧 `web-editor.yml` 里的 `enabled:` 键读到只打一条废弃提示、不生效。
+    - **W1–W18 遗留已彻底删除**（0.6.0 未发布，用户明确要求「大胆切割」）：`LootTrigger` 枚举 + Web `by_trigger` 校验、`LootService` 四个 `@Deprecated` 空壳及 4 处调用点、`BallisticConfig.cleanupLegacyFilesOnce`（类退化为空壳但签名保留，`BallisticTests.legacyTierFilesNoLongerWritten` 依赖）、`PuzzleContainerBlockEntity`/`PuzzleContainerMenu`/`PuzzleContainerScreen`/`PUZZLE_CONTAINER_MENU` 别名、v1/v2/v3 战利品迁移、Web「高级 · 条件与旧版字段」折叠区。**不要再把它们加回来**；`SpawnerWorldStore` 数据层仍然不能删（见 §3 第 14 条）。
+    - **表级三字段默认值不写盘**：`LootTable.toJson()` 只写非默认值（`display_name` 有才写、`reset_seconds > 0` 才写、`global` 为真才写）——三个都不配时文件与旧 v4 字节等价。Web 表单必须保持一致（`loot_text` / `loot_num` / `loot_bool` 输入清空即 `cfgDeletePath`）。
+    - **冷却只存内存**：`LootSearchService.COOLDOWN_UNTIL`（键 = `global ? containerId : "containerId|playerId"`）。搜刮进度本就是战局内临时状态，重启重置是有意为之（比「重启后容器永远打不开」好）；`/dn loot reset` 可手动清。
+    - **游戏内配置页必须「先请求后开界面」**：`CustomModularScreen.buildUI` 由父构造器调用一次、拿不到服务端数据。照 `/dn config loot` 的写法（`ClientConfigCommand.openLoot` 发请求 + `tick()` 2 秒超时兜底）。另外**权限不足也必须回包**（回空清单），不回包会让界面永远打不开。
+    - **写盘失败必须回滚内存态**：`LootConfig.updateTableFields` 在 `writeRootLocked()` 返回 false 时恢复旧 `tables` 并返回 false（`JsonConfigWriter` 吞 IOException，不回滚就静默丢改动）。新增任何游戏内写配置的入口都要照这个模式。
+    - **`/dn config loot` 不能新建表**：`updateTableFields` 对不存在的表 id 直接返回 false，新建表走 Web（两处都做树形条目编辑器会翻倍维护成本）。
 
 ---
 
@@ -830,7 +861,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（0.6.0Beta，W16）：**384 个 GameTest 全绿**（`build/w16-gametest2.log`，2026-10-24）；zh/en 语言键各 879。W16 新增 3 例：`WorldRuleTests.worldrule_set_packet_roundtrip`（改开关包往返）、`WorldRuleTests.worldrule_config_ui_degrades_without_modularui`（未装库降级）、`I18nTests.i18n_w16_config_ui_keys_present`（配置页文案键齐备）。历史：W13 那一轮 376 例全绿（`build/w13-gametest5.log`，收尾复跑 `build/w13-gametest6.log`，均 2026-10-20），zh/en 各 850。W13 新增：子弹弹种×等级 5 + 战局刷兵 18 + InfiniVerse 6 + 标记棒/选择界面/点位 4 类；历史分组（W9/W10 战利品 v3 配置 12 + 战利品服务 11 + 压弹/轮盘 3 + 护甲等级解绑 1；W11 旧键迁移/倍率文案/无枪换弹门禁 3；密码锁 20 / 电脑解密 15 / 配置分目录 8 / 世界功能开关 8 / 战局内核 14 / 战局注册表 11 / 摸金战局 13 / 价值与死亡盒 18 / 撤离点配置 12 / 撤离点运行时 12 / 准入价值计算 15 / 爆破定义 11 / 爆破状态机 17 / 爆破服务 14 / 解谜容器 12 / 弹甲 13 / DFS 兼容 6 / i18n 7，其余为既有回归）。
+当前基线（0.6.0Beta，W22 搜刮细节 + m07096 冷却取货修复后）：**395 个 GameTest 全绿**（`run/logs/latest.log:212` → `All 395 required tests passed :)`，2026-11-05 19:28）；zh/en 语言键各 **951**。W22 在 392 之上新增 3 例（随机铺格 / 剩货重开 / 类时长兜底）→ 395。W21 删 `ClientLootSearchStateTests`（8 例）→ 398 − 8 = 390，另把 3 个用例改语义、1 个改名（未增删）→ 390 + 2 = 392（`LootServiceTests` 的 pause 语义用例 + `LootBindingCapabilityTests` 例 6 改名）。W20 再加 1 例（`LootServiceTests.loot_reset_single_box_and_dimension` 验证 reset 的单点/双角盒/整维度三种清空范围与「不同坐标容器 UUID 不撞」）→ 397 + 1 = 398。W19 UI 重做再加 2 例（`loot_tree_edit_rebuilds_nested_paths` 验证条目树路径语义与 JSON 往返、`loot_config_screen_updates_loot_list` 验证条目树整棵写回与拒绝路径）→ 395 + 2 = 397。W19 变化：`LootBindingCapabilityTests` 从 7 例扩到 **16 例**（新增 `table_level_fields_roundtrip` / `container_title_uses_display_name` / `exhausted_container_enters_cooldown` / `no_reset_seconds_means_no_cooldown` / `loot_command_exposes_openmode_and_reset` / `loot_config_screen_updates_table_fields` / `loot_config_screen_rejects_bad_input` / `loot_config_request_lists_tables`），并删除 `LootServiceTests.loot_legacy_entrypoints_noop`、`LootTests.loot_migrate_v2_and_v1` 与两个死类用例 → 390 + 8 − 4 = 394；W19 补丁再加 1 例（`loot_command_sets_table_fields`）→ 395。B1 变化：新增 `LootBindingCapabilityTests` 5 例（`binding_survives_block_entity_nbt_roundtrip` / `binding_disappears_with_block` / `only_block_entities_are_bindable` / `open_mode_defaults_and_roundtrips` / `facade_signatures_still_work`）、删除 `LootTests.loot_linkdata_roundtrip` 1 例（`LootLinkData` 类已删）→ 384 − 1 + 5 = 388；B1 验收修复轮（m00976）再加 2 例（`revealed_items_are_remembered_and_replayed` 验证服务端留存已揭示物品并可补发、`loot_command_arguments_have_table_id_suggestions` 验证 `/dn loot` 三处 id 参数补全）→ 388 + 2 = 390。W16 新增 3 例：`WorldRuleTests.worldrule_set_packet_roundtrip`（改开关包往返）、`WorldRuleTests.worldrule_config_ui_degrades_without_modularui`（未装库降级）、`I18nTests.i18n_w16_config_ui_keys_present`（配置页文案键齐备）。历史：W16 基线 384 例全绿（`build/w16-gametest2.log`，2026-10-24），zh/en 各 879；W13 那一轮 376 例全绿（`build/w13-gametest5.log`，收尾复跑 `build/w13-gametest6.log`，均 2026-10-20），zh/en 各 850。W13 新增：子弹弹种×等级 5 + 战局刷兵 18 + InfiniVerse 6 + 标记棒/选择界面/点位 4 类；历史分组（W9/W10 战利品 v3 配置 12 + 战利品服务 11 + 压弹/轮盘 3 + 护甲等级解绑 1；W11 旧键迁移/倍率文案/无枪换弹门禁 3；密码锁 20 / 电脑解密 15 / 配置分目录 8 / 世界功能开关 8 / 战局内核 14 / 战局注册表 11 / 摸金战局 13 / 价值与死亡盒 18 / 撤离点配置 12 / 撤离点运行时 12 / 准入价值计算 15 / 爆破定义 11 / 爆破状态机 17 / 爆破服务 14 / 解谜容器 12 / 弹甲 13 / DFS 兼容 6 / i18n 7，其余为既有回归）。
 
 ---
 

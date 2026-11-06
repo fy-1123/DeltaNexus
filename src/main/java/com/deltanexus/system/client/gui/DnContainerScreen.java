@@ -1,12 +1,8 @@
 package com.deltanexus.system.client.gui;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.loot.ClientLootSearchState;
 import com.deltanexus.system.config.ClientUiConfig;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.network.packet.C2SSearchCancelPacket;
-import com.deltanexus.system.network.packet.C2SSearchStartPacket;
-import net.minecraft.Util;
+import com.deltanexus.system.container.LootContainerMenu;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -42,34 +39,26 @@ import java.util.TreeSet;
  * <p>白名单（双端并集）命中的界面类保持原版；{@code replaceContainerScreen=false} 全局关闭。
  * 创造模式玩家开箱同样替换（容器界面无 InventoryScreen 跳板问题）。</p>
  *
- * <p><b>搜索覆盖层（0.6.0Beta / W5-D）</b>：容器网格上叠加战利品搜索表现——未揭示的容器槽压暗，
- * 当前搜索槽底部画金色进度条；在槽位上按住左键满 {@value #SEARCH_HOLD_MS} 毫秒发
- * {@code C2SSearchStartPacket}，松开/移出槽位发 {@code C2SSearchCancelPacket}。
- * 覆盖层只在 {@link ClientLootSearchState#hasAny()} 为真时出现，协议口径的槽位下标是
- * <b>菜单槽下标</b>（与服务端 {@code slotCountOf = player.containerMenu.slots.size()} 一致）。</p>
+ * <p><b>搜刮表现（W21 重写，用户 m05417「要和插件的效果一样」）</b>：旧的「长按 0.1 秒 +
+ * 进度条 + 客户端自行画已揭示物品」整套已删除。现在战利品容器是<b>服务端权威的真实容器</b>：
+ * 未揭开的格子由服务端铺占位物品（{@code deltanexus:loot_search_item}，拿不走），到点换成真物品，
+ * 槽位同步走原版 {@code broadcastChanges}。客户端只做两件事：</p>
+ * <ol>
+ *   <li>给「还是占位物品」的格子压一层暗色，让「还没摸到」与「已经摸到」一眼可分；</li>
+ *   <li>在面板底部画一行提示（{@code gui.dn.loot.hint}），告诉玩家这箱子正在自动揭开。</li>
+ * </ol>
+ * <p><b>不发任何包、没有长按、没有进度条</b>。</p>
  */
 public class DnContainerScreen extends DnInventoryScreen {
 
     private final int columns;
 
-    /** 按住多久才真正开始搜索（毫秒）：短于这个时长仍按普通点击（拿取/放下）处理。 */
-    private static final long SEARCH_HOLD_MS = 100L;
     /**
-     * 参与搜索的容器槽位上限（0..53）。
+     * 参与搜刮表现绘制的容器槽位上限（0..53）。
      *
-     * <p>箱子/木桶 27 格、电脑/保险箱 54 格；更大的容器（理论上）只前 54 格可搜。</p>
+     * <p>战利品容器固定 54 格；更大的容器（理论上）只前 54 格画压暗。</p>
      */
     private static final int SEARCH_MAX_SLOT = 54;
-
-    /** 按住左键的**菜单槽下标**（{@code menu.slots} 下标；-1 表示没有按住）。 */
-    private int searchPressSlot = ClientLootSearchState.NO_SLOT;
-    /** 按下时刻（{@link Util#getMillis()}）。 */
-    private long searchPressMs;
-    /** 本次按住是否已发出搜索开始包（避免 tick 里重复发包）。 */
-    private boolean searchSent;
-    /** 最近一次鼠标的原始 GUI 坐标（未除以 uiScale），用于 tick 判断是否移出槽位。 */
-    private double searchMouseX = Double.NaN;
-    private double searchMouseY = Double.NaN;
 
     public DnContainerScreen(AbstractContainerMenu menu, Player player, Component title, int columns) {
         super(menu, player.getInventory(), title);
@@ -118,22 +107,20 @@ public class DnContainerScreen extends DnInventoryScreen {
         return columns;
     }
 
-    // ------------------------------------------------------------------ 搜索 UI（W5-D）
+    // ------------------------------------------------------------------ 搜刮表现（W21）
 
     /**
-     * 在容器网格上叠加「搜索」表现：未揭示的槽位压暗 + 当前搜索槽位底部画进度条。
+     * 在容器网格上叠加「正在揭格」表现。
      *
-     * <p>只在 {@link ClientLootSearchState#hasAny()} 为真时绘制——服务端没下发任何搜索状态时，
-     * 容器界面与原来完全一致（不影响普通箱子）。覆盖层画在父类渲染之后，
-     * 坐标沿用父类的 {@code uiScale} 缩放，因此与真实槽位位置严丝合缝。</p>
+     * <p>槽位内容本身由原版槽位渲染画出来（真物品与占位物品都在容器里），这里只补一层压暗与
+     * 一行提示。压暗的判定依据是<b>槽位里的物品是不是占位物品</b>
+     * （{@link LootContainerMenu.LootSlot#isPlaceholder}），与「能不能拿」用的是同一条规则，
+     * 所以画面上暗掉的格子正好就是拿不走的格子。</p>
      */
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        // AbstractContainerScreen#tick() 是 final 不能覆盖，用每帧 render 做「按住 100ms」的计时
-        // （渲染在主线程、每帧一次，足够精确且不会在关屏后继续跑）。
-        updateSearchHold();
         super.render(gg, mouseX, mouseY, partialTick);
-        if (!containerMode() || !ClientLootSearchState.hasAny()) {
+        if (!containerMode()) {
             return;
         }
         gg.pose().pushPose();
@@ -142,165 +129,33 @@ public class DnContainerScreen extends DnInventoryScreen {
         gg.pose().popPose();
     }
 
-    /** 每帧检查按住时长：超过 {@link #SEARCH_HOLD_MS} 且仍指向同一槽位则开始搜索。 */
-    private void updateSearchHold() {
-        if (searchPressSlot == ClientLootSearchState.NO_SLOT) {
-            return;
-        }
-        if (!pointerOnSlot(searchPressSlot)) {
-            cancelSearch();
-            return;
-        }
-        if (!searchSent && Util.getMillis() - searchPressMs >= SEARCH_HOLD_MS) {
-            searchSent = true;
-            PacketHandler.sendToServer(new C2SSearchStartPacket(searchPressSlot));
-        }
-    }
-
-    /** 绘制搜索覆盖层（调用方已把 pose 缩放到 uiScale）。 */
+    /** 绘制搜刮覆盖层（调用方已把 pose 缩放到 uiScale）。 */
     private void drawSearchOverlay(GuiGraphics gg) {
         List<Integer> slots = rightColumnSlots();
         int limit = Math.min(SEARCH_MAX_SLOT, slots.size());
+        boolean anySearching = false;
         for (int n = 0; n < limit; n++) {
-            // 协议里的槽位下标是**菜单槽下标**（W5-B slotCountOf = menu.slots.size()），与 rightColumnSlots() 同口径
             int menuIndex = slots.get(n);
             Slot slot = menu.slots.get(menuIndex);
             if (slot == null || slot.x < -1000 || slot.y < -1000) {
                 continue;
             }
-            if (ClientLootSearchState.isRevealed(menuIndex)) {
+            ItemStack stack = slot.getItem();
+            if (!LootContainerMenu.LootSlot.isPlaceholder(stack)) {
                 continue;
             }
-            // 未揭示：压暗 + 描边，具体物品由服务端下发（未搜索前玩家看不到真实内容）
+            // 还是占位物品：压一层暗色 + 细描边，表示「这一格还没摸到」
+            anySearching = true;
             gg.fill(slot.x, slot.y, slot.x + 16, slot.y + 16,
                     DnUiTheme.worldColor(DnUiTheme.WORLD_BACKGROUND));
             gg.renderOutline(slot.x, slot.y, 16, 16, DnUiTheme.EDGE_DARK);
-            float progress = ClientLootSearchState.progressOf(menuIndex);
-            if (progress > 0.0F) {
-                int barWidth = Math.max(1, Math.round(16.0F * progress));
-                gg.fill(slot.x, slot.y + 14, slot.x + 16, slot.y + 16, DnUiTheme.EDGE_DARK);
-                gg.fill(slot.x, slot.y + 14, slot.x + barWidth, slot.y + 16, DnUiTheme.HOVER_BORDER);
-            }
         }
-        Component hint = ClientLootSearchState.slotIndex() == ClientLootSearchState.NO_SLOT
-                ? Component.translatable("gui.dn.loot.hint")
-                : Component.translatable("gui.dn.loot.searching");
+        if (!anySearching) {
+            return;
+        }
+        Component hint = Component.translatable("gui.dn.loot.hint");
         DnUiTheme.drawTacticalLabel(gg, this.font, hint,
                 containerPanelX + 6, panelsTopY + mainPanelH - 14, 190);
-    }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        boolean handled = super.mouseClicked(mouseX, mouseY, button);
-        if (button == 0 && containerMode()) {
-            int slotIndex = containerSlotAt(mouseX / safeScale(), mouseY / safeScale());
-            if (slotIndex != ClientLootSearchState.NO_SLOT) {
-                searchPressSlot = slotIndex;
-                searchPressMs = Util.getMillis();
-                searchSent = false;
-                searchMouseX = mouseX;
-                searchMouseY = mouseY;
-            }
-        }
-        return handled;
-    }
-
-    @Override
-    public void mouseMoved(double mouseX, double mouseY) {
-        searchMouseX = mouseX;
-        searchMouseY = mouseY;
-        super.mouseMoved(mouseX, mouseY);
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        // 拖拽期间不会有 mouseMoved，这里同步坐标，保证「移出槽位即取消」仍然生效
-        searchMouseX = mouseX;
-        searchMouseY = mouseY;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            // 松开即取消：搜索需要持续按住，避免误触后一直扣除进度
-            cancelSearch();
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
-    public void removed() {
-        cancelSearch();
-        if (containerMode()) {
-            // 关闭容器即清空本地搜索缓存：重开容器时以服务端重新下发的揭示状态为准
-            ClientLootSearchState.clear();
-        }
-        super.removed();
-    }
-
-    /** 取消按住中的搜索（已开始则发取消包）。 */
-    private void cancelSearch() {
-        if (searchSent) {
-            searchSent = false;
-            PacketHandler.sendToServer(new C2SSearchCancelPacket());
-        }
-        searchPressSlot = ClientLootSearchState.NO_SLOT;
-        searchPressMs = 0L;
-        searchMouseX = Double.NaN;
-        searchMouseY = Double.NaN;
-    }
-
-    /**
-     * 视图坐标（已除以 uiScale）命中的容器槽**菜单下标**；未命中返回 -1。
-     *
-     * <p>返回值直接作为 {@code C2SSearchStartPacket.slotIndex}：W5-B 用
-     * {@code player.containerMenu.slots.size()} 当槽位总数，即协议口径是菜单槽下标，
-     * 不是「容器第几格」。</p>
-     */
-    private int containerSlotAt(double viewX, double viewY) {
-        if (!containerMode()) {
-            return ClientLootSearchState.NO_SLOT;
-        }
-        List<Integer> slots = rightColumnSlots();
-        int limit = Math.min(SEARCH_MAX_SLOT, slots.size());
-        for (int n = 0; n < limit; n++) {
-            int menuIndex = slots.get(n);
-            Slot slot = menu.slots.get(menuIndex);
-            if (slot == null || slot.x < -1000 || slot.y < -1000) {
-                continue;
-            }
-            if (DnUiTheme.inRect(viewX, viewY, slot.x, slot.y, 16, 16)) {
-                return menuIndex;
-            }
-        }
-        return ClientLootSearchState.NO_SLOT;
-    }
-
-    /** 鼠标当前是否仍停在指定菜单下标对应的容器槽上（按住搜索期间移出即取消）。 */
-    private boolean pointerOnSlot(int menuIndex) {
-        if (Double.isNaN(searchMouseX) || Double.isNaN(searchMouseY)) {
-            return false;
-        }
-        List<Integer> slots = rightColumnSlots();
-        int limit = Math.min(SEARCH_MAX_SLOT, slots.size());
-        for (int n = 0; n < limit; n++) {
-            if (slots.get(n) != menuIndex) {
-                continue;
-            }
-            Slot slot = menu.slots.get(menuIndex);
-            if (slot == null || slot.x < -1000 || slot.y < -1000) {
-                return false;
-            }
-            return DnUiTheme.inRect(searchMouseX / safeScale(), searchMouseY / safeScale(),
-                    slot.x, slot.y, 16, 16);
-        }
-        return false;
-    }
-
-    /** 父类缩放倍率的安全取值（避免除零）。 */
-    private float safeScale() {
-        return uiScale <= 0.0F ? 1.0F : uiScale;
     }
 
     /**

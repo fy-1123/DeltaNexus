@@ -277,8 +277,6 @@ public class InventoryGridHandler {
             // 交易行目录兜底下发：保证仓库界面随时能识别可回收物品（不依赖是否开过交易行）
             if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
                 com.deltanexus.system.server.TradeService.sendSync(sp);
-                // 0.6.0Beta（W5-B）：容器打开触发战利品表（by_trigger 未配置时为无操作）
-                com.deltanexus.system.loot.LootService.onContainerOpen(sp, null);
             }
         } catch (Throwable t) {
             GridService.reportTickFailure(player, t);

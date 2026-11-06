@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
@@ -30,18 +31,19 @@ import com.deltanexus.system.config.JsonConfigWriter;
  *
  * <p><b>v4 与 v3 的差异</b>：删除了全部触发语义 ——</p>
  * <ul>
- *   <li>顶层 {@code by_trigger} 不再读取也不再写回（旧文件里存在时只记一条 warn + 计数）；</li>
+ *   <li>顶层 {@code by_trigger} 不读也不写（读到时直接丢弃，不再计数、不再 warn）；</li>
  *   <li>表级 {@code auto_loot} / {@code break_and_respawn} / {@code global} /
- *       {@code loot_conditions} / {@code triggers_default} 全部不再读取也不再写回；</li>
- *   <li>战利品只通过世界存档绑定（{@link LootBinding}）服务「被绑定的方块」。</li>
+ *       {@code loot_conditions} / {@code triggers_default} 全部不读也不写；</li>
+ *   <li>战利品只通过方块实体 capability（{@link LootBinding}）服务「被绑定的方块」。</li>
  * </ul>
  *
  * <p><b>容错策略</b>：未知字段读时忽略、写回保留未识别的<b>顶层键</b>；坏表隔离（跳过并 warn，
  * 其余表照常装载）；坏文件备份为 {@code tables.json.broken-<时间戳>} 后写默认；
  * 嵌套深度 / 条目数量上限见 {@link LootCollection} / {@link LootTable}。</p>
  *
- * <p><b>迁移</b>：v1/v2/v3 读入内存时转 v4（{@code entries → loot_list}、
- * table 级 {@code rolls} 包一层集合、丢弃全部触发字段），首次写盘即 {@code version:4}。</p>
+ * <p><b>W19：只认 v4</b>。v1 {@code entries[]}、v2 {@code collections[]} + 表级 {@code rolls}、
+ * v3 {@code by_trigger} 的迁移逻辑已全部删除（0.6.0 未发布，不需要兼容任何旧存档）。
+ * 没有 {@code loot_list} 的表读成空表；{@code by_trigger} 直接丢弃，不再计数、不再写回。</p>
  *
  * <p>线程模型：{@code volatile} 快照 + {@code LOCK} 串行化装载 / 写盘，读方法无锁。</p>
  */
@@ -65,9 +67,6 @@ public final class LootConfig {
 
     /** 未识别的顶层键（写回时保留）。 */
     private static volatile JsonObject extraRoot = new JsonObject();
-
-    /** 上次装载时被忽略的 {@code by_trigger} 映射条目数（测试 / 诊断用）。 */
-    private static volatile int legacyTriggerMappings = 0;
 
     /** 上次装载时的文件版本（测试 / 诊断用；新文件与损坏重建都记为 {@link #VERSION}）。 */
     private static volatile int loadedVersion = VERSION;
@@ -160,13 +159,6 @@ public final class LootConfig {
     }
 
     /**
-     * @return 上次装载时被忽略的 {@code by_trigger} 映射条目数（v3 → v4 迁移诊断用）
-     */
-    public static int legacyTriggerMappings() {
-        return legacyTriggerMappings;
-    }
-
-    /**
      * @return 上次装载的文件版本号（新文件 / 损坏重建记为 {@link #VERSION}）
      */
     public static int loadedVersion() {
@@ -192,7 +184,6 @@ public final class LootConfig {
         synchronized (LOCK) {
             tables = Map.of();
             extraRoot = new JsonObject();
-            legacyTriggerMappings = 0;
             loadedVersion = VERSION;
             source = safeStandardPath();
         }
@@ -220,21 +211,20 @@ public final class LootConfig {
             apply(null);
             return;
         }
-        int version = LootJson.intOr(root, "version", 1);
-        loadedVersion = version;
+        int version = LootJson.intOr(root, "version", VERSION);
         apply(root);
-        if (version < VERSION) {
-            DeltaNexus.LOGGER.info("[DN] 战利品配置从 v{} 迁移到 v{}（触发字段已删除）：{}",
+        if (version != VERSION) {
+            // W19：不再迁移旧版本，直接把文件重写成 v4（内容只保留读得懂的 loot_list）。
+            DeltaNexus.LOGGER.info("[DN] 战利品配置版本 v{} 不受支持，已按 v{} 重写：{}",
                     version, VERSION, file);
             writeRootLocked();
-            loadedVersion = VERSION;
         }
+        loadedVersion = VERSION;
     }
 
     private static void apply(JsonObject root) {
         Map<String, LootTable> loaded = new LinkedHashMap<>();
         JsonObject extra = new JsonObject();
-        int ignoredTriggers = 0;
         if (root != null) {
             JsonObject tableObjects = LootJson.obj(root, "tables");
             if (tableObjects != null) {
@@ -260,13 +250,7 @@ public final class LootConfig {
                     loaded.put(key, table);
                 }
             }
-            // v3 遗留：by_trigger 只统计不复用（W12 起触发语义整体删除）
-            JsonObject byTrigger = LootJson.obj(root, "by_trigger");
-            if (byTrigger != null) {
-                ignoredTriggers = byTrigger.size();
-                DeltaNexus.LOGGER.warn("[DN] 战利品配置里的 by_trigger（{} 个触发）已废弃，"
-                        + "触发语义被忽略；战利品只服务绑定方块", ignoredTriggers);
-            }
+            // W19：by_trigger 不再读取、不再计数、也不再写回（旧触发语义整体删除）
             for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
                 String key = entry.getKey();
                 if ("version".equals(key) || "tables".equals(key) || "by_trigger".equals(key)) {
@@ -277,7 +261,6 @@ public final class LootConfig {
         }
         tables = Collections.unmodifiableMap(loaded);
         extraRoot = extra;
-        legacyTriggerMappings = ignoredTriggers;
     }
 
     private static void writeDefaultLocked() {
@@ -290,10 +273,15 @@ public final class LootConfig {
         }
     }
 
-    private static void writeRootLocked() {
+    /**
+     * 把内存态整体写回 {@code tables.json}（保留未识别顶层键、只写非默认值、写后回读校验）。
+     *
+     * @return 是否写盘成功（{@code false} = 无路径 / 写失败 / 回读失败）
+     */
+    private static boolean writeRootLocked() {
         Path file = source;
         if (file == null) {
-            return;
+            return false;
         }
         JsonObject root = new JsonObject();
         for (Map.Entry<String, JsonElement> entry : extraRoot.entrySet()) {
@@ -305,7 +293,7 @@ public final class LootConfig {
             tableObjects.add(entry.getKey(), entry.getValue().toJson());
         }
         root.add("tables", tableObjects);
-        writeJson(file, root);
+        return writeJson(file, root);
     }
 
     private static boolean writeJson(Path file, JsonObject json) {
@@ -350,5 +338,110 @@ public final class LootConfig {
         List<String> sorted = new ArrayList<>(ids);
         sorted.sort(String::compareTo);
         return List.copyOf(sorted);
+    }
+
+    /**
+     * 只改一张表的三个<b>表级展示 / 冷却字段</b>（游戏内配置页用，W19）。
+     *
+     * <p>为什么单独给一个入口：这三个字段不参与掉落抽取，改它们不需要重新构造
+     * {@code loot_list}；但写盘必须走 {@link #writeRootLocked()}（保留未识别顶层键、
+     * 只写非默认值、写后回读校验）。{@link #writeRootLocked()} 是私有的，所以对外暴露这一个
+     * 「字段级」写入口，而不是把整个表对象交给调用方去替换。</p>
+     *
+     * <p><b>只改字段、不增删表</b>：表 id 不存在直接返回 {@code false}（不在游戏内页里新建表，
+     * 新建走 Web 编辑器，避免两套创建逻辑各写一份默认结构）。</p>
+     *
+     * @param id           表 id（必须已存在）
+     * @param displayName  容器标题（空白 = 清除自定义标题，回落默认标题）
+     * @param resetSeconds 搜空后冷却秒数（{@code 0} = 不冷却；上限 {@link LootTable#MAX_RESET_SECONDS}）
+     * @param global       冷却与已搜格是否全服共享
+     * @return 是否真的改了并写盘成功
+     */
+    public static boolean updateTableFields(String id, String displayName, long resetSeconds, boolean global) {
+        String key = id == null ? "" : id.trim();
+        if (key.isEmpty()) {
+            return false;
+        }
+        synchronized (LOCK) {
+            LootTable existing = tables.get(key);
+            if (existing == null) {
+                return false;
+            }
+            LootTable updated = new LootTable(key, existing.lootList(), displayName, resetSeconds, global);
+            Map<String, LootTable> next = new LinkedHashMap<>(tables);
+            next.put(key, updated);
+            tables = Collections.unmodifiableMap(next);
+            if (!writeRootLocked()) {
+                // 写盘失败 → 回滚内存态，避免「界面显示已改、重启后消失」
+                Map<String, LootTable> rolledBack = new LinkedHashMap<>(tables);
+                rolledBack.put(key, existing);
+                tables = Collections.unmodifiableMap(rolledBack);
+                return false;
+            }
+            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 表级字段已更新：display_name={} reset_seconds={} global={}",
+                    key, updated.hasDisplayName() ? updated.displayName() : "(默认)", updated.resetSeconds(),
+                    updated.global());
+            return true;
+        }
+    }
+
+    /**
+     * 只改一张表的<b>掉落条目树</b>（游戏内条目编辑用，W19）。
+     *
+     * <p>为什么单独给一个入口：{@code loot_list} 是一棵可嵌套的树，界面传过来的是 JSON 数组，
+     * 必须在这里用 {@link LootCollection#parseChild(JsonObject, int)} 逐个解析成 {@link LootNode}
+     * ——解析规则（v4 形状、深度上限、条目上限、非法子项跳过）只能有一份实现，不能把解析逻辑
+     * 复制到网络包或客户端里。写盘同样走 {@link #writeRootLocked()}（保留未识别顶层键、
+     * 只写非默认值、写后回读校验）。</p>
+     *
+     * <p><b>只改条目、不增删表</b>：表 id 不存在直接返回 {@code false}；表级字段（标题 / 冷却 /
+     * 全服共享）保持原值，改它们走 {@link #updateTableFields}。</p>
+     *
+     * <p><b>非法子项的处理</b>：{@code parseChild} 对坏子项返回 {@code null}（并已各自 warn），
+     * 这里直接跳过，不整体拒绝——与装载时的容错策略一致（坏条目隔离、其余照常生效）。</p>
+     *
+     * @param id       表 id（必须已存在）
+     * @param lootList 新的顶层 {@code loot_list} 数组（{@code null} 视为空表；上限
+     *                 {@link LootTable#MAX_ROOT_NODES}）
+     * @return 是否真的改了并写盘成功
+     */
+    public static boolean updateTableLootList(String id, JsonArray lootList) {
+        String key = id == null ? "" : id.trim();
+        if (key.isEmpty()) {
+            return false;
+        }
+        synchronized (LOCK) {
+            LootTable existing = tables.get(key);
+            if (existing == null) {
+                return false;
+            }
+            List<LootNode> parsed = new ArrayList<>();
+            if (lootList != null) {
+                for (JsonElement element : lootList) {
+                    if (!element.isJsonObject()) {
+                        continue;
+                    }
+                    LootNode node = LootCollection.parseChild(element.getAsJsonObject(), 0);
+                    if (node != null) {
+                        parsed.add(node);
+                    }
+                }
+            }
+            LootTable updated = new LootTable(key, parsed, existing.displayName(),
+                    existing.resetSeconds(), existing.global());
+            Map<String, LootTable> next = new LinkedHashMap<>(tables);
+            next.put(key, updated);
+            tables = Collections.unmodifiableMap(next);
+            if (!writeRootLocked()) {
+                // 写盘失败 → 回滚内存态，避免「界面显示已改、重启后消失」
+                Map<String, LootTable> rolledBack = new LinkedHashMap<>(tables);
+                rolledBack.put(key, existing);
+                tables = Collections.unmodifiableMap(rolledBack);
+                return false;
+            }
+            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 条目树已更新：顶层 {} 个节点 / 叶子 {} 条",
+                    key, updated.rootNodeCount(), updated.entryCount());
+            return true;
+        }
     }
 }

@@ -13,7 +13,7 @@ import net.minecraftforge.fml.ModList;
  * {@code mandatory=true} / {@code side="CLIENT"} / {@code [3.3,)}，客户端缺库会在启动期被 Forge
  * 拦下并给出「缺少必需依赖」提示。本类保留探测 + 兜底仍有两个用途：</p>
  * <ul>
- *   <li>专用服务端与 {@code runGameTestServer} 不装库（服务端从不加载 {@code brachy.*}），
+ *   <li>专用服务端与 {@code runGameTestServer} 不装库（服务端从不加载 ModularUI 的类），
  *       这些环境里 {@code /dn config world} 与主题登记必须是安全空操作；</li>
  *   <li>库被强制跳过/加载失败（{@code ModList.isLoaded} 为 false）时界面入口给一条提示而不是崩。</li>
  * </ul>
@@ -92,5 +92,34 @@ public final class ModularUIRuntime {
             com.deltanexus.system.DeltaNexus.LOGGER.error("ModularUI 界面打开失败（不影响其他功能）", t);
             return false;
         }
+    }
+
+    /**
+     * 打开「战利品表级配置」游戏内页（{@code /dn config loot}）。
+     *
+     * <p>与 {@link #openWorldRuleConfig()} 同样的探测 + 兜底结构：本类不引用任何 ModularUI 类型，
+     * 只有库可用时才解析 {@link ModularUIBridge}。</p>
+     *
+     * @param preferredTableId 打开后默认选中的表 id（空串 = 取清单第一张）
+     * @return 是否真的打开了界面（{@code false} = 未安装 ModularUI，调用方给降级提示）
+     */
+    public static boolean openLootConfig(String preferredTableId) {
+        if (!modularUILoaded()) {
+            return false;
+        }
+        try {
+            ModularUIBridge.openLootConfig(preferredTableId);
+            return true;
+        } catch (Throwable t) {
+            com.deltanexus.system.DeltaNexus.LOGGER.error("ModularUI 战利品配置页打开失败", t);
+            return false;
+        }
+    }
+
+    /**
+     * @return 同上，默认选中清单第一张表
+     */
+    public static boolean openLootConfig() {
+        return openLootConfig("");
     }
 }

@@ -136,12 +136,8 @@ public final class CapabilityAttacher {
             snapshot(player, "死亡");
             // 0.6.0Beta（W2-E）：战局死亡流程——死亡登记、死亡盒、hooks.on_death、重入判定
             // 0.6.0Beta（W4-C）：带击杀者（爆破局击杀奖励需要）
-            // 0.6.0Beta（W5-B）：击杀实体触发战利品表（by_trigger 未配置时为无操作）
             net.minecraft.server.level.ServerPlayer killer =
                     event.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer k ? k : null;
-            if (killer != null) {
-                com.deltanexus.system.loot.LootService.onEntityKill(killer, event.getEntity());
-            }
             com.deltanexus.system.match.core.MatchEvents.onPlayerDeath(player, killer);
         }
     }
@@ -332,16 +328,6 @@ public final class CapabilityAttacher {
             }
         });
         return restored[0];
-    }
-
-    /**
-     * 0.6.0Beta（W5-B）：方块破坏触发战利品表（全仓库原先没有 BlockEvent.BreakEvent 订阅者）。
-     */
-    @SubscribeEvent
-    public static void onBlockBreak(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
-        if (event.getPlayer() instanceof net.minecraft.server.level.ServerPlayer sp) {
-            com.deltanexus.system.loot.LootService.onBlockBreak(sp, event.getPos(), null);
-        }
     }
 
     /** 2.0.5Alpha：玩家重生后立即从死亡备份恢复（比登录兜底更早，覆盖 Clone 未触发的场景）。 */

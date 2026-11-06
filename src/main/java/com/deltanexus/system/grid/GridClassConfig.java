@@ -26,12 +26,18 @@ import java.util.Map;
  * <pre>{@code
  * {
  *   "classes": { "common": [92,96,104], "rare": [52,110,190], "epic": [150,86,210,180] },
- *   "items": { "minecraft:diamond": "rare" }
+ *   "items": { "minecraft:diamond": "rare" },
+ *   "search_seconds": { "common": 0.4, "rare": 0.8, "epic": 1.2, "legendary": 1.8 }
  * }
  * }</pre>
  *
  * <p>颜色为 {@code [R,G,B]} 或 {@code [R,G,B,A]}（2.0.4Alpha 新增透明度，缺省 A=255 不透明）；
  * 也支持 {@code "#RRGGBB"} / {@code "#RRGGBBAA"}。</p>
+ *
+ * <p>W21：{@code search_seconds} 是「类 → 战利品单格揭示秒数」（用户 m05417 要求「按物品稀有度，
+ * 可以支持格式背包 grid 的物品类 class 里面加个对应属性」）。它<b>单独一个键</b>，不塞进
+ * {@code classes} 的数组里——后者是 {@code [R,G,B,A]} 颜色语义，混进数字会破坏现有颜色解析。
+ * 空表不写盘，保持旧文件字节等价。</p>
  *
  * <p>2.0.3Alpha：指令（/dn grid class/setclass）与 Web 编辑器管理；修改后随
  * {@code SyncGridSizesPacket} 同步客户端（运行时覆盖，渲染一致）。</p>
@@ -53,12 +59,27 @@ public class GridClassConfig {
     private static final Map<String, int[]> CLASSES = new LinkedHashMap<>();
     /** 物品 -> 类名。 */
     private static final Map<String, String> ITEM_CLASS = new LinkedHashMap<>();
+    /** 类名 -> 战利品单格揭示时长（秒）。 */
+    private static final Map<String, Double> SEARCH_SECONDS = new LinkedHashMap<>();
+    /** 是否启用「按类时长」（W22，用户 m06309）：false = 全部走兜底时长。 */
+    private static boolean searchClassSecondsEnabled = true;
+    /** 兜底单格时长（秒，W22 可配置）：类没配时长 / 未启用类时长 / 物品没配类时用它。 */
+    private static double searchDefaultSeconds = 0.5D;
     /** 客户端运行时覆盖（来自服务端同步包）。 */
     private static final Map<String, int[]> RUNTIME_CLASSES = new LinkedHashMap<>();
     private static final Map<String, String> RUNTIME_ITEM_CLASS = new LinkedHashMap<>();
 
     /** 默认背景（未配置类的物品）。 */
     public static final int[] DEFAULT_BG = {0xFFB0B0B0, 0xFFC6C6C6, 0xFF373737};
+
+    /** 未配置类 / 类没配时长时，战利品单格揭示的兜底秒数。 */
+    public static final double DEFAULT_SEARCH_SECONDS = 0.5D;
+
+    /** 单格时长下限（秒）：低于该值按该值算，避免瞬间刷完看不出过程。 */
+    public static final double MIN_SEARCH_SECONDS = 0.05D;
+
+    /** 单格时长上限（秒）：防呆，填 999 等于整箱永远揭不完。 */
+    public static final double MAX_SEARCH_SECONDS = 30.0D;
 
     private GridClassConfig() {
     }
@@ -91,6 +112,7 @@ public class GridClassConfig {
             JsonObject root = com.google.gson.JsonParser.parseString(Files.readString(PATH)).getAsJsonObject();
             Map<String, int[]> parsedClasses = new LinkedHashMap<>();
             Map<String, String> parsedItems = new LinkedHashMap<>();
+            Map<String, Double> parsedSeconds = new LinkedHashMap<>();
             if (root.has("classes") && root.get("classes").isJsonObject()) {
                 for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("classes").entrySet()) {
                     int[] rgb = parseColor(e.getValue());
@@ -104,13 +126,52 @@ public class GridClassConfig {
                     parsedItems.put(e.getKey(), e.getValue().getAsString());
                 }
             }
+            // 战利品单格时长：独立键，不污染 classes 的 [R,G,B,A] 语义
+            if (root.has("search_seconds") && root.getAsJsonObject("search_seconds").isJsonObject()) {
+                for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("search_seconds").entrySet()) {
+                    try {
+                        double seconds = e.getValue().getAsDouble();
+                        parsedSeconds.put(e.getKey(), clampSeconds(seconds));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            // W22（用户 m06309）：类时长开关 + 兜底时长。缺省视为「启用 + 0.5 秒」。
+            boolean parsedEnabled = true;
+            double parsedDefault = DEFAULT_SEARCH_SECONDS;
+            if (root.has("search_enabled")) {
+                try {
+                    parsedEnabled = root.get("search_enabled").getAsBoolean();
+                } catch (Exception ignored) {
+                }
+            }
+            if (root.has("search_default_seconds")) {
+                try {
+                    parsedDefault = clampSeconds(root.get("search_default_seconds").getAsDouble());
+                } catch (Exception ignored) {
+                }
+            }
             classes.clear();
             itemClass.clear();
             classes.putAll(parsedClasses);
             itemClass.putAll(parsedItems);
+            synchronized (SEARCH_SECONDS) {
+                SEARCH_SECONDS.clear();
+                SEARCH_SECONDS.putAll(parsedSeconds);
+                searchClassSecondsEnabled = parsedEnabled;
+                searchDefaultSeconds = parsedDefault;
+            }
         } catch (Exception e) {
             DeltaNexus.LOGGER.warn("[DN] 格式背包类配置解析失败: {}", e.getMessage());
         }
+    }
+
+    /** 夹取单格时长到 [{@link #MIN_SEARCH_SECONDS}, {@link #MAX_SEARCH_SECONDS}]。 */
+    private static double clampSeconds(double seconds) {
+        if (Double.isNaN(seconds)) {
+            return DEFAULT_SEARCH_SECONDS;
+        }
+        return Math.max(MIN_SEARCH_SECONDS, Math.min(MAX_SEARCH_SECONDS, seconds));
     }
 
     private static int[] parseColor(JsonElement el) {
@@ -173,6 +234,23 @@ public class GridClassConfig {
             items.addProperty(e.getKey(), e.getValue());
         }
         root.add("items", items);
+        // 战利品单格时长（类 → 秒）。空表不写，保持旧文件字节等价。
+        synchronized (SEARCH_SECONDS) {
+            if (!SEARCH_SECONDS.isEmpty()) {
+                JsonObject seconds = new JsonObject();
+                for (Map.Entry<String, Double> e : SEARCH_SECONDS.entrySet()) {
+                    seconds.addProperty(e.getKey(), e.getValue());
+                }
+                root.add("search_seconds", seconds);
+            }
+            // W22（用户 m06309）：开关与兜底时长只在非默认值时才写，保持旧文件字节等价
+            if (!searchClassSecondsEnabled) {
+                root.addProperty("search_enabled", false);
+            }
+            if (Math.abs(searchDefaultSeconds - DEFAULT_SEARCH_SECONDS) > 1.0E-6D) {
+                root.addProperty("search_default_seconds", searchDefaultSeconds);
+            }
+        }
         return GSON.toJson(root);
     }
 
@@ -181,6 +259,16 @@ public class GridClassConfig {
         CLASSES.put("rare", new int[]{52, 110, 190});
         CLASSES.put("epic", new int[]{150, 86, 210});
         CLASSES.put("legendary", new int[]{214, 158, 60});
+        // 战利品单格揭示时长：越稀有摸得越久（PhatLoots 的 quality_speeds 手感）。
+        synchronized (SEARCH_SECONDS) {
+            SEARCH_SECONDS.clear();
+            SEARCH_SECONDS.put("common", 0.4D);
+            SEARCH_SECONDS.put("rare", 0.8D);
+            SEARCH_SECONDS.put("epic", 1.2D);
+            SEARCH_SECONDS.put("legendary", 1.8D);
+            searchClassSecondsEnabled = true;
+            searchDefaultSeconds = DEFAULT_SEARCH_SECONDS;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -229,6 +317,136 @@ public class GridClassConfig {
     }
 
     // ------------------------------------------------------------------
+    // 战利品单格揭示时长（按物品所属类；未配类回落默认值）
+    // ------------------------------------------------------------------
+
+    /**
+     * 该物品在战利品容器里被揭示时占用的单格时长（秒）。
+     *
+     * <p>用户 m05417：「按物品稀有度然后可以支持格式背包 grid 的物品类 class 里面加个对应属性」——
+     * 因此时长挂在 {@code grid_classes.json} 的 {@code search_seconds} 上，按物品所属类取值。</p>
+     *
+     * <p><b>W22（用户 m06309）</b>：优先级可调 ——</p>
+     * <ul>
+     *   <li>{@code search_enabled}（默认 {@code true}）<b>启用</b>：先取物品所属类的
+     *       {@code search_seconds}；<b>类没配时长不秒搜</b>，回落到 {@link #searchDefaultSeconds()}；</li>
+     *   <li>{@code search_enabled = false}：不看类，全部走 {@link #searchDefaultSeconds()}。</li>
+     * </ul>
+     *
+     * @param stack 物品堆（null / 空 → 兜底值）
+     * @return 单格秒数（已夹到 [{@link #MIN_SEARCH_SECONDS}, {@link #MAX_SEARCH_SECONDS}]）
+     */
+    public static double searchSecondsOf(ItemStack stack) {
+        if (!searchClassSecondsEnabled) {
+            return searchDefaultSeconds();
+        }
+        String cls = itemClassOf(stack);
+        if (cls == null) {
+            return searchDefaultSeconds();
+        }
+        synchronized (SEARCH_SECONDS) {
+            Double seconds = SEARCH_SECONDS.get(cls);
+            return seconds == null ? searchDefaultSeconds() : clampSeconds(seconds);
+        }
+    }
+
+    /**
+     * 类名对应的单格时长（秒）。
+     *
+     * @param className 类名（null / 空白 → 兜底值）
+     * @return 单格秒数（已夹取；未启用类时长时恒为兜底值）
+     */
+    public static double searchSecondsOfClass(String className) {
+        if (!searchClassSecondsEnabled || className == null || className.isBlank()) {
+            return searchDefaultSeconds();
+        }
+        synchronized (SEARCH_SECONDS) {
+            Double seconds = SEARCH_SECONDS.get(className.trim());
+            return seconds == null ? searchDefaultSeconds() : clampSeconds(seconds);
+        }
+    }
+
+    /** @return 兜底单格时长（秒，已夹取）；W22 可配置，见 {@link #setSearchDefaultSeconds} */
+    public static double searchDefaultSeconds() {
+        synchronized (SEARCH_SECONDS) {
+            return clampSeconds(searchDefaultSeconds);
+        }
+    }
+
+    /** @return 是否启用「按类时长」 */
+    public static boolean searchClassSecondsEnabled() {
+        synchronized (SEARCH_SECONDS) {
+            return searchClassSecondsEnabled;
+        }
+    }
+
+    /**
+     * 设置是否启用「按类时长」（W22，用户 m06309）。
+     *
+     * @param enabled true = 先类后兜底；false = 全部走兜底
+     * @return 是否真的发生了变化（同值返回 false 不写盘）
+     */
+    public static synchronized boolean setSearchClassSecondsEnabled(boolean enabled) {
+        synchronized (SEARCH_SECONDS) {
+            if (searchClassSecondsEnabled == enabled) {
+                return false;
+            }
+            searchClassSecondsEnabled = enabled;
+        }
+        save();
+        return true;
+    }
+
+    /**
+     * 设置兜底单格时长（秒，W22 可配置）。
+     *
+     * @param seconds 秒数（已夹取）
+     * @return 是否真的发生了变化（同值返回 false 不写盘）
+     */
+    public static synchronized boolean setSearchDefaultSeconds(double seconds) {
+        double clamped = clampSeconds(seconds);
+        synchronized (SEARCH_SECONDS) {
+            if (Math.abs(searchDefaultSeconds - clamped) <= 1.0E-6D) {
+                return false;
+            }
+            searchDefaultSeconds = clamped;
+        }
+        save();
+        return true;
+    }
+
+    /**
+     * 设置类的单格时长（类必须已存在）。
+     *
+     * @param className 类名
+     * @param seconds   秒数（已夹取；{@code <= 0} 视为删除该类的时长配置）
+     * @return 是否写入
+     */
+    public static synchronized boolean setSearchSeconds(String className, double seconds) {
+        if (className == null || className.isBlank() || !CLASSES.containsKey(className.trim())) {
+            return false;
+        }
+        synchronized (SEARCH_SECONDS) {
+            if (seconds <= 0.0D) {
+                if (SEARCH_SECONDS.remove(className.trim()) == null) {
+                    return false;
+                }
+            } else {
+                SEARCH_SECONDS.put(className.trim(), clampSeconds(seconds));
+            }
+        }
+        save();
+        return true;
+    }
+
+    /** 全部类的单格时长（类名 -> 秒）。 */
+    public static LinkedHashMap<String, Double> allSearchSeconds() {
+        synchronized (SEARCH_SECONDS) {
+            return new LinkedHashMap<>(SEARCH_SECONDS);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // 管理（服务端：指令 / Web）
     // ------------------------------------------------------------------
 
@@ -250,12 +468,15 @@ public class GridClassConfig {
         return true;
     }
 
-    /** 删除类（物品归属一并清除）。 */
+    /** 删除类（物品归属与单格时长一并清除）。 */
     public static synchronized boolean removeClass(String name) {
         if (name == null || name.isBlank() || CLASSES.remove(name.trim()) == null) {
             return false;
         }
         ITEM_CLASS.entrySet().removeIf(e -> e.getValue().equals(name.trim()));
+        synchronized (SEARCH_SECONDS) {
+            SEARCH_SECONDS.remove(name.trim());
+        }
         save();
         return true;
     }

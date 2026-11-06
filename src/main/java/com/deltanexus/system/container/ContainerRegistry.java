@@ -35,19 +35,6 @@ public final class ContainerRegistry {
                     () -> IForgeMenuType.<LootContainerMenu>create(
                             (windowId, inventory, buf) -> new LootContainerMenu(windowId, inventory, buf)));
 
-    /**
-     * 旧名兼容别名（W12 起指向 {@link #LOOT_CONTAINER_MENU}）。
-     *
-     * <p>之所以保留：{@code client/ClientSetup.java} 仍按旧名把菜单绑到
-     * {@code DnContainerScreen}（禁改文件）。Lead 把 ClientSetup 改成直接用
-     * {@link #LOOT_CONTAINER_MENU} 之后即可删除本别名。</p>
-     *
-     * @deprecated 用 {@link #LOOT_CONTAINER_MENU}
-     */
-    @Deprecated(forRemoval = false)
-    public static final RegistryObject<MenuType<LootContainerMenu>> PUZZLE_CONTAINER_MENU =
-            LOOT_CONTAINER_MENU;
-
     private ContainerRegistry() {
     }
 

@@ -67,6 +67,8 @@ public final class ClientEvents {
                                     next.ammoId(), next.level()));
                 }
             }
+            // W19：/dn config loot 是「先请求表清单、收到后再开界面」，等包逻辑放在 tick 里
+            com.deltanexus.system.client.config.ClientConfigCommand.tick();
         }
     }
 

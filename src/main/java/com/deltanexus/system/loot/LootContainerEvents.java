@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.container.LootContainerMenu;
+import com.deltanexus.system.container.PuzzleContainerConfig;
+import com.deltanexus.system.container.PuzzleSessionService;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -25,18 +27,21 @@ import net.minecraftforge.network.NetworkHooks;
  *
  * <p>规则：</p>
  * <ul>
- *   <li>方块被 {@link LootBinding} 绑定（世界存档 {@code deltanexus_loot_links}）后，
- *       玩家右键该方块 → <b>取消原版交互</b>，打开本模组的 54 格战利品容器
- *       （{@link LootContainerMenu}），随后由 {@link LootSearchService} 逐格搜刮；</li>
- *   <li>目标方块<b>不需要是容器</b>（石头 / 泥土 / 玻璃都行，只要非空气、非流体）；
+ *   <li>方块被 {@link LootBinding} 绑定（绑定数据存在方块自己的方块实体里，见
+ *       {@link LootBindingCapability}）后，玩家右键该方块 → <b>取消原版交互</b>，
+ *       按该方块的 {@code open_mode} 走：{@code direct} 直接开本模组的 54 格战利品容器
+ *       （{@link LootContainerMenu}）；{@code lock} / {@code decrypt} 先下发解谜挑战，
+ *       解对后才开（{@link PuzzleSessionService#openForLoot}）；</li>
+ *   <li>目标方块<b>必须是带方块实体</b>的方块（绑定数据要挂在方块实体上）；
  *       即使它是箱子 / 熔炉，本模组也<b>不读它的物品、不打开原版界面</b>；</li>
  *   <li>未绑定的方块右键 → 什么也不做（不取消事件，原版行为照旧）；</li>
- *   <li>打掉方块<b>不产生</b>任何战利品（{@link LootService#onBlockBreak} 等旧触发入口均为 no-op）。</li>
+ *   <li>打掉方块 / 打开原版容器 / 击杀实体 / 撤离<b>都不产生</b>任何战利品：旧触发入口
+ *       已在 W19 全部删除，战利品只有「右键绑定容器并逐格搜刮」一条路径。</li>
  * </ul>
  *
- * <p>搜刮协议（{@link LootSearchService} + {@code C2SSearchStartPacket}）只带槽位下标，
- * 服务端靠 {@code player.containerMenu} 反查容器 UUID，因此本类必须<b>先开菜单、再登记</b>
- * {@code UUID → 坐标 / 表 id}，两边才对得上。</p>
+ * <p>W21 起开箱流程全在服务端：{@link LootSearchService#beginLoot} 在菜单打开后一次性掷表、
+ * 把结果铺进容器（未揭开的格放占位物品），之后由 {@link LootSearchService#tick} 到点换成真物品。
+ * 客户端不再发包、不再有长按与进度条，只负责把容器内容画出来。</p>
  */
 @Mod.EventBusSubscriber(modid = DeltaNexus.MODID)
 public final class LootContainerEvents {
@@ -61,9 +66,20 @@ public final class LootContainerEvents {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        // 手持绑定器时不抢交互（绑定器要自己处理右键选表 / 绑定方块）。
+        // 手持绑定器：这是「绑方块」操作，绝不能打开目标方块的原版界面
+        // （用户反馈 m00976：绑定工具右键容器变成了打开容器）。
+        // 绑定原本写在 LootBinderItem#useOn，而原版 ServerPlayerGameMode#useItemOn 的顺序是
+        // RightClickBlock(41) → onItemUseFirst(128) → BlockState#use(259，箱子在这里 openMenu)
+        // → useOn(349)，所以「右键箱子」永远先开箱子。这里在第一步就拦下并直接做绑定。
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         if (held != null && !held.isEmpty() && held.getItem() instanceof LootBinderItem) {
+            InteractionResult result = LootBinderItem.useOnBlock(
+                    player, serverLevel, event.getPos(), held, InteractionHand.MAIN_HAND);
+            // 只有真正「消费掉了」才取消事件；点不可绑定的方块时让原版照常处理（例如开箱子）
+            if (result == InteractionResult.SUCCESS) {
+                event.setCanceled(true);
+                event.setCancellationResult(result);
+            }
             return;
         }
         BlockPos pos = event.getPos();
@@ -108,40 +124,90 @@ public final class LootContainerEvents {
 
     /**
      * @param state 方块状态（可空）
-     * @return 是否是可绑定的方块（非空气、非液体、无流体）
+     * @return 是否是可被战利品容器服务的方块（非空气、非液体、无流体、<b>且带方块实体</b>）
      */
     public static boolean isServableBlock(BlockState state) {
         return state != null && !state.isAir() && !state.liquid()
-                && state.getFluidState().isEmpty();
+                && state.getFluidState().isEmpty()
+                && state.hasBlockEntity();
     }
 
     /**
      * 打开绑定方块的战利品容器（{@link LootContainerMenu#SLOTS} 格）。
      *
+     * <p>按方块上的 {@code open_mode} 分流：</p>
+     * <ul>
+     *     <li>{@link LootOpenMode#DIRECT}：直接开容器（老行为）；</li>
+     *     <li>{@link LootOpenMode#LOCK}：先下发保险箱转盘挑战，解对后才开；</li>
+     *     <li>{@link LootOpenMode#DECRYPT}：先下发电脑解密挑战，解对后才开。</li>
+     * </ul>
+     *
      * @param player 玩家（null → false）
      * @param pos    已绑定的方块坐标（null → false）
-     * @return 是否真的打开了界面
+     * @return 是否真的打开了界面（lock / decrypt 模式下「已下发挑战」也算 true）
      */
     public static boolean openBoundContainer(ServerPlayer player, BlockPos pos) {
         if (!serves(player, pos)) {
             return false;
         }
-        String tableId = LootBinding.tableAt(player.serverLevel(), pos);
-        SimpleMenuProvider provider = new SimpleMenuProvider(
-                (windowId, inventory, p) -> LootContainerMenu.serverMenu(windowId, inventory, pos,
-                        tableId),
-                LootContainerMenu.defaultTitle());
-        NetworkHooks.openScreen(player, provider, buf -> buf.writeBlockPos(pos));
-        // 菜单已开（player.containerMenu 已换成本模组菜单）：此后登记才能与 C2S 搜刮包对上。
-        registerSearch(player, pos, tableId);
+        ServerLevel level = player.serverLevel();
+        String tableId = LootBinding.tableAt(level, pos);
+        // 冷却中：容器已搜空且还没到重置时间，右键只给一条提示，不开界面
+        // （用户 m01413 第 5 条：要有冷却间隔与提示）。
+        // W22（用户 m07096）：冷却只拦「重新搜一遍」，不拦「回来拿自己没拿走的东西」——
+        // 只要该玩家在这个容器里还有剩货，就照常打开。
+        UUID containerId = LootSearchService.containerIdOf(player, pos);
+        long cooling = containerId == null ? 0L
+                : LootSearchService.cooldownRemainingMs(containerId, player.getUUID(), tableId,
+                        System.currentTimeMillis());
+        if (cooling > 0L && !LootSearchService.hasLeftovers(containerId, player.getUUID())) {
+            LootSearchService.announceCooldown(player, cooling);
+            return false;
+        }
+        LootOpenMode mode = LootBinding.openModeAt(level, pos);
+        if (mode != LootOpenMode.DIRECT) {
+            PuzzleContainerConfig.PuzzleKind kind = mode == LootOpenMode.LOCK
+                    ? PuzzleContainerConfig.PuzzleKind.SAFE_LOCK
+                    : PuzzleContainerConfig.PuzzleKind.COMPUTER_DECRYPT;
+            PuzzleContainerConfig.Entry entry = PuzzleContainerConfig.defaultEntry(tableId, kind);
+            return PuzzleSessionService.openForLoot(player, pos, kind, tableId, entry) != null;
+        }
+        openLootMenu(player, pos, tableId);
         return true;
     }
 
     /**
-     * 把「当前打开的菜单」登记成某坐标 + 某表的战利品容器（搜刮协议依赖它）。
+     * 直接打开战利品容器菜单（不做解谜，{@code open_mode = direct} 与解谜通过后的统一出口）。
+     *
+     * @param player  玩家（null → false）
+     * @param pos     方块坐标（null → false）
+     * @param tableId 绑定表 id
+     * @return 是否打开了界面
+     */
+    public static boolean openLootMenu(ServerPlayer player, BlockPos pos, String tableId) {
+        if (player == null || pos == null || tableId == null || tableId.isBlank()) {
+            return false;
+        }
+        SimpleMenuProvider provider = new SimpleMenuProvider(
+                (windowId, inventory, p) -> LootContainerMenu.serverMenu(windowId, inventory, pos,
+                        tableId),
+                LootContainerMenu.titleFor(tableId));
+        NetworkHooks.openScreen(player, provider, buf -> buf.writeBlockPos(pos));
+        // 菜单已开（player.containerMenu 已换成本模组菜单）：此刻才能登记容器、掷表、铺占位。
+        // W21（用户 m05417「要和插件的效果一样」）：开箱即整表掷一次 → 未揭开的格铺占位物品，
+        // 之后由 LootSearchService#tick 到点逐个换成真物品；真物品留在槽里由玩家自己拿。
+        LootSearchService.beginLoot(player, pos, tableId, System.currentTimeMillis());
+        return true;
+    }
+
+    /**
+     * 把「当前打开的菜单」登记成某坐标 + 某表的战利品容器（解谜通过后开箱路径依赖它）。
      *
      * <p>必须在菜单已经打开之后调用：{@link LootSearchService#containerIdOf(ServerPlayer, BlockPos)}
      * 以 {@code player.containerMenu} 为键。</p>
+     *
+     * <p>W21 起本方法只登记映射、<b>不掷表也不铺占位</b>；开箱揭格一律走
+     * {@link LootSearchService#beginLoot}。</p>
      *
      * @param player  玩家（null → null）
      * @param pos     方块坐标（null → null）

@@ -1,17 +1,13 @@
 package com.deltanexus.system.test;
 
 import com.deltanexus.system.config.JsonConfigWriter;
-import com.deltanexus.system.container.PuzzleContainerBlockEntity;
 import com.deltanexus.system.container.PuzzleContainerConfig;
 import com.deltanexus.system.container.PuzzleSessionService;
 import com.deltanexus.system.container.PuzzleVerifier;
 import com.google.gson.JsonObject;
-import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 import java.io.IOException;
@@ -453,111 +449,6 @@ public final class PuzzleContainerTests {
     // ------------------------------------------------------------------
     // 方块实体：NBT 往返 / 容器格数
     // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void blockEntityNbtRoundTrip(GameTestHelper helper) {
-        try {
-            BlockPos pos = new BlockPos(1, 2, 3);
-            PuzzleContainerBlockEntity be = new PuzzleContainerBlockEntity(pos, Blocks.AIR.defaultBlockState());
-            be.setKind(PuzzleContainerConfig.PuzzleKind.SAFE_LOCK);
-            be.setLootTable("factory_lockers");
-            be.setSeed(12345L);
-            be.setChallengeJson("{\"columns\":3}");
-            be.setSearchedMask(0b101);
-            be.addItem(new ItemStack(Items.STONE, 3));
-            be.markLootGenerated();
-            var tag = be.saveTagForTests();
-
-            PuzzleContainerBlockEntity restored = new PuzzleContainerBlockEntity(pos, Blocks.AIR.defaultBlockState());
-            restored.loadTagForTests(tag);
-            if (restored.kind() != PuzzleContainerConfig.PuzzleKind.SAFE_LOCK) {
-                helper.fail("NBT 往返后解谜类型不一致，实际 " + restored.kind());
-                return;
-            }
-            if (!"factory_lockers".equals(restored.lootTable())) {
-                helper.fail("NBT 往返后战利品表不一致");
-                return;
-            }
-            if (restored.seed() != 12345L) {
-                helper.fail("NBT 往返后种子不一致");
-                return;
-            }
-            if (!"{\"columns\":3}".equals(restored.challengeJson())) {
-                helper.fail("NBT 往返后挑战 JSON 不一致，实际 " + restored.challengeJson());
-                return;
-            }
-            if (restored.searchedMask() != 0b101 || !restored.isLootGenerated()) {
-                helper.fail("NBT 往返后搜索掩码/战利品生成标记不一致");
-                return;
-            }
-            var snapshot = restored.contentsSnapshot();
-            if (snapshot.get(0).getCount() != 3 || snapshot.get(0).getItem() != Items.STONE) {
-                helper.fail("NBT 往返后物品内容不一致");
-                return;
-            }
-            helper.succeed();
-        } catch (Exception e) {
-            helper.fail("blockEntityNbtRoundTrip: " + e);
-        }
-    }
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void blockEntityContainerMathWithConfigSlots(GameTestHelper helper) {
-        Path base = tempBase("slots");
-        try {
-            JsonObject json = new JsonObject();
-            json.addProperty("version", 1);
-            JsonObject containers = new JsonObject();
-            JsonObject custom = new JsonObject();
-            custom.addProperty("kind", "computer_decrypt");
-            custom.addProperty("slots", 5);
-            containers.add("test:computer_custom", custom);
-            json.add("containers", containers);
-            Path file = base.resolve(PuzzleContainerConfig.FILE_NAME);
-            writeJson(file, json);
-            PuzzleContainerConfig.reload(file);
-            PuzzleContainerConfig.Entry entry = PuzzleContainerConfig.get()
-                    .byBlock("test:computer_custom");
-            if (entry == null || entry.slots() != 5) {
-                helper.fail("临时配置注入后应读到 slots=5");
-                return;
-            }
-
-            PuzzleContainerBlockEntity be = new PuzzleContainerBlockEntity(
-                    BlockPos.ZERO, Blocks.AIR.defaultBlockState());
-            if (be.getContainerSize() != 5) {
-                helper.fail("容器格数应取配置 slots=5，实际 " + be.getContainerSize());
-                return;
-            }
-            if (!be.isEmpty()) {
-                helper.fail("新方块实体应为空容器");
-                return;
-            }
-            int remainder = be.addItem(new ItemStack(Items.STONE, 7));
-            if (remainder != 0) {
-                helper.fail("5 格容器应能放下 1 组石头，剩 " + remainder);
-                return;
-            }
-            if (be.getItem(0).getCount() != 7) {
-                helper.fail("装入后第 0 格数量应为 7，实际 " + be.getItem(0).getCount());
-                return;
-            }
-            be.removeItem(0, 2);
-            if (be.getItem(0).getCount() != 5) {
-                helper.fail("移除 2 个后应剩 5 个");
-                return;
-            }
-            if (be.stillValid(null)) {
-                helper.fail("level 为 null 时容器不应判定为可用");
-                return;
-            }
-            helper.succeed();
-        } catch (Exception e) {
-            helper.fail("blockEntityContainerMathWithConfigSlots: " + e);
-        } finally {
-            cleanup(base);
-        }
-    }
 
     // ------------------------------------------------------------------
     // 辅助

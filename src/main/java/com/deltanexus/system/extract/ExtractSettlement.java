@@ -94,16 +94,7 @@ public final class ExtractSettlement {
         }
         // 2) 战利品增量
         List<ItemStack> loot = RaidInventoryService.lootDelta(player);
-        // 2.5) 0.6.0Beta（W5-B）：撤离触发战利品表（by_trigger 未配置时为无操作）；
-        //      追加战利品计入本次带出，因此放在 lootDelta 之后、入库之前。
         RaidDefinition definition = instance.raid();
-        if (definition != null) {
-            List<ItemStack> extra = com.deltanexus.system.loot.LootService.onMatchExtract(player, definition.id());
-            if (extra != null && !extra.isEmpty()) {
-                loot = new ArrayList<>(loot);
-                loot.addAll(extra);
-            }
-        }
         // 3) 入库 / 留包
         RaidDefinition.InventoryRules rules = definition == null ? null : definition.inventory();
         boolean lootToWarehouse = rules != null && rules.lootToWarehouse();

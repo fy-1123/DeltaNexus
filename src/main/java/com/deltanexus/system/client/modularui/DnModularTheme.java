@@ -31,7 +31,18 @@ import com.deltanexus.system.client.gui.DnUiTheme;
  * （{@code Widget.java:311-320}）在悬停时看到 {@code NONE} 就<b>回退到常规态背景</b>——
  * 所以不是「方框消失」，而是<b>悬停毫无视觉反馈</b>：对一个没有子控件、只靠背景显形的
  * 开关来说，鼠标移上去像「点不到」。所以 {@code panel} / {@code toggleButton} /
- * {@code scrollbar} 三个都成对定义。</p>
+ * {@code scrollbar} / {@code button} / {@code closeButton} / {@code textField} 六组都成对定义。</p>
+ *
+ * <p><b>W19 补的三组（用户 m03567「丑死了」）</b>：之前只覆盖 panel / toggleButton / scrollbar，
+ * 于是「保存 / 刷新」两个按钮是库默认的 {@code GuiTextures.MC_BUTTON} 原版灰贴图、输入框是
+ * 纯黑无边框且 hint 用库默认深灰 {@code 0xFF5F5F5F} 几乎看不见。现在：</p>
+ * <ul>
+ *   <li>{@code button}：{@link #BUTTON_BG} 深平面 + {@link #BUTTON_EDGE} 细边，悬停亮到
+ *       {@link #BUTTON_HOVER_BG} + 金框；</li>
+ *   <li>{@code closeButton}：同按钮，只是尺寸由 {@code ButtonWidget.panelCloseButton()} 决定；</li>
+ *   <li>{@code textField}：{@link #TEXT_FIELD_BG} 暗槽 + 细边，{@code MARKED_COLOR} = 金、
+ *       {@code HINT_COLOR} = {@link DnUiTheme#TEXT_MUTED}。</li>
+ * </ul>
  *
  * <p><b>配色来源</b>（全部取自 {@link DnUiTheme}，只把面板底色抬到接近不透明，避免浮窗透出世界太花）：</p>
  * <ul>
@@ -84,6 +95,24 @@ public final class DnModularTheme {
 
     /** 滚动条轨道色（{@code Scrollbar} 会把它与内置三色相乘，得到偏冷的灰）。 */
     private static final int SCROLLBAR_TINT = 0xFF7A828C;
+
+    /**
+     * 按钮常规态填充：比面板底亮一档，读作「可点的平面」。
+     *
+     * <p><b>为什么必须定义按钮主题</b>：库默认 {@code BUTTON} 是 {@code GuiTextures.MC_BUTTON}
+     * ——原版灰色九宫格贴图。W19 用户 m03567 截图里「保存 / 刷新」两个灰方块就是这么来的
+     * （{@code DnModularTheme} 之前只覆盖了 panel / toggleButton / scrollbar 三组）。</p>
+     */
+    private static final int BUTTON_BG = 0xFF262E34;
+
+    /** 按钮常规态 1px 边框（与填充不同色，才有「立体边」而不是一块纯色）。 */
+    private static final int BUTTON_EDGE = 0xFF4F5D61;
+
+    /** 按钮悬停填充：再亮一档，配合金框提示可点。 */
+    private static final int BUTTON_HOVER_BG = 0xFF33404A;
+
+    /** 输入框填充：比面板更暗，读作「凹陷的槽」。 */
+    private static final int TEXT_FIELD_BG = 0xFF0E1216;
 
     /** 是否已登记（重复登记会在 {@code defaultThemes} 里叠加同一份 JSON，没必要）。 */
     private static boolean registered;
@@ -146,6 +175,45 @@ public final class DnModularTheme {
         theme.mergeAdd(IThemeApi.SCROLLBAR.getFullName(), scrollbar);
         theme.mergeAdd(IThemeApi.SCROLLBAR.getFullName() + IThemeApi.HOVER_SUFFIX, scrollbar);
 
+        // 按钮：深平面 + 细边；悬停亮一档 + 金框（W19：替代原版 MC_BUTTON 灰贴图）
+        JsonBuilder button = widgetTheme(
+                IDrawable.toJsonOrThrow(IDrawable.of(fill(BUTTON_BG), frame(BUTTON_EDGE))),
+                null,
+                DnUiTheme.TEXT_PRIMARY,
+                0);
+        JsonBuilder buttonHover = widgetTheme(
+                IDrawable.toJsonOrThrow(IDrawable.of(fill(BUTTON_HOVER_BG), frame(DnUiTheme.HOVER_BORDER))),
+                null,
+                DnUiTheme.TEXT_PRIMARY,
+                0);
+        theme.mergeAdd(IThemeApi.BUTTON.getFullName(), button);
+        theme.mergeAdd(IThemeApi.BUTTON.getFullName() + IThemeApi.HOVER_SUFFIX, buttonHover);
+
+        // 关闭按钮：同样去掉原版贴图，只留一个暗底 + 细边（图标由 ButtonWidget.panelCloseButton 自己画）
+        JsonBuilder closeButton = widgetTheme(
+                IDrawable.toJsonOrThrow(IDrawable.of(fill(BUTTON_BG), frame(BUTTON_EDGE))),
+                null,
+                DnUiTheme.TEXT_PRIMARY,
+                0);
+        JsonBuilder closeButtonHover = widgetTheme(
+                IDrawable.toJsonOrThrow(IDrawable.of(fill(BUTTON_HOVER_BG), frame(DnUiTheme.HOVER_BORDER))),
+                null,
+                DnUiTheme.TEXT_PRIMARY,
+                0);
+        theme.mergeAdd(IThemeApi.CLOSE_BUTTON.getFullName(), closeButton);
+        theme.mergeAdd(IThemeApi.CLOSE_BUTTON.getFullName() + IThemeApi.HOVER_SUFFIX, closeButtonHover);
+
+        // 输入框：暗槽 + 细边；hint 用 muted 色（库默认 0xFF5F5F5F 在纯黑上看不清）
+        JsonBuilder textField = widgetTheme(
+                IDrawable.toJsonOrThrow(IDrawable.of(fill(TEXT_FIELD_BG), frame(BUTTON_EDGE))),
+                null,
+                DnUiTheme.TEXT_PRIMARY,
+                0);
+        textField.add(IThemeApi.MARKED_COLOR, ThemeBuilder.colorJson(DnUiTheme.HOVER_BORDER));
+        textField.add(IThemeApi.HINT_COLOR, ThemeBuilder.colorJson(DnUiTheme.TEXT_MUTED));
+        theme.mergeAdd(IThemeApi.TEXT_FIELD.getFullName(), textField);
+        theme.mergeAdd(IThemeApi.TEXT_FIELD.getFullName() + IThemeApi.HOVER_SUFFIX, textField);
+
         return theme;
     }
 
@@ -189,6 +257,16 @@ public final class DnModularTheme {
     /** 分组分隔线用的 1px 矩形（公开给界面复用，保证与主题同色）。 */
     public static IDrawable divider() {
         return new Rectangle().color(HEADER_BG);
+    }
+
+    /** 表头 / 卡片底（比面板底亮一档），给条目行、页签条之类的小块复用。 */
+    public static IDrawable headerFill() {
+        return new Rectangle().color(HEADER_BG);
+    }
+
+    /** 行悬停高亮底（条目行 hover 用，半透明金，不抢文字）。 */
+    public static IDrawable rowHover() {
+        return new Rectangle().color(0x33E3B653);
     }
 
     /**

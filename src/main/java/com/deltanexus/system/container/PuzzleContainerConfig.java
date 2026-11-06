@@ -29,12 +29,11 @@ import java.util.Map;
  * <p><b>线程模型</b>：所有条目以不可变 record + 不可变 {@link JsonObject} 快照保存，
  * {@link #get()} 返回不可变快照；重载整体替换。</p>
  *
- * <p><b>W13（用户反馈 #10）</b>：{@code deltanexus:computer} / {@code deltanexus:safe}
- * 两个方块及其方块物品已删除，本配置因此<b>不再默认包含任何条目</b>（默认模板写
- * {@code "containers":{}}）；旧配置文件 / 旧存档里残留的这两个方块 id 条目在
- * {@link #fromJson} 加载时会被过滤并记日志，不再影响运行期行为。整个解谜容器子系统
- * （{@link PuzzleContainerBlockEntity}、{@link PuzzleContainerMenu}、{@link PuzzleSessionService}）
- * 目前只剩无入口的死代码，待 Lead 统一下线。</p>
+ * <p><b>W19</b>：{@code deltanexus:computer} / {@code deltanexus:safe}
+ * 两个方块、方块物品、方块实体类型与旧解谜菜单已全部删除，本配置因此<b>不再默认包含任何条目</b>
+ * （默认模板写 {@code "containers":{}}）；旧配置文件 / 旧存档里残留的这两个方块 id 条目在
+ * {@link #fromJson} 加载时会被过滤并记日志。整个解谜容器子系统现在只剩
+ * {@link PuzzleSessionService}（绑定容器的 lock / decrypt 模式用它开题）。</p>
  */
 public final class PuzzleContainerConfig {
 
@@ -216,14 +215,11 @@ public final class PuzzleContainerConfig {
     }
 
     /**
-     * 按解谜类型找第一条定义（方块 id 查不到时的兜底，保证方块永远可打开）。
+     * 按解谜类型找第一条定义。
      *
-     * <p><b>W13 legacy</b>：computer/safe 方块删除后默认配置已没有任何条目，本方法兜底返回的
-     * 内置条目只服务尚未删除的死代码调用方（{@link PuzzleContainerBlockEntity#findEntry}），
-     * 不再代表任何真实方块；Lead 下线解谜容器子系统时可连同本方法一起删除。</p>
-     *
-     * @param kind 解谜类型
-     * @return 命中的定义；没有任何条目时返回内置默认条目
+     * <p><b>W19</b>：解谜方块（computer / safe）与其方块实体已彻底删除，原先的兜底分支
+     * 只服务已删除的 {@code PuzzleContainerBlockEntity#findEntry}，因此现在查不到就返回 null。
+     * 绑定容器的解谜规格统一由 {@link #defaultEntry(String, PuzzleKind)} 现造。</p>
      */
     public Entry firstOf(PuzzleKind kind) {
         PuzzleKind target = kind == null ? PuzzleKind.COMPUTER_DECRYPT : kind;
@@ -232,7 +228,7 @@ public final class PuzzleContainerConfig {
                 return entry;
             }
         }
-        return defaultEntry(target == PuzzleKind.SAFE_LOCK ? BLOCK_SAFE : BLOCK_COMPUTER, target);
+        return null;
     }
 
     // ------------------------------------------------------------------

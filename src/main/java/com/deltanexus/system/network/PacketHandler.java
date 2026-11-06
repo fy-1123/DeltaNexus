@@ -12,6 +12,8 @@ import com.deltanexus.system.network.packet.C2SOpenWarehousePacket;
 import com.deltanexus.system.network.packet.C2SOverlayClickPacket;
 import com.deltanexus.system.network.packet.C2SPickupGridStackPacket;
 import com.deltanexus.system.network.packet.C2SRefreshTasksPacket;
+import com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket;
+import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SSetWorldRulePacket;
 import com.deltanexus.system.network.packet.C2SGearWindowClickPacket;
 import com.deltanexus.system.network.packet.C2SRequestWorkbenchDataPacket;
@@ -63,13 +65,14 @@ import com.deltanexus.system.network.packet.C2SBombDefusePacket;
 import com.deltanexus.system.network.packet.C2SLoadBulletPacket;
 import com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket;
 import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
-import com.deltanexus.system.network.packet.C2SSearchCancelPacket;
-import com.deltanexus.system.network.packet.C2SSearchStartPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
-import com.deltanexus.system.network.packet.S2CLootRevealPacket;
+import com.deltanexus.system.network.packet.S2CLootTablesPacket;
+import com.deltanexus.system.network.packet.S2COpenLootConfigPacket;
+import com.deltanexus.system.network.packet.C2SLootTableDetailRequestPacket;
+import com.deltanexus.system.network.packet.S2CLootTableDetailPacket;
+import com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket;
 import com.deltanexus.system.network.packet.S2CPuzzleChallengePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
-import com.deltanexus.system.network.packet.S2CSearchProgressPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -187,11 +190,8 @@ public final class PacketHandler {
                 C2SMatchReadyPacket::encode, C2SMatchReadyPacket::decode, C2SMatchReadyPacket::handle);
         c2s(C2SMatchLeavePacket.class,
                 C2SMatchLeavePacket::encode, C2SMatchLeavePacket::decode, C2SMatchLeavePacket::handle);
-        // 0.6.0Beta（W5-B）：容器搜索动画（按住搜索 / 取消搜索）
-        c2s(C2SSearchStartPacket.class,
-                C2SSearchStartPacket::encode, C2SSearchStartPacket::decode, C2SSearchStartPacket::handle);
-        c2s(C2SSearchCancelPacket.class,
-                C2SSearchCancelPacket::encode, C2SSearchCancelPacket::decode, C2SSearchCancelPacket::handle);
+        // 0.6.0Beta（W21）：容器搜刮改为服务端权威的「开箱逐格揭开」，
+        // 旧的 C2SSearchStartPacket / C2SSearchCancelPacket 已删除（客户端不再发包）。
         // 0.6.0Beta（W5-C）：解谜容器（提交答案）
         c2s(C2SPuzzleSolvedPacket.class,
                 C2SPuzzleSolvedPacket::encode, C2SPuzzleSolvedPacket::decode, C2SPuzzleSolvedPacket::handle);
@@ -270,12 +270,8 @@ public final class PacketHandler {
                 S2CMatchResultPacket::encode, S2CMatchResultPacket::decode, S2CMatchResultPacket::handle);        s2c(S2CExtractionStatesPacket.class,
                 S2CExtractionStatesPacket::encode, S2CExtractionStatesPacket::decode,
                 S2CExtractionStatesPacket::handle);
-        // 0.6.0Beta（W5-B）：容器搜索动画（进度 / 逐格揭示）
-        s2c(S2CSearchProgressPacket.class,
-                S2CSearchProgressPacket::encode, S2CSearchProgressPacket::decode,
-                S2CSearchProgressPacket::handle);
-        s2c(S2CLootRevealPacket.class,
-                S2CLootRevealPacket::encode, S2CLootRevealPacket::decode, S2CLootRevealPacket::handle);
+        // 0.6.0Beta（W21）：容器搜刮改为服务端权威的「开箱逐格揭开」，
+        // 旧的 S2CSearchProgressPacket / S2CLootRevealPacket 已删除（槽位同步走原版 broadcastChanges）。
         // 0.6.0Beta（W5-C）：解谜挑战下发 / 失败回执
         s2c(S2CPuzzleChallengePacket.class,
                 S2CPuzzleChallengePacket::encode, S2CPuzzleChallengePacket::decode,
@@ -308,6 +304,31 @@ public final class PacketHandler {
         c2s(C2SSetWorldRulePacket.class,
                 C2SSetWorldRulePacket::encode, C2SSetWorldRulePacket::decode,
                 C2SSetWorldRulePacket::handle);
+        // W19：游戏内战利品配置页改表级字段（容器标题 / 冷却秒数 / 全服共享）
+        c2s(C2SSetLootTableFieldsPacket.class,
+                C2SSetLootTableFieldsPacket::encode, C2SSetLootTableFieldsPacket::decode,
+                C2SSetLootTableFieldsPacket::handle);
+        // W19：游戏内战利品配置页拉取表清单（客户端没有 tables.json，先请求再开界面）
+        c2s(C2SLootConfigRequestPacket.class,
+                C2SLootConfigRequestPacket::encode, C2SLootConfigRequestPacket::decode,
+                C2SLootConfigRequestPacket::handle);
+        s2c(S2CLootTablesPacket.class,
+                S2CLootTablesPacket::encode, S2CLootTablesPacket::decode,
+                S2CLootTablesPacket::handle);
+        // W19：绑定器物品「潜行 + 手持右键」打开战利品配置页（服务端不能直接开客户端界面）
+        s2c(S2COpenLootConfigPacket.class,
+                S2COpenLootConfigPacket::encode, S2COpenLootConfigPacket::decode,
+                S2COpenLootConfigPacket::handle);
+        // W19：游戏内条目编辑（拉一张表的完整 loot_list / 整棵写回）
+        c2s(C2SLootTableDetailRequestPacket.class,
+                C2SLootTableDetailRequestPacket::encode, C2SLootTableDetailRequestPacket::decode,
+                C2SLootTableDetailRequestPacket::handle);
+        s2c(S2CLootTableDetailPacket.class,
+                S2CLootTableDetailPacket::encode, S2CLootTableDetailPacket::decode,
+                S2CLootTableDetailPacket::handle);
+        c2s(C2SSetLootTableLootListPacket.class,
+                C2SSetLootTableLootListPacket::encode, C2SSetLootTableLootListPacket::decode,
+                C2SSetLootTableLootListPacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);
@@ -347,7 +368,20 @@ public final class PacketHandler {
         CHANNEL.sendToServer(message);
     }
 
+    /**
+     * 给单个玩家发包。
+     *
+     * <p><b>连接为空时静默跳过</b>：GameTest 里的 mock 玩家（{@code new ServerPlayer(...)}）
+     * 没有 {@code ServerGamePacketListenerImpl}，直接发会 NPE。业务上「玩家已经掉线」与
+     * 「测试假玩家」都应当当作「这一包不用发」，不应该让发包失败影响服务端逻辑。</p>
+     *
+     * @param player  目标玩家（null / 无连接 → 跳过）
+     * @param message 包体
+     */
     public static void sendToPlayer(ServerPlayer player, Object message) {
+        if (player == null || player.connection == null || message == null) {
+            return;
+        }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
     }
 }
