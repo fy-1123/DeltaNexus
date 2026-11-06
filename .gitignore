@@ -39,3 +39,7 @@ LOG.LOG
 
 # 第三方编译期 jar（TACZ 等，体积大，不入库）
 libs/
+
+# 视频素材与工程（不属于 mod 源码；含 ffmpeg.zip 等大文件，不入库）
+.videotools/
+video-dn051/
