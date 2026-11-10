@@ -1,8 +1,12 @@
 package com.deltanexus.system.client.config;
 
+import com.deltanexus.system.client.dfs.ClientDfsWorkbenchState;
+import com.deltanexus.system.client.door.ClientDoorConfigState;
 import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.client.modularui.ModularUIRuntime;
 import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SDfsWorkbenchConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.client.Minecraft;
@@ -37,12 +41,20 @@ public final class ClientConfigCommand {
     private static final String ROOT = "config";
     private static final String WORLD = "world";
     private static final String LOOT = "loot";
+    private static final String DOOR = "door";
+    private static final String DFS = "dfs";
 
     /** 等清单回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
     private static long pendingLootDeadline;
 
     /** 打开界面后要默认选中的表 id（空串 = 取清单第一张）。 */
     private static String pendingLootTable = "";
+
+    /** 等门禁快照回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
+    private static long pendingDoorDeadline;
+
+    /** 等 DFS 改枪台配置回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
+    private static long pendingDfsDeadline;
 
     /** 等待回包的宽限（毫秒）：跨一次请求-响应往返足够，超时就带空清单开界面。 */
     private static final long PENDING_TIMEOUT_MS = 2_000L;
@@ -57,7 +69,11 @@ public final class ClientConfigCommand {
                 .then(Commands.literal(WORLD)
                         .executes(context -> openWorld(context.getSource())))
                 .then(Commands.literal(LOOT)
-                        .executes(context -> openLoot(context.getSource())));
+                        .executes(context -> openLoot(context.getSource())))
+                .then(Commands.literal(DOOR)
+                        .executes(context -> openDoor(context.getSource())))
+                .then(Commands.literal(DFS)
+                        .executes(context -> openDfs(context.getSource())));
     }
 
     /** 无参：列出可用配置页（不打开界面）。 */
@@ -67,6 +83,10 @@ public final class ClientConfigCommand {
                 .append(Component.translatable("msg.dn.config.world.title")), false);
         source.sendSuccess(() -> Component.literal("  /dn config " + LOOT + "  ")
                 .append(Component.translatable("msg.dn.config.loot.title")), false);
+        source.sendSuccess(() -> Component.literal("  /dn config " + DOOR + "  ")
+                .append(Component.translatable("msg.dn.config.door.title")), false);
+        source.sendSuccess(() -> Component.literal("  /dn config " + DFS + "  ")
+                .append(Component.translatable("msg.dn.config.dfs.title")), false);
         return 1;
     }
 
@@ -105,6 +125,46 @@ public final class ClientConfigCommand {
     }
 
     /**
+     * {@code /dn config door}：请求门禁快照，收到后再打开门禁配置页。
+     *
+     * <p>与 {@link #openLoot} 同一条链路——客户端没有 {@code doors.json}，界面在构造期就要建行，
+     * 所以必须「先请求、收到包、再开界面」。超时也开，界面显示「没有受管门」而不是永远打不开。</p>
+     */
+    private static int openDoor(CommandSourceStack source) {
+        if (Minecraft.getInstance().player == null) {
+            source.sendFailure(Component.translatable("msg.dn.config.no_player"));
+            return 0;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
+            return 0;
+        }
+        PacketHandler.sendToServer(new C2SDoorConfigRequestPacket());
+        pendingDoorDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return 1;
+    }
+
+    /**
+     * {@code /dn config dfs}：请求 DFS 改枪台兑换规则，收到后再打开配置页。
+     *
+     * <p>与 {@link #openDoor} 同一条链路——客户端没有 {@code dfs_workbench.json}，
+     * 界面在构造期就要把输入框的初值填出来。超时也开，界面显示服务端默认值。</p>
+     */
+    private static int openDfs(CommandSourceStack source) {
+        if (Minecraft.getInstance().player == null) {
+            source.sendFailure(Component.translatable("msg.dn.config.no_player"));
+            return 0;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
+            return 0;
+        }
+        PacketHandler.sendToServer(new C2SDfsWorkbenchConfigRequestPacket());
+        pendingDfsDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return 1;
+    }
+
+    /**
      * 由 {@code S2COpenLootConfigPacket} 调用：物品入口（战利品绑定器潜行右键）打开配置页，
      * 并默认选中物品身上那张表。
      *
@@ -134,6 +194,13 @@ public final class ClientConfigCommand {
      * <p>清单已到（或等超时）就打开界面；打开后清掉待打开状态，避免重复弹窗。</p>
      */
     public static void tick() {
+        tickLoot();
+        tickDoor();
+        tickDfs();
+    }
+
+    /** 战利品页：清单已到（或等超时）就开界面。 */
+    private static void tickLoot() {
         if (pendingLootDeadline == 0L) {
             return;
         }
@@ -154,10 +221,64 @@ public final class ClientConfigCommand {
         }
     }
 
+    /**
+     * 门禁页：快照已到（或等超时）就开界面。
+     *
+     * <p>判 {@link ClientDoorConfigState#received()} 而不是「列表非空」：刚建好的世界没有任何受管门，
+     * 用非空判会让界面永远打不开。</p>
+     */
+    private static void tickDoor() {
+        if (pendingDoorDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientDoorConfigState.received();
+        if (!ready && now < pendingDoorDeadline) {
+            return;
+        }
+        pendingDoorDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        if (!ModularUIRuntime.openDoorConfig()) {
+            Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+        }
+    }
+
+    /**
+     * DFS 改枪台页：快照已到（或等超时）就开界面。
+     *
+     * <p>判 {@link ClientDfsWorkbenchState#received()} 而不是「数值偏离默认」：全部取默认值时
+     * 看起来像没收到，用显式标志才不会卡住。</p>
+     */
+    private static void tickDfs() {
+        if (pendingDfsDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientDfsWorkbenchState.received();
+        if (!ready && now < pendingDfsDeadline) {
+            return;
+        }
+        pendingDfsDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        if (!ModularUIRuntime.openDfsWorkbenchConfig()) {
+            Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+        }
+    }
+
     /** 断线 / 切服时清掉待打开状态（由客户端断线事件调用）。 */
     public static void reset() {
         pendingLootDeadline = 0L;
         pendingLootTable = "";
+        pendingDoorDeadline = 0L;
+        pendingDfsDeadline = 0L;
         ClientLootConfigState.clear();
+        ClientDoorConfigState.clear();
+        ClientDfsWorkbenchState.clear();
     }
 }

@@ -88,6 +88,8 @@ public final class CommandDN {
         // 0.6.0Beta（W6-D）：权限 6→8 类
         builder.suggest("match_play", Component.literal("进入战局"));
         builder.suggest("match_admin", Component.literal("战局管理"));
+        // 0.6.0Beta（B3）：第 9 类
+        builder.suggest("key_pack_edit", Component.literal("钥匙包编辑"));
         builder.suggest("all", Component.literal("全部"));
         return builder.buildFuture();
     };
@@ -179,6 +181,8 @@ public final class CommandDN {
         builder.suggest("raid", Component.literal("搜打撤战局"));
         builder.suggest("bomb", Component.literal("爆破战局"));
         builder.suggest("loot", Component.literal("战利品表"));
+        builder.suggest("door", Component.literal("门禁（受管门/卡）"));
+        builder.suggest("dfs", Component.literal("DFS 改枪台兑换规则"));
         builder.suggest("bullet", Component.literal("子弹分级/弹匣"));
         builder.suggest("tool", Component.literal("配置标记棒"));
         builder.suggest("migrate", Component.literal("旧配置迁移"));
@@ -567,7 +571,9 @@ public final class CommandDN {
                                         .executes(ctx -> permOp(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "allow")))))
                         .then(Commands.literal("getop")
-                                .executes(ctx -> permGetOp(ctx.getSource()))))
+                                .executes(ctx -> permGetOp(ctx.getSource())))
+                        // match（0.6.0Beta B3：战局内禁用权限的全局默认，九类）
+                        .then(MatchPermissionCommand.globalNode()))
                 // feature（2.1Alpha：禁用玩家全部 mod 功能，UI 恢复原版）
                 .then(Commands.literal("feature")
                         .requires(s -> s.hasPermission(2))
@@ -796,6 +802,13 @@ public final class CommandDN {
                 .then(com.deltanexus.system.server.LootCommand.lootNode()
                         .requires(s -> s.hasPermission(2))
                         .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "loot"))))
+                // door（0.6.0Beta B2：门禁——受管门坐标表 + 卡定义 + 发卡）
+                .then(com.deltanexus.system.door.DoorCommand.doorNode()
+                        .requires(s -> s.hasPermission(2)))
+                // dfs（0.6.0Beta：DFS 改枪台兑换比 + 兑换上下限，改完立刻生效）
+                .then(com.deltanexus.system.compat.dfs.DfsWorkbenchCommand.dfsNode()
+                        .requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "dfs"))))
                 // bullet（W7 模块四：子弹分级 / 弹匣包含关系管理）
                 .then(com.deltanexus.system.server.BulletCommand.bulletNode()
                         .requires(s -> s.hasPermission(2))
@@ -1715,9 +1728,9 @@ public final class CommandDN {
         return (value ? "允许" : "拒绝") + (override == null ? "(默认)" : "(覆盖)");
     }
 
-    /** 权限展示名（下标 = {@code PermissionManager.TYPE_*} 顺序）。 */
+    /** 权限展示名（下标 = {@code PermissionManager.TYPE_*} 顺序，长度必须等于 {@code TYPE_COUNT}）。 */
     private static final String[] PERM_LABELS = {"仓库", "工作台", "特勤处", "安全箱", "交易行", "胸挂背包",
-            "进入战局", "战局管理"};
+            "进入战局", "战局管理", "卡包编辑"};
 
     /** 按类型索引取覆盖值（数组可能来自旧存档，长度不足时为 null）。 */
     private static Boolean permOverrideAt(Boolean[] overrides, int type) {
@@ -1790,7 +1803,7 @@ public final class CommandDN {
         }
         int t = parsePermType(type);
         if (t < -1) {
-            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/match_play/match_admin/all"));
+            source.sendFailure(Component.literal("type 仅支持 " + String.join("/", PermissionManager.TYPE_KEYS) + "/all"));
             return 0;
         }
         int applied = 0, skipped = 0;
@@ -1853,7 +1866,7 @@ public final class CommandDN {
         }
         int t = parsePermType(type);
         if (t < -1) {
-            source.sendFailure(Component.literal("type 仅支持 warehouse/workbench/special/safe_box/trade/gear/match_play/match_admin/all"));
+            source.sendFailure(Component.literal("type 仅支持 " + String.join("/", PermissionManager.TYPE_KEYS) + "/all"));
             return 0;
         }
         PermissionManager.setDefault(t, value);
@@ -1877,6 +1890,7 @@ public final class CommandDN {
             case "gear" -> PermissionManager.TYPE_GEAR;
             case "match_play" -> PermissionManager.TYPE_MATCH_PLAY;
             case "match_admin" -> PermissionManager.TYPE_MATCH_ADMIN;
+            case "key_pack_edit" -> PermissionManager.TYPE_KEY_PACK_EDIT;
             case "all" -> -1;
             default -> -2;
         };
@@ -2135,6 +2149,8 @@ public final class CommandDN {
             case "raid" -> "msg.dn.help.raid";
             case "bomb" -> "msg.dn.help.bomb";
             case "loot" -> "msg.dn.help.loot";
+            case "door" -> "msg.dn.help.door";
+            case "dfs" -> "msg.dn.help.dfs";
             case "bullet" -> "msg.dn.help.bullet";
             case "tool" -> "msg.dn.help.tool";
             case "migrate" -> "msg.dn.migrate.help";

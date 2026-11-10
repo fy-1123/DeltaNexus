@@ -548,14 +548,22 @@ public class LootBindingCapabilityTests {
                 helper.fail("冷却中仍有没拿走的战利品，容器应能打开取货");
                 return;
             }
-            // 把剩下的全拿走 → 容器真空了，冷却才拦人
+            // 把剩下的全拿走 → 容器真空了
             for (int slot = 0; slot < LootContainerMenu.SLOTS; slot++) {
                 menu.container().setItem(slot, ItemStack.EMPTY);
             }
             LootSearchService.pause(player);
             if (LootSearchService.beginLoot(player, pos, "search", now + 2000L)) {
-                helper.fail("冷却中且已拿空，beginLoot 应被拒绝");
+                helper.fail("冷却中且已拿空，不该重新掷表");
                 return;
+            }
+            // 用户 m07644「搜空了也要可以打开」：界面照样能开（openBoundContainer 不再拦人），
+            // 只是里面没有可搜的东西——绝不能往空容器里塞占位物。
+            for (int slot = 0; slot < LootContainerMenu.SLOTS; slot++) {
+                if (LootContainerMenu.LootSlot.isPlaceholder(menu.container().getItem(slot))) {
+                    helper.fail("冷却中已拿空时不该铺占位物，第 " + slot + " 格却是占位物");
+                    return;
+                }
             }
             // 冷却到点：进度自动清空，同一容器可以再搜一遍
             long after = now + 2000L + 601_000L;

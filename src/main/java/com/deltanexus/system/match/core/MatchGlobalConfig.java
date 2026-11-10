@@ -14,8 +14,8 @@ import java.nio.file.Path;
  * 摸金模块全局规则（0.6.0Beta W2-A），对应方案文档 §2.4
  * {@code config/deltanexus/match/global.json}。
  *
- * <p>由四组规则组成：战局（{@link Raid}）、爆破（{@link Bomb}）、死亡盒（{@link DeathBox}）、
- * 战局世界（{@link World}，动态维度开关）。
+ * <p>由五组规则组成：战局（{@link Raid}）、爆破（{@link Bomb}）、死亡盒（{@link DeathBox}）、
+ * 战局世界（{@link World}，动态维度开关）、战局内禁用权限（{@link MatchPermissions.Global}，B3）。
  * 与 W1 的 {@code GlobalLoreConfig} 同构：单例 + 懒加载 + 失败回落默认值 + 写盘前自动建目录。</p>
  *
  * <p><b>容错</b>：任何字段缺失/类型不符都取默认值并继续；配置文件损坏时整份回落默认值，
@@ -34,6 +34,7 @@ public final class MatchGlobalConfig {
     private static final DeathBox DEFAULT_DEATH_BOX =
             new DeathBox(true, "minecraft:chest", "all", false, 0, 0, true, "drop");
     private static final World DEFAULT_WORLD = new World(true, "deltanexus:match_", true);
+    private static final MatchPermissions.Global DEFAULT_PERMISSIONS = MatchPermissions.Global.defaults();
 
     private static volatile MatchGlobalConfig instance;
 
@@ -41,13 +42,16 @@ public final class MatchGlobalConfig {
     private final Bomb bomb;
     private final DeathBox deathBox;
     private final World world;
+    private final MatchPermissions.Global permissions;
     private final Path source;
 
-    private MatchGlobalConfig(Raid raid, Bomb bomb, DeathBox deathBox, World world, Path source) {
+    private MatchGlobalConfig(Raid raid, Bomb bomb, DeathBox deathBox, World world,
+                              MatchPermissions.Global permissions, Path source) {
         this.raid = raid == null ? DEFAULT_RAID : raid;
         this.bomb = bomb == null ? DEFAULT_BOMB : bomb;
         this.deathBox = deathBox == null ? DEFAULT_DEATH_BOX : deathBox;
         this.world = world == null ? DEFAULT_WORLD : world;
+        this.permissions = permissions == null ? DEFAULT_PERMISSIONS : permissions;
         this.source = source;
     }
 
@@ -162,9 +166,17 @@ public final class MatchGlobalConfig {
         return world;
     }
 
+    /**
+     * @return 战局内禁用权限的全局默认（不可变，九类；战局定义可逐位覆盖）
+     */
+    public MatchPermissions.Global permissions() {
+        return permissions;
+    }
+
     /** @return 全部默认值（不读盘，供测试/管理命令展示）。 */
     public static MatchGlobalConfig defaults() {
-        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, standardPath());
+        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                DEFAULT_PERMISSIONS, standardPath());
     }
 
     // ------------------------------------------------------------------
@@ -189,7 +201,8 @@ public final class MatchGlobalConfig {
             }
             Files.createDirectories(target.getParent());
             JsonConfigWriter.writeJsonNow(target,
-                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, target).toJson());
+                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                            DEFAULT_PERMISSIONS, target).toJson());
         } catch (IOException | RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 无法写出摸金全局规则默认文件 {}：{}", target, e.toString());
         }
@@ -228,12 +241,14 @@ public final class MatchGlobalConfig {
             }
             JsonObject json = JsonConfigWriter.readJson(file);
             if (json == null) {
-                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, file);
+                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                        DEFAULT_PERMISSIONS, file);
             }
             return fromJson(json, file);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金全局规则读取失败，使用默认值：{}", e.toString());
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, file);
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                        DEFAULT_PERMISSIONS, file);
         }
     }
 
@@ -250,7 +265,8 @@ public final class MatchGlobalConfig {
      */
     public static MatchGlobalConfig fromJson(JsonObject json, Path source) {
         if (json == null) {
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, source);
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                    DEFAULT_PERMISSIONS, source);
         }
         JsonObject raidJson = objOrNull(json, "raid");
         Raid raid = new Raid(
@@ -281,7 +297,8 @@ public final class MatchGlobalConfig {
                 boolOr(deathBoxJson, "marker_glow", DEFAULT_DEATH_BOX.markerGlow()),
                 fallback);
 
-        return new MatchGlobalConfig(raid, bomb, deathBox, parseWorld(json), source);
+        return new MatchGlobalConfig(raid, bomb, deathBox, parseWorld(json),
+                MatchPermissions.globalFromJson(objOrNull(json, MatchPermissions.JSON_KEY)), source);
     }
 
     /** 解析 {@code world} 子对象（缺失/类型不符取默认值）。 */
@@ -325,6 +342,9 @@ public final class MatchGlobalConfig {
         worldJson.addProperty("dynamic_dimension_prefix", world.dynamicDimensionPrefix());
         worldJson.addProperty("release_on_match_end", world.releaseOnMatchEnd());
         json.add("world", worldJson);
+
+        // B3（§5 第 6 条）：战局内禁用权限的全局默认，九键全写便于管理员逐位改
+        json.add(MatchPermissions.JSON_KEY, MatchPermissions.globalToJson(permissions));
 
         return json;
     }

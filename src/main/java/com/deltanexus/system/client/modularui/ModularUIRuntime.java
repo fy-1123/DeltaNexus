@@ -122,4 +122,46 @@ public final class ModularUIRuntime {
     public static boolean openLootConfig() {
         return openLootConfig("");
     }
+
+    /**
+     * 打开「门禁配置」游戏内页（{@code /dn config door}，0.6.0Beta B2）。
+     *
+     * <p>与前两页同样的探测 + 兜底结构：本类不引用任何 ModularUI 类型，
+     * 只有库可用时才解析 {@link ModularUIBridge}。</p>
+     *
+     * @return 是否真的打开了界面（{@code false} = 未安装 ModularUI，调用方给降级提示）
+     */
+    public static boolean openDoorConfig() {
+        if (!modularUILoaded()) {
+            return false;
+        }
+        try {
+            ModularUIBridge.openDoorConfig();
+            return true;
+        } catch (Throwable t) {
+            com.deltanexus.system.DeltaNexus.LOGGER.error("ModularUI 门禁配置页打开失败", t);
+            return false;
+        }
+    }
+
+    /**
+     * 打开「DFS 改枪台兑换规则」游戏内页（{@code /dn config dfs}，0.6.0Beta）。
+     *
+     * <p>与前三页同样的探测 + 兜底结构：本类不引用任何 ModularUI 类型，
+     * 只有库可用时才解析 {@link ModularUIBridge}。</p>
+     *
+     * @return 是否真的打开了界面（{@code false} = 未安装 ModularUI，调用方给降级提示）
+     */
+    public static boolean openDfsWorkbenchConfig() {
+        if (!modularUILoaded()) {
+            return false;
+        }
+        try {
+            ModularUIBridge.openDfsWorkbenchConfig();
+            return true;
+        } catch (Throwable t) {
+            com.deltanexus.system.DeltaNexus.LOGGER.error("ModularUI DFS 改枪台配置页打开失败", t);
+            return false;
+        }
+    }
 }

@@ -122,7 +122,9 @@ public final class MatchCommand {
                 // W13（反馈 #2）：搜打撤世界规则独立入口，与爆破分开
                 .then(WorldRuleCommand.worldNode(WorldSystem.RAID).requires(ADMIN))
                 // W12：撤离点管理从独立的 /dn extract 根并进 /dn raid extract ...
-                .then(ExtractCommand.extractNode().requires(ADMIN));
+                .then(ExtractCommand.extractNode().requires(ADMIN))
+                // B3（§5 第 6/15 条）：战局内禁用权限的战局级覆盖 —— /dn raid perm <id> ...
+                .then(MatchPermissionCommand.raidNode().requires(ADMIN));
     }
 
     // ------------------------------------------------------------------

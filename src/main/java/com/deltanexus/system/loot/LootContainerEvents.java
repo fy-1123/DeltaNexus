@@ -152,18 +152,10 @@ public final class LootContainerEvents {
         }
         ServerLevel level = player.serverLevel();
         String tableId = LootBinding.tableAt(level, pos);
-        // 冷却中：容器已搜空且还没到重置时间，右键只给一条提示，不开界面
-        // （用户 m01413 第 5 条：要有冷却间隔与提示）。
-        // W22（用户 m07096）：冷却只拦「重新搜一遍」，不拦「回来拿自己没拿走的东西」——
-        // 只要该玩家在这个容器里还有剩货，就照常打开。
-        UUID containerId = LootSearchService.containerIdOf(player, pos);
-        long cooling = containerId == null ? 0L
-                : LootSearchService.cooldownRemainingMs(containerId, player.getUUID(), tableId,
-                        System.currentTimeMillis());
-        if (cooling > 0L && !LootSearchService.hasLeftovers(containerId, player.getUUID())) {
-            LootSearchService.announceCooldown(player, cooling);
-            return false;
-        }
+        // 冷却中「照常开界面」，只是里面没有可搜的东西（用户 m07644「搜空了也要可以打开」）。
+        // 演进史：W19（m01413）冷却时直接拦人只给提示 → W22（m07096）有剩货时放行 →
+        // 现在一律放行，冷却只决定「里面有没有东西」，不再决定「能不能打开」。
+        // 提示由 LootSearchService#beginLoot 统一发（它知道该容器还有没有剩货）。
         LootOpenMode mode = LootBinding.openModeAt(level, pos);
         if (mode != LootOpenMode.DIRECT) {
             PuzzleContainerConfig.PuzzleKind kind = mode == LootOpenMode.LOCK

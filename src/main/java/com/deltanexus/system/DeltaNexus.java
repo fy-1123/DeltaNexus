@@ -65,6 +65,9 @@ public class DeltaNexus {
         com.deltanexus.system.ModCreativeTabs.register(modBus);
         // 0.6.0Beta（W7 收尾）：配置辅助物品（撤离点 / 战局出生点 / 炸弹安放点 / 刷兵点标记棒）
         com.deltanexus.system.tool.ToolItems.register(modBus);
+        // 0.6.0Beta（B2）：门禁钥匙包（9 格容器物品 + 菜单）
+        com.deltanexus.system.door.DoorItems.register(modBus);
+        com.deltanexus.system.door.DoorMenus.register(modBus);
         modBus.addListener(DeltaNexus::commonSetup);
 
         // 网络通道（协议版本见 PacketHandler.PROTOCOL；握手只比这个固定串，没有任何指纹机制）
@@ -113,6 +116,12 @@ public class DeltaNexus {
         // 对应的 ClientLootSearchStateTests 一并删除。
         // 0.6.0 重建计划 B1：战利品绑定 capability 化（绑定数据随方块实体 NBT 走）
         com.deltanexus.system.test.LootBindingCapabilityTests.register();
+        // 0.6.0 重建计划 B2：门禁（门键 / 卡种类 / JSON 往返 / 战局级共享状态 / NBT / 门方块）
+        com.deltanexus.system.test.DoorTests.register();
+        // 0.6.0Beta：DFS 改枪台兑换规则（兑换比 + 兑换上下限；纯算术 + 软依赖降级）
+        com.deltanexus.system.test.DfsWorkbenchTests.register();
+        // 0.6.0 重建计划 B3：战局内禁用权限九类（纯逻辑 / JSON 往返 / 战局定义 / 全局第五组）
+        com.deltanexus.system.test.MatchPermissionTests.register();
         // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
         com.deltanexus.system.test.BallisticTests.register();
         com.deltanexus.system.test.BulletTests.register();
@@ -174,6 +183,9 @@ public class DeltaNexus {
             com.deltanexus.system.compat.TaczRuntime.register();
             // 0.6.0Beta（W5-C）：解谜容器默认配置（config/deltanexus/container/puzzle_containers.json）
             com.deltanexus.system.container.PuzzleContainerConfig.writeDefaultIfMissing();
+            // 0.6.0Beta：DFS 改枪台兑换规则默认配置（config/deltanexus/dfs/dfs_workbench.json）
+            com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
+            com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.reload();
             if (MOD_BUS != null) {
                 MOD_BUS.post(new com.deltanexus.system.trade.RegisterMarketFeedsEvent());
             }

@@ -1981,9 +1981,11 @@
             <span class="nav-item" data-target="sec-trade"><span class="icon">🛒</span>交易行</span>
             <span class="nav-item" data-target="sec-cfgmatch"><span class="icon">🎯</span>搜打撤配置</span>
             <span class="nav-item" data-target="sec-cfgbomb"><span class="icon">💣</span>爆破配置</span>
+            <span class="nav-item" data-target="sec-cfgmatchglobal"><span class="icon">🧭</span>战局·全局</span>
             <span class="nav-item" data-target="sec-cfgextract"><span class="icon">🚪</span>撤离点</span>
             <span class="nav-item" data-target="sec-cfgloot"><span class="icon">🎁</span>战利品</span>
             <span class="nav-item" data-target="sec-cfgballistic"><span class="icon">🛡️</span>弹夹 · 护甲</span>
+            <span class="nav-item" data-target="sec-cfgdfs"><span class="icon">🔧</span>DFS 改枪台</span>
             <span class="nav-item" data-target="sec-cfgworldrules"><span class="icon">🌍</span>世界规则</span>
             <span class="nav-item" data-target="sec-lore"><span class="icon">🏷️</span>全局 lore</span>
         </nav>
@@ -2525,6 +2527,21 @@
             <div id="cfgMatchForm" class="cfg-form"><p class="w9-empty">正在读取战局文件…</p></div>
         </section>
 
+        <!-- 战局·全局（0.6.0Beta B3：match/global.json，含九类战局内禁用权限） -->
+        <section id="sec-cfgmatchglobal" class="section-panel">
+            <div class="sec-head">
+                <h2>战局·全局</h2>
+                <p class="sec-desc">搜打撤与爆破共用的全局规则：<b>战局 / 爆破 / 死亡盒 / 战局世界</b>四组，外加 <b>战局内禁用权限</b>九类（<code>match_permissions</code>）。战局内禁用是「进入战局之后还能不能用仓库 / 工作台 / 交易行 / 卡包编辑……」的开关，与「权限管理」页的玩家级权限是<b>与</b>关系——这里只能收紧、不能放宽。单个战局要单独设置时用 <code>/dn raid perm &lt;战局id&gt; set &lt;类型&gt; &lt;allow|deny|inherit&gt;</code>。</p>
+            </div>
+            <div class="w9-toolbar">
+                <button class="btn" onclick="cfgReopen('matchglobal')">↺ 重新加载</button>
+                <button class="btn green" onclick="cfgSave('matchglobal')">💾 保存并生效</button>
+                <span class="grow"></span>
+                <span id="cfgMatchGlobalMsg" class="w9-status"></span>
+            </div>
+            <div id="cfgMatchGlobalForm" class="cfg-form"><p class="w9-empty">正在读取 match/global.json…</p></div>
+        </section>
+
         <!-- 爆破配置（0.6.0Beta W15 D6：独立页，只编辑 match/bomb/*.json） -->
         <section id="sec-cfgbomb" class="section-panel">
             <div class="sec-head">
@@ -2610,6 +2627,21 @@
                 <div class="w9-panel-title">命中矩阵 <span class="w9-hint">（每行 = 弹药等级 × 护甲等级，可增删）</span></div>
                 <div id="cfgBallisticMatrix"></div>
             </div>
+        </section>
+
+        <!-- DFS 改枪台（0.6.0Beta：dealt_force_skills 改枪台兑换比 + 兑换上下限） -->
+        <section id="sec-cfgdfs" class="section-panel">
+            <div class="sec-head">
+                <h2>DFS 改枪台</h2>
+                <p class="sec-desc">dealt_force_skills 改枪台的兑换规则：<b>兑换比</b>（降低 1 步换多少点）与<b>兑换上下限</b>（最多降低 / 最多提升的百分比）。改完保存立刻生效，不需要重启，也不需要重进改枪台。</p>
+            </div>
+            <div class="w9-toolbar">
+                <button class="btn" onclick="cfgReopen('dfs')">↺ 重新加载</button>
+                <button class="btn green" onclick="cfgSave('dfs')">💾 保存并生效</button>
+                <span class="grow"></span>
+                <span id="cfgDfsMsg" class="w9-status"></span>
+            </div>
+            <div id="cfgDfsForm" class="cfg-form"><p class="w9-empty">正在读取 dfs_workbench.json…</p></div>
         </section>
 
         <!-- 世界规则（0.6.0Beta W13：按「通用 / 搜打撤 / 爆破」分组的开关卡片 + 维度覆盖） -->
@@ -2747,10 +2779,12 @@
             'sec-perm': '权限管理：玩家 / 权限组与指令权限等级（permissions.json）。',
             'sec-trade': '交易行：商品、价格与库存；库存单独存放，改价后重载才刷新客户端。',
             'sec-cfgmatch': '搜打撤配置：选一个 raid 文件，编辑出生点、撤离点、队伍适用撤离点与准入价值。爆破战局在左侧「爆破配置」页。',
+            'sec-cfgmatchglobal': '战局全局规则：四组通用配置 + 九类「战局内禁用权限」；改完点「保存并生效」立刻对在线战局生效。',
             'sec-cfgbomb': '爆破配置：选一个 bomb 文件，编辑买点、出生点、阶段时长与包点 / 拆包点。',
             'sec-cfgextract': '撤离点：每个点一张卡片，可增删 / 复制，也可按在线玩家坐标一键取点。',
             'sec-cfgloot': '战利品：左侧选表 → 先填容器标题与搜空后冷却，再配掉落条目（点摘要行展开）。',
             'sec-cfgballistic': '弹夹 · 护甲：子弹等级与伤害倍率、护甲分级；倍率是相对枪械基础伤害的系数。',
+            'sec-cfgdfs': 'DFS 改枪台：兑换比与兑换上下限；保存后立刻生效，负值 -1 = 不限制、-2 = 沿用原版公式。',
             'sec-cfgworldrules': '世界规则：通用 / 搜打撤 / 爆破 三组开关，保存并重载后生效。',
             'sec-lore': '全局 lore：按物品 id 追加说明行；由客户端统一渲染，不写物品 NBT。'
         };
@@ -2812,6 +2846,13 @@
                 { t: '刷兵字段', d: '「战局刷兵」分组里的 spawner_* 就是原生刷兵配置：开关、维度、启动延迟、间隔、点位组与上限；点位组需先在服务端刷兵数据层里建好。' },
                 { t: '自动校验', d: '保存前会解析整份 JSON 并做往返校验；不通过时不会写盘，失败原因显示在「保存并生效」右侧。' }
             ],
+            'sec-cfgmatchglobal': [
+                { t: '九类禁用权限', d: '仓库 / 工作台 / 特勤处 / 安全箱 / 交易行 / 胸挂背包 / 进入战局 / 战局管理 / 卡包编辑。默认禁 4 类：仓库、工作台、交易行、卡包编辑。' },
+                { t: '两层是「与」关系', d: '「权限管理」页回答「这个人能不能用仓库」，本页回答「进了战局之后还能不能用」。本页只能收紧、不能放宽——玩家被权限页禁掉时，这里开成允许也照样用不了。' },
+                { t: '战局单独覆盖', d: '某个战局要不一样时用 /dn raid perm <战局id> set <类型> <allow|deny|inherit>；inherit = 删掉这一位，回到跟随全局。' },
+                { t: '生效时机', d: '管理员改动立即生效（每次判定现查配置），不需要等下一局，也不需要玩家重进。' },
+                { t: '四组通用规则', d: '战局（手动离开 / 开局重置技能 / 并发上限）、爆破、死亡盒（方块 / 内容 / 归属 / 消失秒数）、战局世界（动态维度开关）。' }
+            ],
             'sec-cfgbomb': [
                 { t: '先选文件再编辑', d: '「文件」下拉只列 match/bomb 下的爆破战局文件；与「搜打撤配置」各自独立保存，不会互相覆盖。' },
                 { t: '时长单位', d: '准备 / 回合 / 安放 / 拆除 / 引信等时长字段单位都是秒，填整数，不要写 1.5m 这类写法。' },
@@ -2834,6 +2875,12 @@
                 { t: '倍率不是定值', d: 'armor_damage_multiplier / flesh_damage_multiplier 是相对当前枪械基础伤害的倍率，改一次会影响所有使用该弹种的枪。' },
                 { t: '同等级多弹种', d: '一个等级可以有多条，用 items 区分弹种；查不到精确条目时先回落物品默认等级，再回落等级表。' },
                 { t: '护甲分级', d: '护甲等级决定减伤与耐久，和子弹等级共同结算；两边一起改才是一套完整的弹甲平衡。' }
+            ],
+            'sec-cfgdfs': [
+                { t: '兑换比', d: 'DFS 原版是「降低 1 步换 2 点」。改成 1 就是 1:1，改成 3 就是 1 步换 3 点。只能取 0 ~ 1024。' },
+                { t: '最多降低', d: '按基础值的百分比算，75 就是最多降 75%（原版行为）。填 50 就是最多降一半。填 -1 表示不额外限制，只受 1024 步的硬上限约束。' },
+                { t: '最多提升', d: '填 -2 = 沿用原版公式（各属性自己的算法）；填 -1 = 不额外限制；填 50 = 最多提升一半。' },
+                { t: '总开关', d: '关掉后完全回到 DFS 原版行为，配置保留不删。装/卸 DFS 都不影响这份配置，装上就自动生效。' }
             ],
             'sec-cfgworldrules': [
                 { t: '三组归属', d: '开关按系统分组：通用组同时作用于两类战局，搜打撤组只影响 raid 战局，爆破组只影响 bomb 战局。' },
@@ -2926,7 +2973,7 @@
 
             // 恢复上次活跃页签（仅白名单内 id，防 localStorage 注入非法选择器）
             // W7：物品价值不再有独立编辑页（⑰），价值由 value/item_values.json + 物品 lore 自动推导
-            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgballistic', 'sec-cfgworldrules', 'sec-lore'];
+            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgballistic', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
             const saved = localStorage.getItem('dn_activeTab');
             if (TABS.indexOf(saved) >= 0) activateTab(saved);
 
@@ -4762,9 +4809,11 @@
         const CFG_META = {
             match: { prefix: 'Match', module: 'match_raids', label: '搜打撤' },
             bomb: { prefix: 'Bomb', module: 'match_bomb', label: '爆破' },
+            matchglobal: { prefix: 'MatchGlobal', module: 'match_global', label: '战局·全局' },
             extract: { prefix: 'Extract', module: 'extract', label: '撤离点' },
             loot: { prefix: 'Loot', module: 'loot', label: '战利品' },
             ballistic: { prefix: 'Ballistic', module: 'ballistic', label: '弹夹/护甲' },
+            dfs: { prefix: 'Dfs', module: 'dfs', label: 'DFS 改枪台' },
             worldrules: { prefix: 'World', module: 'world_rules', label: '世界规则' }
         };
         const CFG = {
@@ -4828,9 +4877,11 @@
             const map = {
                 'sec-cfgmatch': 'match',
                 'sec-cfgbomb': 'bomb',
+                'sec-cfgmatchglobal': 'matchglobal',
                 'sec-cfgextract': 'extract',
                 'sec-cfgloot': 'loot',
                 'sec-cfgballistic': 'ballistic',
+                'sec-cfgdfs': 'dfs',
                 'sec-cfgworldrules': 'worldrules'
             };
             const page = map[targetId];
@@ -4942,6 +4993,7 @@
             if (page === 'ballistic') { await ballisticLoad(); return; }
             if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
+            if (page === 'matchglobal') { await matchGlobalLoad(); return; }
             await cfgRefresh(page);
         }
 
@@ -4951,6 +5003,8 @@
             if (page === 'ballistic') { await ballisticLoad(); return; }
             if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
+            if (page === 'dfs') { await dfsLoad(); return; }
+            if (page === 'matchglobal') { await matchGlobalLoad(); return; }
         }
 
         function cfgPickFile(page) {
@@ -6081,7 +6135,187 @@
             if (page === 'bomb') return cfgSchemaBomb();
             if (page === 'extract') return cfgSchemaExtract();
             if (page === 'ballistic') return cfgSchemaBullets();
+            if (page === 'dfs') return cfgSchemaDfsWorkbench();
+            if (page === 'matchglobal') return cfgSchemaMatchGlobal();
             return null;
+        }
+
+        // ============================================================
+        //  DFS 改枪台（0.6.0Beta）
+        //   字段与 DfsWorkbenchConfig.Rules 一一对应：
+        //     enabled / exchange_gain / sacrifice_percent / improve_percent
+        //   - sacrifice_percent：-1 = 不额外限制，其余按百分比
+        //   - improve_percent ：-2 = 沿用 DFS 原版公式，-1 = 不额外限制
+        // ============================================================
+        function cfgSchemaDfsWorkbench() {
+            return S.obj(null, 'DFS 改枪台兑换规则', [
+                S.int('version', '版本', '固定为 1'),
+                S.bool('enabled', '总开关',
+                    '关掉后完全回到 DFS 原版行为（降低 1 步换 2 点、最多降 75%），配置保留不删'),
+                S.num('exchange_gain', '兑换比',
+                    '降低 1 步换多少点；DFS 原版是 2。取值 0 ~ 1024',
+                    { min: 0, max: 1024, step: 0.5, def: 2 }),
+                S.num('sacrifice_percent', '最多降低(%)',
+                    '按基础值的百分比，75 = 原版行为；-1 = 不额外限制（仍受 1024 步硬上限约束）',
+                    { min: -2, max: 1000, step: 5, def: 75 }),
+                S.num('improve_percent', '最多提升(%)',
+                    '-2 = 沿用原版公式（各属性自己的算法）；-1 = 不额外限制；50 = 最多提升一半',
+                    { min: -2, max: 1000, step: 5, def: -2 })
+            ]);
+        }
+
+        function dfsDefaultDoc() {
+            return { version: 1, enabled: true, exchange_gain: 2.0, sacrifice_percent: 75.0, improve_percent: -2.0 };
+        }
+
+        async function dfsLoad() {
+            const st = cfgState('dfs');
+            st.module = 'dfs';
+            const r = await cfgReadFile('dfs', 'dfs_workbench.json');
+            if (r.ok) {
+                CFG.doc = { page: 'dfs', module: 'dfs', file: 'dfs_workbench.json', json: dfsWithDefaults(r.json) };
+                st.file = 'dfs_workbench.json';
+                cfgRenderForm('dfs');
+                cfgMsg('dfs', '已加载 dfs_workbench.json', true);
+                return;
+            }
+            const exists = await cfgFileExists('dfs', 'dfs_workbench.json');
+            if (exists) {
+                cfgMsg('dfs', 'dfs_workbench.json 解析失败：' + (r.msg || ''), false);
+                const form = cfgEl('dfs', 'Form');
+                if (form) form.innerHTML = '<p class="w9-empty">dfs_workbench.json 存在但无法解析，请修复文件后点「重新加载」。</p>';
+                return;
+            }
+            CFG.doc = { page: 'dfs', module: 'dfs', file: 'dfs_workbench.json', json: dfsDefaultDoc() };
+            st.file = 'dfs_workbench.json';
+            cfgRenderForm('dfs');
+            cfgMsg('dfs', '尚未创建 dfs_workbench.json，点「保存并生效」将生成默认配置', true);
+        }
+
+        /** 缺失字段补默认值，避免表单出现空输入框。 */
+        function dfsWithDefaults(json) {
+            const doc = dfsDefaultDoc();
+            if (json && typeof json === 'object' && !Array.isArray(json)) {
+                Object.keys(json).forEach(k => { doc[k] = json[k]; });
+            }
+            return doc;
+        }
+
+        // ============================================================
+        //  战局·全局（0.6.0Beta B3）
+        //   match/global.json：四组既有规则 + match_permissions 九类禁用权限
+        //   - 九类键名与 MatchPermissions.KEYS 同序；服务端按「覆盖 → 全局 → 出厂」判定
+        //   - 老文件没有 match_permissions 时服务端按出厂默认补齐，本页也会补齐后展示
+        // ============================================================
+        const MATCH_PERM_TYPES = [
+            ['warehouse', '仓库', '战局内打开仓库 / 仓库界面'],
+            ['workbench', '工作台', '战局内使用配方工作台'],
+            ['special', '特勤处', '战局内打开特勤处（制造 / 出售）'],
+            ['safe_box', '安全箱', '战局内打开安全箱'],
+            ['trade', '交易行', '战局内打开交易行'],
+            ['gear', '胸挂背包', '战局内打开胸挂 / 背包界面'],
+            ['match_play', '进入战局', '能否加入战局（关掉后无法排队进场）'],
+            ['match_admin', '战局管理', '战局管理指令（默认允许，仍受 OP 校验）'],
+            ['key_pack_edit', '卡包编辑', '战局内改钥匙包内容（默认禁止，管理员可单独放开救场）']
+        ];
+
+        /** 出厂默认：禁仓库 / 工作台 / 交易行 / 卡包编辑。与 MatchPermissions.FACTORY_ALLOWED 一致。 */
+        const MATCH_PERM_FACTORY = {
+            warehouse: false, workbench: false, special: true, safe_box: true, trade: false,
+            gear: true, match_play: true, match_admin: true, key_pack_edit: false
+        };
+
+        function matchGlobalDefaultDoc() {
+            return {
+                raid: { allow_manual_leave: false, reset_skills_on_start: true, max_concurrent_instances: 1 },
+                bomb: { allow_mid_leave: false, reset_skill_cd_per_round: true },
+                death_box: {
+                    enabled: true, block: 'minecraft:chest', contents: 'all', owner_only: false,
+                    owner_only_seconds: 0, despawn_seconds: 0, marker_glow: true, fallback: 'drop'
+                },
+                world: {
+                    dynamic_dimensions: true, dynamic_dimension_prefix: 'deltanexus:match_',
+                    release_on_match_end: true
+                },
+                match_permissions: Object.assign({}, MATCH_PERM_FACTORY)
+            };
+        }
+
+        function cfgSchemaMatchGlobal() {
+            return S.obj(null, '战局全局规则', [
+                S.obj('raid', '战局', [
+                    S.bool('allow_manual_leave', '允许手动离开', '关掉后战局内不能主动退出，只能撤离或死亡结束'),
+                    S.bool('reset_skills_on_start', '开局重置技能', '开局把技能冷却与轮次状态清零'),
+                    S.int('max_concurrent_instances', '并发实例上限', '同一个战局同时最多开几场；0 = 不限制', { min: 0, max: 1024 })
+                ], '搜打撤通用行为'),
+                S.obj('bomb', '爆破', [
+                    S.bool('allow_mid_leave', '允许中途离开', '关掉后爆破局内不能主动退出'),
+                    S.bool('reset_skill_cd_per_round', '每回合重置技能冷却', '每回合开始时清技能冷却')
+                ], '爆破通用行为'),
+                S.obj('death_box', '死亡盒', [
+                    S.bool('enabled', '启用死亡盒', '关掉后玩家死亡直接掉落物品，不生成死亡盒'),
+                    S.str('block', '方块 id', '死亡盒用的方块，默认 minecraft:chest'),
+                    S.str('contents', '内容策略', 'all = 全部物品；也可写留空只存指定内容'),
+                    S.bool('owner_only', '仅归属者可开', '只有死者本人能打开'),
+                    S.int('owner_only_seconds', '归属独占秒数', '0 = 永久独占；>0 = 这段时间内只有归属者可开', { min: 0, max: 2147483647 }),
+                    S.int('despawn_seconds', '消失秒数', '0 = 不自动消失', { min: 0, max: 2147483647 }),
+                    S.bool('marker_glow', '发光标记', '死亡盒位置是否发光可见'),
+                    S.en('fallback', '兜底策略', ['drop', 'keep'], '死亡盒生成失败时的处理：drop = 原地掉落，keep = 保留在尸体上')
+                ], '玩家死亡后的物品容器'),
+                S.obj('world', '战局世界', [
+                    S.bool('dynamic_dimensions', '动态维度', '每场战局开一个独立维度（需要 InfiniVerse）'),
+                    S.str('dynamic_dimension_prefix', '维度前缀', '动态维度 id 前缀，默认 deltanexus:match_'),
+                    S.bool('release_on_match_end', '结束后释放维度', '战局结束时卸载并删除动态维度')
+                ], '动态维度相关'),
+                S.obj('match_permissions', '战局内禁用权限（九类）', MATCH_PERM_TYPES.map(t => S.bool(
+                    t[0], t[1],
+                    t[2] + '；出厂默认：' + (MATCH_PERM_FACTORY[t[0]] ? '允许' : '禁止')
+                )), '进入战局之后还能不能用这些功能；与「权限管理」页是「与」关系，只能收紧不能放宽')
+            ]);
+        }
+
+        async function matchGlobalLoad() {
+            const st = cfgState('matchglobal');
+            st.module = 'match_global';
+            const file = 'global.json';
+            const r = await cfgReadFile('match_global', file);
+            if (r.ok) {
+                CFG.doc = { page: 'matchglobal', module: 'match_global', file: file, json: matchGlobalWithDefaults(r.json) };
+                st.file = file;
+                cfgRenderForm('matchglobal');
+                cfgMsg('matchglobal', '已加载 match/global.json', true);
+                return;
+            }
+            const exists = await cfgFileExists('match_global', file);
+            if (exists) {
+                cfgMsg('matchglobal', 'global.json 解析失败：' + (r.msg || ''), false);
+                const form = cfgEl('matchglobal', 'Form');
+                if (form) form.innerHTML = '<p class="w9-empty">match/global.json 存在但无法解析，请修复文件后点「重新加载」。</p>';
+                return;
+            }
+            CFG.doc = { page: 'matchglobal', module: 'match_global', file: file, json: matchGlobalDefaultDoc() };
+            st.file = file;
+            cfgRenderForm('matchglobal');
+            cfgMsg('matchglobal', '尚未创建 match/global.json，点「保存并生效」将生成默认配置', true);
+        }
+
+        /** 缺失字段补默认值：四组子对象逐键补，九类权限逐位补（老文件没有该键时也补齐展示）。 */
+        function matchGlobalWithDefaults(json) {
+            const doc = matchGlobalDefaultDoc();
+            if (!json || typeof json !== 'object' || Array.isArray(json)) return doc;
+            Object.keys(json).forEach(k => {
+                const v = json[k];
+                if (v && typeof v === 'object' && !Array.isArray(v) && doc[k] && typeof doc[k] === 'object' && !Array.isArray(doc[k])) {
+                    Object.keys(v).forEach(kk => { doc[k][kk] = v[kk]; });
+                } else {
+                    doc[k] = v;
+                }
+            });
+            const perms = json.match_permissions;
+            if (!perms || typeof perms !== 'object' || Array.isArray(perms)) {
+                doc.match_permissions = Object.assign({}, MATCH_PERM_FACTORY);
+            }
+            return doc;
         }
 
         // ============================================================

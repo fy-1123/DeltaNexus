@@ -270,6 +270,11 @@ public final class MatchEvents {
                     }
                     // W14：清理本局撤离点拉杆/按钮进度
                     com.deltanexus.system.extract.ExtractService.clearLeversForRaid(raid.id());
+                    // 0.6.0Beta（B2 / §6-2）：门禁状态随战局结束即清（战局内重连/死亡重入不清）
+                    int closedDoors = com.deltanexus.system.door.DoorStateService.clearForRaid(raid.id());
+                    if (closedDoors > 0) {
+                        DeltaNexus.LOGGER.info("[DN] 战局 {} 回收门禁状态 {} 扇", raid.id(), closedDoors);
+                    }
                     MatchManager.unregister(raid.id());
                     LAST_PHASE.remove(raid.id());
                     DeltaNexus.LOGGER.info("[DN] 战局 {} 终局结算完毕，已回收", raid.id());

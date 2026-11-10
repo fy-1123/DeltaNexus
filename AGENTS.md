@@ -36,8 +36,8 @@
 | --- | --- | --- |
 | B1 | 战利品绑定从 SavedData 改为挂在方块实体上的 capability + 绑定容器 `open_mode`（direct/lock/decrypt） | ✅ 已完成（2026-10-31 实现 + 2026-11-01 验收缺陷修复，**2026-11-02 二次验收后接 W19**） |
 | **W19** | 用户 m01413 七条反馈（不属于 B1–B6 划分）：Web 不自动启动 / 六类 W1–W18 遗留彻底删除 / 容器标题可配置 / 搜空冷却 / openmode 补齐 / 游戏内第二配置页 `/dn config loot` / Web 文案瘦身 | ✅ 已完成（2026-11-02，待用户验收） |
-| B2 | 门禁子系统（坐标表登记的门 + 一次性/耐久/永久卡 + 钥匙包容器物品 + Web 门禁页） | 未开始 |
-| B3 | 战局内禁用权限 9 类（全局默认 + 战局覆盖 + 新权限位 `key_pack_edit`） | 未开始 |
+| B2 | 门禁子系统（坐标表登记的门 + 一次性/耐久/永久卡 + 钥匙包容器物品 + Web 门禁页） | ✅ 已完成（2026-11-08，待用户验收；**Web 门禁页未做，留 B6**；游戏内配置页 `/dn config door` 已按 m08439 补齐） |
+| B3 | 战局内禁用权限 9 类（全局默认 + 战局覆盖 + 新权限位 `key_pack_edit`） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次；Web「战局·全局」页已做） |
 | B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | 未开始 |
 | B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | 未开始 |
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 | 未开始 |
@@ -98,7 +98,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 398 用例**（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例快照/缓存/回收契约）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 424 用例**（`run/logs/latest.log:221`，2026-11-10 03:35，B3 战局内禁用权限后；417 + 新增 `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + 新增 `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + B2 新增 7 例门禁用例）。历史：398（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -155,7 +155,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 398）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 424）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -270,7 +270,6 @@ python build/check-javac.py
 - **`containerIdOf(ServerPlayer, BlockPos)` 必须坐标优先**（m07096 的第三个根因）：旧实现把 `player.containerMenu`（右键瞬间还是 `InventoryMenu`）`computeIfAbsent` 进 `MENU_IDS`，导致**背包菜单被永久绑到第一个容器的 UUID**，一个箱子进冷却会连累别的箱子。现在 `POSITION_IDS` 是唯一事实源，`MENU_IDS` 只做「当前菜单 → 刚才那个坐标」的桥。**以后任何「按菜单取容器身份」的写法都要先想这一步的菜单是谁。**
 - **`GridClassConfig` 没有 `clearForTests()`**：GameTest 调 setter 会写真实 `run/config/deltanexus/grid/grid_classes.json`，所以类时长用例只做只读断言。
 - **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；`mc_gradle runGameTestServer` **395 全绿**（`run/logs/latest.log:212`，2026-11-05 19:28，392 → 395 = 新增 3 例；m07096 修复后复跑仍 395）；`python build/w13-lang-check.py` **951/951** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,706,198 B，1433 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72（C2S 42 + S2C 30）。
-
 ## 17. W23 完成摘要：性能审计（四处热路径修复 + 六项存疑只记录）
 
 - **来源**：用户 m00521「帮我审计代码并修复，检查潜在性能漏洞」；m00528「不要向我询问，此次对话，存疑就先记录不管他」（本会话禁用 ask_user_question，不确定项只进台账）。台账 `docs/AUDIT-PERF-W23.md`，决策 `docs/DECISIONS.md` D-38。
@@ -284,3 +283,45 @@ python build/check-javac.py
 - **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`（17:19）；`./gradlew runGameTestServer --offline --console=plain` **398 全绿**（`build/w23perf-gametest.log:1149` 与 `run/logs/latest.log:229`，17:52:27）；`./gradlew build --offline --no-daemon` 成功（`build/w23perf-build.log:39` `BUILD SUCCESSFUL in 2m 2s`，`build/libs/deltanexus-0.6.0Beta.jar` 3,709,634 B / 1433 条目，较前增 3,437 B）；jar 内 zh/en 均 951 键。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72。
 - **红状态怎么造**：先只写测试 → `check-javac` 报 10 条「找不到符号」且**只指向尚不存在的新方法**（`containerRegistrySize()` / `isRegisteredContainer(UUID)` / `snapshotRebuilds()`）。用例 2（缓存实例相等）不需要新符号，编译就能过、运行必红。
 - **未做**：界面目视手测（无头环境）；集显/客户端渲染性能未测（本轮修复全在服务端逻辑，与显卡无关）。
+
+## 18. B2 完成摘要：门禁子系统（0.6.0Beta，2026-11-08）
+
+- **来源**：用户 m07644「搜空了也要可以打开+开始 B2 门禁子系统」的第二条；需求源 `docs/0.6.0REBUILD-PLAN.md` §5 第 1/2/8/25 条 + §8 的 B2 行；决策 `docs/DECISIONS.md` D-40；参照 `docs/ref-libs/REF-KEYACCESS.md`（只抄产品决策，不抄 Bukkit 基础设施）。
+- **新建 `src/main/java/com/deltanexus/system/door/` 14 个类**：`DoorEntry`（门记录，只存坐标 + 认哪些卡 + 是否一次性）、`DoorCardDef`（卡定义，`Kind = PERMANENT|ONCE|DURABLE`）、`DoorWorldStore`（`doors.json` 读写，形状 `{"doors":{...},"cards":{...}}`）、`DoorManager`（按世界文件夹缓存的 store 管理器，照 `SpawnerManager`）、`DoorCards`（卡 NBT 读写，键 `deltanexus.keycard.id` / `.uses`）、`KeyPackItem`（钥匙包物品，NBT 键 `deltanexus.keypack.items`，9 格）、`KeyPackMenu`（`AbstractContainerMenu`，客户端从手上物品堆读 NBT、**不新增同步包**）、`KeyPackSlot`（内部类，只读时 `mayPlace`/`mayPickup`/`allowModification` 全 false）、`DoorItems`（`DeferredRegister<Item>` 只注册 `key_pack`）、`DoorMenus`（`DeferredRegister<MenuType<?>>`）、`DoorKeyPackService`（6 级查找 + `CardRef` 写回 + `editable`）、`DoorStateService`（战局级共享门状态 + `setDoorOpen` / `lowerHalf`）、`DoorEvents`（右键拦截 + 死亡不掉钥匙包）、`DoorCommand`（`/dn door` 子树）。
+- **客户端**：`src/main/java/com/deltanexus/system/client/gui/KeyPackScreen.java`（`AbstractContainerScreen<KeyPackMenu>`，复用 `generic_54.png`）；`ClientSetup.java` 注册 `MenuScreens`。
+- **资源**：`src/main/resources/assets/deltanexus/models/item/key_pack.json` = `{"parent": "minecraft:item/bundle"}`；结构模板 `doortests.empty.snbt` 两处（`src/main/resources/data/deltanexus/structures/` 与 `run/gameteststructures/`，各 3266 B）。
+- **接线五处**：`DeltaNexus` 构造器加 `DoorItems.register(modBus)` + `DoorMenus.register(modBus)` 与测试注册 `DoorTests.register()`；`CommandDN` 加 `/dn door` 子树（`requires(s -> s.hasPermission(2))`）+ Tab 补全 + help 键映射；`MatchEvents` 的 raid ENDED 分支在 `clearLeversForRaid` 后调 `DoorStateService.clearForRaid`；`PermissionManager` 第 9 位 `TYPE_KEY_PACK_EDIT = 8` / `TYPE_COUNT = 9` / `TYPE_KEYS` 追加 `key_pack_edit` / 工厂默认 false。
+- **两个必须记住的坑**：① **钥匙包里的卡改完必须写回 NBT**——`KeyPackItem.listOf` 给的是 `ItemStack` 副本，`CardRef` 要记 `pack` + `index`，改完 `list.set(index, card.save(...))`（空则 `remove`）再 `setList`；② **不受管的门绝不能 cancel 事件**——`store.doorAt(...)` 没命中就直接 return 交还原版，否则全世界的门都被吃掉。
+- **`DoorBlock.setOpen` 自带幂等 + 音效 + `gameEvent`**（javap 核实），门开关一律走它，不要手写 `setBlock`。坐标一律存下半块（`HALF == LOWER`）。
+- **红石会覆盖门禁开的门**：`neighborChanged` 里 `powered != OPEN` 就改 `OPEN`，当前不拦，**受管门不要接红石**。
+- **未做**：Web 门禁页（§5 第 26 条，留 B6）；卡 tooltip 未接 `ItemTooltipEvent`；`/dn door` 卡 id 无 Tab 补全。
+- **游戏内配置页（用户 m08439「门禁系统的相关配置：指令+游戏内可视化呢？」）**：`/dn config door` 与 `/dn config world` `/dn config loot` 并列。新增 5 个类：`C2SDoorConfigRequestPacket`（拉快照）/ `S2CDoorConfigPacket`（`DoorRow` + `CardRow`）/ `C2SDoorEditPacket`（6 种 action 合一）/ `client/door/ClientDoorConfigState`（`received` 显式标志 + `version` 计数）/ `client/modularui/DoorConfigScreen`（两个页签：门列表 + 卡列表）。注册项 72 → **75**，语言键 980 → **1009**，`FILES` 448 → **453**。
+- **验证（配置页后复跑）**：`python build/check-javac.py` `FILES=453 EXIT=0`；`mc_gradle runGameTestServer` **405 全绿**（`run/logs/latest.log:225`，2026-11-08 10:56:17，用例数未变）；`python build/w13-lang-check.py` **1009/1009** PASS；`mc_gradle build --offline --no-daemon`（2m34s）成功（jar **3,794,015 B** / 1467 条目）。
+- **验证（B2 本体）**：`python build/check-javac.py` `FILES=448 EXIT=0`；`mc_gradle runGameTestServer` **405 全绿**（`run/logs/latest.log:227`，2026-11-08 01:42:43，398 → 405 = 新增 `DoorTests` 7 例）；`python build/w13-lang-check.py` **980/980** PASS；`mc_gradle build --offline --no-daemon`（3m20s）成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,765,800 B / 1455 条目）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72（B2 未加网络包）。
+
+## 19. DFS 改枪台兑换规则完成摘要（0.6.0Beta，2026-11-09）
+
+- **来源**：用户 m09508「我的意思是，DFS 的改枪台她现在是降低1点可以提升2点，并且最多降低75%的，我需要把这些变成可以配置的，并且是热重载」+ m09514「不只是可配置兑换比，还有兑换上下限…可以设置为-1，即无限」。三问澄清：**只动 DeltaNexus**、入口 **json+指令+游戏内页+web**。决策见 `docs/DECISIONS.md` D-41。
+- **新建 `src/main/java/com/deltanexus/system/compat/dfs/` 3 个类**：`DfsWorkbenchConfig`（配置层 + 三个纯算术方法 `balance` / `sacrificeLimit` / `improvementLimit`，零 Minecraft 依赖，可在专用服务端 GameTest 里直跑）、`DfsWorkbenchCompat`（Mixin 与配置的桥，反射读 `relative`/`inverse`/`step`）、`DfsWorkbenchCommand`（`/dn dfs workbench` 子树）。
+- **新建 `src/main/java/com/deltanexus/system/mixin/dfs/` 2 个 Mixin**：`DfsWorkbenchDataMixin`（注入 `WorkbenchData.balance`）、`DfsWorkbenchStatMixin`（注入 `WorkbenchStat.sacrificeLimit` / `improvementLimit`）。**全部 `@Pseudo @Mixin(targets = "com.rzy...", remap = false)` + `@Inject(at = @At("HEAD"), cancellable = true, require = 0)`**。
+- **新建网络三包 + 客户端两件**：`C2SDfsWorkbenchConfigRequestPacket` / `S2CDfsWorkbenchConfigPacket` / `C2SSetDfsWorkbenchConfigPacket`；`client/dfs/ClientDfsWorkbenchState` + `client/modularui/DfsWorkbenchConfigScreen`（360×200，总开关立即提交、三数值草稿 + 保存 + 恢复原版）。
+- **接线**：`ConfigPaths.Module.DFS("dfs")` + `KNOWN_FILES` 一条；`DnReloadService.reloadAll` 加 `DfsWorkbenchConfig.reload()`；`DeltaNexus` 构造器加 `writeDefaultIfMissing()` + `reload()` + `DfsWorkbenchTests.register()`；`CommandDN` 加 `/dn dfs` 子树 + help 键；`ClientConfigCommand` 加 `dfs` 子节点 + `tickDfs()`；`ModularUIBridge` / `ModularUIRuntime` 各加 `openDfsWorkbenchConfig()`；`WebEditorServer` 四处分支 + `configValidateDfsWorkbench`；`index.html` 八处（nav / section / `DN_TIPS` / `DN_HELP` / `TABS` / `CFG_META` / `cfgOnTab` / `cfgRefresh`）+ `cfgSchemaDfsWorkbench` / `dfsDefaultDoc` / `dfsLoad` / `dfsWithDefaults`。
+- **三个必须记住的坑**：① **`@Pseudo` + 字符串 `targets` + `require = 0` 是软依赖 Mixin 的唯一写法**，类字面量形式在目标类缺失时直接 `NoClassDefFoundError`；② **字符串 `targets` 下无法 `@Shadow` 字段**，`relative`/`inverse`/`step` 只能反射读；③ **`ConfigPaths.Module` 加枚举必须同步 `ConfigPathTests` 的硬断言**（13 → 14），否则 `configpathtests.moduledirectorymapping` 直接红。
+- **五个物理硬上限不受配置影响**（`PIERCING` / `MULTISHOT` / `KNOCKBACK` / `GUN_ARMOR` / `GUN_RPM`），配置只调比例不调物理上限——放开等于让改枪台变成作弊器。
+- **验证**：`python build/check-javac.py` `FILES=464 EXIT=0`；`mc_gradle runGameTestServer` **417 全绿**（`run/logs/latest.log:220`，2026-11-09 02:26:09，基线 405 → 417 = 新增 `DfsWorkbenchTests` 12 例，结构模板 `dfsworkbenchtests.empty.snbt` 两处）；`python build/w13-lang-check.py` **1036/1036** PASS；`mc_gradle build --offline --no-daemon`（1m 1s）成功，jar **3,830,686 B / 1484 条目**。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项 75 → **78**。
+
+## 20. B3 完成摘要：战局内禁用权限九类（0.6.0Beta，2026-11-10）
+
+- **来源**：用户 m10087「总体验收通过，开始B3」；需求源 `docs/0.6.0REBUILD-PLAN.md` §5 决策 6/7/15/22 + §8 的 B3 行；决策 `docs/DECISIONS.md` D-42。
+- **新建 `src/main/java/com/deltanexus/system/match/core/MatchPermissions.java`**（零 Minecraft 依赖，纯逻辑，可在专用服务端 GameTest 直跑）：九类下标常量 + `KEYS`（与 `PermissionManager.TYPE_KEYS` 同序同键）+ `FACTORY_ALLOWED = {false,false,true,true,false,true,true,true,false}`；`Global`（九位全量，缺键回落出厂）/ `Override`（`Boolean[]` 三态，`null` = 跟随全局）/ `allows(global, override, index)` 三级回落；`globalToJson` 九键全写、`overrideToJson` **只写已覆盖位**。
+- **`MatchGlobalConfig` 加第 5 组**：字段 `permissions` + `permissions()` 访问器 + `toJson()` 末尾 `json.add(MatchPermissions.JSON_KEY, ...)`；**6 处 `new MatchGlobalConfig(...)` 全部补参**（`defaults()` / `writeDefaultIfMissing(Path)` / `load` 的 null 与 catch 分支 / `fromJson` 的 null 分支与末尾）。
+- **`RaidDefinition` 加战局覆盖**：字段 `permissions`（null 落 `Override.EMPTY`）+ `permissions()` + `permitsInMatch(int)`（战局覆盖 → 全局 → 出厂）；`toJson()` **只在非空时写 `match_permissions`**（写空对象会把战局钉死在当前全局值）。
+- **`DnGate` 加第三层**：`Feature` 每项带 `matchIndex()`；`check(...)` 在功能总开关与玩家权限之后追加 `inMatchAllowed(...)`，失败固定发 `msg.dn.perm.match_denied`；**`allowsSilent` 故意不加**（`ManufacturingService` 静默路径复用）。`inMatchAllowed` **每次现查不缓存**（§5 决策 7「管理员中途改动立即生效」）。
+- **`DoorKeyPackService.editable` 改走新链路**：先查 `PermissionManager.getOverride(name, TYPE_KEY_PACK_EDIT)`（非 null 直接按它 = 管理员单人救场口），null 才落 `DnGate.inMatchAllowed(KEY_PACK_EDIT)`。
+- **新建 `src/main/java/com/deltanexus/system/server/MatchPermissionCommand.java`**：`globalNode()` 挂 `/dn perm match`（`list` / `set <type> <allow|deny>` / `reset`）、`raidNode()` 挂 `/dn raid perm <id>`（`inherit` = 删这一位）；写盘 `JsonConfigWriter.writeJsonNow` + `MatchGlobalConfig.reload()` / `MatchRegistry.reload()`。
+- **修掉 B2 遗留真 bug**：`CommandDN.PERM_LABELS` 只有 8 项而 `permPairLine` / `permDefaultLine` 按 `TYPE_COUNT`(=9) 循环 → 第 9 位 `ArrayIndexOutOfBoundsException`；现补「卡包编辑」，且 `MatchPermissionCommand` 不再维护本地数组，改 `Component.translatable("msg.dn.permission.type." + key)`。
+- **Web「战局·全局」页**：后端 `match_global` 四处分支（`configModuleDir` / `configModuleLabel` / `configEnsureModule` / `configReloadModule`）+ `configValidateMatchGlobal`；前端 nav / section / `DN_TIPS` / `DN_HELP` / `TABS` / `CFG_META` / `cfgOnTab` / `cfgRefresh` / `cfgReopen` / `cfgSchemaFor` 十处 + `MATCH_PERM_TYPES` / `MATCH_PERM_FACTORY` / `matchGlobalDefaultDoc` / `cfgSchemaMatchGlobal` / `matchGlobalLoad` / `matchGlobalWithDefaults`。**`CFG_META` 的 `prefix` 必须是 `MatchGlobal`**（`cfgEl` 靠它拼 `cfgMatchGlobalForm` / `cfgMatchGlobalMsg`）。
+- **顺带修的门禁两处验收缺陷**（同批）：`DoorCommand` 的 `CARD_ID_SUGGESTIONS` / `CARD_KIND_SUGGESTIONS` 挂到 `card set` / `card remove` / `card give`；`msg.dn.help.door` 重写（去掉行首多余的空行、配色统一 `§e/§a`、补全说明）。
+- **B3 没有游戏内配置页**：§8 只要求 JSON + 指令 + Web；游戏内页要新增一对网络包 + 一个 `CustomModularScreen`，等 B6 骨架批次统一做。
+- **验证**：`python build/check-javac.py` `FILES=467 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` **`All 424 required tests passed :)`**（`run/logs/latest.log:221`，2026-11-10 03:35:42，417 → 424 = 新增 `MatchPermissionTests` 7 例；批次求和 100+100+100+100+24 = 424）；`python build/w13-lang-check.py` **1060/1060** PASS；`mc_gradle build --offline --no-daemon` `BUILD SUCCESSFUL in 2m 6s`，jar **3,858,720 B / 1490 条目**。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 **80**（B3 未加网络包）。
+- **未做**：游戏内配置页（留 B6）；界面目视手测（无头环境）；DFS 两个验收缺陷（关总开关后需换配件才显真实数据、界面文字不跟配置走）仍未修。

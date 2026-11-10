@@ -98,6 +98,8 @@ tree additem <等级>|delitem <等级> <索引>|setitem <等级> <索引> <数�
 data <玩家> get|level <等级>|slots <槽位数>|safe <等级>|reset
 perm get [目标]|set <目标> <warehouse|workbench|special|safe_box|trade|gear|all> <allow|deny>|remove <目标>
 perm default <...> <allow|deny>|op <allow|deny>|getop
+perm match list|set <类型> <allow|deny>|reset   战局内禁用权限的全局默认（B3，OP2）：九类 = warehouse/workbench/special/safe_box/trade/gear/match_play/match_admin/key_pack_edit；
+                                     出厂默认禁 仓库/工作台/交易行/卡包编辑；改完即时生效
 feature get [目标]|set <目标> <allow|deny>
 
 trade list|get <商品id>
@@ -129,6 +131,9 @@ grid containers|register|unregister <类名>    容器注册管理
                                        start|stop|reset 启停实例，kick|forcejoin 管理玩家，edit 改字段；
                                        战局刷兵 spawner_* 字段在战局 JSON 或 Web 战局页配置；
                                        操作留痕 logs/deltanexus/match/admin-<日期>.log
+/dn raid perm <战局id> list|set <类型> <allow|deny|inherit>|reset
+                                      战局内禁用权限的战局级覆盖（B3，OP4）：inherit = 删除这一位、跟随全局；
+                                      只写覆盖的位，未覆盖的位跟随 match/global.json 的全局默认
 /dn raid extract list|info|create|delete|enable|disable|pos|edit
                                        撤离点管理（W3，OP4）：list/info 查看 / create 写默认 JSON / delete 删文件 /
                                        enable|disable <id> 启停 / pos <id> 用当前坐标写 box 区域 /
@@ -195,6 +200,8 @@ help                                    指令帮助
 /dn config                               列出可用的游戏内配置页（W16，客户端指令）
 /dn config world                         打开「世界规则 16 个开关」界面（W16；ModularUI 为必需前置，W18 起客户端缺库直接启动失败）
 /dn config loot                          打开「战利品表配置」界面（W19）：选表 → 改容器标题 / 搜空后冷却 / 全服共享 → 保存
+/dn config door                          打开「门禁配置」界面（B2）：受管门列表 + 卡定义（需装 ModularUI）
+/dn config dfs                           打开「DFS 改枪台兑换规则」界面：总开关 / 兑换比 / 最多降低 / 最多提升 → 保存
 ```
 
 ## 配置目录
@@ -212,9 +219,10 @@ help                                    指令帮助
 | `global_lore.json` | 全局物品 lore 规则（物品 ID + 匹配模式 + NBT 规格 → 追加说明行） |
 | `lock_demo.json` | 密码锁演示盘面（0.6.0Beta）；**需手动创建，默认不自动生成**（缺省用内置默认盘面）：`columns/rows/target_row/hint/rows_per_second/speed_gain_per_column/perfect_tolerance_rows/hit_window_rows/max_misses/miss_cooldown_ms/auto_unlock_seconds/alphabet/title` |
 | `decrypt_demo.json` | 电脑解密盘面（0.6.0Beta）：`title/digits/auto_crack_seconds/max_misses`；**需手动创建，默认不自动生成**（密码随机生成，不落盘） |
+| `dfs/dfs_workbench.json` | ★ 0.6.0Beta（DFS，2026-11-09）：DFS 改枪台兑换规则——`version:1` + `enabled`（总开关）+ `exchange_gain`（降低 1 点换多少点，默认 2，0~1024）+ `sacrifice_percent`（最多降低百分比，默认 75）+ `improve_percent`（最多提升百分比，默认 -2）；**`-1` = 不限制、`-2` = 沿用原版公式**；`/dn reload` 热重载，也可 `/dn dfs workbench`、`/dn config dfs`、Web「DFS 改枪台」页改 |
 | `world_rules.json` | ★ 0.6.0Beta（W1-B，W7 收尾扩 16 项）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>` 单项覆盖；功能 id 见 `WorldFeature`；损坏回退默认；**W16 起可游戏内 `/dn config world` 可视化开关（需装 ModularUI）** |
-| `match/global.json` | ★ 0.6.0Beta（W2/W13）：战局全局规则——`raid`、`bomb`、`death_box`、`world`（dynamic_dimensions / dynamic_dimension_prefix / release_on_match_end = InfiniVerse 动态维度） |
-| `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
+| `match/global.json` | ★ 0.6.0Beta（W2/W13，B3 扩第 5 组）：战局全局规则——`raid`、`bomb`、`death_box`、`world`（dynamic_dimensions / dynamic_dimension_prefix / release_on_match_end = InfiniVerse 动态维度）、**`match_permissions`（B3：战局内禁用权限的全局默认，九键全量；出厂禁 仓库/工作台/交易行/卡包编辑）**；可 `/dn perm match` 或 Web「战局·全局」页改 |
+| `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13，B3 扩战局覆盖）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **`match_permissions`（B3：战局内禁用权限的战局级覆盖，只写要覆盖的位；空覆盖时该键完全不写）** / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
 | `value/item_values.json` | ★ 0.6.0Beta（W2，W3 扩展）：物品价值表——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低） |
 | `extract/points.json` | ★ 0.6.0Beta（W3）：撤离点配置——id / display_name / enabled / dimension / shape（box 或 cylinder）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；缺失自动生成空白表 |
 | `match/bomb/<id>.json` | ★ 0.6.0Beta（W4）：爆破战局定义——攻守出生点与购买区 / 回合与经济 / 商店 / 下包点位组 / 钩子；缺失自动生成 `example.json` |
@@ -238,7 +246,7 @@ help                                    指令帮助
 
 首次启动自动生成默认文件；之后修改 JSON 可热加载。
 
-> **0.6.0Beta 起配置分目录（W1-A）**：`config/deltanexus/` 下按模块分子目录 `core/ grid/ warehouse/ trade/ match/ extract/ value/ loot/ ballistic/ container/`（`permissions.json`、`spawner/`、`web-editor.yml` 仍在根）。首次启动会把上表中 9 个已知配置搬到对应子目录，**旧文件改名 `<名>.legacy.bak` 保留**，无需手工迁移；搬不动（占用/权限）时回退旧路径，配置照常可读写。
+> **0.6.0Beta 起配置分目录（W1-A）**：`config/deltanexus/` 下按模块分子目录 `core/ grid/ warehouse/ trade/ match/ extract/ value/ loot/ ballistic/ container/ dfs/`（`permissions.json`、`spawner/`、`web-editor.yml` 仍在根）。首次启动会把上表中 9 个已知配置搬到对应子目录，**旧文件改名 `<名>.legacy.bak` 保留**，无需手工迁移；搬不动（占用/权限）时回退旧路径，配置照常可读写。
 
 ## 格式背包与网格内核（0.5.0Beta）
 
@@ -378,6 +386,33 @@ gradlew build
   - Minecraft Forge / MCP 数据等 MDK 模板文件沿用原始授权，不在 MIT 覆盖范围内。
 
 ## 版本历史（新上旧下）
+
+## 0.6.0Beta（B2）门禁子系统：受管门 / 三种卡 / 钥匙包
+
+- **受管门 = 坐标表里的门**（用户 m07644「开始 B2 门禁子系统」）：管理员用 `/dn door add` 把视线所指的门登记进 `saves/<世界>/deltanexus/doors.json`，登记后这扇门只认卡；**没登记的门完全不受影响**（原版照常开）。坐标存下半块，从上半还是下半点都算同一扇门。
+- **三种卡**：`永久`（永远能开，不消耗）、`一次性`（开一次少一张，**手上有一组时只少 1 张**）、`耐久`（有次数，用完消失）。卡是普通物品 + NBT，外壳物品由卡定义决定（默认铁锭），**加新卡只改 JSON 不用重启**。
+- **钥匙包**：`deltanexus:key_pack`，右键打开 9 格容器放卡；**死亡不掉**。战局内默认**只读**——要改内容需要第 9 个权限位 `key_pack_edit`（`permissions.json` 里 `default_key_pack_edit`，工厂默认 `false`，管理员可单独放开某人救场）。
+- **6 级卡来源查找**（按顺序找，命中即消耗）：① 钥匙包·永久 ② 背包·永久 ③ 钥匙包·一次性 ④ 背包·一次性 ⑤ 钥匙包·耐久 ⑥ 背包·耐久。一次性门只认一次性卡。
+- **门状态战局级共享**：同一战局里 A 刷开过的门，B 直接走过去就能开；战局结束自动清空（重启也不残留，因为只存内存）。
+- **新指令 `/dn door`**（OP2）：`list` 看所有受管门 / `add [坐标] [卡id...]` 登记视线所指的门 / `remove [坐标]` / `info [坐标]` / `once <坐标> <true|false>` 设为一次性门 / `card list|set|remove|give` 管卡定义与发卡 / `help`。
+- **不做的事**（明确非目标）：不做重锁调度、不做临时解锁、不做自动关门——这三件在参考插件里是为 PvP 反复争夺设计的，我们的门只在战局内存在，加了只会制造「玩家被关在门里」。
+- **游戏内配置页 `/dn config door`**（用户 m08439 追问后补齐）：与 `/dn config world`、`/dn config loot` 并列。两个页签——「受管门」（输入卡 id → 「加准星所指」按钮把准星那扇门登记进来；每行可切「一次性」开关、可 `×` 删除）与「卡定义」（id / 种类下拉 permanent·once·durable / 耐久 / 外壳物品 → 保存卡、删除卡、发我一张）。**加门时坐标由服务端射线取，客户端不传坐标**，避免伪造。
+- **已知限制**：红石信号会覆盖门禁开的门（受管门别接红石）；Web 门禁页还没做；卡的 tooltip 目前只显示外壳物品名。
+- **验证**：`python build/check-javac.py` `FILES=448 EXIT=0`；`mc_gradle runGameTestServer` **405 全绿**（`run/logs/latest.log:227`，2026-11-08，基线 398 → 405 = 新增 7 例）；`python build/w13-lang-check.py` **980/980** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,765,800 B，1455 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72。
+
+## 0.6.0Beta（DFS）改枪台兑换规则可配置：兑换比 / 最多降低 / 最多提升
+
+- **改的是什么**：`dealt_force_skills`（DFS）的改枪台原本把两条规则写死在代码里——**降低 1 点能换 2 点**、**最多降低 75%**；「最多提升」没有百分比概念，各属性各有一套专用公式 + 1024 步兜底。现在这三项都能配。
+- **四层入口**（按用户要求「json+指令+游戏内页+web」全给）：
+  - **JSON**：`config/deltanexus/dfs/dfs_workbench.json`，五个键 `version` / `enabled` / `exchange_gain` / `sacrifice_percent` / `improve_percent`；首启自动生成。
+  - **指令**（OP2）：`/dn dfs workbench info|enabled|gain|sacrifice|improve|reset`。
+  - **游戏内页**：`/dn config dfs`（ModularUI），总开关 + 三个数值框 + 「保存」+ 「恢复原版」。
+  - **Web**：编辑器新增「DFS 改枪台」页，与其它配置页同一套表单与保存流程。
+- **热重载**：`/dn reload` 或 Web 顶栏「重载配置」即生效；改完写盘立刻生效，不用重启。
+- **取值约定**：`exchange_gain` 是「降低 1 点能换多少点」（默认 `2`，范围 0 ~ 1024，正步进始终 1 点/步）；`sacrifice_percent` / `improve_percent` 是百分比，**`-1` = 不额外限制（仍受 1024 步硬上限）**、**`-2` = 沿用原版公式**。
+- **五项物理硬上限不受配置影响**：穿透目标数（`127 - 基础值`）、多重射击个数（16）、击退抗性、护甲穿透倍率、射速（上限 6000）——这五个放开会直接破坏玩法，配置只调「能改多少比例」，不调「物理上最多能到哪」。
+- **没装 DFS 也不会崩**：两个 Mixin 用 `@Pseudo` + 字符串 `targets` + `require = 0`，目标类缺失时只打一条 WARN 就跳过；配置页照常能打开（提示「未检测到 DFS」）。
+- **验证**：`python build/check-javac.py` `FILES=464 EXIT=0`；`mc_gradle runGameTestServer` **417 全绿**（`run/logs/latest.log:220`，2026-11-09，基线 405 → 417 = 新增 12 例）；`python build/w13-lang-check.py` **1036/1036** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,830,686 B，1484 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项 75 → 78。
 
 ## 0.6.0Beta（W22）搜刮细节：随机铺格 / 搜过可开 / 每人独立进度 / 类时长优先级可调
 

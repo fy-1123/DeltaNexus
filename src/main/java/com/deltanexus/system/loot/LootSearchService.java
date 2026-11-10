@@ -180,12 +180,15 @@ public final class LootSearchService {
                     player.getGameProfile().getName());
             return false;
         }
-        // 冷却中只拦截「重新搜一遍」，不该拦「回来拿自己没拿走的东西」。
-        // 用户 m07096：「搜过的容器打不开，提示搜空等待冷却」——冷却不该把人锁在门外。
+        // 冷却中：界面照常打开（用户 m07644「搜空了也要可以打开」），但里面没有可搜的东西。
+        // 有剩货 → 继续往下走，把玩家自己没拿走的东西摆回去（用户 m07096）。
         long cooling = cooldownRemainingMs(containerId, playerId, tableId, nowMs);
-        if (cooling > 0L && !hasLeftovers(containerId, playerId)) {
+        if (cooling > 0L) {
             announceCooldown(player, cooling);
-            return false;
+            if (!hasLeftovers(containerId, playerId)) {
+                // 不掷表、不铺占位：容器保持空的，玩家看到的是「空箱子 + 冷却提示」
+                return false;
+            }
         }
         // 关过箱子：续上未完成的会话（对应插件 resumeAnimation）
         LootSearchSession paused = PAUSED.remove(key);

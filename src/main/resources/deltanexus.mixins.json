@@ -7,7 +7,9 @@
   "mixins": [
     "InventoryMixin",
     "MenuMixin",
-    "SlotMixin"
+    "SlotMixin",
+    "dfs.DfsWorkbenchDataMixin",
+    "dfs.DfsWorkbenchStatMixin"
   ],
   "client": [
     "GuiAccessor"

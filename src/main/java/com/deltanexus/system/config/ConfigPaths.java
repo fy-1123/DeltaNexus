@@ -50,6 +50,8 @@ public final class ConfigPaths {
         LOOT("loot"),
         BALLISTIC("ballistic"),
         CONTAINER("container"),
+        /** DFS（dealt_force_skills）改枪台规则：兑换比与兑换上下限。 */
+        DFS("dfs"),
         /** 刷怪器（无子目录）。 */
         SPAWNER(null),
         /** Web 编辑器（无子目录）。 */
@@ -212,7 +214,8 @@ public final class ConfigPaths {
             new KnownFile(Module.GRID, "deltanexus-sizes.json", false, true),
             new KnownFile(Module.GRID, "grid_classes.json", false, false),
             new KnownFile(Module.GRID, "gear.json", false, false),
-            new KnownFile(Module.ROOT, "permissions.json", false, false)
+            new KnownFile(Module.ROOT, "permissions.json", false, false),
+            new KnownFile(Module.DFS, "dfs_workbench.json", false, false)
     );
 
     /** 串行化迁移（多线程首次初始化时避免同一文件被并发改名的噪音日志）。 */

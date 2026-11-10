@@ -212,8 +212,8 @@ public class ConfigPathTests {
                     .equals(base.resolve("grid/gear.json")), "of() 应拼模块目录");
             check(helper, paths.legacy("gear.json").equals(base.resolve("gear.json")),
                     "legacy() 应为模组根下扁平路径");
-            check(helper, ConfigPaths.Module.values().length == 13,
-                    "Module 应有 13 个值，实际 " + ConfigPaths.Module.values().length);
+            check(helper, ConfigPaths.Module.values().length == 14,
+                    "Module 应有 14 个值，实际 " + ConfigPaths.Module.values().length);
             for (ConfigPaths.Module m : ConfigPaths.Module.values()) {
                 boolean flat = m == ConfigPaths.Module.ROOT
                         || m == ConfigPaths.Module.SPAWNER

@@ -175,6 +175,49 @@
 - **新指令 `/dn class search`**（与 `/dn grid class search` 等价）：`search` / `time <类> <秒>` / `clear <类>` / `default <秒>` / `on|off` / `help`；`/dn class list` 每类显示搜刮时长
 - **冷却期也能回来取货**（用户 m07096「搜过的容器打不开，提示搜空等待冷却」）：冷却只拦「再搜一次」，容器里还有没拿走的剩货时照常打开；同时修掉 `containerIdOf` 把背包菜单绑到第一个容器 UUID、导致「一个箱子进冷却、别的箱子全打不开」的串号
 - 新增 9 个 lang 键（942 → 951）；新增 3 个 GameTest 例（392 → 395）
+### B2 — 门禁子系统（用户 m07644「开始 B2 门禁子系统」）
+
+子系统：door（新建）/ client-gui / server-command / server-permission / match-core
+
+- 新建 `door/` 包 14 个类：`DoorEntry` / `DoorCardDef` / `DoorWorldStore` / `DoorManager` / `DoorCards` / `KeyPackItem` / `KeyPackMenu` / `DoorItems` / `DoorMenus` / `DoorKeyPackService` / `DoorStateService` / `DoorEvents` / `DoorCommand`
+- **受管门 = 坐标表**：`saves/<世界>/deltanexus/doors.json`，形状 `{"doors":{"<维度>|x,y,z":{dimension,x,y,z,cards,once_only}},"cards":{id:{display_name,kind,uses,item}}}`；未登记的门完全不受影响
+- **三种卡**（永久 / 一次性 / 耐久）= 普通物品 + NBT `deltanexus.keycard.id` / `.uses`，**不注册独立物品**；一次性卡整组只消耗 1 个
+- **钥匙包** `deltanexus:key_pack`（9 格容器、右键开、死亡不掉、战局内只读受第 9 权限位 `key_pack_edit` 约束，工厂默认 `false`）
+- **6 级卡来源查找**：外层 `PERMANENT → ONCE → DURABLE`、内层 `钥匙包 → 背包`
+- **门状态战局级共享**：`DoorStateService.OPENED: Map<战局id, Set<门键>>`，只存已开的门、只存内存，战局结束在 `MatchEvents` 清
+- **新指令 `/dn door`**（OP2）：`list` / `add` / `remove` / `info` / `once` / `card list|set|remove|give` / `help`
+- **不做**：重锁调度 / 临时解锁 / 自动关门（§7 非目标）
+- **游戏内配置页 `/dn config door`**（用户 m08439「门禁系统的相关配置：指令+游戏内可视化呢？」）：与 `world` / `loot` 并列，两个页签（受管门 / 卡定义）；新增 `C2SDoorConfigRequestPacket` / `S2CDoorConfigPacket` / `C2SDoorEditPacket` / `ClientDoorConfigState` / `DoorConfigScreen`；注册项 72 → 75，语言键 980 → 1009
+- 新增 29 个 lang 键（951 → 980）；新增 7 个 GameTest 例（398 → 405，新建 `DoorTests` + 结构模板 `doortests.empty.snbt` 两处）
+
+
+### DFS — 改枪台兑换规则可配置（用户 m09508「降低1点可以提升2点，并且最多降低75%的，我需要把这些变成可以配置的，并且是热重载」+ m09514「还有兑换上下限…可以设置为-1，即无限」）
+
+兼容：compat-dfs / client-gui / server-command / client-config / web
+
+- **兑换比可配**：`exchange_gain`（默认 2 = 降低 1 点换 2 点），范围 0 ~ 1024；正步进始终 1 点/步
+- **最多降低可配**：`sacrifice_percent`（默认 75），`-1` = 不额外限制、`-2` = 沿用原版公式
+- **最多提升可配**：`improve_percent`（默认 `-2` = 沿用原版公式），可设百分比或 `-1` 不限制
+- **五项物理硬上限不开放**：穿透目标数 / 多重射击个数 / 击退抗性 / 护甲穿透倍率 / 射速上限——放开会直接破坏玩法
+- **四层入口**：JSON `config/deltanexus/dfs/dfs_workbench.json` + `/dn dfs workbench`（OP2）+ `/dn config dfs` 游戏内页 + Web「DFS 改枪台」页
+- **热重载**：`/dn reload` 即生效，Mixin 每次注入读实时值
+- **软依赖安全**：DFS 未装时两个 Mixin 用 `@Pseudo` + `require = 0` 静默跳过，配置页照常可开
+- 新增 27 个 lang 键（1009 → 1036）；新增 12 个 GameTest 例（405 → 417，新建 `DfsWorkbenchTests` + 结构模板 `dfsworkbenchtests.empty.snbt` 两处）
+
+### B3 — 战局内禁用权限九类（用户 m10087「总体验收通过，开始B3」）
+
+子系统：match-core / server-gate / server-command / door / web
+
+- **九类战局内禁用权限**：`warehouse` / `workbench` / `special` / `safe_box` / `trade` / `gear` / `match_play` / `match_admin` / `key_pack_edit`（与 `PermissionManager` 的九位同序同键）
+- **出厂默认禁四类**：仓库 / 工作台 / 交易行 / 卡包编辑；其余六类默认允许
+- **两层配置**：`match/global.json` 的 `match_permissions` 定全局默认（九键全量）；`match/raids/<id>.json` 的 `match_permissions` 只写要覆盖的位（`inherit` = 删这一位）。优先级 = 战局覆盖 → 全局 → 出厂
+- **三层「与」关系**：玩家权限 × 世界功能开关 × 战局内禁用；战局规则只能收紧、不能放宽
+- **新指令**：`/dn perm match list|set <类型> <allow|deny>|reset`（OP2，全局默认）、`/dn raid perm <战局id> list|set <类型> <allow|deny|inherit>|reset`（OP4，战局覆盖）；改完即时生效，无需重载
+- **提示独立**：战局内被禁用发 `msg.dn.perm.match_denied`（「战局内该功能已被禁用」），不与「权限不足」混用
+- **钥匙包救场**：管理员在 `permissions.json` 给某人 `key_pack_edit=true`，即可在战局内改钥匙包，不必改战局规则
+- **Web 新页「战局·全局」**：编辑 `match/global.json` 的四组规则 + 九类战局禁用权限，含出厂默认提示
+- **顺手修的两处 B2 遗留**：`/dn perm` 打印第 9 类权限时 `ArrayIndexOutOfBoundsException`（`PERM_LABELS` 只有 8 项）；`/dn door` 的卡 id / 卡种类没有 Tab 补全、`msg.dn.help.door` 文案有多余空行与配色不一致
+- 新增 25 个 lang 键（1036 → 1060）；新增 7 个 GameTest 例（417 → 424，新建 `MatchPermissionTests` + 结构模板 `matchpermissiontests.empty.snbt` 两处）；**未新增网络包**（注册项仍 80），协议仍 `dn6`
 
 ## 2. 按玩家可感知性分类
 

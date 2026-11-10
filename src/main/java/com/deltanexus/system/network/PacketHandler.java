@@ -14,6 +14,12 @@ import com.deltanexus.system.network.packet.C2SPickupGridStackPacket;
 import com.deltanexus.system.network.packet.C2SRefreshTasksPacket;
 import com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket;
 import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SDoorEditPacket;
+import com.deltanexus.system.network.packet.S2CDoorConfigPacket;
+import com.deltanexus.system.network.packet.C2SDfsWorkbenchConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SSetDfsWorkbenchConfigPacket;
+import com.deltanexus.system.network.packet.S2CDfsWorkbenchConfigPacket;
 import com.deltanexus.system.network.packet.C2SSetWorldRulePacket;
 import com.deltanexus.system.network.packet.C2SGearWindowClickPacket;
 import com.deltanexus.system.network.packet.C2SRequestWorkbenchDataPacket;
@@ -329,6 +335,26 @@ public final class PacketHandler {
         c2s(C2SSetLootTableLootListPacket.class,
                 C2SSetLootTableLootListPacket::encode, C2SSetLootTableLootListPacket::decode,
                 C2SSetLootTableLootListPacket::handle);
+        // B2：游戏内门禁配置页（拉快照 / 编辑门与卡）
+        c2s(C2SDoorConfigRequestPacket.class,
+                C2SDoorConfigRequestPacket::encode, C2SDoorConfigRequestPacket::decode,
+                C2SDoorConfigRequestPacket::handle);
+        s2c(S2CDoorConfigPacket.class,
+                S2CDoorConfigPacket::encode, S2CDoorConfigPacket::decode,
+                S2CDoorConfigPacket::handle);
+        c2s(C2SDoorEditPacket.class,
+                C2SDoorEditPacket::encode, C2SDoorEditPacket::decode,
+                C2SDoorEditPacket::handle);
+        // DFS 改枪台兑换规则（0.6.0Beta）：请求快照 / 全量保存 / 回包
+        c2s(C2SDfsWorkbenchConfigRequestPacket.class,
+                C2SDfsWorkbenchConfigRequestPacket::encode, C2SDfsWorkbenchConfigRequestPacket::decode,
+                C2SDfsWorkbenchConfigRequestPacket::handle);
+        s2c(S2CDfsWorkbenchConfigPacket.class,
+                S2CDfsWorkbenchConfigPacket::encode, S2CDfsWorkbenchConfigPacket::decode,
+                S2CDfsWorkbenchConfigPacket::handle);
+        c2s(C2SSetDfsWorkbenchConfigPacket.class,
+                C2SSetDfsWorkbenchConfigPacket::encode, C2SSetDfsWorkbenchConfigPacket::decode,
+                C2SSetDfsWorkbenchConfigPacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

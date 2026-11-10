@@ -59,6 +59,9 @@ public final class ClientSetup {
                 (menu, inventory, title) ->
                         new com.deltanexus.system.client.gui.DnContainerScreen(menu, inventory.player, title, 9);
         MenuScreens.register(lootMenu, lootFactory);
+        // 0.6.0Beta（B2）：门禁钥匙包界面（9 格一行）
+        MenuScreens.register(com.deltanexus.system.door.DoorMenus.KEY_PACK_MENU.get(),
+                com.deltanexus.system.client.gui.KeyPackScreen::new);
     }
 
     @SubscribeEvent

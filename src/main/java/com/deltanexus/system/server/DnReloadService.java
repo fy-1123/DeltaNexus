@@ -67,6 +67,8 @@ public final class DnReloadService {
         com.deltanexus.system.bullet.MagazineConfig.reload();
         // 解谜容器配置热加载
         com.deltanexus.system.container.PuzzleContainerConfig.reload();
+        // DFS 改枪台兑换规则（兑换比 + 兑换上下限；Mixin 每次注入都读实时值，改完即生效）
+        com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.reload();
 
         boolean expanded = ManufacturingService.autoExpandRows();
         if (expanded && server != null) {

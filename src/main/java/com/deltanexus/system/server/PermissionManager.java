@@ -63,11 +63,17 @@ public final class PermissionManager {
     public static final int TYPE_MATCH_PLAY = 6;
     /** 战局管理权限（0.6.0Beta W6-D：默认关闭，战局管理命令用；OP 恒允许的既有逻辑保留）。 */
     public static final int TYPE_MATCH_ADMIN = 7;
+    /**
+     * 钥匙包编辑权限（0.6.0Beta B2 / {@code docs/0.6.0REBUILD-PLAN.md} §5 第 22 条）：
+     * 默认关闭 —— 战局内谁都不能改钥匙包，管理员在 {@code permissions.json} 单独放开某人救场。
+     */
+    public static final int TYPE_KEY_PACK_EDIT = 8;
     /** 权限类型数量（覆盖数组长度）。 */
-    public static final int TYPE_COUNT = 8;
+    public static final int TYPE_COUNT = 9;
     /** 权限类型键（与下标一一对应；指令/Web 展示用）。 */
     public static final String[] TYPE_KEYS = {
-            "warehouse", "workbench", "special", "safe_box", "trade", "gear", "match_play", "match_admin"
+            "warehouse", "workbench", "special", "safe_box", "trade", "gear", "match_play", "match_admin",
+            "key_pack_edit"
     };
 
     private static final Path PATH =
@@ -94,6 +100,8 @@ public final class PermissionManager {
         java.util.Arrays.fill(FACTORY_DEFAULTS, true);
         // 0.6.0Beta（W6-D）：战局管理默认关闭（OP 恒允许由 opExempt 的既有逻辑保证）
         FACTORY_DEFAULTS[TYPE_MATCH_ADMIN] = false;
+        // 0.6.0Beta（B2 / §5 第 22 条）：钥匙包战局内默认只读，管理员按需放开
+        FACTORY_DEFAULTS[TYPE_KEY_PACK_EDIT] = false;
         DEFAULTS = FACTORY_DEFAULTS.clone();
     }
 
@@ -137,10 +145,10 @@ public final class PermissionManager {
                 }
             }
         }
-        DeltaNexus.LOGGER.info("[DN] 权限配置热加载完成：OP豁免={} 默认 仓库={} 工作台={} 特勤处={} 安全箱={} 交易行={} 胸挂背包={} 战局入场={} 战局管理={}，覆盖 {} 人，禁用功能 {} 人",
+        DeltaNexus.LOGGER.info("[DN] 权限配置热加载完成：OP豁免={} 默认 仓库={} 工作台={} 特勤处={} 安全箱={} 交易行={} 胸挂背包={} 战局入场={} 战局管理={} 钥匙包编辑={}，覆盖 {} 人，禁用功能 {} 人",
                 opExempt, DEFAULTS[TYPE_WAREHOUSE], DEFAULTS[TYPE_WORKBENCH], DEFAULTS[TYPE_SPECIAL],
                 DEFAULTS[TYPE_SAFE_BOX], DEFAULTS[TYPE_TRADE], DEFAULTS[TYPE_GEAR],
-                DEFAULTS[TYPE_MATCH_PLAY], DEFAULTS[TYPE_MATCH_ADMIN],
+                DEFAULTS[TYPE_MATCH_PLAY], DEFAULTS[TYPE_MATCH_ADMIN], DEFAULTS[TYPE_KEY_PACK_EDIT],
                 OVERRIDES.size(), FEATURES_DISABLED.size());
         if (missingDefault) {
             // W14（管理员审计 A-P1）：旧配置文件缺新增权限类时自动补全写回，避免「文件里没有、

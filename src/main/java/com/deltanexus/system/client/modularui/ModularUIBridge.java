@@ -45,4 +45,26 @@ public final class ModularUIBridge {
     public static void openLootConfig() {
         openLootConfig("");
     }
+
+    /**
+     * 打开「门禁配置」页（{@code /dn config door}，0.6.0Beta B2）。
+     *
+     * <p>同样先 {@link DoorConfigScreen#resetDraft()} 再开界面：草稿与列表引用都是静态的，
+     * 每次打开都要从 {@code ClientDoorConfigState} 的当前快照重置，否则会残留上一次的输入与旧行。</p>
+     */
+    public static void openDoorConfig() {
+        DoorConfigScreen.resetDraft();
+        ClientGUI.open(new DoorConfigScreen());
+    }
+
+    /**
+     * 打开「DFS 改枪台兑换规则」页（{@code /dn config dfs}，0.6.0Beta）。
+     *
+     * <p>同样先 {@link DfsWorkbenchConfigScreen#resetDraft()} 再开界面：草稿是静态的，
+     * 每次打开都要从 {@code ClientDfsWorkbenchState} 的当前快照重置，否则会残留上一次的输入。</p>
+     */
+    public static void openDfsWorkbenchConfig() {
+        DfsWorkbenchConfigScreen.resetDraft();
+        ClientGUI.open(new DfsWorkbenchConfigScreen());
+    }
 }

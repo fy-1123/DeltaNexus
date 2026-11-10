@@ -34,6 +34,8 @@ import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
 import com.deltanexus.system.match.bomb.BombCatalog;
 import com.deltanexus.system.match.bomb.BombDefinition;
+import com.deltanexus.system.match.core.MatchGlobalConfig;
+import com.deltanexus.system.match.core.MatchPermissions;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.worldrule.WorldFeature;
@@ -2439,11 +2441,15 @@ public final class WebEditorServer {
         return switch (module) {
             case "match_raids" -> paths.dir(ConfigPaths.Module.MATCH).resolve("raids");
             case "match_bomb" -> paths.dir(ConfigPaths.Module.MATCH).resolve("bomb");
+            // B3：战局全局规则（match/global.json）—— 与 raids/bomb 同目录，但列表只挑 .json 文件，
+            // 子目录不会混进来，所以沿用 MATCH 目录即可。
+            case "match_global" -> paths.dir(ConfigPaths.Module.MATCH);
             case "extract" -> paths.dir(ConfigPaths.Module.EXTRACT);
             case "value" -> paths.dir(ConfigPaths.Module.VALUE);
             case "world_rules" -> paths.dir(ConfigPaths.Module.ROOT);
             case "loot" -> paths.dir(ConfigPaths.Module.LOOT);
             case "ballistic" -> paths.dir(ConfigPaths.Module.BALLISTIC);
+            case "dfs" -> paths.dir(ConfigPaths.Module.DFS);
             default -> null;
         };
     }
@@ -2453,11 +2459,13 @@ public final class WebEditorServer {
         return switch (module) {
             case "match_raids" -> "战局·摸金";
             case "match_bomb" -> "战局·爆破";
+            case "match_global" -> "战局·全局";
             case "extract" -> "撤离点";
             case "value" -> "物品价值";
             case "world_rules" -> "世界规则";
             case "loot" -> "战利品";
             case "ballistic" -> "弹甲";
+            case "dfs" -> "DFS 改枪台";
             default -> String.valueOf(module);
         };
     }
@@ -2467,6 +2475,7 @@ public final class WebEditorServer {
         try {
             switch (module) {
                 case "match_raids" -> MatchRegistry.writeDefaultExample();
+                case "match_global" -> MatchGlobalConfig.writeDefaultIfMissing();
                 case "match_bomb" -> BombCatalog.writeDefaultExample();
                 case "extract" -> ExtractConfig.writeDefaultIfMissing();
                 case "value" -> ItemValueConfig.writeDefaultIfMissing();
@@ -2478,6 +2487,7 @@ public final class WebEditorServer {
                     BulletConfig.writeDefaultIfMissing();
                     MagazineConfig.writeDefaultIfMissing();
                 }
+                case "dfs" -> com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
                 default -> {
                 }
             }
@@ -2703,6 +2713,7 @@ public final class WebEditorServer {
         String m = module == null ? "" : module.trim().toLowerCase(java.util.Locale.ROOT);
         switch (m) {
             case "match_raids" -> MatchRegistry.reload();
+            case "match_global" -> MatchGlobalConfig.reload();
             case "match_bomb" -> BombCatalog.reload();
             case "extract" -> ExtractConfig.reload();
             case "value" -> ItemValueConfig.reload();
@@ -2795,11 +2806,13 @@ public final class WebEditorServer {
                     }
                 }
             }
+            case "match_global" -> configValidateMatchGlobal(file, json, errors);
             case "extract" -> configValidateExtract(json, errors);
             case "value" -> configValidateValue(json, errors);
             case "world_rules" -> configValidateWorldRules(json, errors);
             case "loot" -> configValidateLoot(json, errors);
             case "ballistic" -> configValidateBallistic(file, json, errors);
+            case "dfs" -> configValidateDfsWorkbench(file, json, errors);
             default -> errors.add("未知配置模块: " + module);
         }
         return errors;
@@ -2944,6 +2957,85 @@ public final class WebEditorServer {
                 if (LootTable.fromJson(table, tableId) == null) {
                     errors.add("tables." + tableId + " 解析失败（mode/entries 等字段不合法）");
                 }
+            }
+        }
+    }
+
+    /**
+     * {@code dfs/dfs_workbench.json}（DFS 改枪台兑换规则）校验。
+     *
+     * <p>结构与 {@link com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.Rules} 一一对应：
+     * {@code version} 必须为 1；{@code exchange_gain} ∈ [0, 1024]；
+     * {@code sacrifice_percent} / {@code improve_percent} ∈ [-2, 1000]。
+     * 校验只拦「明显写错」，语义解释（-1 = 不限制、-2 = 原版）由运行期负责。</p>
+     */
+    private static void configValidateDfsWorkbench(String file, JsonObject json, List<String> errors) {
+        String name = configFileId(file);
+        if (!"dfs_workbench".equals(name)) {
+            errors.add("未知 DFS 配置文件: " + file);
+            return;
+        }
+        if (json.has("version") && JsonReads.intOr(json, "version", 1) != 1) {
+            errors.add("version 必须为 1");
+        }
+        double gain = JsonReads.doubleOr(json, "exchange_gain", 2.0D);
+        if (gain < 0.0D || gain > 1024.0D) {
+            errors.add("exchange_gain 必须在 0 ~ 1024 之间，当前 " + gain);
+        }
+        for (String key : new String[]{"sacrifice_percent", "improve_percent"}) {
+            double value = JsonReads.doubleOr(json, key, key.startsWith("sacrifice") ? 75.0D : -2.0D);
+            if (value < -2.0D || value > 1000.0D) {
+                errors.add(key + " 必须在 -2 ~ 1000 之间（-1 = 不限制，-2 = 原版），当前 " + value);
+            }
+        }
+    }
+
+    /**
+     * {@code match/global.json}（B3 起含 {@code match_permissions} 九类战局内禁用权限）。
+     *
+     * <p>只判「结构 + 取值范围 + 键名合法」，不判业务取舍（允许与出厂默认相反是合法的）。
+     * 走 {@link MatchGlobalConfig#fromJson} 做一次真实解析，保证保存前就能发现类型错误。</p>
+     */
+    private static void configValidateMatchGlobal(String file, JsonObject json, List<String> errors) {
+        String name = configFileId(file);
+        if (!"global".equals(name)) {
+            errors.add("未知战局全局配置文件: " + file + "（本页只编辑 global.json）");
+            return;
+        }
+        try {
+            MatchGlobalConfig parsed = MatchGlobalConfig.fromJson(json, null);
+            if (parsed == null) {
+                errors.add("MatchGlobalConfig 解析失败");
+                return;
+            }
+            parsed.toJson();
+        } catch (Exception e) {
+            errors.add("MatchGlobalConfig 解析失败: " + e);
+            return;
+        }
+        JsonElement permsElement = json.get(MatchPermissions.JSON_KEY);
+        if (permsElement == null) {
+            // 允许缺省：服务端按出厂默认逐位补齐（禁仓库/工作台/交易行/卡包编辑）
+            return;
+        }
+        if (!permsElement.isJsonObject()) {
+            errors.add(MatchPermissions.JSON_KEY + " 必须是对象（键 = 九类权限名，值 = true/false）");
+            return;
+        }
+        JsonObject perms = permsElement.getAsJsonObject();
+        for (String key : perms.keySet()) {
+            if (MatchPermissions.indexOf(key) < 0) {
+                errors.add(MatchPermissions.JSON_KEY + " 含未知权限类型 " + key
+                        + "（可用：" + String.join(" / ", MatchPermissions.KEYS) + "）");
+            }
+        }
+        for (String key : MatchPermissions.KEYS) {
+            JsonElement value = perms.get(key);
+            if (value == null) {
+                continue;
+            }
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+                errors.add(MatchPermissions.JSON_KEY + "." + key + " 必须是 true / false");
             }
         }
     }

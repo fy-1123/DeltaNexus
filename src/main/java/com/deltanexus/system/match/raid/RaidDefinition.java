@@ -2,6 +2,7 @@ package com.deltanexus.system.match.raid;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.core.MatchDefinition;
+import com.deltanexus.system.match.core.MatchPermissions;
 import com.deltanexus.system.match.core.MatchTeam;
 import com.deltanexus.system.match.core.MatchType;
 import com.google.gson.JsonArray;
@@ -168,6 +169,13 @@ public class RaidDefinition extends MatchDefinition {
     private final Hooks hooks;
     private final long accessMin;
     private final long accessMax;
+    /**
+     * 战局内禁用权限的战局级覆盖（B3，§5 第 6/15 条）。
+     *
+     * <p>三态：未覆盖的位跟随 {@link com.deltanexus.system.match.core.MatchGlobalConfig#permissions()}
+     * 的全局默认；本战局可以逐位强制允许/禁止。</p>
+     */
+    private final MatchPermissions.Override permissions;
 
     private RaidDefinition(String id,
                            String displayNameKey,
@@ -190,7 +198,8 @@ public class RaidDefinition extends MatchDefinition {
                            SpawnerSettings spawner,
                            Hooks hooks,
                            long accessMin,
-                           long accessMax) {
+                           long accessMax,
+                           MatchPermissions.Override permissions) {
         super(id, displayNameKey, MatchType.RAID, enabled, dimension,
                 minPlayers, maxPlayers, teamSize, durationSeconds,
                 primarySpawn.x(), primarySpawn.y(), primarySpawn.z(),
@@ -209,6 +218,7 @@ public class RaidDefinition extends MatchDefinition {
         this.hooks = hooks;
         this.accessMin = accessMin;
         this.accessMax = accessMax;
+        this.permissions = permissions == null ? MatchPermissions.Override.EMPTY : permissions;
     }
 
     // ------------------------------------------------------------------
@@ -347,7 +357,8 @@ public class RaidDefinition extends MatchDefinition {
                     spawner,
                     hooks,
                     accessMin,
-                    accessMax);
+                    accessMax,
+                    MatchPermissions.overrideFromJson(objOr(json, MatchPermissions.JSON_KEY)));
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金战局定义解析失败，已跳过：{}", e.toString());
             return null;
@@ -549,6 +560,12 @@ public class RaidDefinition extends MatchDefinition {
         hooksJson.add("on_death", toArray(hooks.onDeath()));
         hooksJson.add("on_end", toArray(hooks.onEnd()));
         json.add("hooks", hooksJson);
+
+        // B3（§5 第 6/15 条）：战局级覆盖只写已覆盖的键，未覆盖的不写（这样全局改动才能传下来）
+        JsonObject permissionsJson = MatchPermissions.overrideToJson(permissions);
+        if (!permissions.isEmpty()) {
+            json.add(MatchPermissions.JSON_KEY, permissionsJson);
+        }
         return json;
     }
 
@@ -678,6 +695,26 @@ public class RaidDefinition extends MatchDefinition {
     /** @return 本战局是否会在战局期间刷兵（{@code spawner_enabled} 且至少一个点位组）。 */
     public boolean spawnerActive() {
         return spawner.active();
+    }
+
+    /**
+     * @return 战局内禁用权限的战局级覆盖（B3，§5 第 6/15 条；未配置时为
+     *         {@link MatchPermissions.Override#EMPTY}，即全部跟随 {@code match/global.json} 的全局默认）
+     */
+    public MatchPermissions.Override permissions() {
+        return permissions;
+    }
+
+    /**
+     * 本战局内是否允许某一类功能：战局覆盖优先，其次全局默认，最后出厂默认。
+     *
+     * @param index {@link MatchPermissions} 的类型下标
+     * @return 允许返回 true
+     */
+    public boolean permitsInMatch(int index) {
+        return MatchPermissions.allows(
+                com.deltanexus.system.match.core.MatchGlobalConfig.get().permissions(),
+                permissions, index);
     }
 
     // ------------------------------------------------------------------
