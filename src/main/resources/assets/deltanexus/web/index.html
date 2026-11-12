@@ -5699,6 +5699,8 @@
                 S.int('duration_seconds', '时长（秒）'),
                 S.int('invulnerable_seconds', '出生保护（秒）'),
                 S.list('spawns', '出生点（每点逐字段，可增删/排序）', cfgNumRow(['x', 'y', 'z', 'yaw', 'pitch', 'weight'])),
+                S.en('spawn_strategy', '出生点分配策略', ['random', 'sequential', 'team'],
+                    'random（缺省）= 按 weight 加权随机，与进局顺序无关；sequential = 按上面出生点的列表顺序，第 n 个进局的玩家拿第 n 个点（越界回绕）；team = 同队共用一处，整队从同一个点出，队伍之间按队号错开'),
                 S.list('extract_points', '可用撤离点 id', cfgNoKey(S.str(null, '撤离点 id'))),
                 S.map('team_extract_points', '队伍适用撤离点（team-1、team-2…）',
                     S.list(null, '该队可用撤离点 id', cfgNoKey(S.str(null, '撤离点 id'))),

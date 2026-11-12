@@ -238,8 +238,16 @@ public class RaidMatchInstance extends MatchInstance {
     // ------------------------------------------------------------------ 出生点
 
     /**
-     * 取玩家出生点：首次调用时用 {@link SpawnAllocator} 按"第几个进局"权重随机并缓存，
+     * 取玩家出生点：首次调用时按战局配置的 {@link SpawnStrategy} 分配并缓存，
      * 之后同一玩家返回同一个点（重连/回放可复现）。
+     *
+     * <p>策略分支（B4，§5 第 13/24 条）：</p>
+     * <ul>
+     *   <li>顺序 / 随机 —— 用"第几个进局"当序号，与队伍无关；</li>
+     *   <li>同队共用一处 —— 额外传 {@link #teamIdOf(UUID)}，让整队落在同一个点。
+     *       队伍分配（{@code assignTeams}）与本方法谁先谁后不确定，所以队伍 id 每次现查；
+     *       还没分到队时退化为随机（不能返回 null，否则玩家会留在原地）。</li>
+     * </ul>
      *
      * @param player 玩家 UUID（不在局时返回 null）
      * @return 出生点；玩家不在局时返回 null
@@ -252,7 +260,8 @@ public class RaidMatchInstance extends MatchInstance {
         if (cached != null) {
             return cached;
         }
-        RaidDefinition.SpawnPoint picked = SpawnAllocator.pick(raid.spawns(), spawnPoints.size(), spawnSeed());
+        RaidDefinition.SpawnPoint picked = SpawnAllocator.pick(raid.spawns(), spawnPoints.size(), spawnSeed(),
+                raid.spawnStrategy(), teamIdOf(player));
         if (picked == null) {
             // 容错兜底：定义里没有出生点列表时回退到定义自带出生坐标（W2-A 的默认点）。
             picked = new RaidDefinition.SpawnPoint(raid.spawnX(), raid.spawnY(), raid.spawnZ(),

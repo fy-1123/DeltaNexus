@@ -219,6 +219,17 @@
 - **顺手修的两处 B2 遗留**：`/dn perm` 打印第 9 类权限时 `ArrayIndexOutOfBoundsException`（`PERM_LABELS` 只有 8 项）；`/dn door` 的卡 id / 卡种类没有 Tab 补全、`msg.dn.help.door` 文案有多余空行与配色不一致
 - 新增 25 个 lang 键（1036 → 1060）；新增 7 个 GameTest 例（417 → 424，新建 `MatchPermissionTests` + 结构模板 `matchpermissiontests.empty.snbt` 两处）；**未新增网络包**（注册项仍 80），协议仍 `dn6`
 
+### B4 — 出生点三策略（用户 m11168「开B4吧，我到时候再和B4一起验收」）
+
+- **三条策略可选**：`match/raids/<id>.json` 新增 `spawn_strategy` —— `random`（缺省，旧的按 `weight` 加权随机）/ `sequential`（按 `spawns` 列表顺序，第 n 个进局的玩家拿第 n 个点，越界回绕）/ `team`（同队共用一处，整队从同一个点出，队伍之间按队号错开）。
+- **不写这个键 = 行为完全不变**：缺省 `random`，老配置文件不需要改任何东西。
+- **三种入口都能改**：手写 JSON / `/dn raid edit <战局id> spawn_strategy <random|sequential|team>` / Web 战局页「出生点分配策略」下拉。
+- **`/dn raid info` 多一行**：显示当前策略的 id 与中文说明。
+- **非法值三重拦截**：`SpawnStrategy.byId` 未知返回 null → `RaidDefinition.fromJson` 回落 `random`（不让整份定义解析失败）→ Web 校验器在写盘前报错（否则静默回落，管理员以为生效了）。指令侧只接受规范 id，写盘不会留 `ORDER` 这种别名。
+- **`SpawnPoint` 结构没动**：出生点仍然是 `x/y/z/yaw/pitch/weight` 六个字段，队伍共用靠「同队算出同一下标」实现。
+- **回归**：新增 `SpawnStrategyTests` 4 例（顺序 / 随机确定性 / 队伍共用 / 定义往返），全量 GameTest 424 → **428** 全绿；`RaidMatchTests` 里 4 处按旧三参 `pick` 调用的断言语义不变。
+- **未做**：没有游戏内配置页（战局页整体还在 Web）；`/dn raid edit` 的 `field` 段仍无 Tab 补全。
+
 ## 2. 按玩家可感知性分类
 
 **1. 新玩法 / 新系统**

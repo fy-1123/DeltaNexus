@@ -8,6 +8,7 @@ import com.deltanexus.system.match.worldrule.WorldRuleCommand;
 import com.deltanexus.system.match.worldrule.WorldSystem;
 import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.SpawnStrategy;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -170,6 +171,11 @@ public final class MatchCommand {
         sendField(source, "duration_seconds", Long.toString(definition.durationSeconds()));
         sendField(source, "invulnerable_seconds", Integer.toString(definition.invulnerableSeconds()));
         sendField(source, "spawns", Integer.toString(definition.spawns().size()));
+        // B4（§5 第 13/24 条）：出生点策略。id 保持英文（要写进配置文件），标签走 lang 键。
+        source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.info.field.value",
+                "spawn_strategy",
+                definition.spawnStrategy().id(),
+                spawnStrategyLabel(definition.spawnStrategy())), false);
         sendField(source, "extract_points", Integer.toString(definition.extractPoints().size()));
         sendField(source, "access_value", definition.minValue() + "-" + definition.maxValue());
         sendField(source, "team",
@@ -343,7 +349,7 @@ public final class MatchCommand {
 
     /**
      * 把 {@code value} 写入 {@code json} 的 {@code field} 路径（点号分隔嵌套对象）。
-     * <p>支持字段：display_name/enabled/dimension/duration_seconds/invulnerable_seconds/
+     * <p>支持字段：display_name/enabled/dimension/spawn_strategy/duration_seconds/invulnerable_seconds/
      * access_value.min、access_value.max、team.xx、mid_join.xx、death_rejoin.xx、multi_open.xx、inventory.xx。</p>
      *
      * @return 是否写入成功（字段未知或数值非法返回 false）
@@ -365,6 +371,15 @@ public final class MatchCommand {
         try {
             switch (key) {
                 case "display_name", "dimension" -> target.addProperty(key, value.trim());
+                // B4（§5 第 13/24 条）：出生点策略。只接受三种已知 id（含别名），
+                // 写回时统一成规范 id——这样配置文件里不会留下 "ORDER" 这种能读但难认的写法。
+                case "spawn_strategy" -> {
+                    SpawnStrategy strategy = SpawnStrategy.byId(value);
+                    if (strategy == null) {
+                        return false;
+                    }
+                    target.addProperty(key, strategy.id());
+                }
                 case "enabled", "snapshot_on_join", "keep_on_death", "loot_to_warehouse" ->
                         target.addProperty(key, parseBoolean(value));
                 case "duration_seconds", "invulnerable_seconds", "deadline_second", "max_times",
@@ -407,6 +422,16 @@ public final class MatchCommand {
 
     private static void sendField(CommandSourceStack source, String field, String value) {
         source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.info.field", field, value), false);
+    }
+
+    /**
+     * @return 出生点策略的可读标签（{@code /dn raid info} 用；走 lang 键，未知值回落 id 本身）
+     */
+    private static Component spawnStrategyLabel(SpawnStrategy strategy) {
+        if (strategy == null) {
+            strategy = SpawnStrategy.DEFAULT;
+        }
+        return Component.translatable("msg.dn.match.spawn_strategy." + strategy.id());
     }
 
     /**

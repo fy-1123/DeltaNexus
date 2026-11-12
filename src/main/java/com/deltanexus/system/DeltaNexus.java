@@ -122,6 +122,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.DfsWorkbenchTests.register();
         // 0.6.0 重建计划 B3：战局内禁用权限九类（纯逻辑 / JSON 往返 / 战局定义 / 全局第五组）
         com.deltanexus.system.test.MatchPermissionTests.register();
+        // 0.6.0 重建计划 B4：出生点三策略（顺序 / 随机 / 同队共用一处）
+        com.deltanexus.system.test.SpawnStrategyTests.register();
         // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
         com.deltanexus.system.test.BallisticTests.register();
         com.deltanexus.system.test.BulletTests.register();

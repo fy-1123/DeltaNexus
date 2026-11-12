@@ -295,7 +295,8 @@ src/main/java/com/deltanexus/system/
 │   ├── raid/                      # ★ W2：摸金战局
 │   │   ├── RaidDefinition.java    # raids/<id>.json 强类型模型（出生点/撤离点/准入价值/队伍/多开/背包规则/钩子）
 │   │   ├── RaidMatchInstance.java # 摸金实例：分队/权重出生点/无敌期/中途加入/死亡重入/阶段与钩子
-│   │   ├── SpawnAllocator.java    # 权重出生点（同种子确定性）
+│   │   ├── SpawnAllocator.java    # 出生点分配（三策略：顺序 / 加权随机 / 同队共用；同种子确定性）
+│   │   ├── SpawnStrategy.java     # 出生点策略枚举（sequential / random / team，缺省 random）
 │   │   ├── TeamAllocator.java     # 最少人优先分队 / team-<n> 编号
 │   │   ├── MatchHookRunner.java   # 钩子命令占位符渲染（%player% 等 8 个）
 │   │   ├── DeathBoxProbe.java     # 死亡盒放置探针接口（真实世界实现 + 测试假探针）
@@ -512,7 +513,7 @@ help                                  指令总览（/dn <指令  help 查看详
 | decrypt_demo.json | config/deltanexus/ | ★ 0.6.0Beta：电脑解密盘面（`title/digits/auto_crack_seconds/max_misses`）；**密码本身每次打开随机生成、不落盘**；首次打开自动生成带 `_comment`/`_hint` 的默认文件；读取失败只回退默认值并写日志 |
 | world_rules.json | config/deltanexus/ | ★ 0.6.0Beta（W1-B）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>`（单项覆盖）；功能 id 见 `WorldFeature`（16 项：warehouse/trade/workbench/special/safe_box/gear/lore/grid/raid/bomb/loot/extract/ballistic/bullet/loot_search/container）；损坏回退默认，`/dn world set` 即时生效；**W16 起可在游戏内 `/dn config world` 可视化开关（需装 ModularUI）** |
 | match/global.json | config/deltanexus/match/ | ★ 0.6.0Beta（W2-A，B3 扩第 5 组）：战局全局规则——`raid`（allow_manual_leave / reset_skills_on_start / max_concurrent_instances）、`bomb`（allow_mid_leave / reset_skill_cd_per_round）、`death_box`（enabled / block / contents / owner_only / owner_only_seconds / despawn_seconds / marker_glow / fallback）、**`match_permissions`（B3：九类战局内禁用权限的全局默认，九键全量，缺键回落出厂）**；`/dn reload` 热重载，也可 `/dn perm match` 或 Web「战局·全局」页改 |
-| match/raids/<id>.json | config/deltanexus/match/ | ★ 0.6.0Beta（W2-A）：摸金战局定义——display_name / enabled / dimension / spawns[]（权重出生点）/ extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value{min,max} / team{...} / multi_open / inventory / hooks{on_join,on_start,on_extract,on_death,on_end}；缺文件自动生成 `raids/example.json`（`enabled:false`，不会凭空开战局） |
+| match/raids/<id>.json | config/deltanexus/match/ | ★ 0.6.0Beta（W2-A，B3/B4 扩）：摸金战局定义——display_name / enabled / dimension / spawns[]（权重出生点）/ **spawn_strategy（B4：random 缺省 / sequential / team）**/ extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value{min,max} / team{...} / multi_open / inventory / hooks{on_join,on_start,on_extract,on_death,on_end}；缺文件自动生成 `raids/example.json`（`enabled:false`，不会凭空开战局） |
 | value/item_values.json | config/deltanexus/value/ | ★ 0.6.0Beta（W2-C，W3-C 扩展）：物品价值——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低，默认启用、ratio=0.5） |
 | extract/points.json | config/deltanexus/extract/ | ★ 0.6.0Beta（W3-A）：撤离点配置——每点 id / display_name / enabled / dimension / shape（box 或 cylinder 区域）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；缺失自动生成仅含说明的空白表 |
 | match/bomb/<id>.json | config/deltanexus/match/bomb/ | ★ 0.6.0Beta（W4-A）：爆破战局定义——攻守出生点与购买区 / 回合与时间 / 经济 / 商店 / 下包点位组 / 钩子；缺失自动生成 `example.json` |

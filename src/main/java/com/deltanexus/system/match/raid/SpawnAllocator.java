@@ -4,15 +4,23 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * 出生点权重分配器（0.6.0Beta W2-B，纯逻辑，无 Minecraft 依赖）。
+ * 出生点分配器（0.6.0Beta W2-B 加权随机；B4 起加策略分支。纯逻辑，无 Minecraft 依赖）。
  *
- * <p>职责：按 {@link RaidDefinition.SpawnPoint#weight()} 做加权随机，为"第 index 个进局的玩家"
- * 选一个出生点。展开式权重累加 + {@link Random} 固定种子（{@code seed + playerIndex}）保证
- * 同输入同结果，因此 GameTest 可以精确断言，服务端也可以在玩家重连/回放时复现同一出生点。</p>
+ * <p>职责：为"第 index 个进局的玩家"选一个出生点，策略由 {@link SpawnStrategy} 决定：</p>
+ * <ul>
+ *   <li>{@link SpawnStrategy#SEQUENTIAL} —— 按列表顺序取 {@code spawns[floorMod(index, size)]}，
+ *       完全不掷骰，种子换了也同结果；</li>
+ *   <li>{@link SpawnStrategy#RANDOM} —— 按 {@link RaidDefinition.SpawnPoint#weight()} 做加权随机，
+ *       展开式权重累加 + {@link Random} 固定种子（{@code seed + playerIndex * 黄金比例常数}）
+ *       保证同输入同结果，因此 GameTest 可以精确断言，服务端也可以在玩家重连/回放时复现同一出生点；</li>
+ *   <li>{@link SpawnStrategy#TEAM} —— 同队共用一处：按队伍 id 决定下标，同队恒定、异队错开。</li>
+ * </ul>
  *
  * <p>边界约定：
  * <ul>
  *   <li>{@code spawns} 为 null / 空列表 → 返回 null（由调用方决定回退出生点）。</li>
+ *   <li>{@code strategy} 为 null → 按 {@link SpawnStrategy#DEFAULT}（随机）处理，绝不抛异常。</li>
+ *   <li>{@code teamId} 为 null / 空白 → 队伍策略退化为随机策略（单人局/未分队时仍有合法点）。</li>
  *   <li>{@code weight <= 0} 按 1 处理，避免"权重配 0 导致该点永远选不到"的死配置；
  *       权重全为 0 时等价于均匀随机。</li>
  *   <li>列表里的 null 元素会被跳过（以最近的非 null 元素兜底），保证返回值的可用性。</li>
@@ -22,11 +30,47 @@ import java.util.Random;
  */
 public final class SpawnAllocator {
 
+    /** {@code team-<n>} 队号前缀，与 {@link TeamAllocator#TEAM_ID_PREFIX} 一致。 */
+    private static final String TEAM_ID_PREFIX = TeamAllocator.TEAM_ID_PREFIX;
+
     private SpawnAllocator() {
     }
 
     /**
+     * 按策略为玩家挑一个出生点（B4 主入口）。
+     *
+     * @param spawns      出生点列表（可为 null）
+     * @param playerIndex 玩家进局序号（从 0 开始；顺序/随机策略用它错开）
+     * @param seed        战局级种子（建议传实例创建时间，保证一局内稳定）
+     * @param strategy    分配策略（null 按缺省随机）
+     * @param teamId      玩家所属队伍 id（仅 {@link SpawnStrategy#TEAM} 用；null/空白退化为随机）
+     * @return 选中的出生点；列表为空时返回 null
+     */
+    public static RaidDefinition.SpawnPoint pick(List<RaidDefinition.SpawnPoint> spawns,
+                                                 int playerIndex,
+                                                 long seed,
+                                                 SpawnStrategy strategy,
+                                                 String teamId) {
+        if (spawns == null || spawns.isEmpty()) {
+            return null;
+        }
+        SpawnStrategy effective = strategy == null ? SpawnStrategy.DEFAULT : strategy;
+        return switch (effective) {
+            case SEQUENTIAL -> sequential(spawns, playerIndex);
+            case TEAM -> {
+                String team = teamId == null ? "" : teamId.trim();
+                yield team.isEmpty()
+                        ? weightedRandom(spawns, playerIndex, seed)
+                        : teamShared(spawns, team, playerIndex, seed);
+            }
+            default -> weightedRandom(spawns, playerIndex, seed);
+        };
+    }
+
+    /**
      * 为玩家挑一个出生点：权重随机，种子由 {@code seed + playerIndex} 决定。
+     *
+     * <p>保留三参数旧签名 = {@link SpawnStrategy#RANDOM} + 无队伍，保证既有调用点行为不变。</p>
      *
      * @param spawns      出生点列表（可为 null）
      * @param playerIndex 玩家进局序号（从 0 开始；不同序号尽量分散到不同出生点）
@@ -34,9 +78,81 @@ public final class SpawnAllocator {
      * @return 选中的出生点；列表为空时返回 null
      */
     public static RaidDefinition.SpawnPoint pick(List<RaidDefinition.SpawnPoint> spawns, int playerIndex, long seed) {
-        if (spawns == null || spawns.isEmpty()) {
-            return null;
+        return pick(spawns, playerIndex, seed, SpawnStrategy.RANDOM, null);
+    }
+
+    // ------------------------------------------------------------------ 策略分支
+
+    /**
+     * 顺序策略：{@code spawns[floorMod(playerIndex, size)]}，遇 null 向后找第一个非 null。
+     *
+     * <p>用 {@link Math#floorMod} 而不是 {@code %}：玩家序号理论上不会是负数，但 floorMod 让
+     * "-1 → 最后一个点"这种回绕语义成立，成本为零，省得以后有人传负下标时拿到 null。</p>
+     */
+    private static RaidDefinition.SpawnPoint sequential(List<RaidDefinition.SpawnPoint> spawns, int playerIndex) {
+        int size = spawns.size();
+        int index = Math.floorMod(playerIndex, size);
+        RaidDefinition.SpawnPoint spawn = spawns.get(index);
+        return spawn != null ? spawn : nearestNonNull(spawns, index);
+    }
+
+    /**
+     * 队伍共用策略：由队伍 id 稳定地映射到一个下标。
+     *
+     * <p>两种形态：</p>
+     * <ol>
+     *   <li>{@code team-<n>}（{@link TeamAllocator} 生成的形态）→ 取 {@code n - 1} 对点数取模，
+     *       于是"一队一处、三队三处"，管理员看配置就能对上；</li>
+     *   <li>其它自定义队名 → 用 {@code hashCode} 打散，保证同队恒定（不同队有概率撞点，
+     *       但撞点不会让整队分散，这是可接受的——队伍数通常远小于出生点数）。</li>
+     * </ol>
+     *
+     * <p>队伍 id 存在但解析不出序号时<b>不</b>退化成随机：退化成随机会让同一支队伍的不同成员
+     * 落到不同点，直接违背"同队共用一处"的语义。这里宁可撞点。</p>
+     */
+    private static RaidDefinition.SpawnPoint teamShared(List<RaidDefinition.SpawnPoint> spawns,
+                                                        String teamId,
+                                                        int playerIndex,
+                                                        long seed) {
+        int size = spawns.size();
+        int index = teamIndex(teamId, size);
+        if (index < 0) {
+            return weightedRandom(spawns, playerIndex, seed);
         }
+        RaidDefinition.SpawnPoint spawn = spawns.get(index);
+        return spawn != null ? spawn : nearestNonNull(spawns, index);
+    }
+
+    /**
+     * @return 队伍 id 对应的出生点下标（已对 {@code size} 取模）；无法映射时返回 -1
+     */
+    private static int teamIndex(String teamId, int size) {
+        if (size <= 0 || teamId == null) {
+            return -1;
+        }
+        String key = teamId.trim();
+        if (key.isEmpty()) {
+            return -1;
+        }
+        if (key.startsWith(TEAM_ID_PREFIX)) {
+            try {
+                int ordinal = Integer.parseInt(key.substring(TEAM_ID_PREFIX.length()));
+                return Math.floorMod(ordinal - 1, size);
+            } catch (NumberFormatException ignored) {
+                // 落到下面的哈希分支（team-alpha 这种自定义名）
+            }
+        }
+        return Math.floorMod(key.hashCode(), size);
+    }
+
+    /**
+     * 加权随机：展开式权重累加 + 固定种子。
+     *
+     * @return 选中的点；列表全 null 时返回 null
+     */
+    private static RaidDefinition.SpawnPoint weightedRandom(List<RaidDefinition.SpawnPoint> spawns,
+                                                            int playerIndex,
+                                                            long seed) {
         int size = spawns.size();
         long[] weights = new long[size];
         long totalWeight = 0L;

@@ -38,7 +38,7 @@
 | **W19** | 用户 m01413 七条反馈（不属于 B1–B6 划分）：Web 不自动启动 / 六类 W1–W18 遗留彻底删除 / 容器标题可配置 / 搜空冷却 / openmode 补齐 / 游戏内第二配置页 `/dn config loot` / Web 文案瘦身 | ✅ 已完成（2026-11-02，待用户验收） |
 | B2 | 门禁子系统（坐标表登记的门 + 一次性/耐久/永久卡 + 钥匙包容器物品 + Web 门禁页） | ✅ 已完成（2026-11-08，待用户验收；**Web 门禁页未做，留 B6**；游戏内配置页 `/dn config door` 已按 m08439 补齐） |
 | B3 | 战局内禁用权限 9 类（全局默认 + 战局覆盖 + 新权限位 `key_pack_edit`） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次；Web「战局·全局」页已做） |
-| B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | 未开始 |
+| B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次） |
 | B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | 未开始 |
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 | 未开始 |
 
@@ -98,7 +98,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 424 用例**（`run/logs/latest.log:221`，2026-11-10 03:35，B3 战局内禁用权限后；417 + 新增 `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + 新增 `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + B2 新增 7 例门禁用例）。历史：398（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 428 用例**（`run/logs/latest.log:210`，2026-11-10 15:37，B4 出生点三策略后；424 + 新增 `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 战局内禁用权限后；417 + 新增 `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + 新增 `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + B2 新增 7 例门禁用例）。历史：398（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -155,7 +155,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 424）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 428）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -163,62 +163,15 @@ python build/check-javac.py
 - [ ] Web 页面：无「配置文件/（未加载）」RAW 编辑、布局无溢出（≥1024 宽）、对比度达 WCAG AA；`node --check` 通过。
 - [ ] 未提交/未授权的大范围重构不做；向用户汇报时逐条对应其反馈。
 
-## 7. W13 完成摘要（重要，勿依赖上下文）
+## 7–12. W13–W18 完成摘要（已归档，详见台账）
 
-- 14 项用户反馈全部闭环，逐项证据见 `docs/PLAN-W13.md` §1；决策理由见 `docs/DECISIONS.md`。
-- 关键架构变化：刷兵并入战局（`RaidSpawnerDriver` 读 `RaidDefinition.SpawnerSettings`，无 `/dn spawner`）；世界规则按系统分组（`/dn world` 三组 + `/dn raid world` + `/dn bomb world`，Web 分栏）；InfiniVerse 动态维度接线完成（开局 prepare / 传送取 level / 结束 release，失败回退固定维度）；子弹按（弹种, 等级）结算且逐发记录；战局名改字面量；电脑/保险箱方块资源与旧配置清理；旧弹甲配置加载时自动删。
-- 验证：`build/w13-gametest5.log` 376 用例全绿；`build/w13-build.log` 打包成功；jar 已抽查。
-- 未做/留给后续：服务端 UI 手测（用户可用新 jar 自测大厅/标记棒）；`PuzzleContainerBlockEntity` 死代码类（无入口、被测试引用）未删；Web 页面未做人工浏览器回归。
-
-## 8. W14 完成摘要（0.6.0Beta A+B 批）
-
-- **来源**：用户 m01425「遍历 0.6.0 全部内容，从管理者/用户角度找可优化点」；台账 `docs/PLAN-W14.md`，审计 `docs/REVIEW-0.6.0.md` / `docs/AUDIT-admin-web.md` / `docs/AUDIT-client-ux.md`。
-- **A 正确性已完成**：撤离点拉杆/按钮真正生效（`extract/ExtractLeverService` + `match/core/ExtractLeverProgress`，永久开启不回退）；撤离点名改字面量（`extract/ExtractNames`）；`/dn help` 重写 + `/dn help <module>`；重载统一到 `server/DnReloadService.reloadAll()`；Web 默认关闭且只监听回环；`permissions.json` 缺项自动补全。
-- **B 体验已完成**：术语统一；`/dn raid` 回执文案；HUD 字面量名/维度回退；键位仅 R 保留；大厅空提示；创造页拆两页 + `/dn tool give` 9 种 + tooltip 中英；可见硬编码中文清零。
-- **验证**：`python build/check-javac.py` FILES=424 EXIT=0；`python build/w13-lang-check.py` 885/885 PASS；`./gradlew runGameTestServer` **378 全绿**（`build/w14-gametest4.log`，2026-10-22）；`./gradlew build` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,616,947 B）。版本号保持 `0.6.0Beta`。
-- **未做**：C 批（命令树压缩、Web 页合并、移动端布局重构）；服务端 UI 手测建议用新 jar 自测一次。
-
-## 9. W15 完成摘要（0.6.0Beta）
-
-- **来源**：用户 m02081「HUD 重做、战局/爆破入口彻底拆分、撤离点队伍规则、Web 拆分与引导、价值区间修复」；台账 `docs/PLAN-W15.md`。
-- **HUD**：`HudElement` = `RAID_INFO/EXTRACT_POINTS/BULLET_TIER`；世界状态整块删除；子弹等级改为左侧中部小方框（只显数字、持枪才显）；撤离点改为右侧独立纯文字面板（照 `.lib/mtkv_evachud` 观感，无图标/天气，分页）。
-- **入口**：`M` 只开搜打撤大厅；新增 `key.dn.open_bomb_lobby`（默认未绑定）；`MatchLobbyScreen` 删页签；`/dn raid`、`/dn bomb` 分别打开两个大厅。
-- **撤离点队伍规则**：`RaidDefinition.team_extract_points`（队伍专属点只追加）+ `allowedExtractPoints(teamId)`，tick/statesFor/interact/拉杆 4 处统一过滤；Web 战局页可编辑。
-- **Web**：战局/爆破独立导航页 + 每页提示条/帮助抽屉；战利品页条目摘要 + 高级字段收起；准入价值 64 位按字符串读写。
-- **修复**：大厅价值区间在战局未创建时恒为 0（改读战局定义 access_value）。
-- **验证**：`python build/check-javac.py` FILES=424 EXIT=0；`python build/w13-lang-check.py` 872/872 PASS；`./gradlew runGameTestServer` **381 全绿**（`build/w15-gametest2.log`）；`./gradlew build` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,624,668 B）；Web 内联脚本 `node --check` 通过。版本号保持 `0.6.0Beta`。
-- **未做**：服务端/客户端 UI 目视手测（无头环境）建议装新 jar 自测一次。
-
-## 10. W16 完成摘要（0.6.0Beta）
-
-- **来源**：用户 m00001「引入 UI 框架前置库用于更好的开发 UI，并为后续的配置游戏内可视化做准备」；台账 `docs/PLAN-W16.md`。
-- **选型**：**ModularUI 3.3.1**（LGPL-3.0，Forge 1.20.1 原生支持，无需额外前置；对比 Cloth Config / ConfigUI / MidnightLib 逐一实测后选定）。
-- **接法（W16 当时为软依赖；W18 起已转必需前置，见 §12）**：`gradle.properties` 加 `modularui_dev_jar_path=libs/modularui-mc1.20.1-3.3.1-dev.jar`；`build.gradle` 用 `compileOnly files(modularui_dev_jar_path)`；`mods.toml` 声明 `modularui` 可选依赖（`mandatory=false`、`[3.0,)`、`ordering=AFTER`、`side=CLIENT`）；未装库时模组照常运行，只在该页面入口给一条提示。
-- **必须用 `-dev.jar` 而不是生产 jar**：项目是 `mapping_channel=official`，生产 jar 里 `ModularScreen` 是 SRG 名（`m_88315_`），用生产 jar 编译会因「未实现 `render(GuiGraphics,int,int,float)`」失败。两个 jar 都在 `libs/`（已被 `.gitignore` 忽略，不入库）。
-- **分层（重要约定）**：`client/modularui/ModularUIRuntime` **不含任何 `brachy.*` 引用**（探测 `ModList.isLoaded("modularui")` + 兜底）；`client/modularui/ModularUIBridge` 是**唯一**引用 ModularUI 类型的类，只在探测通过后被调用 → 未装库时它永远不会被类加载，不会 `NoClassDefFoundError`。以后每加一个配置页：Bridge 加 `openXxx()`、Runtime 加入口、`ClientConfigCommand` 挂子节点。
-- **已落地的两页**：`/dn config world`（`WorldRuleConfigScreen`，16 个世界规则开关）、`/dn config loot`（`LootConfigScreen`，W19 新增：表 id 下拉 + 容器标题 + 搜空冷却 + 全服共享 + 保存）。**第二页的数据流是「先请求后开界面」**——`buildUI` 由父构造器调用一次、拿不到服务端数据，所以 `ClientConfigCommand.openLoot` 先发 `C2SLootConfigRequestPacket`，`ClientConfigCommand.tick()` 在 2 秒内等 `S2CLootTablesPacket` 到达再调 `ModularUIRuntime.openLootConfig()`。以后再加需要服务端数据的页，照这个模式写，不要在 `buildUI` 里同步查。
-- **示范界面**：`/dn config world`（客户端指令）打开 `client/modularui/WorldRuleConfigScreen`（`extends CustomModularScreen`）——16 个世界功能开关按 `WorldFeature.system()` 分「通用/搜打撤/爆破」三段列在 `ListWidget` 里（组内顺序 = `WorldFeature` 枚举序 = 网络位图位序，禁止重排），每行 `ToggleButton` 绑 `BoolValue.Dynamic`（读 `ClientWorldRuleState.isEnabled`）。
-- **回写通道**：新增 C2S `C2SSetWorldRulePacket`（`dimensionId`/`featureId`/`enabled`），服务端校验「玩家功能开关 + OP2 + 合法 feature id + 非空维度」后走四步 `WorldRuleConfig.setDimension → save() → WorldRuleService.invalidate() → sendToAll()`；**协议 `dn5` → `dn6`**（29 包 = C2S 15 + S2C 14）。
-- **验证**：`python build/check-javac.py` FILES=429 EXIT=0；`./gradlew compileJava` 成功；`./gradlew runGameTestServer` **384 全绿**（`build/w16-gametest2.log`，复审修正后复跑）；`python build/w13-lang-check.py` 879/879 PASS；`./gradlew build` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,636,706 B，版本号仍 `0.6.0Beta`）。
-- **未做**：只做了世界规则一页；战局/撤离点/战利品等配置页仍在 Web 端，后续按同一分层逐页加。旧界面（仓库/交易行/背包等）未迁移。
-
-## 11. W17 完成摘要（0.6.0Beta）
-
-- **来源**：用户 m01452「有点太丑了吧，可以与当前仓库色系统一吗」——W16 页面能用但用的是库默认原版灰主题；台账 `docs/PLAN-W17.md`。
-- **做法**：新建 `client/modularui/DnModularTheme.java`，用 **Java 侧注册**（`IThemeApi.get().registerTheme("dn", json)`）而不是资源包 JSON——颜色直接引用 `DnUiTheme` 常量（`PANEL_BACKGROUND`/`EDGE_LIGHT`/`HOVER_BORDER`/`TEXT_PRIMARY`/`TEXT_MUTED`/`SECTION_TEXT`），单一事实源。父主题 `DEFAULT`（不用 `vanilla`，避免带回原版九宫格贴图）。
-- **登记时机（关键坑）**：必须放 **`FMLCommonSetupEvent`**（`ClientSetup.java:39-42` `event.enqueueWork(ModularUIRuntime::registerTheme)`），不能放 `FMLClientSetupEvent`——Forge 的 `ClientModLoader#onResourceReload` 把 mod 加载拆成两半，`FMLClientSetupEvent` 与 `ThemeManager#apply` 在第一次资源重载里并发，晚一步主题就丢一次（要等 `/mui reload_themes` 才回来）。
-- **两个必须成对/显式写的坑**：①每个 widget 主题都要成对写 `:hover`——`ThemeManager.ThemeJson#parse` 在「有常规态无悬停态」时会把 hover 的 `background` 标成 `"none"`，`Widget#getThemeBackground` 随即回退到常规态背景，结果是**悬停毫无视觉反馈**（不是消失）；②开关外观必须由界面显式传 `background(true/false, ...)`——`AbstractCycleButtonWidget#getCurrentBackground` 优先返回 state 背景，主题里的 `toggleButton` 背景永远不会被画出来。
-- **验证**：`python build/check-javac.py` FILES=430 EXIT=0；`./gradlew runGameTestServer` **384 全绿**（`build/w17-gametest3.log`，基线未变，W17 未加用例——主题是纯客户端渲染）；`python build/w13-lang-check.py` 879/879 PASS；`./gradlew build` 成功（`build/w17-build4.log`，`build/libs/deltanexus-0.6.0Beta.jar` 3,639,505 B）；`ModularUIRuntime.java` 内 `grep -c "brachy\."` = 0（分层未破）。版本号保持 `0.6.0Beta`。
-- **未做**：界面目视手测（无头环境），配色是否「好看」只能人眼判定；其它配置页、旧界面迁移未动。
-
-## 12. W18 完成摘要（0.6.0Beta）
-
-- **来源**：用户 m02470「把 modularui 做成必需前置 / 勾选框边框色要和勾选色不同并写入工程谨记 / 两个文档库登记 / 确认 0.6.0 都更了什么」+ m02607「结果需要写入文档」；台账 `docs/PLAN-W18.md`。
-- **必需前置**：`src/main/resources/META-INF/mods.toml:99-104` 改 `mandatory=true`、`versionRange="[3.3,)"`、`ordering="AFTER"`、`side="CLIENT"`。`side` 用 `CLIENT` 而非 `BOTH` 是因为服务端从不加载 `brachy.*`（写 `BOTH` 会把纯客户端 UI 的代价强加给服主）；版本收紧到 `3.3` 是因为 `DnModularTheme` 用到 `IThemeApi.registerTheme(String, JsonBuilder)`，低版本会在类加载期炸而不是给清晰提示。`ModularUIRuntime` 探测保留（服务端/GameTest/库被跳过时仍须安全空操作）。
-- **勾选框事故**：`client/modularui/DnModularTheme` 开态由「整块纯金」改为「暗金底 `0xFF3A2F14` + 金框 `0xFFE3B653`」，悬停填充 `0xFF4E3F1B`；事故原因与「改色必须断言填充≠边框」写进 `AGENTS.md` §3 第 15 条与 `docs/DECISIONS.md` D-32。
-- **0.6.0 清单**：新建 `docs/CHANGELOG-0.6.0.md`（§0 一句话总结 → §1 按 W1–W18 十一批次的玩家可感知变化 → §2 四类分类 → §3「用户要求 vs 实际交付」→ §4 风险清单（协议 dn1→dn6 / 被删功能 / 被改语义配置 / 已知问题）→ §5 需用户逐项指认的 8 条 → §6 用户原话）。
-- **验证**：`python build/check-javac.py` FILES=430 EXIT=0；`./gradlew runGameTestServer` **384 全绿**（`build/w18-gametest.log`，基线未变——配色是纯客户端渲染，加不了用例）；`python build/w13-lang-check.py` 879/879 PASS；`./gradlew build` 成功（`build/w18-build.log`，`build/libs/deltanexus-0.6.0Beta.jar` 3,639,915 B）；`ModularUIRuntime.java` 内 `brachy.` 计数 = 0。版本号保持 `0.6.0Beta`。
-- **未做**：界面目视手测（无头环境）；0.6.0 清单里用户不满意的条目**待其逐项指认**；其它配置页与旧界面迁移未动。
+- 这六轮的完整摘要（来源用户原话、逐项改动、验证数字、未做项）已归档到对应台账，**本文件只留指针**，避免 AGENTS.md 超出工作区指令预算把最新批次挤出可见区。
+- **W13**（刷兵并入战局 / 世界规则按系统分组 / InfiniVerse 动态维度 / 子弹按弹种×等级 / 战局名字面量 / 旧资源清理）：`docs/PLAN-W13.md`。
+- **W14**（管理+玩家双视角审计 A 正确性 / B 体验两批）：`docs/PLAN-W14.md`，审计 `docs/REVIEW-0.6.0.md` / `docs/AUDIT-admin-web.md` / `docs/AUDIT-client-ux.md`。
+- **W15**（HUD 重做 / 战局与爆破入口拆分 / 撤离点队伍规则 / Web 拆分与引导 / 价值区间修复）：`docs/PLAN-W15.md`。
+- **W16**（接入 ModularUI 3.3.1 + 游戏内世界规则开关页；**必须用 `-dev.jar` 编译**；`ModularUIRuntime` 不含 `brachy.*`、`ModularUIBridge` 是唯一引用点；配置页数据流「先请求后开界面」）：`docs/PLAN-W16.md`。
+- **W17**（`DnModularTheme` 用 Java 侧 `IThemeApi.registerTheme` 注册、父主题 `DEFAULT`；主题必须在 `FMLCommonSetupEvent` 里 `enqueueWork` 登记；每个 widget 要成对写 `:hover`；开关外观由界面显式 `background(...)`）：`docs/PLAN-W17.md`。
+- **W18**（ModularUI 转必需前置 `mandatory=true`/`side=CLIENT`/`[3.3,)`；勾选框「填充≠边框」事故 → §3 第 15 条与 `docs/DECISIONS.md` D-32；`docs/CHANGELOG-0.6.0.md` 建立）：`docs/PLAN-W18.md`。
 
 ## 13. W19 完成摘要（0.6.0Beta）
 
@@ -325,3 +278,19 @@ python build/check-javac.py
 - **B3 没有游戏内配置页**：§8 只要求 JSON + 指令 + Web；游戏内页要新增一对网络包 + 一个 `CustomModularScreen`，等 B6 骨架批次统一做。
 - **验证**：`python build/check-javac.py` `FILES=467 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` **`All 424 required tests passed :)`**（`run/logs/latest.log:221`，2026-11-10 03:35:42，417 → 424 = 新增 `MatchPermissionTests` 7 例；批次求和 100+100+100+100+24 = 424）；`python build/w13-lang-check.py` **1060/1060** PASS；`mc_gradle build --offline --no-daemon` `BUILD SUCCESSFUL in 2m 6s`，jar **3,858,720 B / 1490 条目**。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 **80**（B3 未加网络包）。
 - **未做**：游戏内配置页（留 B6）；界面目视手测（无头环境）；DFS 两个验收缺陷（关总开关后需换配件才显真实数据、界面文字不跟配置走）仍未修。
+
+## 21. B4 完成摘要：出生点三策略（0.6.0Beta，2026-11-10）
+
+- **来源**：用户 m11168「这部分内容有点少，你先git一下，然后呢，开B4吧，我到时候再和B4一起验收」；需求 `docs/0.6.0REBUILD-PLAN.md` §5 第 13/24 条 + §8 B4 行；决策 `docs/DECISIONS.md` D-43。
+- **新建 `src/main/java/com/deltanexus/system/match/raid/SpawnStrategy.java`**：`SEQUENTIAL("sequential")` / `RANDOM("random")` / `TEAM("team")`，`DEFAULT = RANDOM`；`byId(String)` 容忍空白大小写 + 别名（`order`/`in_order`、`weighted`/`rand`、`group`/`team_group`/`shared`），未知/null 返回 null；`byIdOrDflt` 永不 null。
+- **改 `SpawnAllocator.java`**：新主入口 `pick(spawns, playerIndex, seed, strategy, teamId)`；**旧三参 `pick` 保留并委托 `(RANDOM, null)`**（`RaidMatchTests` 4 处调用语义不变）；原加权随机逻辑整体搬进私有 `weightedRandom` 且逐字未改；新增 `sequential` / `teamShared` / `teamIndex`。`teamIndex` 对 `team-<n>` 取 `floorMod(n-1, size)`，其它用 `floorMod(hashCode, size)`，**队伍存在但无序号时不退化随机**（退化会让同队分散）。
+- **改 `RaidDefinition.java`**：字段 + 构造器第 24 参 + `fromJson` 用 `SpawnStrategy.byIdOrDflt(strOr(json, "spawn_strategy", null))` + getter `spawnStrategy()` + `defaultJson`/`toJson` 恒写 `spawn_strategy`。
+- **改 `RaidMatchInstance.java`**：`spawnFor` 传 `raid.spawnStrategy()` 与 `teamIdOf(player)`；队伍 id 每次现查（`assignTeams` 与 `spawnFor` 顺序不确定），未分队时退化随机、绝不返回 null。
+- **改 `MatchCommand.java`**：`info` 加一行 `msg.dn.match.admin.raid.info.field.value`（新增 `spawnStrategyLabel`）；`applyEdit` 加 `case "spawn_strategy"`，用 `byId` 解析后写回 `strategy.id()`。
+- **改 `WebEditorServer.java`**：`configValidateJson` 的 `match_raids` 分支在 `SpawnStrategy.byId(raw) == null` 时报错。
+- **改 `web/index.html`**：`cfgSchemaRaid()` 里 `S.list('spawns', ...)` 之后加 `S.en('spawn_strategy', '出生点分配策略', ['random','sequential','team'], '…')`。
+- **lang**：zh/en 1060 → **1064**（`msg.dn.match.spawn_strategy.random|sequential|team` + `msg.dn.match.admin.raid.info.field.value`；`msg.dn.help.raid` 补 `edit ... spawn_strategy` 一行）。
+- **新建 `test/SpawnStrategyTests.java`**（4 例）+ 结构模板 `spawnstrategytests.empty.snbt` 两处 + `DeltaNexus` 构造器注册。
+- **踩坑（必记）**：**GameTest 用例方法跑完必须显式 `helper.succeed()`**。只 `check(...)`/`helper.fail(...)` 而正常返回时框架不会上报，用例会挂到 `timeoutTicks` 报 `Didn't succeed or fail within 1200 ticks`——B4 首跑 4 例全红就是这个原因，与业务逻辑无关。
+- **验证**：`python build/check-javac.py` → `FILES=469 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` → `All 428 required tests passed :)`（`run/logs/latest.log:210`，2026-11-10 15:37:22，批次求和 100+100+100+100+28 = 428）；`python build/w13-lang-check.py` → 1064/1064 PASS；`mc_gradle build --offline --no-daemon` → jar **3,869,075 B / 1494 条目**（55s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B4 未新增网络包）。
+- **未做**：游戏内配置页（战局页整体在 Web，归 B6）；`/dn raid edit` 的 `field` 段 Tab 补全。

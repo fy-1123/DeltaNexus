@@ -339,3 +339,16 @@
 - **决策 9（`CommandDN.PERM_LABELS` 补第 9 项，`MatchPermissionCommand` 不维护本地数组）**：B2 加了 `key_pack_edit` 但 `PERM_LABELS` 只有 8 项，`permPairLine` / `permDefaultLine` 按 `TYPE_COUNT` 循环必然越界——这是 B2 遗留的真 bug，不是风格问题。`MatchPermissionCommand` 改用 `msg.dn.permission.type.<key>` 翻译键，缺键时 Minecraft 原样显示键名。
 - **决策 10（B3 不做游戏内配置页）**：§8 B3 行只要求 JSON + 指令 + Web；游戏内页要新增一对网络包 + 一个 `CustomModularScreen`，等 B6 的「配置 GUI 骨架三件套」统一做更省。
 - **验证**：`python build/check-javac.py` `FILES=467 EXIT=0`；全量 GameTest `All 424 required tests passed :)`（`run/logs/latest.log:221`，2026-11-10 03:35:42，417 → 424 = 新增 `MatchPermissionTests` 7 例）；lang `1060/1060` PASS；`mc_gradle build --offline --no-daemon` `BUILD SUCCESSFUL in 2m 6s`，jar **3,858,720 B / 1490 条目**；注册项仍 **80**（B3 未加网络包），协议仍 `dn6`。版本号仍 `0.6.0Beta`。
+
+### D-43 B4 出生点三策略：缺省 random、队伍 id 现查、非法值三重拦截
+
+- **日期**：2026-11-10（0.6.0Beta B4，用户 m11168「开B4吧，我到时候再和B4一起验收」）。
+- **决策 1：缺省策略必须是 `random` 而不是 `sequential`。** 老配置文件里没有 `spawn_strategy` 键，缺省取 `sequential` 会让升级后的每一局都换投放方式，等于静默改玩法。`SpawnStrategy.DEFAULT = RANDOM` 保证「不写这个键 = 升级前行为」。
+- **决策 2：`SpawnPoint` 结构一字不改。** `docs/0.6.0REBUILD-PLAN.md` 第 24 条明确「`SpawnPoint` 结构不改；`SpawnAllocator` 加策略分支即可」。队伍共用靠「同队算出同一下标」实现，不需要在点上存队伍。
+- **决策 3：旧三参 `pick` 保留并委托给五参重载。** `RaidMatchTests` 有 4 处三参调用，删签名等于逼测试改写；更重要的是「旧行为不能变」这条约束需要一个可执行的锚点。
+- **决策 4：队伍 id 每次现查，不缓存。** `assignTeams()` 与 `spawnFor()` 的先后顺序不确定，缓存会读到上一刻的 null。代价是每次进局多一次 `player(UUID)` 查表。
+- **决策 5：队伍 id 存在但不含序号时用哈希，不退化随机。** 退化成随机会让同队成员落到不同点，直接违背「同队共用一处」；哈希会撞点，但撞点至少还是「整队一处」。
+- **决策 6：`spawn_strategy` 恒写盘（含默认值）。** 与 B3 的 `match_permissions`（空覆盖不写）相反：那个是「不写 = 跟随全局」，这个是「不写 = random」，语义不同。写出来管理员才能直接看到当前策略。
+- **决策 7：非法值三重拦截。** ① `SpawnStrategy.byId` 未知返回 null；② `RaidDefinition.fromJson` 用 `byIdOrDflt` 回落 `random`（不能让整份定义解析失败）；③ `WebEditorServer.configValidateJson` 报错拦在写盘前（否则静默回落，管理员以为生效了）。指令侧 `applyEdit` 只接受规范 id，写回统一成 `strategy.id()`。
+- **验证**：`python build/check-javac.py` 到 `FILES=469 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` 到 `All 428 required tests passed :)`（`run/logs/latest.log:210`，2026-11-10 15:37:22，424 到 428 = `SpawnStrategyTests` 4 例）；`python build/w13-lang-check.py` 到 1064/1064 PASS；`mc_gradle build --offline --no-daemon` 出 jar 3,869,075 B / 1494 条目。
+- **踩坑记录**：GameTest 用例跑完必须显式 `helper.succeed()`，漏了会挂到 `timeoutTicks` 报 `Didn't succeed or fail within 1200 ticks` —— B4 首跑 4 例全红就是这个原因，与业务逻辑无关。

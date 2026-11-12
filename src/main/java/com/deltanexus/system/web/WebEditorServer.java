@@ -38,6 +38,7 @@ import com.deltanexus.system.match.core.MatchGlobalConfig;
 import com.deltanexus.system.match.core.MatchPermissions;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.SpawnStrategy;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
 import com.deltanexus.system.match.worldrule.WorldRuleService;
@@ -2783,6 +2784,16 @@ public final class WebEditorServer {
                 } else {
                     if (!id.isEmpty() && !id.equals(definition.id())) {
                         errors.add("定义 id 与文件名不一致: " + definition.id() + " ≠ " + id);
+                    }
+                    // B4（§5 第 13/24 条）：出生点策略写错时服务端会静默回落 random，
+                    // 这里显式报错，免得管理员以为配置生效了。
+                    if (json.has("spawn_strategy")) {
+                        var strategyElement = json.get("spawn_strategy");
+                        String raw = strategyElement.isJsonPrimitive() ? strategyElement.getAsString() : null;
+                        if (SpawnStrategy.byId(raw) == null) {
+                            errors.add("spawn_strategy 取值无效: " + strategyElement
+                                    + "（仅支持 random / sequential / team）");
+                        }
                     }
                     try {
                         definition.toJson();

@@ -176,6 +176,13 @@ public class RaidDefinition extends MatchDefinition {
      * 的全局默认；本战局可以逐位强制允许/禁止。</p>
      */
     private final MatchPermissions.Override permissions;
+    /**
+     * 出生点分配策略（B4，§5 第 13/24 条）：顺序 / 随机 / 同队共用一处。
+     *
+     * <p>缺省 {@link SpawnStrategy#DEFAULT}（随机）——老配置没有 {@code spawn_strategy} 键时
+     * 语义必须与升级前一致，换策略必须显式配置。</p>
+     */
+    private final SpawnStrategy spawnStrategy;
 
     private RaidDefinition(String id,
                            String displayNameKey,
@@ -199,7 +206,8 @@ public class RaidDefinition extends MatchDefinition {
                            Hooks hooks,
                            long accessMin,
                            long accessMax,
-                           MatchPermissions.Override permissions) {
+                           MatchPermissions.Override permissions,
+                           SpawnStrategy spawnStrategy) {
         super(id, displayNameKey, MatchType.RAID, enabled, dimension,
                 minPlayers, maxPlayers, teamSize, durationSeconds,
                 primarySpawn.x(), primarySpawn.y(), primarySpawn.z(),
@@ -219,6 +227,7 @@ public class RaidDefinition extends MatchDefinition {
         this.accessMin = accessMin;
         this.accessMax = accessMax;
         this.permissions = permissions == null ? MatchPermissions.Override.EMPTY : permissions;
+        this.spawnStrategy = spawnStrategy == null ? SpawnStrategy.DEFAULT : spawnStrategy;
     }
 
     // ------------------------------------------------------------------
@@ -358,7 +367,8 @@ public class RaidDefinition extends MatchDefinition {
                     hooks,
                     accessMin,
                     accessMax,
-                    MatchPermissions.overrideFromJson(objOr(json, MatchPermissions.JSON_KEY)));
+                    MatchPermissions.overrideFromJson(objOr(json, MatchPermissions.JSON_KEY)),
+                    SpawnStrategy.byIdOrDflt(strOr(json, "spawn_strategy", null)));
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金战局定义解析失败，已跳过：{}", e.toString());
             return null;
@@ -416,6 +426,9 @@ public class RaidDefinition extends MatchDefinition {
         spawn.addProperty("weight", 1);
         spawns.add(spawn);
         json.add("spawns", spawns);
+        // B4（§5 第 13/24 条）：出生点分配策略。写出来是为了让管理员在文件里直接看见当前值，
+        // 缺省 random = 与升级前一致的加权随机。
+        json.addProperty("spawn_strategy", SpawnStrategy.DEFAULT.id());
 
         json.add("extract_points", new JsonArray());
         // D4：队伍专属撤离点（缺省空对象 = 所有队伍都只用上面的全局撤离点）
@@ -495,6 +508,8 @@ public class RaidDefinition extends MatchDefinition {
             spawnArray.add(spawn);
         }
         json.add("spawns", spawnArray);
+        // B4：出生点策略恒写出（缺省 random），管理员在文件里能直接看到当前策略。
+        json.addProperty("spawn_strategy", spawnStrategy.id());
 
         JsonArray extractArray = new JsonArray();
         for (String point : extractPoints) {
@@ -695,6 +710,14 @@ public class RaidDefinition extends MatchDefinition {
     /** @return 本战局是否会在战局期间刷兵（{@code spawner_enabled} 且至少一个点位组）。 */
     public boolean spawnerActive() {
         return spawner.active();
+    }
+
+    /**
+     * @return 出生点分配策略（B4，§5 第 13/24 条；缺省 {@link SpawnStrategy#RANDOM}，
+     *         即老配置没有 {@code spawn_strategy} 键时的加权随机行为）
+     */
+    public SpawnStrategy spawnStrategy() {
+        return spawnStrategy;
     }
 
     /**
