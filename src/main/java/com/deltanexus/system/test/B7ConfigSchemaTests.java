@@ -825,6 +825,131 @@ public class B7ConfigSchemaTests {
         helper.succeed();
     }
 
+    /**
+     * B10e（用户 m07160「编辑器本身是不是有问题」）：字典值里的嵌套对象必须逐层重算路径。
+     *
+     * <p>真实事故：`extract/points.json` 里每个撤离点的 `box` / `cylinder` / `requirement`
+     * 三个对象下面十几个字段，在编辑器里全部显示空白——因为界面递归对象时直接传 child，
+     * 路径停在字面的 `<id>` 上。玩家以为「没配」，填了值，于是文件里凭空长出一个
+     * 键名就叫 `<id>` 的撤离点（用户机器上真有这个键）。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void nestedObjectPathsRebaseThroughMapKeys(GameTestHelper helper) {
+        // 根级对象：父路径为空，子字段声明的就是绝对路径，不能被砍成叶子名
+        CfgField root = CfgField.object("__root", "", "", "", List.of(
+                CfgField.bool("enabled", "enabled", ""),
+                CfgField.object("time", "time", "", "", List.of(
+                        CfgField.integer("open_seconds", "time.open_seconds", "")))));
+        check(helper, "根级对象本身保持原样",
+                CfgJsonPath.descend(root, "").path().isEmpty());
+        check(helper, "根级对象的直接子字段路径不变",
+                "enabled".equals(CfgJsonPath.descend(root.children().get(0), "").path()));
+        check(helper, "根级对象的嵌套子字段路径不变",
+                "time.open_seconds".equals(
+                        CfgJsonPath.descend(root.children().get(1).children().get(0), "").path()));
+
+        // 字典值：points.<id> 已经展开成 points.sewer，往下每一层都要跟着换
+        CfgField shape = CfgField.enums("shape", "points.<id>.shape", "", "", "box", "cylinder");
+        check(helper, "字典值的第一层要换成真实键名",
+                "points.sewer.shape".equals(CfgJsonPath.descend(shape, "points.sewer").path()));
+
+        CfgField boxMinX = CfgField.decimal("min_x", "points.<id>.box.min_x", "", "", null, null);
+        check(helper, "字典值的嵌套对象层也要换成真实键名（这是本次事故的核心）",
+                "points.sewer.box.min_x".equals(CfgJsonPath.descend(boxMinX, "points.sewer.box").path()));
+
+        CfgField needAll = CfgField.bool("need_all", "points.<id>.requirement.levers.need_all", "");
+        // descend 的 parent 是「直接父路径」——只换最后一层叶子名，不做跨层替换。
+        check(helper, "父路径仍是模板时，只换叶子名",
+                "points.<id>.requirement.levers.need_all".equals(
+                        CfgJsonPath.descend(needAll, "points.<id>.requirement.levers").path()));
+        check(helper, "真实键名逐层下钻后路径完全正确",
+                "points.sewer.requirement.levers.need_all".equals(
+                        CfgJsonPath.descend(needAll, "points.sewer.requirement.levers").path()));
+
+        // 端到端：按 descend 展开后的路径真能读到值
+        JsonObject root2 = new JsonObject();
+        JsonObject points = new JsonObject();
+        JsonObject sewer = new JsonObject();
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 1.5D);
+        sewer.add("box", box);
+        points.add("sewer", sewer);
+        root2.add("points", points);
+        String resolved = CfgJsonPath.descend(boxMinX, "points.sewer.box").path();
+        check(helper, "展开后的路径应读到 1.5，实际 "
+                        + CfgSchemaDiff.textOf(CfgJsonPath.get(root2, resolved)),
+                "1.5".equals(CfgSchemaDiff.textOf(CfgJsonPath.get(root2, resolved))));
+        // 而旧行为（停在字面占位符）读不到
+        check(helper, "停在字面占位符上的路径读不到值（这正是事故现象）",
+                CfgJsonPath.get(root2, "points.<id>.box.min_x") == null);
+
+        helper.succeed();
+    }
+
+    /**
+     * B10e 第二批（用户 m07170「你健壮一下它」）：占位符绝不许落盘，历史坏键要被清掉。
+     *
+     * <p>三道闸门：① {@code applyEdits} 拒绝含字面占位符的路径；② {@code mutateMapKey}
+     * 拒绝占位符键名；③ {@code normalizeExtractPoints} 删掉文件里已经存在的 {@code <id>} 键。
+     * 第③道是给已经中招的存档擦屁股——用户机器上 {@code points.json} 真有这个键。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void literalPlaceholdersNeverReachDisk(GameTestHelper helper) {
+        // ① 路径判定：字面占位符段必须被认出来
+        check(helper, "points.<id>.shape 含字面占位符",
+                CfgSchemaProvider.hasLiteralPlaceholder("points.<id>.shape"));
+        check(helper, "points.<id>.box.min_x 含字面占位符",
+                CfgSchemaProvider.hasLiteralPlaceholder("points.<id>.box.min_x"));
+        check(helper, "extract_points[0].<id> 含字面占位符",
+                CfgSchemaProvider.hasLiteralPlaceholder("extract_points[0].<id>"));
+        check(helper, "裸 * 段也算占位符",
+                CfgSchemaProvider.hasLiteralPlaceholder("by_id.*"));
+        // 真实键名 / 普通路径一律放行
+        check(helper, "points.sewer.shape 是真实路径，不该被拦",
+                !CfgSchemaProvider.hasLiteralPlaceholder("points.sewer.shape"));
+        check(helper, "points.sewer.box.min_x 是真实路径，不该被拦",
+                !CfgSchemaProvider.hasLiteralPlaceholder("points.sewer.box.min_x"));
+        check(helper, "空路径不算占位符",
+                !CfgSchemaProvider.hasLiteralPlaceholder(""));
+        check(helper, "null 路径不算占位符",
+                !CfgSchemaProvider.hasLiteralPlaceholder(null));
+        // 尖括号必须成段才算：`a<b` 这种不是占位符
+        check(helper, "半截尖括号不算占位符",
+                !CfgSchemaProvider.hasLiteralPlaceholder("points.a<b.shape"));
+
+        // ② 历史坏键清理：points.json 里那个键名叫 <id> 的点要被删掉，好点不受影响
+        JsonObject root = new JsonObject();
+        JsonObject points = new JsonObject();
+        JsonObject bad = new JsonObject();
+        bad.add("time", new JsonObject());
+        JsonObject good = new JsonObject();
+        good.addProperty("display_name", "下水道");
+        good.addProperty("shape", "box");
+        good.addProperty("enabled", true);
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 0.0D);
+        box.addProperty("min_y", 64.0D);
+        box.addProperty("min_z", 0.0D);
+        box.addProperty("max_x", 10.0D);
+        box.addProperty("max_y", 70.0D);
+        box.addProperty("max_z", 10.0D);
+        good.add("box", box);
+        points.add("<id>", bad);
+        points.add("sewer", good);
+        root.add("points", points);
+
+        CfgSchemaProvider.normalizeExtractPoints(root);
+        JsonObject after = root.getAsJsonObject("points");
+        check(helper, "键名是 <id> 的历史坏点必须被清掉（它加载时本来就会被跳过）",
+                !after.has("<id>"));
+        check(helper, "正常撤离点不能被误删", after.has("sewer"));
+        check(helper, "正常撤离点补完后仍能解析",
+                com.deltanexus.system.extract.ExtractPoint.fromJson(
+                        "sewer", after.getAsJsonObject("sewer")) != null);
+
+        helper.succeed();
+    }
+
     /** 断言包装：失败时带可读消息（GameTest 的 fail 只接受一个字符串）。 */
     private static void check(GameTestHelper helper, String message, boolean condition) {
         if (!condition) {

@@ -60,8 +60,11 @@ public final class CfgSchemaDiff {
                     // 没有子字段声明的对象（自由结构）：整块比对，值超长就跳过
                     emit(path, original, draft, out);
                 } else {
+                    // B10e（用户 m07160）：与界面侧同一个坑——对象层递归必须重算路径，
+                    // 否则字典值里的嵌套对象（points.<id>.box.min_x）会停在字面占位符上，
+                    // 读空、写进去就在文件里凭空长出键名为 <id> 的条目。
                     for (CfgField child : field.children()) {
-                        collect(child, original, draft, out);
+                        collect(CfgJsonPath.descend(child, path), original, draft, out);
                     }
                 }
             }

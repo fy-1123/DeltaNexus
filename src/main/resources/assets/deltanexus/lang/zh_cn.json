@@ -1405,5 +1405,8 @@
   "msg.dn.match.join.waiting": "已加入战局 %s，等待开局后统一传送。",
   "msg.dn.match.start.countdown": "§e%s 开局倒计时 §f%ss",
   "msg.dn.match.start.countdown.chat": "§e开局倒计时 §f%s §e秒",
-  "gui.dn.cfg.unset": "§8（未设置）"
+  "gui.dn.cfg.unset": "§8（未设置）",
+  "gui.dn.cfg.empty.list": "§8（这一项还是空的，点下面的按钮新增）",
+  "gui.dn.cfg.empty.map": "§8（还没有任何条目，点下面的按钮新增）",
+  "gui.dn.cfg.empty.extract_points": "§8（这个战局没有挂任何撤离点 —— 进局后无论站哪儿都撤不出去，请点下面的按钮加一个）"
 }

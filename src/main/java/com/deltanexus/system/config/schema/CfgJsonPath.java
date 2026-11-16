@@ -517,6 +517,27 @@ public final class CfgJsonPath {
         return safeParent.isEmpty() ? leaf : safeParent + "." + leaf;
     }
 
+    /**
+     * 递归下钻一层对象时用的重挂：父路径为空表示这是根级对象，子字段声明的就是绝对路径，
+     * 此时原样返回（不能走 {@link #rebasePath}，它会砍掉中间段只剩叶子名）。
+     *
+     * <p>B10e（用户 m07160「编辑器本身是不是有问题」）：界面与 diff 各自递归时都必须走这一条，
+     * 否则字典值里的嵌套对象（{@code points.<id>.box.min_x}）会停在字面占位符上 —— 读到空，
+     * 写进去还会在文件里凭空长出键名叫 {@code <id>} 的条目。
+     */
+    public static CfgField descend(CfgField child, String parent) {
+        if (child == null) {
+            return null;
+        }
+        String safeParent = parent == null ? "" : parent;
+        if (safeParent.isEmpty()) {
+            return child;
+        }
+        String path = rebasePath(child.path(), safeParent);
+        return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
+                child.options(), child.children(), child.min(), child.max(), child.multiline());
+    }
+
     /** 按 {@link CfgField#min()} / {@link CfgField#max()} 夹取数值；非数字原样返回。 */
     public static JsonElement clamp(CfgField field, JsonElement value) {
         if (field == null || value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {

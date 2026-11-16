@@ -123,8 +123,12 @@ public class S2CCfgSchemaPacket {
     @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
     private static class ClientHandler {
         static void handle(S2CCfgSchemaPacket msg) {
+            // B10e（用户 m07160「编辑器本身是不是有问题」）：这里曾经走 5 参重载，
+            // 把服务端的 errors 整个丢掉 —— 权限不足、未知页面、往返校验失败
+            // （「撤离点 X 解析失败，保存后会被丢弃」）全都不显示，玩家只看到一张空表单，
+            // 观感就是「编辑器读不到东西」。错误必须一路传到界面。
             com.deltanexus.system.client.config.ClientCfgState.set(
-                    msg.pageId, msg.fileId, msg.schema, msg.values, msg.fileIds);
+                    msg.pageId, msg.fileId, msg.schema, msg.values, msg.fileIds, msg.errors);
         }
     }
 }

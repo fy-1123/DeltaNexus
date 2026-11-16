@@ -62,11 +62,30 @@ public final class CfgSchemaProvider {
         }
         JsonObject existing = JsonConfigWriter.readJson(path);
         if (existing != null) {
-            return existing;
+            return sanitizeForDisplay(pageId, existing);
         }
         // 文件不存在：回落到默认（写盘仍要玩家点保存，不偷偷生成）
         JsonObject defaults = defaultFor(pageId);
         return defaults == null ? new JsonObject() : defaults;
+    }
+
+    /**
+     * 把「只该出现在磁盘上、不该出现在界面里」的坏数据清掉（B10e，用户 m07170「你健壮一下它」）。
+     *
+     * <p>现在只在 {@code extract} 页生效：旧版界面的重挂 bug 曾经把
+     * {@code points.<id>.box.min_x} 当成真实路径写盘，于是 {@code points.json} 里长出一个
+     * 键名就叫 {@code <id>} 的撤离点。它加载时被 {@code ExtractPoint.fromJson} 整点跳过，
+     * 玩家却在编辑器里看得见、以为配好了。</p>
+     *
+     * <p><b>为什么不在 {@link #snapshot} 里直接写盘</b>：读接口不该改文件。这里只清内存里的副本，
+     * 玩家下次点「保存」时 {@link #applyEdits} 会把同一份规范化结果落盘，坏键顺带消失。</p>
+     */
+    private static JsonObject sanitizeForDisplay(String pageId, JsonObject json) {
+        if (!"extract".equals(pageId)) {
+            return json;
+        }
+        normalizeExtractPoints(json);
+        return json;
     }
 
     /**
@@ -166,6 +185,14 @@ public final class CfgSchemaProvider {
                 // schema 里没有这个路径：拒绝，避免客户端被篡改后往文件里乱写
                 return Result.fail("未知配置项: " + edit.path(), json);
             }
+            // B10e（用户 m07170「你健壮一下它」）：路径里不许出现字面占位符。
+            // 这是最后一道闸 —— 界面侧的重挂 bug 曾经把 points.<id>.box.min_x 原样写进文件，
+            // 于是在 points.json 里凭空长出一个键名就叫 <id> 的撤离点，加载时被 fromJson
+            // 整点跳过、玩家却以为自己配好了。占位符只是 schema 的模板，永远不该落盘。
+            if (hasLiteralPlaceholder(edit.path())) {
+                return Result.fail("配置项路径里含未展开的占位符（这是编辑器缺陷，请反馈）: "
+                        + edit.path(), json);
+            }
             JsonElement value = CfgJsonPath.valueOf(field.type(), edit.value());
             if (value == null) {
                 return Result.fail("配置项 " + edit.path() + " 的值不合法: " + edit.value(), json);
@@ -211,6 +238,12 @@ public final class CfgSchemaProvider {
         if (field == null || field.type() != CfgFieldType.LIST) {
             return Result.fail("不是可增删的数组: " + arrayPath, null);
         }
+        // B10e（用户 m07170「你健壮一下它」）：数组路径里同样不许有字面占位符，
+        // 否则 `+ 新增一项` 会把元素加到文件里一个键名叫 <id> 的幽灵数组下。
+        if (hasLiteralPlaceholder(arrayPath)) {
+            return Result.fail("数组路径里含未展开的占位符（这是编辑器缺陷，请反馈）: "
+                    + arrayPath, null);
+        }
         JsonObject json = JsonConfigWriter.readJson(path);
         if (json == null) {
             json = defaultFor(pageId);
@@ -224,6 +257,10 @@ public final class CfgSchemaProvider {
                 : CfgJsonPath.removeElement(json, arrayPath, index);
         if (!changed) {
             return Result.fail("数组操作失败: " + arrayPath, json);
+        }
+        // B10e：撤离点页的任何一次写盘都要过一遍规范化，否则新增的键/项会是空骨架
+        if ("extract".equals(pageId)) {
+            normalizeExtractPoints(json);
         }
         String problem = roundTripProblem(pageId, json);
         if (problem != null) {
@@ -262,6 +299,12 @@ public final class CfgSchemaProvider {
         String cleanKey = key == null ? "" : key.trim();
         if (cleanKey.isEmpty() || cleanKey.length() > MAX_MAP_KEY) {
             return Result.fail("键名不合法（1–" + MAX_MAP_KEY + " 字符）: " + key, null);
+        }
+        // B10e（用户 m07170「你健壮一下它」）：键名不能是 schema 的占位符。
+        // 历史上编辑器把 <id> 当成真实键名写进过 points.json，那个点加载时被整点跳过，
+        // 玩家却在界面里看到它、以为自己配好了。键名就是真实 id，占位符不许进来。
+        if (isPlaceholderSegment(cleanKey)) {
+            return Result.fail("键名不能是占位符: " + cleanKey, null);
         }
         JsonObject json = JsonConfigWriter.readJson(path);
         if (json == null) {
@@ -460,6 +503,29 @@ public final class CfgSchemaProvider {
     }
 
     /**
+     * 路径里有没有「字面占位符段」——即 {@code points.<id>.box.min_x} 这种没展开的模板。
+     *
+     * <p>B10e（用户 m07170「你健壮一下它」）：占位符只属于 schema，一旦落盘就会在配置文件里
+     * 长出一个键名就叫 {@code <id>} 的条目。写入前必须拦掉，否则玩家会看到「保存成功」
+     * 却在游戏里一个点都追踪不到。与 {@link #isPlaceholderSegment} 不同，这里连
+     * {@code <xxx>} 嵌在别的字符里的情况也算（比如 {@code <id>_extra}）。</p>
+     *
+     * <p><b>为什么是 public</b>：GameTest 在 {@code com.deltanexus.system.test} 包，
+     * 包级私有编译不过；而且这是纯字符串判定，测它不需要起服务端。</p>
+     */
+    public static boolean hasLiteralPlaceholder(String path) {
+        if (path == null || path.isEmpty()) {
+            return false;
+        }
+        for (String segment : path.split("\\.", -1)) {
+            if (isPlaceholderSegment(segment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * 撤离点页：把每个点补成「能被 {@code ExtractPoint.fromJson} 读出来」的最小合法形态
      * （B10e，用户 m06619「改成 cy 之后保存又变成 box」+「撤离点撤不出去」）。
      *
@@ -485,7 +551,13 @@ public final class CfgSchemaProvider {
         if (pointsEl == null || !pointsEl.isJsonObject()) {
             return;
         }
-        for (var entry : pointsEl.getAsJsonObject().entrySet()) {
+        JsonObject points = pointsEl.getAsJsonObject();
+        // B10e（用户 m07170「你健壮一下它」）：清掉历史上被写成真实键名的占位符。
+        // 旧版界面重挂 bug 把 points.<id>.box.min_x 原样写盘，于是文件里真的有一个
+        // 键名叫 <id> 的撤离点；它加载时被 ExtractPoint.fromJson 整点跳过，
+        // 玩家却在编辑器里看见它、以为自己配好了。这种键没有任何合法来源，直接删。
+        points.keySet().removeIf(CfgSchemaProvider::isPlaceholderSegment);
+        for (var entry : points.entrySet()) {
             JsonElement pointEl = entry.getValue();
             if (pointEl == null || !pointEl.isJsonObject()) {
                 continue;

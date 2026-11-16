@@ -341,8 +341,14 @@ public class GenericConfigScreen extends CustomModularScreen {
                     rows.add(leafRow(field, depth));
                 } else {
                     rows.add(groupHeader(field, depth));
+                    // B10e（用户 m07160「编辑器本身是不是有问题」）：对象层递归必须重算路径。
+                    // schema 里字典值的子字段是模板路径（points.<id>.box.min_x），进入字典时
+                    // appendMap 只把第一层（points.<id>.box）换成了真实键名，再往下的对象层
+                    // 如果原样递归，路径就永久停在字面的 <id> 上 —— 读到空、写进去还会在
+                    // 文件里凭空长出一个键名叫 <id> 的撤离点。数组分支（appendList）一直是
+                    // 重算的，只有这里漏了。
                     for (CfgField child : field.children()) {
-                        appendField(rows, child, depth + 1);
+                        appendField(rows, CfgJsonPath.descend(child, field.path()), depth + 1);
                     }
                 }
             }
@@ -350,6 +356,18 @@ public class GenericConfigScreen extends CustomModularScreen {
             case MAP -> appendMap(rows, field, depth);
             default -> rows.add(leafRow(field, depth));
         }
+    }
+
+    /**
+     * 这个数组是不是「战局的可撤离点列表」（B10e）。
+     *
+     * <p>用 key + 页 id 判定而不是硬编码路径：{@code raid} 页的 {@code extract_points}
+     * 与 {@code spawner_groups} 都是 LIST，只有前者为空会让战局撤不出去。</p>
+     */
+    private static boolean isRaidExtractPoints(CfgField field) {
+        return "raid".equals(pageId)
+                && field != null
+                && "extract_points".equals(field.key());
     }
 
     /** 对象分组的标题行（不可编辑，只做视觉分隔）。 */
@@ -508,9 +526,17 @@ public class GenericConfigScreen extends CustomModularScreen {
                     }
                     String current = CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path()));
                     int index = options.indexOf(current);
+                    if (index < 0 && !current.isEmpty()) {
+                        // 文件里是个 schema 不认识的枚举值（手改过 / 旧版本残留）。
+                        // 直接跳到 options[0] 会把它悄悄改掉，所以先把话说清楚。
+                        statusText = "§e当前值 " + current + " 不在可选项里，点一下会改成 "
+                                + options.get(0);
+                    }
                     String next = options.get((index + 1) % options.size());
                     setValue(field, next);
-                    statusText = "§7已改：" + label(field) + " = " + next;
+                    if (index >= 0 || current.isEmpty()) {
+                        statusText = "§7已改：" + label(field) + " = " + next;
+                    }
                     // 枚举值可能决定别的字段是否可见（目前 schema 没有条件字段，先只刷新本行文本）
                     return true;
                 });
@@ -537,6 +563,15 @@ public class GenericConfigScreen extends CustomModularScreen {
     private static void appendList(List<IWidget> rows, CfgField field, int depth) {
         int count = CfgJsonPath.arraySize(draft, field.path());
         rows.add(listHeader(field, depth, count));
+        if (count == 0) {
+            // 撤离点为空不是「还没配」这种中性状态：ExtractService.tick 里
+            // `if (pointRefs.isEmpty()) continue;` 会让这个战局一个点都不追踪，
+            // 玩家进局后无论站哪儿都撤不出去。必须把后果写出来。
+            String key = isRaidExtractPoints(field)
+                    ? "gui.dn.cfg.empty.extract_points"
+                    : "gui.dn.cfg.empty.list";
+            rows.add(emptyHint(Component.translatable(key).getString(), depth));
+        }
         CfgField element = field.element();
         for (int i = 0; i < count; i++) {
             final int index = i;
@@ -561,6 +596,19 @@ public class GenericConfigScreen extends CustomModularScreen {
                 "§6" + label(field) + "  §7(" + CfgJsonPath.arraySize(draft, field.path()) + " 项)"))
                 .color(DnUiTheme.SECTION_TEXT)
                 .left(depth * INDENT);
+    }
+
+    /**
+     * 空集合的说明行（B10e，用户 m07170「你健壮一下它」）。
+     *
+     * <p>空数组 / 空字典原来只画一个标题 + 「+ 新增一项」，和「读取失败」「这里本来就没配」
+     * 长得一模一样——玩家分不清是自己没配还是编辑器没读到。给一句明确的话，
+     * 顺便说清后果（比如撤离点为空 = 撤不出去）。</p>
+     */
+    private static IWidget emptyHint(String text, int depth) {
+        return new TextWidget<>(() -> Component.literal("§8" + text))
+                .color(DnUiTheme.TEXT_MUTED)
+                .left((depth + 1) * INDENT);
     }
 
     /** 对象元素的小标题 + 删除按钮。 */
@@ -625,6 +673,9 @@ public class GenericConfigScreen extends CustomModularScreen {
                 .color(DnUiTheme.SECTION_TEXT)
                 .left(depth * INDENT));
         CfgField value = field.element();
+        if (keys.isEmpty()) {
+            rows.add(emptyHint(Component.translatable("gui.dn.cfg.empty.map").getString(), depth));
+        }
         for (String key : keys) {
             String childPath = field.path().isEmpty() ? key : field.path() + "." + key;
             if (value == null) {

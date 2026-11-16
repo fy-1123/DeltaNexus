@@ -1405,5 +1405,8 @@
   "msg.dn.match.join.waiting": "Joined match %s. You will be teleported when the match starts.",
   "msg.dn.match.start.countdown": "§e%s starting in §f%ss",
   "msg.dn.match.start.countdown.chat": "§eStarting in §f%s §eseconds",
-  "gui.dn.cfg.unset": "§8(unset)"
+  "gui.dn.cfg.unset": "§8(unset)",
+  "gui.dn.cfg.empty.list": "§8(empty — use the button below to add one)",
+  "gui.dn.cfg.empty.map": "§8(no entries yet — use the button below to add one)",
+  "gui.dn.cfg.empty.extract_points": "§8(no extract points configured — players can never extract, add one below)"
 }
