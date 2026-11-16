@@ -57,6 +57,8 @@ public class C2SMatchLeavePacket {
             }
             // 0.6.0Beta（W2-E）：离场后的世界侧动作——送回大厅 + 清空客户端战局状态
             MatchEvents.afterLeave(player);
+            // B10d（用户 m06261「人数还是 0/16」）：离场同样改变人数，主动刷新所有大厅。
+            S2CMatchListPacket.broadcast(player.getServer(), instance.type());
         });
     }
 

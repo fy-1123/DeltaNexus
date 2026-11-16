@@ -5,7 +5,11 @@ import com.deltanexus.system.match.core.MatchLobbyService;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchStatus;
 import com.deltanexus.system.match.core.MatchType;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
@@ -131,6 +135,42 @@ public class S2CMatchListPacket {
 
     public static void handle(S2CMatchListPacket msg, Supplier<NetworkEvent.Context> ctx) {
         DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+    }
+
+    // ------------------------------------------------------------------
+    // 服务端主动推送（B10d，用户 m06261「人数还是 0/16」）
+    // ------------------------------------------------------------------
+
+    /**
+     * 把某个系统的最新大厅快照推给「所有在线且功能未被禁用的玩家」。
+     *
+     * <p><b>为什么需要主动推</b>：B10c 之后「点加入」会真的把人算进 {@code playerCount}，
+     * 但 {@link C2SMatchJoinPacket} / {@link C2SMatchReadyPacket} / {@link C2SMatchLeavePacket}
+     * 都只回单个玩家的状态包（{@code S2CMatchStatePacket}），<b>从不刷新大厅列表</b>。
+     * 客户端列表只被动接收，于是「加入成功」之后大厅仍显示加入前的 0/16，
+     * 必须手点「刷新」或按 R 才更新。</p>
+     *
+     * <p>代价：每次入局/准备/离开各推一次全量列表（条目数量级是「战局定义数」，
+     * 通常个位数，远小于交易行），可以接受。</p>
+     *
+     * <p><b>只推给有权限的玩家</b>：{@code canUseFeatures} 不通过的人本来就被
+     * {@link C2SMatchListQueryPacket} 挡住（服务端直接 return，不回包），
+     * 主动推也要守住同一条线，否则等于给他们开了一个绕过口子。</p>
+     *
+     * @param server 服务端（null 直接返回）
+     * @param type   系统（null 视为 {@link MatchType#RAID}）
+     */
+    public static void broadcast(MinecraftServer server, MatchType type) {
+        if (server == null) {
+            return;
+        }
+        S2CMatchListPacket packet = new S2CMatchListPacket(type);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!PermissionManager.canUseFeatures(player)) {
+                continue;
+            }
+            PacketHandler.sendToPlayer(player, packet);
+        }
     }
 
     /** 客户端处理（专用服务器不加载）。 */

@@ -61,9 +61,29 @@ public final class MatchEvents {
     // ------------------------------------------------------------------
 
     /**
+     * 加入时是否应当立刻传送（B10d 契约，纯函数便于 GameTest 断言）。
+     *
+     * <p>只有「本局已经 RUNNING」= 中途加入才立刻送进战场；未开局（IDLE / QUEUED /
+     * PREPARING）留在原地，等 {@link #onServerTick} 在整场进入 RUNNING 时统一传送。
+     * 已结束（SETTLING / ENDED）同样不送——那时玩家马上要被送回大厅。</p>
+     *
+     * @param phase 本局当前阶段（null 视为未开局）
+     * @return true = 加入即传送
+     */
+    public static boolean shouldTeleportOnJoin(MatchPhase phase) {
+        return phase == MatchPhase.RUNNING;
+    }
+
+    /**
      * 玩家成功加入战局后调用（{@code C2SMatchJoinPacket}）。
      *
-     * <p>传送到出生点；传送失败只告警（战局登记已成功，不能回滚玩家意图）。</p>
+     * <p><b>传送时机（B10d，用户 m06261）</b>：不再「一加入就传送」。未开局（IDLE / QUEUED /
+     * PREPARING）的玩家留在原地等开局，由 {@link #onServerTick} 在整场进入 {@code RUNNING}
+     * 时<b>统一传送</b>；只有「RUNNING 中途加入」才立刻送进战场——否则中途加入的人会站在
+     * 大厅里打不到人。</p>
+     *
+     * <p>背包快照与 {@code hooks.on_join} 仍在这里做：它们描述的是「这个人进局了」，
+     * 与「人被放在哪里」无关。</p>
      */
     public static void afterJoin(ServerPlayer player, MatchInstance instance) {
         if (player == null || instance == null) {
@@ -78,15 +98,24 @@ public final class MatchEvents {
             return;
         }
         String name = playerName(player);
-        teleportToSpawn(player, raid);
+        // B10d（用户 m06261「加入之后不要传送到出生点，而是等对局开始后统一传送」）：
+        // 只有本局已经在 RUNNING（中途加入）才立刻传送；未开局时留在原地，等 onServerTick 统一送。
+        boolean alreadyRunning = shouldTeleportOnJoin(raid.phase());
+        if (alreadyRunning) {
+            teleportToSpawn(player, raid);
+        } else {
+            // B10d：明确告诉玩家「还没传送」是设计如此，不然会以为传送坏了。
+            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                    "msg.dn.match.join.waiting", raid.id()));
+        }
         // 0.6.0Beta（W3-B）：进局背包快照（撤离时按增量结算战利品；不接会把带入物品当成战利品）
         if (raid.raid() != null && raid.raid().inventory().snapshotOnJoin()) {
             com.deltanexus.system.match.raid.RaidInventoryService.snapshotOnJoin(player);
         }
         long value = ItemValueService.carriedValue(player);
         dispatch(player, raid.hookCommandsOnJoin(player.getUUID(), name, value));
-        DeltaNexus.LOGGER.info("[DN] 玩家 {} 进入战局 {} 出生点：{}",
-                name, raid.id(), raid.spawnFor(player.getUUID()));
+        DeltaNexus.LOGGER.info("[DN] 玩家 {} 进入战局 {}{}", name, raid.id(),
+                alreadyRunning ? "（中途加入，已传送出生点）" : "（等待开局统一传送）");
     }
 
     /** 玩家离开或被移出战局后调用（{@code C2SMatchLeavePacket} / 终局收尾）。 */
@@ -251,7 +280,20 @@ public final class MatchEvents {
                         }
                     }
                 }
-                DeltaNexus.LOGGER.info("[DN] 战局 {} 进入 RUNNING", raid.id());
+                // B10d（用户 m06261「等对局开始后统一传送」）：开局这一刻把已入局的人一次性送到出生点。
+                // 加入时不再传送，所以这里是绝大多数玩家的唯一传送点——漏掉就等于开局还站在大厅。
+                int moved = 0;
+                for (UUID uuid : new ArrayList<>(raid.playersView().keySet())) {
+                    ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+                    if (online != null && teleportToSpawn(online, raid)) {
+                        moved++;
+                    }
+                }
+                DeltaNexus.LOGGER.info("[DN] 战局 {} 进入 RUNNING（统一传送 {} 人）", raid.id(), moved);
+            } else if (phase == MatchPhase.RUNNING && instance instanceof BombMatchInstance bomb) {
+                // B10d（用户 m06261「等对局开始后统一传送」）：爆破同理由——开局统一送进战场。
+                int moved = com.deltanexus.system.match.bomb.BombService.teleportAllToSpawn(server, bomb);
+                DeltaNexus.LOGGER.info("[DN] 爆破战局 {} 进入 RUNNING（统一传送 {} 人）", bomb.id(), moved);
             } else if (phase == MatchPhase.ENDED) {
                 if (instance instanceof RaidMatchInstance raid) {
                     dispatch(null, raid.hookCommandsOnEnd());
@@ -310,12 +352,12 @@ public final class MatchEvents {
     // ------------------------------------------------------------------
 
     /** 传送到战局分配到的出生点（维度优先走 {@link MatchWorldProvider}，动态维度下即本局专属世界）。 */
-    private static void teleportToSpawn(ServerPlayer player, RaidMatchInstance raid) {
+    private static boolean teleportToSpawn(ServerPlayer player, RaidMatchInstance raid) {
         RaidDefinition.SpawnPoint spawn = raid.spawnFor(player.getUUID());
         if (spawn == null) {
             DeltaNexus.LOGGER.warn("[DN] 战局 {} 没有可用出生点，玩家 {} 留在原地",
                     raid.id(), playerName(player));
-            return;
+            return false;
         }
         // W13（反馈 #4）：动态维度接入后不能只按 definition.dimension() 查表。
         ServerLevel level = MatchWorldProvider.select().level(player.getServer(), raid.definition());
@@ -323,9 +365,10 @@ public final class MatchEvents {
             level = resolveLevel(player, raid.definition().dimension());
         }
         if (level == null) {
-            return;
+            return false;
         }
         player.teleportTo(level, spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch());
+        return true;
     }
 
     /** 送回主世界共享出生点（离开战局 / 终局后调用）。 */

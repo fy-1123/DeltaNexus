@@ -752,6 +752,39 @@ public final class MatchRegistryTests {
         JsonConfigWriter.writeJsonNow(file, json);
     }
 
+    /**
+     * B10d（用户 m06261「加入之后不要传送到出生点，而是等对局开始后统一传送」）：
+     * 传送时机必须由阶段决定，不能一加入就送。
+     *
+     * <p>守两条语义：</p>
+     * <ol>
+     *   <li>{@link MatchEvents#shouldTeleportOnJoin} 只对 RUNNING 返回 true；
+     *       IDLE / QUEUED / PREPARING / SETTLING / ENDED 一律 false；</li>
+     *   <li>开局（IDLE → QUEUED → PREPARING → RUNNING）后 {@code MatchEvents.onServerTick}
+     *       会把在线玩家统一传送——本用例只断言「阶段契约」，传送本身依赖真实世界，
+     *       留给实机验收。</li>
+     * </ol>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void b10dTeleportOnlyOnRunning(GameTestHelper helper) {
+        // ① 阶段契约：只有 RUNNING 才「加入即传送」
+        for (com.deltanexus.system.match.core.MatchPhase phase
+                : com.deltanexus.system.match.core.MatchPhase.values()) {
+            boolean expected = phase == com.deltanexus.system.match.core.MatchPhase.RUNNING;
+            boolean actual = com.deltanexus.system.match.core.MatchEvents.shouldTeleportOnJoin(phase);
+            if (actual != expected) {
+                helper.fail("阶段 " + phase + " 的加入即传送判定应为 " + expected + "，实际 " + actual);
+                return;
+            }
+        }
+        // ② null 视为未开局
+        if (com.deltanexus.system.match.core.MatchEvents.shouldTeleportOnJoin(null)) {
+            helper.fail("阶段为 null（未开局）时不应立刻传送");
+            return;
+        }
+        helper.succeed();
+    }
+
     private static void cleanup(Path base) {
         MatchRegistry.clearForTests();
         MatchManager.clear();

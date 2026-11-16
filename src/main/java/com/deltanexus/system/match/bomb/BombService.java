@@ -136,7 +136,11 @@ public final class BombService {
     // ------------------------------------------------------------------ 生命周期
 
     /**
-     * 玩家加入爆破对局：按队伍出生点传送、发状态/商店包、给提示。
+     * 玩家加入爆破对局：发状态/商店包；<b>是否立刻传送取决于对局阶段</b>。
+     *
+     * <p><b>传送时机（B10d，用户 m06261）</b>：与搜打撤一致——未开局时留在原地等
+     * {@link #teleportAllToSpawn} 在整场进入 {@code RUNNING} 时统一传送；只有「RUNNING
+     * 中途加入」才立刻送进战场。</p>
      *
      * @param player   加入的玩家（可为 null）
      * @param instance 对局（可为 null）
@@ -147,12 +151,43 @@ public final class BombService {
         }
         BombDefinition definition = instance.bomb();
         UUID uuid = player.getUUID();
-        teleportToTeamSpawn(player, instance, definition);
+        boolean alreadyRunning = com.deltanexus.system.match.core.MatchEvents.shouldTeleportOnJoin(instance.phase());
+        if (alreadyRunning) {
+            teleportToTeamSpawn(player, instance, definition);
+        }
         PacketHandler.sendToPlayer(player, S2CBombStatePacket.of(instance, uuid, instance.lastKnownMs()));
         BombShopService.sendShop(player, instance);
-        player.sendSystemMessage(Component.translatable("msg.dn.bomb.join.spawned"));
-        logMatch("玩家加入 player={} match={} team={}", nameOf(player), instance.id(),
-                String.valueOf(instance.teamOf(uuid)));
+        if (alreadyRunning) {
+            player.sendSystemMessage(Component.translatable("msg.dn.bomb.join.spawned"));
+        } else {
+            player.sendSystemMessage(Component.translatable("msg.dn.bomb.join.waiting", instance.id()));
+        }
+        logMatch("玩家加入 player={} match={} team={} teleported={}", nameOf(player), instance.id(),
+                String.valueOf(instance.teamOf(uuid)), alreadyRunning);
+    }
+
+    /**
+     * 把已入局的在线玩家按队伍出生点一次性送进战场（B10d：开局统一传送）。
+     *
+     * @return 实际传送成功的人数
+     */
+    public static int teleportAllToSpawn(MinecraftServer server, BombMatchInstance instance) {
+        if (server == null || instance == null) {
+            return 0;
+        }
+        BombDefinition definition = instance.bomb();
+        int moved = 0;
+        for (UUID uuid : new java.util.ArrayList<>(instance.playersView().keySet())) {
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+            if (online == null) {
+                continue;
+            }
+            teleportToTeamSpawn(online, instance, definition);
+            PacketHandler.sendToPlayer(online, S2CBombStatePacket.of(instance, uuid, instance.lastKnownMs()));
+            online.sendSystemMessage(Component.translatable("msg.dn.bomb.join.spawned"));
+            moved++;
+        }
+        return moved;
     }
 
     /**

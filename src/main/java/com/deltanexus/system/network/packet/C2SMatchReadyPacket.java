@@ -49,6 +49,8 @@ public class C2SMatchReadyPacket {
             }
             long now = System.currentTimeMillis();
             PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));
+            // B10d（用户 m06261「准备之后也是 0/16」）：准备状态也算大厅可见状态，同样主动刷新列表。
+            S2CMatchListPacket.broadcast(player.getServer(), instance.type());
         });
     }
 }

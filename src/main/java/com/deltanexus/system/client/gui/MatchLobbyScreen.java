@@ -36,8 +36,9 @@ import java.util.Locale;
  *   <li>条目类型 {@code MatchSummary} → {@link MatchLobbyEntry}：名称是配置里的<b>字面量</b>
  *       （{@code display_name}，旧翻译键已由服务端回退成 id），界面不再翻译；</li>
  *   <li>列表列从「阶段」改成三态「未开始 / 进行中 / 已结束」{@link MatchStatus}；</li>
- *   <li>「加入」只看服务端算好的 {@link MatchLobbyEntry#joinable()}：未开始 / 已结束不可加入，
- *       进行中也必须还在中途加入窗口内——窗口判断不重复在客户端写一份。</li>
+ *   <li>「加入」只看服务端算好的 {@link MatchLobbyEntry#joinable()}：<b>未开始且未满即可加入</b>
+ *       （B10c 起；服务端会在无实例时自动开一局），进行中也必须还在中途加入窗口内——
+ *       窗口判断不重复在客户端写一份；</li>
  * </ul>
  *
  * <p><b>风格</b>：完全沿用仓库的战术主题 {@link DnUiTheme}（面板外壳 / 战术标签条 /
@@ -87,6 +88,19 @@ public class MatchLobbyScreen extends Screen {
     private int selectedIndex = -1;
     /** 本帧鼠标悬停的行下标（-1 = 没有）。 */
     private int hoveredRow = -1;
+
+    /**
+     * 上次主动拉列表的时间戳（毫秒）。
+     *
+     * <p><b>B10d（用户 m06261「人数还是 0/16」）</b>：服务端现在会在加入/准备/离开时主动
+     * {@code broadcast} 列表，但「别人在别的界面里准备」「服务端重启后实例状态变化」这些
+     * 事件本界面收不到广播时序保证。这里加一条低频兜底轮询——界面开着时每
+     * {@link #AUTO_REFRESH_MS} 毫秒补拉一次，代价是一个小包，换来人数不会长期停在旧值。</p>
+     */
+    private long lastAutoRefreshMs;
+
+    /** 大厅开着时的自动刷新间隔（毫秒）。取 2 秒：比人眼察觉的「卡住」短，又不至于刷爆带宽。 */
+    private static final long AUTO_REFRESH_MS = 2000L;
 
     /** 标题（自己存一份，不依赖 {@code Screen} 内部字段的可见性）。 */
     private final Component titleText;
@@ -163,6 +177,23 @@ public class MatchLobbyScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    /**
+     * 低频自动刷新（B10d）。
+     *
+     * <p>只在「界面开着且缓存里已经有数据」时补拉，避免和 {@link #init()} 的首次请求打架；
+     * 服务端的主动广播仍是主路径，这里只是兜底。</p>
+     */
+    @Override
+    public void tick() {
+        super.tick();
+        long now = System.currentTimeMillis();
+        if (now - lastAutoRefreshMs < AUTO_REFRESH_MS) {
+            return;
+        }
+        lastAutoRefreshMs = now;
+        sendListQuery(type);
     }
 
     // ------------------------------------------------------------------

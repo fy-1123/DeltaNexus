@@ -1400,5 +1400,7 @@
   "cfg.raid.hooks.on_start.hint": "战局开始时执行的指令",
   "cfg.raid.hooks.on_extract.hint": "玩家成功撤离时执行的指令",
   "cfg.raid.hooks.on_death.hint": "玩家阵亡时执行的指令",
-  "cfg.raid.hooks.on_end.hint": "战局结束时执行的指令"
+  "cfg.raid.hooks.on_end.hint": "战局结束时执行的指令",
+  "msg.dn.bomb.join.waiting": "已加入爆破对局 %s，等待开局后统一传送。",
+  "msg.dn.match.join.waiting": "已加入战局 %s，等待开局后统一传送。"
 }

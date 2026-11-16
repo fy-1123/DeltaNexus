@@ -475,3 +475,17 @@
 - **踩坑记录**：① **`RaidDefinition` 在 `com.deltanexus.system.match.raid` 包，不在 `match.core`** —— 写全限定名猜错时 `check-javac` 报「找不到符号」，但 `ERRORS=0` + `EXIT=1`，**必须看 EXIT 不看 ERRORS**；② `build/check-javac.log` 是 GBK 且中文已被替换成 `锟斤拷`，`decode('gbk', errors='replace')` 救不回来，只能读 ASCII 部分；③ **测试红了先问「是代码错还是断言错」** —— 本轮首跑红在 `enabled=false 的定义不应能开局`，实际是断言在测 `MatchRegistry.start` 本该允许的行为，改断言不改代码；④ `MatchLobbyEntry.notStarted(...)` 是「零值构造器」（不知道上限无法判满，joinable 恒 false），断言真实大厅行为必须走 `MatchLobbyService.entry()`。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 454 required tests passed :)`（`run/logs/latest.log:66` / `:199-200`，2026-11-16 16:02:59，453 到 454 = `MatchRegistryTests` 新增 1 例）；`python build/lang-check.py` 到 1402/1402 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,033,869 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10c 未新增网络包）。
 
+### D-52 大厅人数改为「服务端主动广播 + 客户端低频兜底」；加入不再立刻传送（2026-11-16）
+
+- **来源**：用户 m06261「C:\MC\.minecraft\versions\DeltaNexusTest 可以加入了，但是人数还是0/16，准备之后也是0/16,加入之后不要传送到出生点，而是等对局开始后统一传送」。
+- **决策 1：人数刷新用「广播为主 + 轮询兜底」，不用「客户端每次操作后自己拉一次」。** 客户端主动拉只能覆盖「我自己做的操作」，覆盖不了「别人准备」「服务端重启后实例状态变化」；纯轮询又会把延迟写死在轮询间隔里。两者都要，主路径是广播。
+- **决策 2：广播必须走 `PermissionManager.canUseFeatures` 同一条权限线。** `C2SMatchListQueryPacket.handle` 对无权限玩家**直接 return 不回包**；如果广播不判权限，就等于给无权限玩家开了一条侧信道，把本来拒绝给他的数据主动塞过去。
+- **决策 3：`joinable` 的语义拆成「定义可见性」与「自动开局门槛」两层，`MatchRegistry.start` 保持不拦 `enabled`。** 管理指令 `/dn raid start` 要保留「手动强开禁用战局」的能力；玩家点加入这条路径则在 `autoStart` 里拦 `enabled`。把 `enabled` 加进 `start` 会让管理员失去救援手段。
+- **决策 4：传送时机抽成纯函数 `MatchEvents.shouldTeleportOnJoin(MatchPhase)`。** 理由与 D-50 的 `CfgJsonPath.rebasePath` 一致：界面/事件类带 MC 依赖跑不了 GameTest，纯函数能对全枚举直接断言。当前契约是「只有 `RUNNING`（中途加入）才立刻传送」，将来若要放开 `PREPARING` 只改这一个方法 + 一条断言。
+- **决策 5：`MatchEvents.teleportToSpawn` 由 `void` 改 `boolean`。** 「统一传送」需要知道实际送走几人（有人掉线、没有出生点、维度未加载都是合法失败），只靠日志猜不出数量。
+- **决策 6：背包快照与 `hooks.on_join` 留在 `afterJoin`，不跟着传送一起搬走。** 它们描述「这个人进局了」，与「人放在哪」正交；搬走会导致「等待开局期间背包没快照 → 撤离结算把带入物品当战利品」。
+- **决策 7：爆破侧同理由改，`msg.dn.bomb.join.spawned` 只在真的传送了才发。** 原来无论阶段都发「已传送至本队出生点」，改成等待后必须换文案，否则玩家会以为传送坏了——新增 `msg.dn.bomb.join.waiting` / `msg.dn.match.join.waiting`。
+- **踩坑**：① `MatchEvents` 里 `teleportToSpawn` 有三处调用（`afterJoin` / `onPlayerRespawn` / 新增的 `onServerTick`），改签名要一起看；② `MatchLobbyScreen.tick()` 必须调 `super.tick()`；③ 新增 lang 键要「键不得已存在」+「zh/en 键集相等」双断言，只断言一个会在另一边留裸键。
+- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 455 required tests passed :)`（`run/logs/latest.log:288-289`，2026-11-16 16:30:02，454 到 455 = `MatchRegistryTests.b10dTeleportOnlyOnRunning` 1 例）；`python build/lang-check.py` 到 1404/1404 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,036,239 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10d 未新增网络包）。
+
+

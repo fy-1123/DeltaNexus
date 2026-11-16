@@ -1400,5 +1400,7 @@
   "cfg.raid.hooks.on_start.hint": "Commands run when the raid starts",
   "cfg.raid.hooks.on_extract.hint": "Commands run when a player extracts",
   "cfg.raid.hooks.on_death.hint": "Commands run when a player dies",
-  "cfg.raid.hooks.on_end.hint": "Commands run when the raid ends"
+  "cfg.raid.hooks.on_end.hint": "Commands run when the raid ends",
+  "msg.dn.bomb.join.waiting": "Joined bomb match %s. You will be teleported when the round starts.",
+  "msg.dn.match.join.waiting": "Joined match %s. You will be teleported when the match starts."
 }

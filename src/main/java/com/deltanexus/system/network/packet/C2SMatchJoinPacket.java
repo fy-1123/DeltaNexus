@@ -129,8 +129,11 @@ public class C2SMatchJoinPacket {
             PacketHandler.sendToPlayer(player,
                     S2CMatchJoinResultPacket.success(instance.id(), carried, minValue, maxValue));
             PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));
-            // 0.6.0Beta（W2-E）：入局成功后的世界侧动作——传送到本局出生点 + 执行 hooks.on_join
+            // 0.6.0Beta（W2-E）：入局成功后的世界侧动作——按阶段决定是否传送 + 执行 hooks.on_join
             MatchEvents.afterJoin(player, instance);
+            // B10d（用户 m06261「人数还是 0/16」）：人数变了要主动推给所有看大厅的人，
+            // 否则界面上的 0/16 会一直停在打开那一刻的快照。
+            S2CMatchListPacket.broadcast(player.getServer(), instance.type());
             DeltaNexus.LOGGER.info("[DN] 玩家 {} 加入战局 {}（当前 {} 人，携带价值 {}，准入 {}~{}）",
                     player.getGameProfile().getName(), instance.id(), instance.playerCount(),
                     carried, minValue, maxValue);
