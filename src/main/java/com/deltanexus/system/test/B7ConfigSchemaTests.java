@@ -8,6 +8,10 @@ import com.deltanexus.system.config.schema.CfgSchemaDiff;
 import com.deltanexus.system.config.schema.CfgSchemaJson;
 import com.deltanexus.system.config.schema.CfgSchemaProvider;
 import com.deltanexus.system.config.schema.CfgSchemas;
+import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.match.core.MatchEvents;
+import com.deltanexus.system.match.core.MatchInstance;
+import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -610,5 +614,221 @@ public class B7ConfigSchemaTests {
             }
         }
         return null;
+    }
+
+    // ================================================================
+    // B10e（用户 m06619）：占位符路径 / 撤离点规范化 / 开局倒计时
+    // ================================================================
+
+    /**
+     * B10e 缺陷 1：schema 里字典值的子字段路径是<b>模板</b>（{@code points.<id>.shape}），
+     * 客户端渲染时拼的是<b>真实键名</b>（{@code points.example.shape}）。
+     *
+     * <p>旧 {@code findField} 要求完全相等，于是保存时找不到字段 → 整批拒绝 →
+     * 玩家看到「改成 cylinder 保存后又变回 box」。这条断言就是钉住「模板能匹配真实键名」。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void placeholderPathsMatchRealKeys(GameTestHelper helper) {
+        // 必须匹配：占位符段吃任意非空段
+        check(helper, "points.<id>.shape 应匹配 points.example.shape",
+                com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("points.<id>.shape", "points.example.shape"));
+        check(helper, "tables.<id>.loot_list[0] 应匹配 tables.barrel.loot_list[0]",
+                com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("tables.<id>.loot_list[0]", "tables.barrel.loot_list[0]"));
+        check(helper, "by_id.<id> 应匹配 by_id.minecraft:diamond",
+                com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("by_id.<id>", "by_id.minecraft:diamond"));
+        check(helper, "* 占位符应匹配任意段",
+                com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("<id>.w", "custom_size.w"));
+
+        // 不能匹配：段数不同（否则子字段会被写到父对象上）
+        check(helper, "段数不同不能匹配（points.<id>.shape vs points.example）",
+                !com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("points.<id>.shape", "points.example"));
+        check(helper, "段数不同不能匹配（points.<id> vs points.example.shape）",
+                !com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("points.<id>", "points.example.shape"));
+
+        // 不能匹配：非占位符段必须逐字相等
+        check(helper, "非占位符段必须相等（points.<id>.shape vs points.example.box）",
+                !com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("points.<id>.shape", "points.example.box"));
+        check(helper, "占位符不能吃空段（points.<id>.shape vs points..shape）",
+                !com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("points.<id>.shape", "points..shape"));
+
+        // 没有占位符的路径行为不变（快速路径）
+        check(helper, "无占位符的路径仍要完全相等",
+                com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("team.min_teams", "team.min_teams"));
+        check(helper, "无占位符的路径不等就不匹配",
+                !com.deltanexus.system.config.schema.CfgSchemaProvider
+                        .pathMatches("team.min_teams", "team.max_teams"));
+
+        helper.succeed();
+    }
+
+    /**
+     * B10e 缺陷 2：撤离点改了 {@code shape} 之后对应的几何必须补齐，否则
+     * {@code ExtractPoint.fromJson} 会<b>整点跳过</b>——保存显示成功，撤离点却从内存里消失。
+     *
+     * <p>这条断言端到端跑一遍：坏 JSON → {@code normalizeExtractPoints} → {@code fromJson} 非 null，
+     * 且几何真的能判定到点。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extractNormalizeKeepsPointsAlive(GameTestHelper helper) {
+        JsonObject root = new JsonObject();
+        JsonObject points = new JsonObject();
+
+        // 情形 1：shape=cylinder 但 cylinder 缺失（玩家把 box 改成 cy 就是这个状态）
+        JsonObject cylinderPoint = new JsonObject();
+        cylinderPoint.addProperty("shape", "cylinder");
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 0.0D);
+        box.addProperty("min_y", 64.0D);
+        box.addProperty("min_z", 0.0D);
+        box.addProperty("max_x", 10.0D);
+        box.addProperty("max_y", 70.0D);
+        box.addProperty("max_z", 10.0D);
+        cylinderPoint.add("box", box);
+        points.add("cyl", cylinderPoint);
+
+        // 情形 2：全新键（「+ 新增键」的默认骨架：shape 空串、几何全无）
+        JsonObject blankPoint = new JsonObject();
+        blankPoint.addProperty("shape", "");
+        points.add("blank", blankPoint);
+
+        // 情形 3：shape=box 但 box 缺失、只有 cylinder
+        JsonObject boxPoint = new JsonObject();
+        boxPoint.addProperty("shape", "box");
+        JsonObject cyl = new JsonObject();
+        cyl.addProperty("x", 100.0D);
+        cyl.addProperty("y", 70.0D);
+        cyl.addProperty("z", 100.0D);
+        cyl.addProperty("radius", 4.0D);
+        cyl.addProperty("height", 8.0D);
+        boxPoint.add("cylinder", cyl);
+        points.add("fromCyl", boxPoint);
+
+        root.add("points", points);
+
+        // 补之前：三个点全会被 fromJson 丢掉（这正是不补的后果）
+        for (String id : new String[] {"cyl", "blank", "fromCyl"}) {
+            JsonObject raw = root.getAsJsonObject("points").getAsJsonObject(id);
+            check(helper, "补之前撤离点 " + id + " 应该解析失败（证明这条断言有意义）",
+                    com.deltanexus.system.extract.ExtractPoint.fromJson(id, raw) == null);
+        }
+
+        com.deltanexus.system.config.schema.CfgSchemaProvider.normalizeExtractPoints(root);
+
+        // 补之后：三个点都必须能解析出来
+        for (String id : new String[] {"cyl", "blank", "fromCyl"}) {
+            JsonObject fixed = root.getAsJsonObject("points").getAsJsonObject(id);
+            com.deltanexus.system.extract.ExtractPoint point =
+                    com.deltanexus.system.extract.ExtractPoint.fromJson(id, fixed);
+            if (point == null) {
+                helper.fail("补完之后撤离点 " + id + " 仍然解析失败（会被静默丢弃）");
+                return;
+            }
+            if (!point.enabled()) {
+                // 新增键默认没写 enabled，fromJson 缺省是 false？
+                // 不是——缺省按 false 处理会让人觉得「加了点却不生效」，这里只提示不失败。
+                DeltaNexus.LOGGER.info("[DN] 测试提示：撤离点 {} 补完后 enabled=false", id);
+            }
+        }
+
+        // 情形 1 的圆柱应该真的能判定到原 box 的中心（外接圆半径 ≥ 内切圆）
+        com.deltanexus.system.extract.ExtractPoint cylPoint =
+                com.deltanexus.system.extract.ExtractPoint.fromJson(
+                        "cyl", root.getAsJsonObject("points").getAsJsonObject("cyl"));
+        check(helper, "cylinder 点应包含原 box 的中心 (5,67,5)",
+                cylPoint.contains("minecraft:overworld", 5.0D, 67.0D, 5.0D));
+        check(helper, "cylinder 点应包含原 box 的角附近 (9.5,67,9.5)",
+                cylPoint.contains("minecraft:overworld", 9.5D, 67.0D, 9.5D));
+
+        // 情形 3 的 box 应该包住原圆柱
+        com.deltanexus.system.extract.ExtractPoint fromCyl =
+                com.deltanexus.system.extract.ExtractPoint.fromJson(
+                        "fromCyl", root.getAsJsonObject("points").getAsJsonObject("fromCyl"));
+        check(helper, "box 点应包含原圆柱的中心 (100,72,100)",
+                fromCyl.contains("minecraft:overworld", 100.0D, 72.0D, 100.0D));
+
+        // 情形 2 的新键必须拿到出厂默认值（overworld / stay / box 几何）
+        JsonObject blank = root.getAsJsonObject("points").getAsJsonObject("blank");
+        check(helper, "新增键的 shape 应补成 box",
+                "box".equals(blank.get("shape").getAsString()));
+        check(helper, "新增键的 dimension 应补成 minecraft:overworld",
+                "minecraft:overworld".equals(blank.get("dimension").getAsString()));
+        check(helper, "新增键的 settlement 应补成 stay",
+                "stay".equals(blank.get("settlement").getAsString()));
+        check(helper, "新增键的 display_name 应补成键名",
+                "blank".equals(blank.get("display_name").getAsString()));
+
+        helper.succeed();
+    }
+
+    /**
+     * B10e 缺陷 3：开局倒计时（用户 m06619「开局倒计时要有提示」）。
+     *
+     * <p>断言 {@link MatchInstance#secondsToStart} 的全枚举语义 + 关键秒数不会刷屏。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void startCountdownSemantics(GameTestHelper helper) {
+        long prepare = 30_000L;
+        long start = 1_000_000L;
+
+        // PREPARING：30 秒准备 → 开始时显示 30，走到一半显示 15，到点显示 0
+        check(helper, "PREPARING 刚进入应显示 30 秒",
+                MatchInstance.secondsToStart(MatchPhase.PREPARING, start, start, prepare) == 30);
+        check(helper, "PREPARING 过 15 秒应显示 15 秒",
+                MatchInstance.secondsToStart(MatchPhase.PREPARING, start + 15_000L, start, prepare) == 15);
+        check(helper, "PREPARING 剩 0.2 秒应向上取整为 1（不要提前显示 0）",
+                MatchInstance.secondsToStart(MatchPhase.PREPARING, start + 29_800L, start, prepare) == 1);
+        check(helper, "PREPARING 到点应显示 0",
+                MatchInstance.secondsToStart(MatchPhase.PREPARING, start + prepare, start, prepare) == 0);
+        check(helper, "PREPARING 超时也不显示负数",
+                MatchInstance.secondsToStart(MatchPhase.PREPARING, start + prepare + 99_000L, start, prepare) == 0);
+
+        // IDLE / QUEUED：还没开始准备 → -1（调用方显示「等待玩家准备」，不是假倒计时）
+        check(helper, "IDLE 应返回 -1（没有确定的开局时间）",
+                MatchInstance.secondsToStart(MatchPhase.IDLE, start, start, prepare) == -1);
+        check(helper, "QUEUED 应返回 -1（还没凑齐人）",
+                MatchInstance.secondsToStart(MatchPhase.QUEUED, start, start, prepare) == -1);
+        check(helper, "null 阶段按 IDLE 处理（-1）",
+                MatchInstance.secondsToStart(null, start, start, prepare) == -1);
+
+        // RUNNING 及之后：0（已经开局，没有「距离开局」这回事）
+        check(helper, "RUNNING 应返回 0",
+                MatchInstance.secondsToStart(MatchPhase.RUNNING, start, start, prepare) == 0);
+        check(helper, "SETTLING 应返回 0",
+                MatchInstance.secondsToStart(MatchPhase.SETTLING, start, start, prepare) == 0);
+        check(helper, "ENDED 应返回 0",
+                MatchInstance.secondsToStart(MatchPhase.ENDED, start, start, prepare) == 0);
+
+        // 全枚举覆盖：除 PREPARING 外，只有 IDLE/QUEUED 是 -1
+        for (MatchPhase phase : MatchPhase.values()) {
+            int got = MatchInstance.secondsToStart(phase, start, start, prepare);
+            int want = phase == MatchPhase.PREPARING ? 30
+                    : (phase == MatchPhase.IDLE || phase == MatchPhase.QUEUED ? -1 : 0);
+            check(helper, "阶段 " + phase + " 的倒计时语义应为 " + want + "，实际 " + got, got == want);
+        }
+
+        // 关键秒数（会额外发聊天框的那几个）：只认 10/5/3/2/1，避免每秒刷聊天框
+        for (int s = 0; s <= 60; s++) {
+            boolean want = s == 10 || s == 5 || s == 3 || s == 2 || s == 1;
+            check(helper, "第 " + s + " 秒的聊天框提醒判定应为 " + want,
+                    MatchEvents.isKeyCountdownSecond(s) == want);
+        }
+
+        helper.succeed();
+    }
+
+    /** 断言包装：失败时带可读消息（GameTest 的 fail 只接受一个字符串）。 */
+    private static void check(GameTestHelper helper, String message, boolean condition) {
+        if (!condition) {
+            helper.fail(message);
+        }
     }
 }

@@ -386,6 +386,49 @@ public abstract class MatchInstance {
         return (int) Math.min(Integer.MAX_VALUE, seconds);
     }
 
+    /**
+     * 距离「开局」还有几秒（B10e，用户 m06619「开局倒计时要有提示」）。
+     *
+     * <p><b>纯函数</b>，不碰任何 Minecraft 类型，GameTest 能直接对全枚举断言。</p>
+     *
+     * <ul>
+     *   <li>{@code PREPARING} —— 准备阶段倒计时（{@code phaseChangedAtMs} 到
+     *       {@code phaseChangedAtMs + prepareDurationMs()}）；</li>
+     *   <li>{@code IDLE} / {@code QUEUED} —— 还没开始准备，返回 {@code -1}（语义是「没有确定的开局时间」，
+     *       调用方显示「等待玩家准备」而不是一个假的倒计时）；</li>
+     *   <li>{@code RUNNING} 及之后 —— {@code 0}（已经开局 / 已结束，没有「距离开局」这回事）。</li>
+     * </ul>
+     *
+     * @param phase            当前阶段（null 视为 IDLE）
+     * @param nowMs            当前时间戳
+     * @param phaseChangedAtMs 进入当前阶段的时间戳
+     * @param prepareMs        准备阶段总时长（毫秒）
+     * @return 剩余秒数（≥0）；{@code -1} = 尚未进入可倒计时阶段
+     */
+    public static int secondsToStart(MatchPhase phase, long nowMs, long phaseChangedAtMs, long prepareMs) {
+        if (phase != MatchPhase.PREPARING) {
+            return phase == null || phase == MatchPhase.IDLE || phase == MatchPhase.QUEUED ? -1 : 0;
+        }
+        long total = Math.max(0L, prepareMs);
+        long elapsed = Math.max(0L, nowMs - Math.max(0L, phaseChangedAtMs));
+        long remain = total - elapsed;
+        if (remain <= 0L) {
+            return 0;
+        }
+        long seconds = (remain + 999L) / 1_000L;
+        return (int) Math.min(Integer.MAX_VALUE, seconds);
+    }
+
+    /**
+     * 本实例当前距离开局的秒数（{@link #secondsToStart} 的实例版本）。
+     *
+     * @param nowMs 当前时间戳
+     * @return 剩余秒数（≥0）；{@code -1} = 尚未进入准备阶段
+     */
+    public final int secondsToStart(long nowMs) {
+        return secondsToStart(phase, nowMs, phaseChangedAtMs, prepareDurationMs());
+    }
+
     // ------------------------------------------------------------------
     // 快照
     // ------------------------------------------------------------------

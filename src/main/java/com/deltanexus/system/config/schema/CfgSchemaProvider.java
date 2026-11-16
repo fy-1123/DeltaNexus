@@ -173,6 +173,11 @@ public final class CfgSchemaProvider {
             CfgJsonPath.set(json, edit.path(), CfgJsonPath.clamp(field, value));
         }
 
+        // B10e：撤离点改了 shape 就把对应的几何补齐，否则整点会被 fromJson 丢掉
+        if ("extract".equals(pageId)) {
+            normalizeExtractPoints(json);
+        }
+
         // 模块往返校验：解析不出就说明这份文件已经坏了，不能落盘
         String problem = roundTripProblem(pageId, json);
         if (problem != null) {
@@ -270,6 +275,11 @@ public final class CfgSchemaProvider {
                 : CfgJsonPath.putMapKey(json, mapPath, cleanKey, defaultValueOf(field));
         if (!changed) {
             return Result.fail("字典操作失败: " + mapPath + "[" + cleanKey + "]", json);
+        }
+        // B10e：新增的撤离点键默认值是空骨架（shape 空串 → fromJson 整点跳过），
+        // 这里立刻补成能用的最小合法形态，玩家一打开编辑器就能改。
+        if ("extract".equals(pageId)) {
+            normalizeExtractPoints(json);
         }
         String problem = roundTripProblem(pageId, json);
         if (problem != null) {
@@ -374,18 +384,252 @@ public final class CfgSchemaProvider {
         return trimmed;
     }
 
-    /** 在字段树里按路径找字段（路径要完全相等）。 */
+    /**
+     * 在字段树里按路径找字段（支持 {@code <id>} 占位符）。
+     *
+     * <p><b>为什么不能只做字符串相等</b>（B10e，用户 m06619「把判定形状从 box 改成 cy 保存又变回 box」）：
+     * schema 里字典值的子字段路径是<b>模板</b>（{@code points.<id>.shape}、{@code tables.<id>.loot_list}），
+     * 而客户端渲染时用的是<b>真实键名</b>（{@code points.example.shape}）。旧实现要求完全相等，
+     * 于是 {@code applyEdits} 找不到字段 → {@code Result.fail("未知配置项: …")} → <b>整批保存被拒</b>，
+     * 玩家看到的就是「点了保存，值又跳回去了」。</p>
+     *
+     * <p>受影响的是所有用占位符的页：extract（{@code points.<id>}）、loot（{@code tables.<id>}）、
+     * worldrules（{@code by_dimension.<id>}）、value（{@code by_id.<id>} / {@code by_tag.<id>}）、
+     * gridclass（{@code items.<id>}）、sizes（{@code <id>.w} / {@code <id>.h}）。</p>
+     */
     private static CfgField findField(List<CfgField> fields, String path) {
+        String wanted = path == null ? "" : path;
         for (CfgField field : fields) {
-            if (path.equals(field.path())) {
+            if (pathMatches(field.path(), wanted)) {
                 return field;
             }
-            CfgField nested = findField(field.children(), path);
+            CfgField nested = findField(field.children(), wanted);
             if (nested != null) {
                 return nested;
             }
         }
         return null;
+    }
+
+    /**
+     * 路径匹配：{@code <...>} 与 {@code *} 段可匹配任意真实段，其余必须逐段相等。
+     *
+     * <p>段数不同直接不匹配——{@code points.<id>.shape}（3 段）不该匹配 {@code points.example}（2 段），
+     * 否则会拿「子字段」去写「父对象」。{@code [n]} 下标段按原样比较（数组不走占位符）。</p>
+     *
+     * <p><b>为什么是 public</b>：这是纯字符串函数，GameTest 在另一个包里，直接断言它比
+     * 走一遍完整保存链路（要写盘）快得多，也更容易定位失败原因。</p>
+     */
+    public static boolean pathMatches(String declared, String actual) {
+        String left = declared == null ? "" : declared;
+        String right = actual == null ? "" : actual;
+        if (left.equals(right)) {
+            return true;
+        }
+        if (left.indexOf('<') < 0 && left.indexOf('*') < 0) {
+            return false;
+        }
+        String[] a = left.split("\\.", -1);
+        String[] b = right.split("\\.", -1);
+        if (a.length != b.length) {
+            return false;
+        }
+        for (int i = 0; i < a.length; i++) {
+            if (isPlaceholderSegment(a[i])) {
+                if (b[i].isEmpty()) {
+                    return false;
+                }
+                continue;
+            }
+            if (!a[i].equals(b[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 这一段是不是纯占位符（{@code <id>} / {@code *}）。 */
+    private static boolean isPlaceholderSegment(String segment) {
+        if (segment == null || segment.isEmpty()) {
+            return false;
+        }
+        if ("*".equals(segment)) {
+            return true;
+        }
+        return segment.length() >= 3 && segment.charAt(0) == '<' && segment.charAt(segment.length() - 1) == '>';
+    }
+
+    /**
+     * 撤离点页：把每个点补成「能被 {@code ExtractPoint.fromJson} 读出来」的最小合法形态
+     * （B10e，用户 m06619「改成 cy 之后保存又变成 box」+「撤离点撤不出去」）。
+     *
+     * <p><b>为什么必须在服务端补</b>：{@code ExtractPoint.fromJson} 对坏数据的处理是<b>整点跳过</b>
+     * （打一行 warn 就从内存里消失），而 extract 页没有自己的 {@code roundTripProblem} 分支，
+     * 所以「保存成功但撤离点没了」是完全可以发生的。三类会被跳过的情形都在这里补齐：</p>
+     *
+     * <ol>
+     *   <li>{@code shape} 为空串 / 未知 → 回落 {@code box}（新增键的默认值就是空串，不改必然丢点）；</li>
+     *   <li>{@code shape=cylinder} 但 {@code cylinder} 缺失 → 由 {@code box} 推算一个外接圆柱；
+     *       反过来 {@code shape=box} 但 {@code box} 缺失 → 由 {@code cylinder} 推算长方体；</li>
+     *   <li>{@code dimension} / {@code settlement} 为空 → 回落出厂值（{@code minecraft:overworld} / {@code stay}）。</li>
+     * </ol>
+     *
+     * <p>只补<b>缺失或空</b>的字段：玩家填过的值一律不动。</p>
+     *
+     * <p><b>为什么是 public</b>：这是纯 JSON 变换，不碰文件、不碰 Minecraft 类型，
+     * GameTest 可以直接拿一份坏 JSON 断言「补完之后 {@code ExtractPoint.fromJson} 不再返回 null」。
+     * 私有化只能靠跑一次真实保存来验证，那要写盘，测起来又慢又脏。</p>
+     */
+    public static void normalizeExtractPoints(JsonObject root) {
+        JsonElement pointsEl = root.get("points");
+        if (pointsEl == null || !pointsEl.isJsonObject()) {
+            return;
+        }
+        for (var entry : pointsEl.getAsJsonObject().entrySet()) {
+            JsonElement pointEl = entry.getValue();
+            if (pointEl == null || !pointEl.isJsonObject()) {
+                continue;
+            }
+            JsonObject point = pointEl.getAsJsonObject();
+            if (isBlankText(point, "display_name")) {
+                point.addProperty("display_name", entry.getKey());
+            }
+            if (isBlankText(point, "dimension")) {
+                point.addProperty("dimension", "minecraft:overworld");
+            }
+            // 先判「空 / 缺失」再判「未知值」——不能只靠 textOr 的 fallback：
+            // 空串会被 textOr 读成 "box"，但那只是返回值，不写回文件的话
+            // 文件里仍然是空串，ExtractPoint.fromJson 照样整点跳过（测试抓到过）。
+            String shape;
+            if (isBlankText(point, "shape")) {
+                shape = "box";
+                point.addProperty("shape", shape);
+            } else {
+                shape = textOr(point, "shape", "box");
+                if (!"cylinder".equalsIgnoreCase(shape) && !"box".equalsIgnoreCase(shape)) {
+                    shape = "box";
+                    point.addProperty("shape", shape);
+                }
+            }
+            if (isBlankText(point, "settlement")) {
+                point.addProperty("settlement", "stay");
+            }
+            if (missingObject(point, "requirement")) {
+                point.add("requirement", new JsonObject());
+            }
+            if ("cylinder".equalsIgnoreCase(shape)) {
+                if (missingObject(point, "cylinder")) {
+                    point.add("cylinder", cylinderFromBox(point));
+                }
+            } else if (missingObject(point, "box")) {
+                point.add("box", boxFromCylinder(point));
+            }
+        }
+    }
+
+    /** 字符串字段缺失或只有空白。 */
+    private static boolean isBlankText(JsonObject json, String key) {
+        JsonElement e = json.get(key);
+        if (e == null || e.isJsonNull()) {
+            return true;
+        }
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
+            return true;
+        }
+        String text = e.getAsString();
+        return text == null || text.isBlank();
+    }
+
+    /** 对象存在且非 null 时返回 false（= 不用补）。 */
+    private static boolean missingObject(JsonObject parent, String key) {
+        JsonElement e = parent.get(key);
+        return e == null || e.isJsonNull() || !e.isJsonObject();
+    }
+
+    /**
+     * 由 {@code box} 推算一个包住它的圆柱（中心 + 水平半径 + 高度）。
+     *
+     * <p>取外接圆而不是内切圆：宁可范围略大让玩家能站进去，也不要「明明在框里却判定不到」。
+     * box 缺失或坏值时给一个保守的 5×6×5 圆柱。</p>
+     */
+    private static JsonObject cylinderFromBox(JsonObject point) {
+        double minX = 0.0D;
+        double minY = 64.0D;
+        double minZ = 0.0D;
+        double maxX = 10.0D;
+        double maxY = 70.0D;
+        double maxZ = 10.0D;
+        JsonElement boxEl = point.get("box");
+        if (boxEl != null && boxEl.isJsonObject()) {
+            JsonObject box = boxEl.getAsJsonObject();
+            minX = doubleOr(box, "min_x", minX);
+            minY = doubleOr(box, "min_y", minY);
+            minZ = doubleOr(box, "min_z", minZ);
+            maxX = doubleOr(box, "max_x", maxX);
+            maxY = doubleOr(box, "max_y", maxY);
+            maxZ = doubleOr(box, "max_z", maxZ);
+        }
+        double halfX = Math.abs(maxX - minX) / 2.0D;
+        double halfZ = Math.abs(maxZ - minZ) / 2.0D;
+        double height = Math.max(0.0D, Math.abs(maxY - minY));
+        JsonObject cylinder = new JsonObject();
+        cylinder.addProperty("x", (minX + maxX) / 2.0D);
+        cylinder.addProperty("y", Math.min(minY, maxY));
+        cylinder.addProperty("z", (minZ + maxZ) / 2.0D);
+        // 外接圆半径：两个半边长度的斜边
+        cylinder.addProperty("radius", Math.sqrt(halfX * halfX + halfZ * halfZ));
+        cylinder.addProperty("height", height);
+        return cylinder;
+    }
+
+    /** 由 {@code cylinder} 推算一个包住它的长方体。 */
+    private static JsonObject boxFromCylinder(JsonObject point) {
+        double cx = 0.0D;
+        double cy = 64.0D;
+        double cz = 0.0D;
+        double radius = 5.0D;
+        double height = 6.0D;
+        JsonElement cylEl = point.get("cylinder");
+        if (cylEl != null && cylEl.isJsonObject()) {
+            JsonObject cyl = cylEl.getAsJsonObject();
+            cx = doubleOr(cyl, "x", cx);
+            cy = doubleOr(cyl, "y", cy);
+            cz = doubleOr(cyl, "z", cz);
+            radius = Math.abs(doubleOr(cyl, "radius", radius));
+            height = Math.abs(doubleOr(cyl, "height", height));
+        }
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", cx - radius);
+        box.addProperty("min_y", cy);
+        box.addProperty("min_z", cz - radius);
+        box.addProperty("max_x", cx + radius);
+        box.addProperty("max_y", cy + height);
+        box.addProperty("max_z", cz + radius);
+        return box;
+    }
+
+    /** 读字符串，缺失/空白时用 {@code fallback}。 */
+    private static String textOr(JsonObject json, String key, String fallback) {
+        JsonElement e = json.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
+            return fallback;
+        }
+        String text = e.getAsString();
+        return text == null || text.isBlank() ? fallback : text;
+    }
+
+    /** 读数字，缺失/坏值时用 {@code fallback}。 */
+    private static double doubleOr(JsonObject json, String key, double fallback) {
+        JsonElement e = json.get(key);
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return fallback;
+        }
+        try {
+            double v = e.getAsDouble();
+            return Double.isFinite(v) ? v : fallback;
+        } catch (RuntimeException ignored) {
+            return fallback;
+        }
     }
 
     /**
@@ -433,6 +677,29 @@ public final class CfgSchemaProvider {
                 case "puzzle": {
                     return com.deltanexus.system.container.PuzzleContainerConfig.fromJson(json, null) == null
                             ? "解谜容器配置解析失败" : null;
+                }
+                case "extract": {
+                    // B10e（用户 m06619「撤离点撤不出去」）：extract 页原来落 default 分支直接返回 null，
+                    // 而 ExtractPoint.fromJson 对坏数据是「整点跳过 + 一行 warn」——保存显示成功、
+                    // 撤离点却从内存里消失，战局里一个点都追踪不到。这里逐点往返，把会被丢掉的点报出来。
+                    JsonElement pointsEl = json.get("points");
+                    if (pointsEl == null) {
+                        return null;
+                    }
+                    if (!pointsEl.isJsonObject()) {
+                        return "points.json 的 points 必须是对象";
+                    }
+                    for (var entry : pointsEl.getAsJsonObject().entrySet()) {
+                        JsonElement pointEl = entry.getValue();
+                        if (pointEl == null || !pointEl.isJsonObject()) {
+                            return "撤离点 " + entry.getKey() + " 必须是对象";
+                        }
+                        if (com.deltanexus.system.extract.ExtractPoint.fromJson(
+                                entry.getKey(), pointEl.getAsJsonObject()) == null) {
+                            return "撤离点 " + entry.getKey() + " 解析失败（形状或几何不完整），保存后会被丢弃";
+                        }
+                    }
+                    return null;
                 }
                 case "raid": {
                     // 战局解析需要一个 id；文件里没有 id 时用占位，只校验结构

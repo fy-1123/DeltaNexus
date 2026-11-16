@@ -10,6 +10,7 @@ import com.deltanexus.system.network.packet.S2CMatchStatePacket;
 import com.deltanexus.system.value.ItemValueService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -52,6 +53,20 @@ public final class MatchEvents {
 
     /** 死亡后需要送回大厅的玩家（死亡瞬间不能传送，等重生事件再处理）。 */
     private static final Set<UUID> PENDING_EXIT = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 开局倒计时的「上一次播报的秒数」（B10e，用户 m06619「开局倒计时要有提示」）。
+     *
+     * <p>键 = 战局 id，值 = 上次已经播报过的剩余秒数。<b>只在秒数变化时播报</b>：
+     * 每 tick 都发 actionbar 会刷屏，也浪费带宽；20 tick/秒里只挑第一帧播。</p>
+     */
+    private static final Map<String, Integer> LAST_COUNTDOWN = new ConcurrentHashMap<>();
+
+    /** 倒计时播报的节流间隔（毫秒）——一秒一次。 */
+    private static final long COUNTDOWN_INTERVAL_MS = 1000L;
+
+    /** 每个战局上次播报倒计时的时间戳（毫秒）。 */
+    private static final Map<String, Long> LAST_COUNTDOWN_AT = new ConcurrentHashMap<>();
 
     private MatchEvents() {
     }
@@ -259,9 +274,25 @@ public final class MatchEvents {
      * 把「刚进入 ENDED」的战局执行一次 {@code hooks.on_end} 并把在线玩家全部送回大厅。</p>
      */
     public static void onServerTick(MinecraftServer server) {
+        onServerTick(server, System.currentTimeMillis());
+    }
+
+    /**
+     * 每 tick 调用，显式传入时间戳（便于测试与统一时钟）。
+     *
+     * <p>B10e（用户 m06619「开局倒计时要有提示」）起多了一件事：<b>准备阶段每秒播报一次倒计时</b>。
+     * 它不能挂在下面那个「阶段变化才执行」的循环里——那个循环带
+     * {@code if (phase == previous) { continue; }}，只在切换的那一 tick 跑一次，
+     * 而倒计时需要在整个 PREPARING 期间持续。</p>
+     *
+     * @param server 服务端实例（null 直接返回）
+     * @param nowMs  当前时间戳（毫秒）
+     */
+    public static void onServerTick(MinecraftServer server, long nowMs) {
         if (server == null) {
             return;
         }
+        broadcastStartCountdown(server, nowMs);
         for (MatchInstance instance : MatchManager.instances()) {
             MatchPhase phase = instance.phase();
             MatchPhase previous = LAST_PHASE.put(instance.id(), phase);
@@ -350,6 +381,74 @@ public final class MatchEvents {
     // ------------------------------------------------------------------
     // 内部工具
     // ------------------------------------------------------------------
+
+    /**
+     * 准备阶段的开局倒计时播报（B10e，用户 m06619「开局倒计时要有提示，可以说聊天框或者弹窗」）。
+     *
+     * <p><b>为什么用 actionbar 而不是聊天框</b>：倒计时是「每秒刷新的状态」，聊天框会被它刷满；
+     * actionbar 就在准星下面，不占聊天记录，玩家低头看路时也能看见。剩余 10 秒以内额外发一次
+     * 聊天框提示（只在恰好第 10 / 5 / 3 / 2 / 1 秒各发一次，不刷屏），这样「马上要打了」这件事
+     * 不会被漏掉。</p>
+     *
+     * <p><b>节流</b>：一秒播一次（{@link #COUNTDOWN_INTERVAL_MS}），且只在秒数变化时播——20 tick/秒
+     * 里只挑第一帧，避免同一条消息连发 20 次。</p>
+     */
+    private static void broadcastStartCountdown(MinecraftServer server, long nowMs) {
+        Set<String> live = new java.util.HashSet<>();
+        for (MatchInstance instance : MatchManager.instances()) {
+            String id = instance.id();
+            live.add(id);
+            if (instance.phase() != MatchPhase.PREPARING) {
+                LAST_COUNTDOWN.remove(id);
+                LAST_COUNTDOWN_AT.remove(id);
+                continue;
+            }
+            int seconds = instance.secondsToStart(nowMs);
+            if (seconds < 0) {
+                continue;
+            }
+            Long lastAt = LAST_COUNTDOWN_AT.get(id);
+            if (lastAt != null && nowMs - lastAt < COUNTDOWN_INTERVAL_MS) {
+                continue;
+            }
+            Integer lastSeconds = LAST_COUNTDOWN.get(id);
+            if (lastSeconds != null && lastSeconds == seconds) {
+                continue;
+            }
+            LAST_COUNTDOWN_AT.put(id, nowMs);
+            LAST_COUNTDOWN.put(id, seconds);
+            Component bar = Component.translatable("msg.dn.match.start.countdown", id, seconds);
+            for (UUID uuid : new ArrayList<>(instance.playersView().keySet())) {
+                ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+                if (online == null) {
+                    continue;
+                }
+                online.displayClientMessage(bar, true);
+                // 最后十秒的关键节点再发一次聊天框（只在这些秒数上发，不刷屏）
+                if (isKeyCountdownSecond(seconds)) {
+                    online.sendSystemMessage(
+                            Component.translatable("msg.dn.match.start.countdown.chat", seconds));
+                }
+            }
+        }
+        // 已不在 MatchManager 里的战局：清掉节流缓存，避免 map 无限增长
+        if (LAST_COUNTDOWN.size() > 64) {
+            LAST_COUNTDOWN.keySet().retainAll(live);
+            LAST_COUNTDOWN_AT.keySet().retainAll(live);
+        }
+    }
+
+    /**
+     * 是否需要在聊天框额外提醒的倒计时秒数（10 / 5 / 3 / 2 / 1）。
+     *
+     * <p>纯函数，便于 GameTest 断言「不会刷屏」。</p>
+     *
+     * @param seconds 剩余秒数
+     * @return true = 这一刻额外发一条聊天框
+     */
+    public static boolean isKeyCountdownSecond(int seconds) {
+        return seconds == 10 || seconds == 5 || seconds == 3 || seconds == 2 || seconds == 1;
+    }
 
     /** 传送到战局分配到的出生点（维度优先走 {@link MatchWorldProvider}，动态维度下即本局专属世界）。 */
     private static boolean teleportToSpawn(ServerPlayer player, RaidMatchInstance raid) {

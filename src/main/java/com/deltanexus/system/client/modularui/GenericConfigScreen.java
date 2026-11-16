@@ -370,13 +370,39 @@ public class GenericConfigScreen extends CustomModularScreen {
 
     /** 标签控件（有 hint 时挂 tooltip）。 */
     private static IWidget labelWidget(CfgField field) {
-        TextWidget<?> label = new TextWidget<>(() -> Component.literal(label(field)))
+        TextWidget<?> label = new TextWidget<>(() -> labelComponent(field))
                 .width(LABEL_WIDTH - 4)
                 .color(DnUiTheme.TEXT_MUTED);
         if (field.hasHint()) {
             label.tooltip(t -> t.add(Component.translatable(field.hintKey())));
         }
         return label;
+    }
+
+    /**
+     * 标签内容：名字 +（文件里没有这个键时）一个「未设置」标记（B10e，用户 m06619
+     * 「默认的数据在编辑器是不显示还是没有」）。
+     *
+     * <p><b>为什么不把默认值填进输入框</b>：填进去就分不清「文件里写的是 box」和
+     * 「文件里没写、程序按 box 兜底」——前者是玩家配过的，后者改代码里的默认值就会变。
+     * 更糟的是数字字段：缺失的 {@code stay_seconds} 填成 {@code 0} 看起来像「玩家设成 0 秒」，
+     * 实际语义是「没配，用 5」。所以这里只标「文件里没有」，值留给玩家自己填，
+     * 真正的业务默认值由服务端在保存时补齐（见 {@code CfgSchemaProvider#normalizeExtractPoints}）。</p>
+     *
+     * <p>只对<b>声明了路径</b>的字段生效；容器标题行（LIST / MAP / OBJECT）不经过这里。</p>
+     */
+    private static Component labelComponent(CfgField field) {
+        Component base = Component.literal(label(field));
+        String path = field.path();
+        if (path == null || path.isEmpty()) {
+            return base;
+        }
+        if (CfgJsonPath.get(baseline, path) != null) {
+            return base;
+        }
+        return base.copy()
+                .append(Component.literal(" "))
+                .append(Component.translatable("gui.dn.cfg.unset").withStyle(ChatFormatting.DARK_GRAY));
     }
 
     /** 字段标签：完整 lang 键 → {@code cfg.field.<字段名>} 通用键 → 原始键名。 */

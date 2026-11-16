@@ -110,13 +110,17 @@ public final class CfgSchemaDiff {
         return rebased(child, arrayPath + "[" + index + "]");
     }
 
-    /** 把子字段的相对路径重挂到新的父路径下。 */
+    /**
+     * 把子字段的相对路径重挂到新的父路径下。
+     *
+     * <p><b>B10e：这里曾经是第二份独立实现</b>（自己取「最后一个点之后的叶子名」），与
+     * {@code GenericConfigScreen.rebased} 各写一份、各自出错。B10 只修了界面那一份，
+     * 于是「界面能读到值、保存时 diff 拼出别的路径」两半不一致。现在统一委托
+     * {@link CfgJsonPath#rebasePath(String, String)}——占位符 {@code <id>} 与真实键名的
+     * 差异也由它一处收口。</p>
+     */
     private static CfgField rebased(CfgField child, String parent) {
-        String tail = child.path() == null ? "" : child.path();
-        // schema 里子字段的 path 已经是完整路径（如 "spawns.x"），这里只需要替换掉它自己的父段。
-        int dot = tail.lastIndexOf('.');
-        String leaf = dot >= 0 ? tail.substring(dot + 1) : tail;
-        String path = parent.isEmpty() ? leaf : parent + "." + leaf;
+        String path = CfgJsonPath.rebasePath(child.path(), parent);
         return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
                 child.options(), child.children(), child.min(), child.max(), child.multiline());
     }

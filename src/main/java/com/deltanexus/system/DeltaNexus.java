@@ -233,7 +233,8 @@ public class DeltaNexus {
             long now = System.currentTimeMillis();
             com.deltanexus.system.match.core.MatchManager.tickAll(now);
             // 0.6.0Beta（W2-E）：阶段钩子（on_start/on_end）+ 终局把在线玩家送回大厅
-            com.deltanexus.system.match.core.MatchEvents.onServerTick(server);
+            // B10e：顺带把统一时间戳传进去（准备阶段倒计时需要它）
+            com.deltanexus.system.match.core.MatchEvents.onServerTick(server, now);
             // 0.6.0Beta（W3-B）：撤离点运行时（区域判定 / 连续停留计时 / 需求 / 自动结算 + HUD 推送）
             com.deltanexus.system.extract.ExtractService.tick(server, now);
             // 0.6.0Beta（W4-C）：爆破世界侧（消费回合事件 / 下包拆包进度 / 状态推送）

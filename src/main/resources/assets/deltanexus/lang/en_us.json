@@ -1402,5 +1402,8 @@
   "cfg.raid.hooks.on_death.hint": "Commands run when a player dies",
   "cfg.raid.hooks.on_end.hint": "Commands run when the raid ends",
   "msg.dn.bomb.join.waiting": "Joined bomb match %s. You will be teleported when the round starts.",
-  "msg.dn.match.join.waiting": "Joined match %s. You will be teleported when the match starts."
+  "msg.dn.match.join.waiting": "Joined match %s. You will be teleported when the match starts.",
+  "msg.dn.match.start.countdown": "§e%s starting in §f%ss",
+  "msg.dn.match.start.countdown.chat": "§eStarting in §f%s §eseconds",
+  "gui.dn.cfg.unset": "§8(unset)"
 }
