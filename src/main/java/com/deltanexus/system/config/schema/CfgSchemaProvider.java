@@ -119,6 +119,36 @@ public final class CfgSchemaProvider {
         return out.isEmpty() ? List.of("") : List.copyOf(out);
     }
 
+    /**
+     * 打开编辑器之前是否必须先让玩家选一个文件。
+     *
+     * <p><b>为什么需要这个判断</b>（用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面，
+     * 终端里面战局的各项还是空」）：多文件页面（{@code raid} / {@code bomb}）在没指定文件时，
+     * 服务端取的是 {@link #listFileIds} 的**第一个**，而那个列表是**按字母序**排的——永远落在
+     * {@code example.json} 上。示例文件天生内容最少（1 个出生点、没有撤离点、hooks 全空），
+     * 玩家一进去看到满屏空值，只会以为编辑器坏了。所以只要该页有 2 个以上真实文件，
+     * 就必须先问一句「你要改哪一个」，绝不替他猜。</p>
+     *
+     * <p><b>为什么是纯函数</b>：界面类带 {@code brachy.*} 依赖，专用服务端跑不了 GameTest，
+     * 只有不碰 MC 类型的静态方法才能被测试直接断言（同 {@code CfgJsonPath.rebasePath}）。</p>
+     *
+     * @param fileIds {@link #listFileIds} 的结果（可能为 null / 空表 / 只含一个空串）
+     * @return 真实文件数 &gt; 1 时返回 true
+     */
+    public static boolean needsFileChoice(List<String> fileIds) {
+        if (fileIds == null || fileIds.size() < 2) {
+            return false;
+        }
+        int real = 0;
+        for (String id : fileIds) {
+            // 单文件页面用「只含一个空串」表示，空串不是文件，不能计入
+            if (id != null && !id.isBlank()) {
+                real++;
+            }
+        }
+        return real > 1;
+    }
+
     // ================================================================ 写回
 
     /**

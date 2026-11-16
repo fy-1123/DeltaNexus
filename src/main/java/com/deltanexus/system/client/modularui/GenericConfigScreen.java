@@ -260,16 +260,17 @@ public class GenericConfigScreen extends CustomModularScreen {
     /** 工具栏：文件下拉（多文件）+ 重新加载 + 保存。 */
     private static IWidget toolbarRow() {
         Flow row = Flow.row().coverChildrenHeight().childPadding(4);
-        if (fileIds.size() > 1) {
-            // 文件下拉：点一下循环到下一个文件（选项通常只有几个，不需要真正的下拉控件）
+        if (CfgSchemaProvider.needsFileChoice(fileIds)) {
+            // B10f（用户 m07554）：原来点一下循环到下一个文件——选项一多就找不着，而且
+            // 玩家根本不知道这个按钮是干什么的。改成弹出文件选择界面（列表 + 悬停高亮），
+            // 与「进编辑器之前先选文件」共用同一块界面。
             row.child(new ButtonWidget<>()
                     .width(110)
                     .height(FIELD_HEIGHT)
                     .child(new TextWidget<>(() -> Component.literal("§b" + (fileId.isBlank() ? "选文件" : fileId))))
                     .onMouseTapped((context, button) -> {
-                        int index = fileIds.indexOf(fileId);
-                        String next = fileIds.get((index + 1) % fileIds.size());
-                        switchFile(pageId, next);
+                        com.deltanexus.system.client.gui.CfgFilePickerScreen.open(
+                                pageId, fileIds, picked -> switchFile(pageId, picked));
                         return true;
                     }));
         }

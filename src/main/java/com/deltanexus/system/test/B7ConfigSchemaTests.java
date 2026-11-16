@@ -950,6 +950,40 @@ public class B7ConfigSchemaTests {
         helper.succeed();
     }
 
+    /**
+     * B10f（用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面」）：
+     * 多文件页在没指定文件时必须先问，不能默默替玩家挑第一个。
+     *
+     * <p>为什么这条值得单独立一个用例：服务端挑第一个用的是 {@code listFileIds} 的字母序，
+     * {@code example} 永远排在 {@code factory} 前面。示例文件天生内容最少（1 个出生点、
+     * 没有撤离点、hooks 全空），玩家一进去看到满屏空值只会以为编辑器坏了——这轮用户
+     * 报的「终端里面战局的各项还是空」就是这个原因。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void fileChoiceOnlyWhenSeveralRealFiles(GameTestHelper helper) {
+        // 单文件页面的约定是「只含一个空串」——空串不是文件，不该弹选择界面
+        check(helper, "单文件页面（List.of(\"\")）不该弹选择界面",
+                !CfgSchemaProvider.needsFileChoice(java.util.List.of("")));
+        check(helper, "空清单不该弹选择界面",
+                !CfgSchemaProvider.needsFileChoice(java.util.List.of()));
+        check(helper, "null 不该弹选择界面",
+                !CfgSchemaProvider.needsFileChoice(null));
+        check(helper, "只有一个真实文件时不问，直接用",
+                !CfgSchemaProvider.needsFileChoice(java.util.List.of("factory")));
+        // 两个以上真实文件 → 必须问
+        check(helper, "两个真实文件必须弹选择界面",
+                CfgSchemaProvider.needsFileChoice(java.util.List.of("example", "factory")));
+        check(helper, "三个真实文件也必须弹",
+                CfgSchemaProvider.needsFileChoice(java.util.List.of("a", "b", "c")));
+        // 混着空串也要按真实文件数算
+        check(helper, "空串 + 一个真实文件仍然不问",
+                !CfgSchemaProvider.needsFileChoice(java.util.Arrays.asList("", "factory")));
+        check(helper, "空串 + 两个真实文件要问",
+                CfgSchemaProvider.needsFileChoice(java.util.Arrays.asList("", "example", "factory")));
+
+        helper.succeed();
+    }
+
     /** 断言包装：失败时带可读消息（GameTest 的 fail 只接受一个字符串）。 */
     private static void check(GameTestHelper helper, String message, boolean condition) {
         if (!condition) {

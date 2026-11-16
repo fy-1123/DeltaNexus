@@ -517,3 +517,45 @@
 - **决策 8：`mutateArray` 也要补规范化。** 原来只有 `applyEdits` 与 `mutateMapKey` 在 `roundTripProblem` 之前跑 `normalizeExtractPoints`。任何写盘路径都必须过同一道规范化，否则「某条入口漏了」就是下一轮的事故。
 - **踩坑**：① **`hasLiteralPlaceholder` 写成包级私有时 `check-javac` 报 9 条「不是公开的」** —— 与 B10e 的 `pathMatches` 是同一个坑，**第二次踩**。以后「要给 GameTest 断言的新纯函数」一律 `public`，别等编译报错再改。② `patch_src.patch_many` 返回 **`int`**（0=成功 / 1=失败），`if not ok` 会永远成立（`0` 是 falsy）→ 必须 `rc = patch_many(...)` 再 `if rc != 0`。③ `docs/STATUS.md` 的「最近更新」行前缀是 **`> `**（引用块）不是 `| `（表格），用 `| 最近更新：` 当锚点会 `hits=0`。④ Python 读中文源码 `print` 到 GBK 控制台必乱码，一律写 `build/aN.txt`（UTF-8）再 `read`。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 460 required tests passed :)`（`run/logs/latest.log:211-212`，2026-11-16 18:52:30，459 到 460 = `B7ConfigSchemaTests.literalPlaceholdersNeverReachDisk` 1 例）；`python build/lang-check.py` 到 1410/1410 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,047,433 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10e2 未新增网络包）。
+
+## D-55 B10f：进编辑器之前先选文件——多文件页不许替玩家猜（2026-11-16）
+
+**来源**：用户 m07554「还是不行，例外能不能在编辑战局之前给个选择要编辑的战局的界面，终端里面战局的各项还是空」（承接 m07160「编辑器本身是不是有问题」、m07170「你健壮一下它」）。
+
+### 决策
+
+1. **多文件页（真实文件数 > 1）进编辑器之前必须先问「改哪一个」，不许替玩家猜。**
+   服务端「没指定就用第一个」的兜底本身不算错，错在**第一个是字母序第一个**：`example` 永远排在
+   `factory` 前面，而示例文件天生内容最少（1 个出生点 / `extract_points: []` / `hooks` 全空）。
+   玩家一进去满屏空值，只会得出「编辑器坏了」的结论——这轮用户报的就是这个。
+2. **「要不要问」抽成纯函数 `CfgSchemaProvider.needsFileChoice(List<String>)`。**
+   理由同 D-53 的 `rebasePath`：`GenericConfigScreen` / `ClientConfigCommand` 带 `brachy.*` 依赖，
+   专用服务端与 `runGameTestServer` 跑不了，只有不碰 MC 类型的静态方法才能被 GameTest 直接断言。
+3. **单文件页面的约定是「只含一个空串」，空串不是文件。** `listFileIds` 对单文件页返回
+   `List.of("")`，所以判定不能写 `size() > 1` 就完事，必须数**非空**项。
+4. **选择界面自绘，不用 ModularUI。** 它出现在编辑器**之前**，缺库时也必须能开；
+   风格与 `TerminalScreen` 对齐（`DnUiTheme.drawPanel` + `BACKDROP` 压暗 + 悬停高亮 + 点面板外关闭）。
+5. **分叉排在「首次播放教程」之前。** 否则教程播完就把人送进服务端挑的 `example.json`，
+   玩家选的文件白选——顺序本身就是语义。
+6. **编辑器标题栏的「切文件」按钮改成弹同一个选择界面。** 原来「点一下循环到下一个」，
+   选项一多就找不着；按钮上只写当前文件名，玩家也不知道点它会换文件。
+7. **文件名由客户端从 `S2CCfgSchemaPacket.fileIds` 拿，不在客户端硬编码。**
+   客户端不加载服务端 schema 类（`PAGE_IDS` 是镜像），文件清单只能靠先发一次空 `fileId` 请求换回来。
+
+### 踩坑
+
+- **`wantedFile` 必须在 `pendingEditFile = ""` 之前捕获。** 原代码是先清空再读，
+  超时兜底分支 `wantedFile.isBlank()` 恒真 → 玩家明确点过的文件被丢掉，退回服务端挑的旧值。
+- **`fileIds.size() > 1` 与 `needsFileChoice(...)` 不等价**：`listFileIds` 对单文件页返回
+  `List.of("")`（size 1），但混着空串的列表（如 `["", "factory"]`）size 2 却只有一个真实文件。
+  第一版写成 `size() > 1`，被 `fileChoiceOnlyWhenSeveralRealFiles` 的断言兜住。
+- **`run/config/deltanexus/match/raids/` 只有一个 `example.json`** → GameTest 环境里
+  `files.size() > 1` 分支永远不会触发。所以把判定抽成纯函数后单独测判定，
+  界面本身只能靠 `runClient` 目视（本轮无头环境未做）。
+
+### 验证
+
+`python build/check-javac.py` → `FILES=492 EXIT=0`；`mc_gradle runGameTestServer --console=plain` →
+`All 461 required tests passed :)`（`run/logs/latest.log:205-206`，2026-11-16 19:26:04）；
+`mc_gradle build --offline --no-daemon` → jar 4,052,336 B / 1535 条目；`python build/lang-check.py` →
+1413/1413 PASS；协议仍 `dn6`、注册项仍 84（B10f 未新增网络包）。

@@ -304,9 +304,30 @@ public final class ClientConfigCommand {
             return;
         }
         String page = pendingEditPage;
+        String wantedFile = pendingEditFile;
+        // B10f（用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面」）：
+        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid / bomb）里这个「第一个」
+        // 是按字母序排的，永远落在 example.json 上——示例文件天生内容少（1 个出生点、
+        // 没有撤离点、hooks 全空），玩家打开就是满屏空值，以为编辑器坏了。
+        // 所以这里先分叉：fileId 为空且该页有多个文件时，先弹文件选择界面。
+        boolean autoPick = wantedFile.isBlank();
         pendingEditPage = "";
         pendingEditFile = "";
-        String pendingFile = ClientCfgState.matches(page, "") ? ClientCfgState.fileId() : "";
+        // 注意顺序：选文件在「首次播放教程」之前——先让玩家定下要改哪个文件，
+        // 教程看完再进的就是他选的那个；否则教程会先把他送进服务端挑的 example.json。
+        if (autoPick && ClientCfgState.matches(page, "")) {
+            java.util.List<String> files = ClientCfgState.fileIds();
+            if (com.deltanexus.system.config.schema.CfgSchemaProvider.needsFileChoice(files)) {
+                // 选完再用明确文件名重走一遍本流程（那时 autoPick 为 false，直接进编辑器）
+                com.deltanexus.system.client.gui.CfgFilePickerScreen.open(
+                        page, files, picked -> openGenericPage(page, picked));
+                return;
+            }
+        }
+        // 超时兜底：玩家明确点过文件就用它，不要退回服务端挑的旧值
+        String pendingFile = wantedFile.isBlank()
+                ? (ClientCfgState.matches(page, "") ? ClientCfgState.fileId() : "")
+                : wantedFile;
         // B10：请求时没指定文件 = 让服务端挑第一个；这里把服务端挑中的那个接过来，
         // 否则开界面后保存 / 切文件会带着空 fileId 发出去，多文件页必然保存失败。
         final String file = pendingFile;
