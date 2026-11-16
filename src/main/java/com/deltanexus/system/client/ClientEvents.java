@@ -55,6 +55,11 @@ public final class ClientEvents {
                 net.minecraft.client.Minecraft.getInstance().setScreen(
                         new com.deltanexus.system.client.hud.HudEditorScreen());
             }
+            if (KeyBindings.OPEN_TERMINAL.consumeClick()) {
+                // B8 主入口（默认 P）：一屏打开所有功能与配置入口。
+                // 这是「不必知道任何指令也能玩」的那扇门，细分键位（仓库/工作台/…）保留为熟练玩家快捷方式。
+                com.deltanexus.system.client.gui.TerminalScreen.open();
+            }
             if (KeyBindings.CYCLE_BULLET.consumeClick()
                     && com.deltanexus.system.compat.TaczRuntime.taczLoaded()
                     && ClientBulletState.hasLevels()) {

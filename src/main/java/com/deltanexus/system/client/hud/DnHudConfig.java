@@ -25,7 +25,8 @@ import java.util.Map;
  *   <li>{@code offset_x}/{@code offset_y}：相对锚点的像素偏移（子弹等级小框也用它做微调）；</li>
  *   <li>{@code panel_width}：面板宽度（120~320 夹取）；</li>
  *   <li>{@code elements}：三个元素各自的开关（战局信息/撤离点/子弹等级）；</li>
- *   <li>{@code extract_page_size}/{@code extract_page_interval_seconds}：右侧撤离点列表的分页大小与自动翻页间隔。</li>
+ *   <li>{@code extract_page_size}/{@code extract_page_interval_seconds}：右侧撤离点列表的分页大小与自动翻页间隔；</li>
+ *   <li>{@code extract_show_arrow}/{@code extract_show_distance}：撤离点行里是否画方向箭头 / 距离（B8-4）。</li>
  * </ul>
  */
 public final class DnHudConfig {
@@ -90,6 +91,10 @@ public final class DnHudConfig {
     private int panelWidth = 176;
     private int extractPageSize = 3;
     private int extractPageIntervalSeconds = 5;
+    /** B8-4：撤离点行是否画方向箭头（以玩家朝向为上方）。 */
+    private boolean extractShowArrow = true;
+    /** B8-4：撤离点行是否画水平距离。 */
+    private boolean extractShowDistance = true;
     private final Map<HudElement, Boolean> elements = new EnumMap<>(HudElement.class);
 
     private DnHudConfig() {
@@ -168,6 +173,8 @@ public final class DnHudConfig {
                 MIN_PAGE_SIZE, MAX_PAGE_SIZE);
         extractPageIntervalSeconds = clampInt(intOr(json, "extract_page_interval_seconds",
                 extractPageIntervalSeconds), MIN_PAGE_INTERVAL, MAX_PAGE_INTERVAL);
+        extractShowArrow = boolOr(json, "extract_show_arrow", extractShowArrow);
+        extractShowDistance = boolOr(json, "extract_show_distance", extractShowDistance);
         if (json.has("elements") && json.get("elements").isJsonObject()) {
             JsonObject enabled = json.getAsJsonObject("elements");
             for (HudElement element : HudElement.values()) {
@@ -188,6 +195,8 @@ public final class DnHudConfig {
         json.addProperty("panel_width", panelWidth);
         json.addProperty("extract_page_size", extractPageSize);
         json.addProperty("extract_page_interval_seconds", extractPageIntervalSeconds);
+        json.addProperty("extract_show_arrow", extractShowArrow);
+        json.addProperty("extract_show_distance", extractShowDistance);
         JsonObject enabled = new JsonObject();
         for (HudElement element : HudElement.values()) {
             enabled.addProperty(element.id(), enabled(element));
@@ -269,6 +278,24 @@ public final class DnHudConfig {
         this.extractPageIntervalSeconds = clampInt(seconds, MIN_PAGE_INTERVAL, MAX_PAGE_INTERVAL);
     }
 
+    /** B8-4：撤离点行是否画方向箭头。 */
+    public boolean extractShowArrow() {
+        return extractShowArrow;
+    }
+
+    public void setExtractShowArrow(boolean value) {
+        this.extractShowArrow = value;
+    }
+
+    /** B8-4：撤离点行是否画水平距离。 */
+    public boolean extractShowDistance() {
+        return extractShowDistance;
+    }
+
+    public void setExtractShowDistance(boolean value) {
+        this.extractShowDistance = value;
+    }
+
     /** 测试用：丢弃缓存实例。 */
     public static void clearForTests() {
         instance = null;
@@ -291,6 +318,17 @@ public final class DnHudConfig {
         }
         try {
             return json.get(key).getAsInt();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static boolean boolOr(JsonObject json, String key, boolean fallback) {
+        if (!json.has(key) || !json.get(key).isJsonPrimitive()) {
+            return fallback;
+        }
+        try {
+            return json.get(key).getAsBoolean();
         } catch (RuntimeException e) {
             return fallback;
         }

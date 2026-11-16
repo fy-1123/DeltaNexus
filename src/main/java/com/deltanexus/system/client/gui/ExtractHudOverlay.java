@@ -9,6 +9,7 @@ import com.deltanexus.system.extract.ExtractNames;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -20,19 +21,31 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 撤离点 HUD（0.6.0Beta / W15 D1：右侧纯文字列表）。
+ * 撤离点 HUD（0.6.0Beta / W15 D1 起；B8-4 增强方向与距离）。
  *
- * <p>W15 起不再塞进右上角的统一 HUD，而是在<b>屏幕右侧、竖直居中</b>独立画一块纯文字面板
- * （形态参考 {@code mtkv_evachud} 的文字布局与配色观感，未拷贝其字体/贴图资源）：第一行标题
- * 「撤离点」（页数 &gt; 1 时附 {@code 当前/总数}），下面每行一个撤离点——点位名（服务端下发的
- * 字面量）、状态（等待 / 撤离中 N 秒 / 已完成）右对齐。无图标、无天气、无维度。</p>
+ * <p>W15 起不再塞进右上角的统一 HUD，而是在<b>屏幕右侧、竖直居中</b>独立画一块面板
+ * （形态参考 {@code mtkv_evachud} 的文字布局与配色观感，未拷贝其字体/贴图资源）：
+ * 第一行标题「撤离点」（页数 &gt; 1 时附 {@code 当前/总数}），下面每行一个撤离点——
+ * <b>方向箭头</b> + 点位名 + <b>距离</b> + 状态（等待 / 撤离中 N 秒 / 已完成）右对齐。</p>
+ *
+ * <p><b>B8-4 增强（用户 m03784「HUD辅助/增强系统」）</b>：此前这块只显示「有个点叫 example」，
+ * 玩家不知道该往哪走。现在服务端把撤离点范围的中心坐标与维度一起下发
+ * （{@code S2CExtractionStatesPacket.Entry} 的 {@code centerX/Y/Z} + {@code dimension}），
+ * HUD 就能算出：</p>
+ * <ul>
+ *   <li><b>方向箭头</b>：以玩家朝向为「上」把方位角转成 8 个方向字符（↑ ↗ → ↘ ↓ ↙ ← ↖），
+ *       所以箭头读作「在我视野的右前方」而不是「东南西北」；</li>
+ *   <li><b>距离</b>：水平距离（撤离点判定本身就是水平范围 + y 区间，垂直差无意义），
+ *       {@code <1} 显示「就在这」，{@code >=1000} 折成「1.2k」省宽度；</li>
+ *   <li><b>跨维度</b>：维度不符时不显示距离与箭头（显示「其他维度」），避免给一个永远走不到的指引。</li>
+ * </ul>
  *
  * <p>数据全部来自 {@link ClientExtractState}（服务端状态包写入，本类只读），点位来源与排序
  * 只有这一套：按 {@code pointId} 升序，再按 {@link DnHudConfig#extractPageSize()} /
  * {@link DnHudConfig#extractPageIntervalSeconds()} 自动分页，避免点位多时撑出屏幕。</p>
  *
  * <p>显示条件：{@link HudElement#EXTRACT_POINTS} 开关打开、本地玩家处于战局中
- * （{@link ClientMatchState#hasSelf()}）、且存在可见撤离点或 8 秒内的结算结果；否则整块不画。</p>
+ * （{@link ClientMatchState#hasSelf()}）、且存在可见撤离点；否则整块不画。</p>
  *
  * <p>本类通过 {@code RegisterGuiOverlaysEvent} 在 mod 事件总线上自注册，无需在
  * {@code ClientEvents} 中额外接线（保留注册也保证旧存档/配置不会因缺少 overlay 而异常）。</p>
@@ -54,15 +67,28 @@ public final class ExtractHudOverlay {
     private static final int MAX_W = 260;
     /** 结算结果行的展示时长（毫秒）。 */
     private static final long RESULT_SHOW_MS = 8000L;
+    /** 箭头列宽（8 个方向字符里最宽的也就 6px，留 10 给间距）。 */
+    private static final int ARROW_W = 10;
+    /** 距离列宽上限（「1.2k」这种最多 4 个字符）。 */
+    private static final int DIST_W = 34;
 
     private static final String KEY_TITLE = "gui.dn.extract.title";
     private static final String KEY_WAITING = "gui.dn.extract.waiting";
     private static final String KEY_COUNTING = "gui.dn.extract.counting";
     private static final String KEY_DONE = "gui.dn.extract.done";
+    private static final String KEY_HERE = "gui.dn.extract.here";
+    private static final String KEY_OTHER_DIM = "gui.dn.extract.other_dimension";
     private static final String KEY_RESULT_EXTRACT = "gui.dn.extract.result.extract";
     private static final String KEY_RESULT_DEATH = "gui.dn.extract.result.death";
     private static final String KEY_RESULT_TIMEOUT = "gui.dn.extract.result.timeout";
     private static final String KEY_RESULT_END = "gui.dn.extract.result.end";
+
+    /**
+     * 八方向箭头，索引 = {@code ((round(bearingRelativeToPlayer / 45) % 8) + 8) % 8}。
+     *
+     * <p>顺序按「以玩家朝向为上方」排：0 = 正前，1 = 右前，2 = 正右 …… 逆时针回绕。</p>
+     */
+    private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
     /** 已展示过的最近一次结算结果；只在客户端渲染线程访问。 */
     private static ClientExtractState.Result shownResult;
@@ -110,16 +136,31 @@ public final class ExtractHudOverlay {
         List<ClientExtractState.Entry> shown = states.subList(from, to);
 
         var font = minecraft.font;
+        Player player = minecraft.player;
+        String dimensionId = player.level().dimension().location().toString();
+        // B8-4：玩家朝向（yaw 度）。方位角也按同一约定算，两者相减得到「相对视野」的角度。
+        float playerYaw = player.getYRot();
+        // B8-4：两列都可单独关掉（HUD 编辑器里改），关掉后按 0 宽排版，不影响其余列。
+        boolean showArrow = DnHudConfig.get().extractShowArrow();
+        boolean showDistance = DnHudConfig.get().extractShowDistance();
+        int arrowColumn = showArrow ? ARROW_W : 0;
+
         int statusWidth = 0;
+        int distanceWidth = 0;
         for (ClientExtractState.Entry entry : shown) {
             statusWidth = Math.max(statusWidth, font.width(statusText(entry).getString()));
+            if (showDistance) {
+                distanceWidth = Math.max(distanceWidth, font.width(distanceText(entry, dimensionId, player)));
+            }
         }
         int nameWidth = 0;
         for (ClientExtractState.Entry entry : shown) {
             nameWidth = Math.max(nameWidth, font.width(displayName(entry)));
         }
+        distanceWidth = Math.min(distanceWidth, DIST_W);
         int maxByScreen = Math.max(1, screenWidth - 2 * MARGIN);
-        int panelWidth = clamp(2 * PAD + nameWidth + 8 + statusWidth,
+        int panelWidth = clamp(2 * PAD + arrowColumn + nameWidth + 8 + distanceWidth
+                        + (showDistance ? 6 : 0) + statusWidth,
                 Math.min(MIN_W, maxByScreen), Math.min(MAX_W, maxByScreen));
 
         int rows = shown.size();
@@ -134,19 +175,76 @@ public final class ExtractHudOverlay {
 
         int textY = y + HEADER_H;
         for (ClientExtractState.Entry entry : shown) {
-            String status = DnUiTheme.truncatePx(font, statusText(entry).getString(),
-                    Math.max(1, panelWidth - 2 * PAD));
-            String name = DnUiTheme.truncatePx(font, displayName(entry),
-                    Math.max(1, panelWidth - 2 * PAD - font.width(status) - 6));
-            DnUiTheme.drawStringWithShadow(graphics, font, name, x + PAD, textY, DnUiTheme.TEXT_PRIMARY);
-            DnUiTheme.drawStringWithShadow(graphics, font, status,
-                    x + panelWidth - PAD - font.width(status), textY, statusColor(entry));
+            // 1) 方向箭头（以玩家朝向为上方）
+            if (showArrow) {
+                String arrow = arrowFor(entry, dimensionId, player, playerYaw);
+                if (!arrow.isEmpty()) {
+                    DnUiTheme.drawStringWithShadow(graphics, font, arrow,
+                            x + PAD, textY, statusColor(entry));
+                }
+            }
+            // 2) 点位名
+            String status = statusText(entry).getString();
+            String distance = showDistance ? distanceText(entry, dimensionId, player) : "";
+            int nameRoom = panelWidth - 2 * PAD - arrowColumn - 6 - font.width(status)
+                    - font.width(distance) - (showDistance ? 10 : 6);
+            String name = DnUiTheme.truncatePx(font, displayName(entry), Math.max(1, nameRoom));
+            DnUiTheme.drawStringWithShadow(graphics, font, name,
+                    x + PAD + arrowColumn, textY, DnUiTheme.TEXT_PRIMARY);
+            // 3) 距离（右对齐，紧贴状态左边）
+            int statusX = x + panelWidth - PAD - font.width(status);
+            if (!distance.isEmpty()) {
+                DnUiTheme.drawStringWithShadow(graphics, font, distance,
+                        statusX - 6 - font.width(distance), textY, DnUiTheme.TEXT_MUTED);
+            }
+            // 4) 状态
+            DnUiTheme.drawStringWithShadow(graphics, font, status, statusX, textY, statusColor(entry));
             textY += LINE_H;
         }
         if (result != null) {
             String text = DnUiTheme.truncatePx(font, resultText(result).getString(), panelWidth - 2 * PAD);
             DnUiTheme.drawStringWithShadow(graphics, font, text, x + PAD, textY, resultColor(result));
         }
+    }
+
+    /**
+     * 方向箭头：把「从玩家指向撤离点的方位角」减去「玩家朝向」，转成以视野为上的八方向。
+     *
+     * <p>Minecraft 的 yaw：0 = 朝 +Z（南），90 = 朝 -X（西），顺时针增大。
+     * {@link ClientExtractState.Entry#bearingFrom} 用的是同一约定，所以直接相减即可。
+     * 取模用 {@code ((a % 8) + 8) % 8}，避免 Java 负数取模。</p>
+     *
+     * @return 箭头字符；维度不符时返回空串（不指引一个走不到的方向）
+     */
+    private static String arrowFor(ClientExtractState.Entry entry, String dimensionId,
+                                   Player player, float playerYaw) {
+        double bearing = entry.bearingFrom(dimensionId, player.getX(), player.getZ());
+        if (bearing == 0.0D && !dimensionId.equals(entry.dimension())) {
+            return "";
+        }
+        double relative = bearing - playerYaw;
+        int index = (int) Math.round(relative / 45.0D);
+        index = ((index % 8) + 8) % 8;
+        return ARROWS[index];
+    }
+
+    /**
+     * 距离文本：{@code <1} 显示「就在这」，{@code >=1000} 折成 {@code 1.2k}，其余取整。
+     *
+     * <p>维度不符时显示「其他维度」——比显示一个虚假的距离诚实。</p>
+     */
+    private static String distanceText(ClientExtractState.Entry entry, String dimensionId, Player player) {
+        double distance = entry.horizontalDistanceTo(dimensionId, player.getX(), player.getZ());
+        if (distance < 0) {
+            return Component.translatable(KEY_OTHER_DIM).getString();
+        }
+        if (distance < 1.0D) {
+            return Component.translatable(KEY_HERE).getString();
+        }
+        if (distance >= 1000.0D) {
+            return String.format(Locale.ROOT, "%.1fk", distance / 1000.0D);
+        }
+        return String.valueOf(Math.round(distance));
     }
 
     /**

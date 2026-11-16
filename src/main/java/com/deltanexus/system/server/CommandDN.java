@@ -156,8 +156,9 @@ public final class CommandDN {
         return builder.buildFuture();
     };
 
-    /** {@code /dn help <模块>} 的模块名补全（W14：分组帮助页）。 */
+    /** {@code /dn help <模块>} 的模块名补全（W14：分组帮助页；B8 起补 admin）。 */
     private static final SuggestionProvider<CommandSourceStack> HELP_MODULES = (ctx, builder) -> {
+        builder.suggest("admin", Component.literal("管理指令统一入口"));
         builder.suggest("open", Component.literal("打开界面"));
         builder.suggest("reload", Component.literal("重载全部配置"));
         builder.suggest("export", Component.literal("导出配置备份"));
@@ -832,7 +833,53 @@ public final class CommandDN {
                                 .suggests(HELP_MODULES)
                                 .executes(ctx -> helpModule(ctx.getSource(),
                                         StringArgumentType.getString(ctx, "module"))))));
+
+        // B8-2（用户 m03783）：给全部管理指令挂一个 /dn admin 镜像入口。
+        // 做法是 redirect——不是复制一份节点树，所以两边永远同步，改一处两边都变。
+        // 旧路径（/dn raid、/dn warehouse ...）照旧可用，文档与既有习惯不受影响；
+        // admin 只是让「我要改配置」这件事有一个语义明确的落脚点。
+        attachAdminMirror(dispatcher);
     }
+
+    /**
+     * 把管理类顶层指令镜像到 {@code /dn admin <同名>} 下（B8-2）。
+     *
+     * <p>为什么用 {@code redirect} 而不是重建节点：Brigadier 的 {@code redirect} 在解析时直接跳到目标
+     * 节点，命令实现、补全、权限判定全部沿用原节点——加一条镜像不会产生「两份逻辑漂移」的风险。</p>
+     *
+     * <p>为什么不把旧节点摘掉：{@code CommandNode#children} 是私有 final Map，没有 remove API
+     * （已用 {@code javap} 核实），注册后无法移除节点。所以「旧路径保留但不出现在总览里」是唯一
+     * 低风险形态——总览（{@code msg.dn.help}）只讲主入口与分组，旧名仍可用但不主动引导。</p>
+     */
+    private static void attachAdminMirror(CommandDispatcher<CommandSourceStack> dispatcher) {
+        com.mojang.brigadier.tree.CommandNode<CommandSourceStack> dn = dispatcher.getRoot().getChild("dn");
+        if (dn == null) {
+            return;
+        }
+        com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> admin =
+                Commands.literal("admin");
+        int mirrored = 0;
+        for (String name : ADMIN_MIRROR) {
+            com.mojang.brigadier.tree.CommandNode<CommandSourceStack> target = dn.getChild(name);
+            if (target == null) {
+                // 目标不存在就跳过：镜像表允许比实际节点多，少一条不会让整棵树注册失败
+                continue;
+            }
+            admin.then(Commands.literal(name).redirect(target));
+            mirrored++;
+        }
+        if (mirrored > 0) {
+            dn.addChild(admin.build());
+        }
+    }
+
+    /** 允许被 {@code /dn admin} 镜像的管理类指令名（顺序即补全顺序）。 */
+    private static final String[] ADMIN_MIRROR = {
+            "open", "setting", "warehouse", "info", "workbench", "recipe", "tree", "data",
+            "safe", "perm", "feature", "grid", "class", "web", "trade", "gear", "lore",
+            "world", "raid", "bomb", "loot", "door", "dfs", "spawner", "bullet", "tool",
+            "migrate", "reload", "export",
+    };
 
     private static int openWarehouse(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
@@ -2130,6 +2177,7 @@ public final class CommandDN {
      */
     private static int helpModule(CommandSourceStack source, String module) {
         String key = switch (module == null ? "" : module.toLowerCase(Locale.ROOT)) {
+            case "admin" -> "msg.dn.help.admin";
             case "open" -> "msg.dn.help.open";
             case "reload" -> "msg.dn.help.reload";
             case "export" -> "msg.dn.help.export";

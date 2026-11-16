@@ -535,9 +535,12 @@ public final class MatchRegistryTests {
     }
 
     /**
-     * 需求①：{@code /dn raid} 与 {@code /dn bomb} 是独立根节点；{@code /dn admin}、
-     * {@code /dn match}、{@code /dn extract}、{@code /dn ballistic} 全部删除；
-     * 撤离点管理挪到 {@code /dn raid extract ...}。
+     * 需求①：{@code /dn raid} 与 {@code /dn bomb} 是独立根节点；{@code /dn match}、
+     * {@code /dn extract}、{@code /dn ballistic} 全部删除；撤离点管理挪到 {@code /dn raid extract ...}。
+     *
+     * <p>B8 变更（用户 m03783）：{@code /dn admin} 重新作为**管理指令统一入口**出现，是 4 个顶层
+     * （{@code /dn} 终端 / {@code admin} / {@code config} / {@code help}）之一，用 {@code redirect}
+     * 镜像旧节点而非复制节点树。所以本用例从「admin 必须不存在」改成「admin 必须存在且能重定向」。
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void w12CommandTreeRaidBombWithoutAdmin(GameTestHelper helper) {
@@ -547,17 +550,32 @@ public final class MatchRegistryTests {
             helper.fail("/dn 根指令应存在");
             return;
         }
-        String[] removed = {"admin", "match", "extract", "ballistic"};
+        String[] removed = {"match", "extract", "ballistic"};
         for (String name : removed) {
             if (dn.getChild(name) != null) {
                 helper.fail("/dn " + name + " 应已删除（W12 拆系统 / 清理旧弹甲分级）");
                 return;
             }
         }
+        // B8：/dn admin 是管理指令统一入口，必须存在且每个子节点都指向真实节点（redirect）。
+        var admin = dn.getChild("admin");
+        if (admin == null) {
+            helper.fail("/dn admin 应作为管理指令统一入口存在（B8）");
+            return;
+        }
         var raid = dn.getChild("raid");
         var bomb = dn.getChild("bomb");
         if (raid == null || bomb == null) {
             helper.fail("/dn raid 与 /dn bomb 都应是独立根节点");
+            return;
+        }
+        var adminRaid = admin.getChild("raid");
+        if (adminRaid == null || adminRaid.getRedirect() == null) {
+            helper.fail("/dn admin raid 应 redirect 到 /dn raid（不复制节点树）");
+            return;
+        }
+        if (adminRaid.getRedirect() != raid) {
+            helper.fail("/dn admin raid 的 redirect 目标应是 /dn raid 本身");
             return;
         }
         if (raid.getChild("extract") == null) {

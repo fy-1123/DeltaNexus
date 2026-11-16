@@ -307,6 +307,14 @@ public final class ClientConfigCommand {
         String file = pendingEditFile;
         pendingEditPage = "";
         pendingEditFile = "";
+        if (com.deltanexus.system.client.config.TutorialState.shouldAutoStart()) {
+            // B8-3：首次进编辑器（或终端里点了「新手引导」）先播教程，看完再开真正的编辑器。
+            // 放在这里而不是 TerminalScreen 里：自动首播与手动重播共用同一条链路。
+            com.deltanexus.system.client.config.TutorialState.start();
+            com.deltanexus.system.client.gui.TutorialScreen.open(
+                    () -> ModularUIRuntime.openGenericConfig(page, file));
+            return;
+        }
         if (!ModularUIRuntime.openGenericConfig(page, file)) {
             Minecraft.getInstance().player.displayClientMessage(
                     Component.translatable("msg.dn.config.modularui_missing"), false);
@@ -381,6 +389,129 @@ public final class ClientConfigCommand {
         }
         if (!ModularUIRuntime.openDfsWorkbenchConfig()) {
             Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 无 source 的公开入口（B8：终端 GUI 调用）
+    //
+    // 终端界面里没有 CommandSourceStack，拿不到 sendFailure 的通道，所以这里重写一组
+    // 「只返回成败、失败走动作栏提示」的包装。逻辑与上面的 private 版本逐条对应：
+    // 判本地玩家 → 判 ModularUI → 发同一个请求包 + 同一个 deadline。
+    // 不直接复用 private 版本是因为它们要 CommandSourceStack 才能报错，
+    // 而伪造一个 source 会在权限与坐标上引入假数据（终端是纯客户端界面，没有这些）。
+    // ------------------------------------------------------------------
+
+    /** 打开「世界规则 17 个开关」页；ModularUI 缺失时动作栏提示并返回 false。 */
+    public static boolean openWorldPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        if (!ModularUIRuntime.openWorldRuleConfig()) {
+            warnModularUIMissing();
+            return false;
+        }
+        return true;
+    }
+
+    /** 打开「战利品表级配置」页（先请求表清单）。 */
+    public static boolean openLootPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        pendingLootTable = "";
+        PacketHandler.sendToServer(new C2SLootConfigRequestPacket());
+        pendingLootDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /** 打开「门禁配置」页（先请求快照）。 */
+    public static boolean openDoorPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        PacketHandler.sendToServer(new C2SDoorConfigRequestPacket());
+        pendingDoorDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /** 打开「DFS 改枪台兑换规则」页（先请求快照）。 */
+    public static boolean openDfsPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        PacketHandler.sendToServer(new C2SDfsWorkbenchConfigRequestPacket());
+        pendingDfsDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /**
+     * 打开通用配置编辑器的第一页（{@code CfgSchemas.DEFAULT_PAGE} 的客户端镜像，即 {@code raid}）。
+     *
+     * <p>页与文件留空由服务端解析：{@code C2SCfgRequestPacket} 的 {@code fileId} 为空串时
+     * 服务端取该页的第一个文件，这样终端不需要知道有哪些文件。</p>
+     */
+    public static boolean openDefaultPage() {
+        return openGenericPage("raid", "");
+    }
+
+    /** 打开通用配置编辑器的指定页（页 id 必须是 18 页之一）。 */
+    public static boolean openGenericPage(String page, String file) {
+        if (!readyForConfig()) {
+            return false;
+        }
+        String id = page == null ? "" : page.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Arrays.asList(PAGE_IDS).contains(id)) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(
+                        Component.translatable("msg.dn.config.edit.unknown", id), false);
+            }
+            return false;
+        }
+        pendingEditPage = id;
+        pendingEditFile = file == null ? "" : file.trim();
+        PacketHandler.sendToServer(new C2SCfgRequestPacket(pendingEditPage, pendingEditFile));
+        pendingEditDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /**
+     * 打开引导教程（B8-3）。
+     *
+     * <p>教程是一个<b>独立的 {@code Screen}</b>（不是编辑器上的浮层，理由见
+     * {@code TutorialScreen} 的 javadoc），所以这里的做法是：标「待播放」→ 照常走
+     * {@link #openDefaultPage()} 的请求流程 → {@link #tickEdit()} 在真正开编辑器之前
+     * 发现标志为真，先弹教程、看完再开编辑器。这样「重看教程」与「首次自动播」共用同一条链路，
+     * 不需要在终端里单独维护一套「先开教程再开编辑器」的时序。</p>
+     */
+    public static boolean openTutorial() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        TutorialState.requestReplay();
+        return openDefaultPage();
+    }
+
+    /** 本地玩家存在且 ModularUI 已加载。 */
+    private static boolean readyForConfig() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return false;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            warnModularUIMissing();
+            return false;
+        }
+        return true;
+    }
+
+    /** 动作栏提示「需要安装 ModularUI」。 */
+    private static void warnModularUIMissing() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) {
+            mc.player.displayClientMessage(
                     Component.translatable("msg.dn.config.modularui_missing"), false);
         }
     }

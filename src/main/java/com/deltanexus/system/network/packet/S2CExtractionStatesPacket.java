@@ -16,7 +16,12 @@ import java.util.function.Supplier;
  * <p>{@code requirementSummary} 为「语言键|参数…」内联格式，由客户端 HUD 解析渲染；
  * 具体键见 {@code ExtractService#requirementSummary} 的常量（{@code msg.dn.extract.need.*}）。</p>
  *
- * <p>接线由 Lead 完成（{@code PacketHandler} 内注册，协议版本 {@code dn4}）。</p>
+ * <p><b>B8-4 新增坐标（用户 m03784「HUD辅助/增强系统」）</b>：{@code centerX/Y/Z} 是撤离点
+ * 范围的中心点、{@code dimension} 是它所在的维度 id。HUD 用它们算「距离」与「方向箭头」——
+ * 没有坐标的话，玩家只能知道「有个点叫 example」，不知道往哪走。中心点由服务端算好再发，
+ * 客户端不解析 {@code box}/{@code cylinder} 结构（形状是配置细节，不该漏到客户端）。</p>
+ *
+ * <p>接线由 Lead 完成（{@code PacketHandler} 内注册，协议版本 {@code dn6}）。</p>
  */
 public final class S2CExtractionStatesPacket {
 
@@ -25,7 +30,11 @@ public final class S2CExtractionStatesPacket {
                         String displayNameKey,
                         int phaseOrdinal,
                         String requirementSummary,
-                        int secondsRemaining) {
+                        int secondsRemaining,
+                        double centerX,
+                        double centerY,
+                        double centerZ,
+                        String dimension) {
     }
 
     /** 列表长度上限（防御异常数据）。 */
@@ -34,6 +43,7 @@ public final class S2CExtractionStatesPacket {
     private static final int MAX_POINT_ID_LEN = 64;
     private static final int MAX_DISPLAY_KEY_LEN = 96;
     private static final int MAX_SUMMARY_LEN = 256;
+    private static final int MAX_DIMENSION_LEN = 96;
 
     /** 撤离点状态列表（永不 null）。 */
     public final List<Entry> entries;
@@ -63,7 +73,16 @@ public final class S2CExtractionStatesPacket {
                 clamp(entry.displayNameKey(), MAX_DISPLAY_KEY_LEN),
                 entry.phaseOrdinal(),
                 clamp(entry.requirementSummary(), MAX_SUMMARY_LEN),
-                Math.max(0, entry.secondsRemaining()));
+                Math.max(0, entry.secondsRemaining()),
+                safe(entry.centerX()),
+                safe(entry.centerY()),
+                safe(entry.centerZ()),
+                clamp(entry.dimension(), MAX_DIMENSION_LEN));
+    }
+
+    /** NaN / 无穷大统一成 0：写进 buf 的 double 若为 NaN，客户端算距离会得到 NaN 并画出乱码箭头。 */
+    private static double safe(double value) {
+        return Double.isFinite(value) ? value : 0.0D;
     }
 
     private static String clamp(String value, int maxLength) {
@@ -81,6 +100,11 @@ public final class S2CExtractionStatesPacket {
             buf.writeVarInt(entry.phaseOrdinal());
             buf.writeUtf(nullToEmpty(entry.requirementSummary()), MAX_SUMMARY_LEN);
             buf.writeVarInt(Math.max(0, entry.secondsRemaining()));
+            // B8-4：坐标 + 维度（HUD 算距离与方向）
+            buf.writeDouble(entry.centerX());
+            buf.writeDouble(entry.centerY());
+            buf.writeDouble(entry.centerZ());
+            buf.writeUtf(nullToEmpty(entry.dimension()), MAX_DIMENSION_LEN);
         }
     }
 
@@ -97,7 +121,12 @@ public final class S2CExtractionStatesPacket {
             int phaseOrdinal = buf.readVarInt();
             String requirementSummary = buf.readUtf(MAX_SUMMARY_LEN);
             int secondsRemaining = Math.max(0, buf.readVarInt());
-            entries.add(new Entry(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining));
+            double centerX = buf.readDouble();
+            double centerY = buf.readDouble();
+            double centerZ = buf.readDouble();
+            String dimension = buf.readUtf(MAX_DIMENSION_LEN);
+            entries.add(new Entry(pointId, displayNameKey, phaseOrdinal, requirementSummary,
+                    secondsRemaining, centerX, centerY, centerZ, dimension));
         }
         return new S2CExtractionStatesPacket(entries);
     }
@@ -123,7 +152,11 @@ public final class S2CExtractionStatesPacket {
                         entry.displayNameKey(),
                         entry.phaseOrdinal(),
                         entry.requirementSummary(),
-                        entry.secondsRemaining()));
+                        entry.secondsRemaining(),
+                        entry.centerX(),
+                        entry.centerY(),
+                        entry.centerZ(),
+                        entry.dimension()));
             }
             com.deltanexus.system.client.extract.ClientExtractState.setStates(mapped);
         }

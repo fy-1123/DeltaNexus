@@ -20,6 +20,11 @@ import org.lwjgl.glfw.GLFW;
  *   <li>子弹等级切换（{@code key.dn.cycle_bullet}）—— 默认不绑定</li>
  * </ul>
  *
+ * <p><b>0.6.0Beta B8 主入口（用户 m03783「都改成游戏内UI了，怎么入口还是要指令」）</b>：
+ * 新增 {@link #OPEN_TERMINAL}，<b>默认 P</b>，一屏打开所有功能与配置入口（{@code TerminalScreen}）。
+ * 上面那些「默认不绑定」的细分入口键保留——它们是给熟练玩家的快捷方式，而 P 是给所有人
+ * 的那扇正门；仓库 / 工作台等细分键仍可在按键设置里自行绑定。</p>
+ *
  * <p><b>0.6.0Beta W7 收尾</b>：保险箱密码锁（{@code key.dn.open_safe_lock}）与电脑解密
  * （{@code key.dn.open_decrypt}）两个调试快捷键已按需求移除——电脑/安全箱现在是战利品方块，
  * 右键直接打开搜刮界面，不再需要解谜入口。</p>
@@ -80,6 +85,19 @@ public final class KeyBindings {
     public static final KeyMapping BULLET_RELOAD = new KeyMapping(
             "key.dn.bullet_reload", GLFW.GLFW_KEY_R, CATEGORY);
 
+    /**
+     * 三角联结终端（B8，默认 <b>P</b>）——玩家的主入口。
+     *
+     * <p>一屏列出仓库 / 工作台 / 特勤处 / 交易行 / 两个大厅 / 五个配置页 / HUD 编辑器 / 教程 /
+     * 按键设置。用户 m03783 原话「都改成游戏内UI了，怎么入口还是要指令」——本键就是为了
+     * 让玩家<b>永远不必知道任何指令</b>就能走到所有功能。</p>
+     *
+     * <p>选 P 的理由：原版与常见模组里 P 只被「社交屏幕」占用一部分场景，且不在左手 WASD
+     * 周围；与模组自己的 R / M 也不冲突。</p>
+     */
+    public static final KeyMapping OPEN_TERMINAL = new KeyMapping(
+            "key.dn.open_terminal", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_P, CATEGORY);
+
     private KeyBindings() {
     }
 
@@ -95,6 +113,8 @@ public final class KeyBindings {
         event.register(OPEN_HUD_EDITOR);
         // W10 需求③：换弹键（R）——短按换弹 / 长按等级轮盘
         event.register(BULLET_RELOAD);
+        // B8：主入口终端（P）
+        event.register(OPEN_TERMINAL);
     }
 
     /**
@@ -105,7 +125,8 @@ public final class KeyBindings {
         try {
             Minecraft mc = Minecraft.getInstance();
             for (KeyMapping ours : new KeyMapping[]{OPEN_WAREHOUSE, OPEN_WORKBENCH,
-                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY}) {
+                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY,
+                    OPEN_TERMINAL}) {
                 InputConstants.Key ourKey = ours.getKey();
                 // 未绑定的键位不参与冲突判定：两边都未绑定时 getKey() 都是 UNKNOWN(-1)，
                 // 旧的等值比较会把「都没绑定」误报成冲突刷满日志。

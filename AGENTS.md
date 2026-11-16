@@ -43,6 +43,7 @@
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
 
 | B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + 自有容器界面迁 ModularUI | 🔧 **进行中**（2026-11-16；**配置编辑器已完成待验收**：`config/schema/` 6 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD / 指令树 / 界面迁移按用户 m02243 定的顺序在后） |
+| B8 | 入口改造：主入口终端 GUI（默认键 P）+ 指令树收成 4 顶层（`/dn` / `/dn admin` / `/dn config` / `/dn help`）+ 引导教程（7 步）+ 撤离点 HUD 方向箭头与距离 | ✅ 已完成（2026-11-16，待用户验收；`TerminalScreen` 一屏 14 入口、`attachAdminMirror` 用 redirect 镜像 29 个子指令（不绕过权限，javap 核实）、`TutorialState` + `TutorialScreen`、`S2CExtractionStatesPacket` Entry 5 → 9 字段、`ExtractService.centerOf`、HUD 两个开关、`ExtractServiceTests` 4 例；**自有容器界面迁 ModularUI 仍未做**） |
 
 批次内容以 `docs/0.6.0REBUILD-PLAN.md` §8 为准（该表是摘要，冲突时以计划文件为准）。
 
@@ -100,7 +101,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 445 用例**（`run/logs/latest.log:198`，2026-11-16 12:29，B7 通用配置编辑器后；439 + 新增 `B7ConfigSchemaTests` 6 例）。历史：439（2026-11-16 10:46，B6 后；438 + `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 449 用例**（`run/logs/latest.log:205`，2026-11-16 13:36，B8 入口与引导后；445 + 新增 `ExtractServiceTests` 4 例）。历史：445（2026-11-16 12:29，B7 通用配置编辑器后；439 + `B7ConfigSchemaTests` 6 例）。历史：439（2026-11-16 10:46，B6 后；438 + `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -157,7 +158,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 445）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 449）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -287,4 +288,18 @@ python build/check-javac.py
 - **踩坑（必记）**：① **Minecraft 自带 gson 里 `JsonObject` / `JsonArray` 没有 `isEmpty()`** —— `check-javac.py` 的独立 gson 有，`mc_gradle` 真跑报「找不到符号」，一律 `size() == 0`。② **`CfgField.integer(...)` 范围参数是 `Integer`**（`:65`），`decimal(...)` 才是 `Double`（`:77`）。③ **深层嵌套 `List.of(...)` 手数括号必错** —— 本轮在 `extract()` / `loot()` / `trade()` 连翻三次，最终 `extract` 拆 7 个私有方法、`trade` 拆出 `pricePolicy`；改完先跑 `python build/paren.py '<起始行片段>'`。④ **`build/classes/java/main` 会落后于源码**。⑤ **覆盖率报告的路径解析必须与 `CfgSchemaProvider.resolve` 同语义**（`file` 以 `/` 结尾时是子目录前缀）。
 - **验证**：`python build/check-javac.py` 到 `FILES=488 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 445 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 12:29:29，439 到 445 = `B7ConfigSchemaTests` 6 例）；`python build/b7-coverage-report.py` 到 18 页全 1.00；`python build/lang-check.py` 到 1350/1350 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,004,176 B / 1529 条目；协议仍 `dn6`，注册项 80 到 84。
 - **未做**：界面目视手测（无头环境）；自由对象只读展示；多文件页靠点标题循环切文件（无下拉）；撤离点 HUD 增强 / 指令树改造 / 自有容器界面迁 ModularUI 都还在后面（用户 m02243 定的顺序）。
+
+
+## 25. B8 完成摘要：入口改造 + 引导教程 + 撤离点 HUD 增强（0.6.0Beta，2026-11-16）
+
+- **来源**：用户 m03783「我不是让你改指令树吗，dn下有多少个子指令了；都改成游戏内UI了，怎么人口还是要指令」（「人口」= 入口）+ m03784「还有添加引导教程，以及HUD辅助/增强系统等」。三问澄清：① 指令树力度 = **收成 4 顶层 + 旧路径保留但隐藏**；② 主入口键 = **P**；③ 教程形态 = **首次打开可视化配置编辑器时分步引导，可跳过 + 可重来 + 覆盖广**。决策 `docs/DECISIONS.md` D-47。
+- **根因**：`/dn` 下已堆 30 个顶层、598 个节点、339 个可执行叶子，而 10 个 `KeyMapping` 里只有 3 个有默认键（`ROTATE_ITEM` R / `BULLET_RELOAD` R / `OPEN_MATCH_LOBBY` M）——**功能做齐了但入口不在玩家手边**。
+- **新建三件**：`client/gui/TerminalScreen`（一屏三段 14 入口，`buttonAt` 与 `actionAt` 共用扁平下标，命中后**先 `onClose()` 再 `action.run()`**）、`client/config/TutorialState`（`seen` / `replayRequested` / `step` 三个静态字段，**不写盘**）、`client/gui/TutorialScreen`（7 步，**独立 Screen 而非编辑器浮层**——编辑器收到快照会重建整张表单，浮层容易错位；且没装 ModularUI 时也能讲清「你得装库」；`Esc` 等同跳过）。
+- **改七处**：`KeyBindings`（`OPEN_TERMINAL` = P，`checkConflicts` 8 项）、`ClientEvents`（P 键分支）、`DnClientCommands`（`/dn` 裸指令开终端，靠 `CommandNode.addChild` 同名节点只覆盖 `command` 字段压过服务端 `executes(help)`）、`ClientConfigCommand`（7 个无 source 公开入口 + `tickEdit` 里的教程首播分支）、`server/CommandDN`（`attachAdminMirror` 用 `redirect` 镜像 29 个子指令）、`S2CExtractionStatesPacket`（Entry 5 → 9 字段 + `safe(double)` 拦 NaN）、`ExtractService`（`centerOf` 算中心点）、`ClientExtractState`（`horizontalDistanceTo` / `bearingFrom`）、`ExtractHudOverlay`（箭头 + 距离列）、`DnHudConfig` + `HudEditorScreen`（两个开关）。
+- **`redirect` 不绕过权限（javap 已确证）**：`CommandDispatcher.parseNodes` 进入每个子节点前先调 `CommandNode.canUse(source)`，跳转后走目标节点自己的 requirement。
+- **旧路径摘不掉**：`CommandNode.children` 是 private final `Map` 无 remove API，`LiteralCommandBuilder.build()` 硬编码 `new LiteralCommandNode(...)`，`getCompletionSuggestions` 遍历父节点所有 children——纯 Brigadier 层做不到「补全里不出现」。用户选的方案就是保留可敲、不进 help。
+- **一条老测试因设计演进变红，改断言不改代码**：`MatchRegistryTests.w12CommandTreeRaidBombWithoutAdmin` 原本断言 `/dn admin` **不存在**（W12 拆系统时删的），B8 把它加回来了。改成「`admin` 必须存在 + `admin.raid` 的 redirect 目标 **`==`** `/dn raid` 节点对象（证明是 redirect 不是复制）」。
+- **踩坑**：① `build/b8-lang-*.py` 里 `KEY_PAIRS` 每项是**三元素**元组，`[(k, v[idx]) for k, v in ...]` 报 `ValueError: too many values to unpack`，要 `[(item[0], item[idx]) for item in ...]`；② `check-javac.py` 的 stderr 中文在 GBK 控制台是乱码，看末行 ASCII 即可；③ `runGameTestServer` 仍不能只加 `--offline`。
+- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 449 required tests passed :)`（`run/logs/latest.log:205`，2026-11-16 13:36:46，445 到 449 = `ExtractServiceTests` 4 例）；`python build/lang-check.py` 到 1396/1396 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,271 B / 1534 条目；协议仍 `dn6`，注册项仍 84。
+- **未做**：自有容器界面迁 ModularUI（用户 m02169，B7 剩下的一项）；界面目视手测（无头环境）；DFS 两个验收缺陷仍未修。
 

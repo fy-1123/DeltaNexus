@@ -22,7 +22,45 @@ public final class ClientExtractState {
                         String displayNameKey,
                         int phaseOrdinal,
                         String requirementSummary,
-                        int secondsRemaining) {
+                        int secondsRemaining,
+                        double centerX,
+                        double centerY,
+                        double centerZ,
+                        String dimension) {
+
+        /**
+         * 与给定坐标的水平距离（方块数）。
+         *
+         * <p>只算水平距离：撤离点判定本身就是「水平范围 + y 区间」，而且玩家关心的是
+         * 「走过去还要多远」，不是直线三维距离（垂直差 100 格但水平重合的情况不该显示 100）。</p>
+         *
+         * @return 水平距离；坐标或维度无效时返回 {@code -1}
+         */
+        public double horizontalDistanceTo(String dimensionId, double x, double z) {
+            if (dimension == null || dimensionId == null || !dimension.equals(dimensionId)) {
+                return -1.0D;
+            }
+            double dx = centerX - x;
+            double dz = centerZ - z;
+            return Math.sqrt(dx * dx + dz * dz);
+        }
+
+        /**
+         * 从给定坐标指向本撤离点的水平方位角（度，0 = 正南 +Z，顺时针）。
+         *
+         * <p>客户端用它转箭头方向；约定与 Minecraft 的 yaw 一致（0 = +Z，90 = -X），
+         * 这样 HUD 里可以直接 {@code Math.round(yaw / 45) * 45} 取八个方向。</p>
+         *
+         * @return 方位角（度）；维度不符或坐标无效时返回 {@code 0}
+         */
+        public double bearingFrom(String dimensionId, double x, double z) {
+            if (dimension == null || dimensionId == null || !dimension.equals(dimensionId)) {
+                return 0.0D;
+            }
+            double dx = centerX - x;
+            double dz = centerZ - z;
+            return Math.toDegrees(Math.atan2(-dx, dz));
+        }
     }
 
     /** 撤离/结算结果（撤离成功、死亡、超时、终局）。 */

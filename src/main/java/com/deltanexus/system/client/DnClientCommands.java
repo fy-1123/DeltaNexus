@@ -32,6 +32,12 @@ import net.minecraft.commands.Commands;
  * Brigadier 的 {@code CommandNode#addChild} 在合并同名 literal 时「后注册的 command 覆盖先注册的」，
  * 因此把大厅入口放在最后，{@code /dn bomb} 无参才会开大厅，而 {@code /dn bomb shop} 等子命令
  * 依旧由 {@code ClientBombCommand} 提供。所有节点均为客户端本地执行，不需要 OP。</p>
+ *
+ * <p><b>B8 主入口（用户 m03783）</b>：{@code /dn} 裸指令改为<b>打开终端界面</b>，不再打印一大段帮助。
+ * 这靠的正是上面那条合并语义——客户端给 {@code /dn} 挂的 {@code executes} 会覆盖服务端
+ * {@code CommandDN} 注册的 {@code executes(help)}（{@code ClientCommandHandler.mergeServerCommands}
+ * 把客户端节点合进服务端副本，{@code addChild} 见同名节点时用后到的 command 覆盖）。
+ * 帮助文案没丢：终端界面里每个入口都写清了它对应的旧指令，{@code /dn help} 也照旧可用。</p>
  */
 public final class DnClientCommands {
 
@@ -41,6 +47,11 @@ public final class DnClientCommands {
     /** 在 {@code RegisterClientCommandsEvent} 中调用。 */
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("dn")
+                // B8：裸 /dn 打开终端界面（覆盖服务端的 executes(help)，见类 javadoc）
+                .executes(context -> {
+                    com.deltanexus.system.client.gui.TerminalScreen.open();
+                    return 1;
+                })
                 .then(ClientRaidCommand.node())
                 .then(ClientBombCommand.node())
                 // 放在 ClientBombCommand 之后：合并同名 literal 时后注册的 executes 生效 → 无参 /dn bomb 开大厅

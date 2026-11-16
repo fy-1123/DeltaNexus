@@ -1,7 +1,7 @@
 # 0.6.0Beta 更新内容总账（截至 W22）
 
 > 用途：回答「0.6.0 到底改了什么」。按批次列**玩家/管理员能感知的变化**，每条给可复核出处（行号）。
-> 最近更新：2026-11-05（W22 归档）。版本号仍 `0.6.0Beta`。
+> 最近更新：2026-11-16（B8 归档）。版本号仍 `0.6.0Beta`。
 >
 > 复核方式：`sed -n 'Np' <文件>`，例如 `sed -n '374p' README.md`。
 
@@ -267,6 +267,17 @@
 - **覆盖率是可验证的**：新建了离线报告工具（`build/CfgCoverageReport.java` + `build/b7-coverage-report.py`），按真实配置文件算每页覆盖率，当前 **18 页全 100%，总计 463/463**。GameTest 里也有一条用例守着「任何一页掉到 95% 以下就红」。
 - **lang**：+255 条（`cfg.field.*` 216 + `msg.dn.config.page.*` 36 + 编辑页文案 3），总数 1095 → **1350**。**GameTest**：新增 `B7ConfigSchemaTests` 6 例，基线 439 → **445**。**网络包**：+4 个（`C2SCfgRequestPacket` / `S2CCfgSchemaPacket` / `C2SCfgEditPacket` / `C2SCfgArrayPacket`），注册项 80 → **84**，协议仍 `dn6`。
 - **已知限制**：自由结构（`puzzle.containers.<方块>.puzzle` 的电脑/保险箱参数、`world_rules.json` 的 `by_dimension` 覆盖表）在游戏内只显示为只读提示，要改还得点 Web 页；多文件页（战局 / 爆破）靠点标题循环切文件，还没有下拉列表。
+
+### B8 — 入口改造：终端总览 GUI + 指令树 4 顶层 + 引导教程 + 撤离点 HUD 方向/距离（用户 m03783「都改成游戏内UI了，怎么入口还是要指令」+ m03784「还有添加引导教程，以及HUD辅助/增强系统等」）
+
+- **一个键打开所有入口**：默认键 **P**（可在 `选项 -> 控制 -> 三角联结` 改）打开「终端总览」，一屏三段 14 个按钮——**功能**（仓库 / 工作台 / 特勤处 / 交易行 / 搜打撤大厅 / 爆破大厅）、**配置**（世界规则 / 战利品 / 门禁 / DFS / 通用编辑器）、**辅助**（HUD 编辑器 / 引导教程 / 按键设置）。`/dn` 裸指令效果相同。**以前这些功能一个默认键都没有，只能背指令。**
+- **`/dn` 下从「30 个顶层指令」收成 4 个入口**：`/dn`（开终端）、`/dn admin`（管理指令统一入口，29 个子指令镜像）、`/dn config`（配置页）、`/dn help`（帮助）。旧路径**全部保留可用**——`/dn raid ...`、`/dn loot ...` 这些照旧能敲，只是不再出现在 help 总览里。
+- **`/dn admin` 是镜像不是复制**：它把 `open` / `raid` / `bomb` / `loot` / `door` / `dfs` / `perm` / `reload` / `export` 等 29 个子指令用 Brigadier `redirect` 指回真实节点，**改一处两边同时生效**；**权限也不绕过**——`/dn admin reload` 仍然要 OP4，`/dn admin raid` 仍然要 OP2。
+- **首次进配置编辑器会自动播 7 步引导**：讲清「终端在哪 / 编辑器是什么 / 18 页怎么选 / 多文件页怎么切 / 四类控件怎么改 / 数组和字典怎么增删 / 保存与热重载」。可**跳过**、可**重来**（终端 → 辅助 → 引导教程），按 Esc 等同跳过——不会把玩家困住。
+- **撤离点 HUD 有方向了**：右侧列表每一行现在是「**方向箭头** → 点位名 → **距离** → 状态」。箭头按你的朝向每 45° 一档共 8 向；距离 <1 显示「就在这」，≥1000 显示 `1.2k` 这种缩写；**跨维度不指引方向**，距离显示「其他维度」。
+- **HUD 编辑器多了两个开关**：「撤离点方向箭头」「撤离点距离」，默认都开——不喜欢增强信息的可以关回纯列表。
+- **lang**：+46 条（`key.dn.open_terminal` 1 + `gui.dn.terminal.*` 19 + `gui.dn.tutorial.*` 20 + `msg.dn.help.admin` 1 + `gui.dn.extract.here` / `other_dimension` 2 + `gui.dn.hud.extract_arrow` / `extract_distance` 2 + 重写 `msg.dn.help`），总数 1350 → **1396**。**GameTest**：新增 4 例（`extract_center_of_shapes` / `extract_states_packet_round_trips_coordinates` / `extract_client_distance_and_bearing` / `extract_hud_config_exposes_arrow_and_distance`），基线 445 → **449**。**网络包**：**+0**（扩的是既有 `S2CExtractionStatesPacket` 的字段），注册项仍 **84**，协议仍 `dn6`。
+- **已知限制**：旧顶层指令摘不掉（Brigadier 的 `CommandNode.children` 是 private final Map，无 remove API），所以 Tab 补全里仍会出现旧名字——用户 m02243 选的就是「保留但隐藏」；`/dn admin` 不能给镜像单独改权限（这是 `redirect` 的代价，也正是要的）；引导教程只讲配置编辑器，没覆盖战局/撤离点/门禁这些具体玩法。
 
 ## 2. 按玩家可感知性分类
 

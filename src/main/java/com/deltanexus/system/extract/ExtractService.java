@@ -226,12 +226,15 @@ public final class ExtractService {
                 state = ExtractTimer.advance(null, now, point.time().warmupMs(),
                         point.time().stayMs(), inRegion, requirementOk);
             }
+            double[] center = centerOf(point);
             views.add(new ExtractStateView(
                     point.id(),
                     point.displayNameKey(),
                     state.phase().ordinal(),
                     requirementSummary(player, point),
-                    ExtractTimer.secondsLeft(state, now, point.time().warmupMs(), point.time().stayMs())));
+                    ExtractTimer.secondsLeft(state, now, point.time().warmupMs(), point.time().stayMs()),
+                    center[0], center[1], center[2],
+                    point.dimension()));
         }
         return List.copyOf(views);
     }
@@ -254,7 +257,11 @@ public final class ExtractService {
                     view.displayNameKey(),
                     view.phaseOrdinal(),
                     view.requirementSummary(),
-                    view.secondsRemaining()));
+                    view.secondsRemaining(),
+                    view.centerX(),
+                    view.centerY(),
+                    view.centerZ(),
+                    view.dimension()));
         }
         Integer previous = LAST_SENT_SIZE.get(player.getUUID());
         if (entries.isEmpty() && previous == null) {
@@ -522,11 +529,50 @@ public final class ExtractService {
         return player.level().dimension().location().toString();
     }
 
-    /** 单个撤离点在某玩家客户端上的显示状态（协议 {S2CExtractionStatesPacket.Entry} 的服务端来源）。 */
+    /**
+     * 单个撤离点在某玩家客户端上的显示状态（协议 {S2CExtractionStatesPacket.Entry} 的服务端来源）。
+     *
+     * <p>B8-4：{@code centerX/Y/Z} + {@code dimension} 供 HUD 算距离与方向箭头。中心点在服务端
+     * 由 {@link #centerOf(ExtractPoint)} 算好——形状（box / cylinder）是配置细节，不下发到客户端。</p>
+     */
     public record ExtractStateView(String pointId,
                                    String displayNameKey,
                                    int phaseOrdinal,
                                    String requirementSummary,
-                                   int secondsRemaining) {
+                                   int secondsRemaining,
+                                   double centerX,
+                                   double centerY,
+                                   double centerZ,
+                                   String dimension) {
+    }
+
+    /**
+     * 撤离点范围的中心点（HUD 距离/方向用）。
+     *
+     * <p>box 取 AABB 六轴中点，cylinder 取圆心 + 高度一半；形状缺失时回落原点（HUD 会显示
+     * 距离但方向无意义——总比整块不显示好，而且这种配置本身就是坏的）。</p>
+     *
+     * @param point 撤离点（null 返回原点）
+     * @return {@code {x, y, z}} 三元数组
+     */
+    public static double[] centerOf(ExtractPoint point) {
+        if (point == null) {
+            return new double[]{0.0D, 0.0D, 0.0D};
+        }
+        ExtractPoint.Box box = point.box();
+        if (point.shape() == ExtractShape.BOX && box != null) {
+            return new double[]{
+                    (box.minX() + box.maxX()) / 2.0D,
+                    (box.minY() + box.maxY()) / 2.0D,
+                    (box.minZ() + box.maxZ()) / 2.0D};
+        }
+        ExtractPoint.Cylinder cylinder = point.cylinder();
+        if (point.shape() == ExtractShape.CYLINDER && cylinder != null) {
+            return new double[]{
+                    cylinder.x(),
+                    cylinder.y() + cylinder.height() / 2.0D,
+                    cylinder.z()};
+        }
+        return new double[]{0.0D, 0.0D, 0.0D};
     }
 }

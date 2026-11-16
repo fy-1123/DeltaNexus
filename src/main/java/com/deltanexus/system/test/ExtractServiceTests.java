@@ -1,5 +1,7 @@
 package com.deltanexus.system.test;
 
+import com.deltanexus.system.client.extract.ClientExtractState;
+import com.deltanexus.system.client.hud.DnHudConfig;
 import com.deltanexus.system.extract.ExtractLeverProgress;
 import com.deltanexus.system.extract.ExtractNames;
 import com.deltanexus.system.extract.ExtractPoint;
@@ -9,12 +11,15 @@ import com.deltanexus.system.extract.ExtractTimer;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidInventoryService;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -603,6 +608,187 @@ public class ExtractServiceTests {
                 || def.allowedExtractPoints("   ") != def.extractPoints()) {
             helper.fail("未配置队伍 / null / 空白必须直接返回全局 extractPoints 实例");
             return;
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // B8-4：撤离点坐标下发与 HUD 距离/方向
+    // ------------------------------------------------------------------
+
+    /**
+     * 服务端 {@link ExtractService#centerOf} 必须给出「范围中心」。
+     *
+     * <p>HUD 的距离与箭头全靠这个点。box 取 AABB 六轴中点、cylinder 取圆心 + 高度一半；
+     * 形状缺失时回落原点而不是抛异常（坏配置不该让整个 HUD 消失）。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_center_of_shapes(GameTestHelper helper) {
+        double[] box = ExtractService.centerOf(buildingPoint());
+        if (Math.abs(box[0] - 5.0D) > 1e-6 || Math.abs(box[1] - 5.0D) > 1e-6
+                || Math.abs(box[2] - 5.0D) > 1e-6) {
+            helper.fail("box 中心应为 (5,5,5)，实际 (" + box[0] + "," + box[1] + "," + box[2] + ")");
+            return;
+        }
+        JsonObject json = new JsonObject();
+        json.addProperty("display_name", "柱形点");
+        json.addProperty("dimension", "minecraft:overworld");
+        json.addProperty("shape", "cylinder");
+        JsonObject cylinder = new JsonObject();
+        cylinder.addProperty("x", 100.0D);
+        cylinder.addProperty("y", 64.0D);
+        cylinder.addProperty("z", -20.0D);
+        cylinder.addProperty("radius", 8.0D);
+        cylinder.addProperty("height", 10.0D);
+        json.add("cylinder", cylinder);
+        json.addProperty("enabled", true);
+        ExtractPoint round = ExtractPoint.fromJson("round_gate", json);
+        if (round == null) {
+            helper.fail("圆柱撤离点不应解析失败");
+            return;
+        }
+        double[] cyl = ExtractService.centerOf(round);
+        if (Math.abs(cyl[0] - 100.0D) > 1e-6 || Math.abs(cyl[1] - 69.0D) > 1e-6
+                || Math.abs(cyl[2] + 20.0D) > 1e-6) {
+            helper.fail("cylinder 中心应为 (100,69,-20)，实际 (" + cyl[0] + "," + cyl[1] + "," + cyl[2] + ")");
+            return;
+        }
+        double[] none = ExtractService.centerOf(null);
+        if (none[0] != 0.0D || none[1] != 0.0D || none[2] != 0.0D) {
+            helper.fail("null 应回落原点，实际 (" + none[0] + "," + none[1] + "," + none[2] + ")");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 状态包必须完整往返 9 个字段，且 NaN 坐标被归一成 0。
+     *
+     * <p>NaN 若原样下发，客户端算 {@code sqrt(NaN)} 得到 NaN，再取模画箭头会越界崩客户端——
+     * 这是「配置里手写了个坏坐标」时的第一道防线。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_states_packet_round_trips_coordinates(GameTestHelper helper) {
+        List<S2CExtractionStatesPacket.Entry> entries = List.of(
+                new S2CExtractionStatesPacket.Entry("gate_a", "军械库", 2, "msg.dn.extract.need.none",
+                        42, 12.5D, 70.0D, -8.25D, "minecraft:overworld"),
+                new S2CExtractionStatesPacket.Entry("gate_b", "gate_b", 0, "",
+                        0, Double.NaN, Double.POSITIVE_INFINITY, 0.0D, ""));
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            S2CExtractionStatesPacket.encode(new S2CExtractionStatesPacket(entries), buf);
+            S2CExtractionStatesPacket decoded = S2CExtractionStatesPacket.decode(buf);
+            if (decoded.entries.size() != 2) {
+                helper.fail("往返后条目数应为 2，实际 " + decoded.entries.size());
+                return;
+            }
+            S2CExtractionStatesPacket.Entry first = decoded.entries.get(0);
+            if (!"gate_a".equals(first.pointId()) || !"军械库".equals(first.displayNameKey())
+                    || first.phaseOrdinal() != 2 || first.secondsRemaining() != 42) {
+                helper.fail("首个条目的文本/阶段字段往返不一致：" + first);
+                return;
+            }
+            if (Math.abs(first.centerX() - 12.5D) > 1e-9 || Math.abs(first.centerY() - 70.0D) > 1e-9
+                    || Math.abs(first.centerZ() + 8.25D) > 1e-9
+                    || !"minecraft:overworld".equals(first.dimension())) {
+                helper.fail("坐标/维度往返不一致：" + first);
+                return;
+            }
+            S2CExtractionStatesPacket.Entry second = decoded.entries.get(1);
+            if (second.centerX() != 0.0D || second.centerY() != 0.0D) {
+                helper.fail("NaN / 无穷大坐标应归一成 0，实际 (" + second.centerX() + "," + second.centerY() + ")");
+                return;
+            }
+            if (buf.readableBytes() != 0) {
+                helper.fail("解码后不应有剩余字节，剩余 " + buf.readableBytes());
+                return;
+            }
+        } finally {
+            buf.release();
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 客户端距离 / 方位角：只算水平距离、维度不符返回哨兵值。
+     *
+     * <p>方位角约定必须与 Minecraft yaw 一致（0 = 朝 +Z，90 = 朝 -X），否则 HUD 里
+     * 「把方位角减玩家 yaw」得到的箭头会整体转错 90 度。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_client_distance_and_bearing(GameTestHelper helper) {
+        ClientExtractState.Entry entry = new ClientExtractState.Entry(
+                "gate_a", "军械库", ClientExtractState.PHASE_WAITING_REQUIREMENT, "",
+                0, 100.0D, 64.0D, 0.0D, "minecraft:overworld");
+        // 玩家站在 (0,?,0)：水平距离 100（y 差 64 不计入）
+        double distance = entry.horizontalDistanceTo("minecraft:overworld", 0.0D, 0.0D);
+        if (Math.abs(distance - 100.0D) > 1e-6) {
+            helper.fail("水平距离应为 100，实际 " + distance);
+            return;
+        }
+        // 点在正 +X 方向：atan2(-dx, dz) = atan2(-100, 0) = -90°
+        double bearing = entry.bearingFrom("minecraft:overworld", 0.0D, 0.0D);
+        if (Math.abs(bearing + 90.0D) > 1e-6) {
+            helper.fail("正 +X 方向的方位角应为 -90，实际 " + bearing);
+            return;
+        }
+        // 点在正 +Z 方向：atan2(0, 100) = 0°（与 yaw 的 0 一致）
+        ClientExtractState.Entry south = new ClientExtractState.Entry(
+                "gate_b", "gate_b", 0, "", 0, 0.0D, 64.0D, 50.0D, "minecraft:overworld");
+        if (Math.abs(south.bearingFrom("minecraft:overworld", 0.0D, 0.0D)) > 1e-6) {
+            helper.fail("正 +Z 方向的方位角应为 0，实际 " + south.bearingFrom("minecraft:overworld", 0.0D, 0.0D));
+            return;
+        }
+        // 维度不符：距离 -1（哨兵），方位角 0（不指引走不到的方向）
+        if (entry.horizontalDistanceTo("minecraft:the_nether", 0.0D, 0.0D) != -1.0D) {
+            helper.fail("跨维度距离应返回 -1");
+            return;
+        }
+        if (entry.bearingFrom("minecraft:the_nether", 0.0D, 0.0D) != 0.0D) {
+            helper.fail("跨维度方位角应返回 0");
+            return;
+        }
+        if (entry.horizontalDistanceTo(null, 0.0D, 0.0D) != -1.0D) {
+            helper.fail("维度 id 为 null 时应返回 -1");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * HUD 配置的两个新开关必须写进 {@code hud.json} 并能读回。
+     *
+     * <p>只测 JSON 往返（不碰磁盘）：{@code DnHudConfig} 的字段是私有的，改配置会写盘，
+     * GameTest 不该污染玩家配置，所以这里验证 {@link DnHudConfig#toJson()} 的键存在且可被
+     * {@code load} 语义接受——开关默认开、能显式关闭。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_hud_config_exposes_arrow_and_distance(GameTestHelper helper) {
+        DnHudConfig config = DnHudConfig.get();
+        if (!config.extractShowArrow() || !config.extractShowDistance()) {
+            helper.fail("方向箭头与距离默认应开启");
+            return;
+        }
+        JsonObject json = config.toJson();
+        if (!json.has("extract_show_arrow") || !json.has("extract_show_distance")) {
+            helper.fail("hud.json 必须写出 extract_show_arrow / extract_show_distance");
+            return;
+        }
+        // 改内存值再序列化，确认写的是当前值而不是常量
+        boolean arrow = config.extractShowArrow();
+        boolean distance = config.extractShowDistance();
+        try {
+            config.setExtractShowArrow(false);
+            config.setExtractShowDistance(false);
+            JsonObject off = config.toJson();
+            if (off.get("extract_show_arrow").getAsBoolean()
+                    || off.get("extract_show_distance").getAsBoolean()) {
+                helper.fail("关闭后序列化仍为 true");
+                return;
+            }
+        } finally {
+            config.setExtractShowArrow(arrow);
+            config.setExtractShowDistance(distance);
         }
         helper.succeed();
     }
