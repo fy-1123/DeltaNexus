@@ -287,7 +287,7 @@ public final class ClientConfigCommand {
     /**
      * 通用配置页：快照已到（或等超时）就开界面。
      *
-     * <p>判 {@link ClientCfgState#matches}（页 id + 文件 id 都对上）而不是「有没有数据」：
+     * <p>判 {@link ClientCfgState#matches}（页 id 对上；文件 id 为空时只比页）而不是「有没有数据」：
      * 玩家可能连着切两个页，用「有数据」判会把上一页的快照当成本页的。</p>
      */
     private static void tickEdit() {
@@ -304,9 +304,12 @@ public final class ClientConfigCommand {
             return;
         }
         String page = pendingEditPage;
-        String file = pendingEditFile;
         pendingEditPage = "";
         pendingEditFile = "";
+        String pendingFile = ClientCfgState.matches(page, "") ? ClientCfgState.fileId() : "";
+        // B10：请求时没指定文件 = 让服务端挑第一个；这里把服务端挑中的那个接过来，
+        // 否则开界面后保存 / 切文件会带着空 fileId 发出去，多文件页必然保存失败。
+        final String file = pendingFile;
         if (com.deltanexus.system.client.config.TutorialState.shouldAutoStart()) {
             // B8-3：首次进编辑器（或终端里点了「新手引导」）先播教程，看完再开真正的编辑器。
             // 放在这里而不是 TerminalScreen 里：自动首播与手动重播共用同一条链路。

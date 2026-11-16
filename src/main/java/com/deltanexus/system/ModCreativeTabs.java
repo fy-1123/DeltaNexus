@@ -14,7 +14,7 @@ import net.minecraftforge.registries.RegistryObject;
 /**
  * DeltaNexus 创造模式标签页（W7 收尾，W9-B 扩充，W14 拆分为两页）。
  *
- * <p><b>两页分工</b>（用户反馈：9 根标记棒混在物品页里不认识哪根是哪根）：</p>
+ * <p><b>三页分工</b>（用户反馈：9 根标记棒混在物品页里不认识哪根是哪根）：</p>
  * <ul>
  *   <li>{@code deltanexus:items} — 通用物品页：战利品绑定器等玩法物品，
  *       <b>不再放标记棒</b>；</li>
@@ -26,6 +26,10 @@ import net.minecraftforge.registries.RegistryObject;
  * <p>标记棒是配置各种点位 / 绑定的唯一入口，必须让创造模式玩家能直接拿到；
  * C4 / 拆弹钳 / 电脑 / 安全箱等仍走指令或正常玩法获取，不塞进这两页。分级弹药
  * （{@code deltanexus:bullet_tiers}）由 {@code BulletCreativeTab} 单独承载。</p>
+ *
+ * <p><b>B10 命名统一</b>（用户 m04941「把「三角联结：物品」和「三角联结标记棒」统一一下」）：
+ * 三页标题一律「三角联结：X」带冒号；原先零引用的 {@code itemGroup.deltanexus}（无冒号）
+ * 死键已从 zh/en 一并删除，避免以后有人误用成第四个不一致的名字。</p>
  *
  * <p><b>接线</b>：必须在 {@code DeltaNexus} 构造器内、注册表冻结前调用
  * {@link #register(IEventBus)}。</p>

@@ -101,7 +101,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 449 用例**（`run/logs/latest.log:205`，2026-11-16 13:36，B8 入口与引导后；445 + 新增 `ExtractServiceTests` 4 例）。历史：445（2026-11-16 12:29，B7 通用配置编辑器后；439 + `B7ConfigSchemaTests` 6 例）。历史：439（2026-11-16 10:46，B6 后；438 + `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 450 用例**（`run/logs/latest.log:284`，2026-11-16 14:25，B10 配置编辑器修复后；449 + 新增 `B7ConfigSchemaTests.emptyFileIdMeansServerPicks` 1 例）。历史：449（2026-11-16 13:36，B8 入口与引导后；445 + `ExtractServiceTests` 4 例）。历史：445（2026-11-16 12:29，B7 通用配置编辑器后；439 + `B7ConfigSchemaTests` 6 例）。历史：439（2026-11-16 10:46，B6 后；438 + `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -158,7 +158,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 449）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 450）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。

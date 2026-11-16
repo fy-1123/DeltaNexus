@@ -94,9 +94,20 @@ public final class ClientCfgState {
         return errors;
     }
 
-    /** 这份快照是不是指定页的（防止快速切页时旧回执盖掉新页）。 */
+    /**
+     * 这份快照是不是指定页的（防止快速切页时旧回执盖掉新页）。
+     *
+     * <p><b>B10：请求时 file 为空 = 「服务端替我挑第一个文件」</b>。服务端在
+     * {@code C2SCfgRequestPacket#handle} 里把空 fileId 换成该页的第一个文件名后回包，
+     * 客户端手里却还是空串——严格比对会让多文件页（{@code raid} / {@code bomb}）
+     * 永远对不上、界面卡在「正在读取…」并报「收到的快照不是当前页」。
+     * 所以 file 为空时只比页 id：语义是「服务端挑的，我认」。</p>
+     */
     public static boolean matches(String page, String file) {
-        return received && pageId.equals(page == null ? "" : page)
-                && fileId.equals(file == null ? "" : file);
+        if (!received || !pageId.equals(page == null ? "" : page)) {
+            return false;
+        }
+        String wanted = file == null ? "" : file;
+        return wanted.isEmpty() || fileId.equals(wanted);
     }
 }

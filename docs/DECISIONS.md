@@ -433,3 +433,17 @@
 
 
 - **踩坑记录**：① **`runGameTestServer` 不能只靠 `--offline`** —— `minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，只在联网时下载过，离线跑报 `No cached version available for offline mode`；`build` / `compileJava` 才是离线稳的。② **`WorldRuleService.enabled(String, WorldFeature)` 不存在** —— 只有 `enabled(Level, ...)` 与 `enabled(ServerLevel, ...)`，按维度 id 查要用 `enabledByDimension(String, WorldFeature)`（首跑 4 处「找不到符号」就是照记忆写出来的）。③ **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用** —— 第一版每条各读一次原文件，后一条覆盖前一条，`b6-wire-lore.py` 因此只落了最后一条，要用 `b6-wire-lore2.py` 补。④ **`node` 不在 bash 的 PATH 里** —— 必须用 `/c/Program Files/nodejs/node.exe`。⑤ **AGENTS.md 有 65536 B 硬预算** —— 加 B6 摘要前它已 63,380 B，先把 W19–W23 五节（20,253 B）压成指针行（省 18 KB），否则新摘要在系统提示里会被静默截断。
+### D-49 B10 配置编辑器「多文件页永远打不开」修复 + 终端改版为配置中心（2026-11-16）
+
+- **来源**：用户 m04939 截图（编辑器打开 `raid` 页只有标题与「正在读取…」，底部「收到的快照不是当前页（raid），请重试」，字段一个不渲染）+ m04941「把"三角联结：物品"和"三角联结标记棒"统一一下，该删删，该改改；把界面的"点击进入·p键..."这种无用小字删了，终端不用留功能的入口，他的重点是配置，通用配置编辑器用不了一直如图，能否精细化终端的配置功能」。
+- **决策 1：这是 bug，不是界面问题，先修数据链再谈排版。** 用户说「用不了一直如图」，先看截图那句「收到的快照不是当前页」——那是 `GenericConfigScreen.onUpdate` 的早退分支，说明 `applySnapshot()` 从未执行。顺着这条线往上找，根因在服务端与客户端对 `fileId` 的认知不一致，与 ModularUI 渲染无关。
+- **决策 2：`matches` 对空 file 放宽为「只比页」。** 语义是「服务端替我挑的，我认」。非空 file 仍精确比对——那是防快速切页时旧回执盖新页的闸门，不能一起放宽。只放宽 `matches` 不够：`fileId` 空串会继续流向保存/切文件/数组增删，`CfgSchemaProvider.resolve` 对目录型 `file` + 空 id 返回 null → 「配置文件路径不合法」。所以 `onUpdate` 与 `tickEdit` 都要在匹配后**把服务端回传的 `fileId` 认下来**，三处缺一不可。
+- **决策 3：失败文案从「不是当前页，请重试」改成「等待 X 的快照…」。** 原文案把「服务端选了别的文件」这种正常情况说成错误，误导排查方向。等待态就是等待态。
+- **决策 4：终端砍掉功能段，只留配置。** 用户原话「终端不用留功能的入口，他的重点是配置」。功能入口（仓库/工作台/特勤处/交易行/搜打撤/爆破）本来就有各自按键与 `/dn admin open`，塞进终端只是重复。腾出的位置给 18 个配置页——这才是用户真正打不开、真正需要一屏直达的东西。
+- **决策 5：18 页按使用场景分三组，不按字母也不按文件目录。** 战局（raid / bomb / matchglobal / extract）、物品与数值（loot / value / ballistic / magazines / puzzle / trade / gridclass / upgrade / sizes）、系统（worldrules / lore / safebox / dfs / workbenches / door）。分组依据是「管理员在什么情境下会一起改这几页」，不是目录结构。
+- **决策 6：终端面板尺寸按最紧窗口算，不按默认窗口算。** 384×222（`COLS=4` × `BTN_W=90` + 间距 + 内边距）。GUI 缩放 2 下的 854×480 窗口虚拟分辨率是 427×240，宽高各剩 40 余 px——**再加一行就会溢出**。这个数字写进常量注释，扩内容前先算。
+- **决策 7：删掉终端所有提示文字，不只删用户点名的那句。** 底栏「点击进入 · P 键随时打开 · Esc 关闭」连同 `KEY_HINT` 常量一起删。按钮本身就是「点我」的意思，再写一遍是噪音；P 键在按键设置里，Esc 是原版常识。
+- **决策 8：创造页不改名，只删死键。** 实测三页早已是「三角联结：物品」/「三角联结：标记棒」/「三角联结：分级弹药」（`aeb012b` 时就带冒号），用户看到的不一致来自旧客户端缓存——**不能因为缓存造成的错觉去改本来正确的东西**。真正该删的是零引用的 `itemGroup.deltanexus`（= 「三角联结」）：留着会诱导以后有人写成第四个不一致的名字。
+- **决策 9：为这条 bug 单独加一条 GameTest，而不是靠手测。** `emptyFileIdMeansServerPicks` 守住三条语义：空 file 只比页、非空 file 仍精确比、`ClientCfgState.fileId()` 保持服务端回传真值。这类「两端认知不一致」的 bug 手测很容易漏（单文件页不触发），必须有断言兜着。
+- **踩坑记录**：① **`check-javac.py` 要判 `EXIT` 不是 `ERRORS`** —— 本轮 lambda 捕获非 final 局部变量报的是 `FILES=491 EXIT=1 ERRORS=0`，只看 `ERRORS=0` 会误判成通过；真错误行要 `open("build/check-javac.log","rb").read().decode("gbk",errors="replace")` 再写 UTF-8 文件才读得出来。② **lambda 里捕获的局部变量必须 final** —— 第一版写成 `String file = pendingEditFile; ... file = ClientCfgState.fileId();` 直接编译失败，改成「先算 `pendingFile`，再 `final String file = pendingFile`」。③ **Python 读中文源码 dump 到 GBK 控制台必乱码** —— 一律写 `build/aN.txt`（UTF-8）再 `read`。④ **服务端「替客户端做选择」必须让客户端知道** —— 这类静默回填在多文件、多默认值的场景里是系统性隐患：客户端拿原值比对永远不等，且失败点会跑到很远的地方（渲染层）才暴露。
+- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 450 required tests passed :)`（`run/logs/latest.log:284`，2026-11-16 14:25:54，449 到 450 = `emptyFileIdMeansServerPicks` 1 例）；`python build/lang-check.py` 到 1384/1384 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,344 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10 未新增网络包）。

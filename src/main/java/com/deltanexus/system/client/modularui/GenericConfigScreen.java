@@ -201,9 +201,15 @@ public class GenericConfigScreen extends CustomModularScreen {
         if (!ClientCfgState.matches(pageId, fileId)) {
             // 还没收到本页的快照：可能是刚打开、也可能是切了文件
             if (waiting && ClientCfgState.received()) {
-                statusText = "收到的快照不是当前页（" + ClientCfgState.pageId() + "），请重试";
+                statusText = "§7等待 " + pageId + " 的快照…";
             }
             return;
+        }
+        // B10：请求时 fileId 可能是空串（= 让服务端挑第一个文件），回包里带的是具体文件名。
+        // 这里把服务端挑的那个文件认下来，否则保存 / 切文件 / 数组增删都会带着空 fileId 发出去，
+        // 多文件页（raid / bomb）会被 CfgSchemaProvider.resolve 判成「配置文件路径不合法」。
+        if (fileId.isEmpty() && !ClientCfgState.fileId().isEmpty()) {
+            fileId = ClientCfgState.fileId();
         }
         if (ClientCfgState.version() == renderedVersion) {
             return;

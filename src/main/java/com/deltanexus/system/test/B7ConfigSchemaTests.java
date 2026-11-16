@@ -425,4 +425,55 @@ public class B7ConfigSchemaTests {
         }
         helper.succeed();
     }
+
+    // ---------------------------------------------------------------- 7. B10 空 fileId 语义
+
+    /**
+     * B10 回归：请求时不指定文件 = 「让服务端挑第一个」，回执里的具体文件名必须被认下来。
+     *
+     * <p><b>这个 bug 真实发生过</b>（用户 m04939 截图）：{@code C2SCfgRequestPacket#handle}
+     * 把空 fileId 换成该页第一个文件名后回包，客户端手里还是空串，严格比对永远不相等 →
+     * 多文件页（{@code raid} / {@code bomb}）界面卡在「正在读取…」并报「收到的快照不是当前页」，
+     * 一个字段都不渲染；即使强行打开，保存时也会带着空 fileId 发出去被
+     * {@code CfgSchemaProvider.resolve} 判成「配置文件路径不合法」。</p>
+     *
+     * <p>守的是三条语义：① 空 file = 只比页 id；② 非空 file 仍要精确比（防快速切页时旧回执盖新页）；
+     * ③ 没收到过快照时一律 false。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void emptyFileIdMeansServerPicks(GameTestHelper helper) {
+        com.deltanexus.system.client.config.ClientCfgState.clear();
+
+        if (com.deltanexus.system.client.config.ClientCfgState.matches("raid", "")) {
+            helper.fail("没收到快照时 matches 必须是 false");
+            return;
+        }
+
+        // 服务端把空 fileId 解析成了 example.json
+        com.deltanexus.system.client.config.ClientCfgState.set(
+                "raid", "example", new JsonObject(), new JsonObject(), List.of("example"));
+
+        if (!com.deltanexus.system.client.config.ClientCfgState.matches("raid", "")) {
+            helper.fail("file 为空应只比页 id（服务端替客户端挑了 example）");
+            return;
+        }
+        if (!com.deltanexus.system.client.config.ClientCfgState.matches("raid", "example")) {
+            helper.fail("file 精确匹配必须成立");
+            return;
+        }
+        if (com.deltanexus.system.client.config.ClientCfgState.matches("raid", "other")) {
+            helper.fail("file 不匹配时必须为 false（防旧回执盖新页）");
+            return;
+        }
+        if (com.deltanexus.system.client.config.ClientCfgState.matches("bomb", "")) {
+            helper.fail("页 id 不匹配时必须为 false");
+            return;
+        }
+        if (!"example".equals(com.deltanexus.system.client.config.ClientCfgState.fileId())) {
+            helper.fail("回执里的 fileId 应原样保留，供界面认下来");
+            return;
+        }
+        com.deltanexus.system.client.config.ClientCfgState.clear();
+        helper.succeed();
+    }
 }
