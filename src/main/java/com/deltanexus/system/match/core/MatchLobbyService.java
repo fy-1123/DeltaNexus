@@ -20,9 +20,16 @@ import java.util.Optional;
  * <p>两个系统彻底分表：raid 只读 {@link MatchRegistry}（{@code match/raids/*.json}），
  * bomb 只读 {@link BombCatalog}（{@code match/bomb/*.json}），互不串台。</p>
  *
- * <p>「能不能加入」按需求②收紧：只有<b>进行中</b>且在中途加入窗口内、且未满时
- * {@link MatchLobbyEntry#joinable()} 为 true；未开始不可加入（服务端
- * {@code C2SMatchJoinPacket} 的 IDLE/QUEUED 加入路径保持原样，供管理端/命令使用）。</p>
+ * <p>「能不能加入」（B10c 用户 m06735「无法进入」后重定义）：</p>
+ * <ul>
+ *   <li><b>未开始</b>（无实例，或实例在 IDLE/QUEUED/PREPARING）→ 未满即可加入，
+ *       点下去由 {@code C2SMatchJoinPacket} 自动开局；</li>
+ *   <li><b>进行中</b> → 还要在中途加入窗口内且未满；</li>
+ *   <li><b>已结束</b> → 不可加入。</li>
+ * </ul>
+ *
+ * <p>旧实现要求「必须有活实例 + 只认 RUNNING」，把大厅里绝大多数行（管理员没 start 过的定义）
+ * 全置灰，玩家点下去收到「战局不存在」——这是 B10c 修的根因。</p>
  *
  * <p>线程模型：全静态、无状态；读的都是 {@code volatile} 快照与 {@link MatchManager}
  * 的并发表，可在服务端主线程直接调用。</p>
@@ -140,10 +147,14 @@ public final class MatchLobbyService {
         int players = instance == null ? 0 : instance.playerCount();
         int maxPlayers = instance == null ? definition.maxPlayers() : instance.maxPlayers();
         int secondsLeft = instance == null ? 0 : instance.secondsLeft(nowMs);
-        boolean joinable = instance != null
+        // B10c（用户 m06735「无法进入」）：大厅列的是「全部 enabled 定义」，其中绝大多数还没
+        // 实例（管理员没 /dn raid start 过）。旧实现要求 instance != null 才算可加入，于是这些
+        // 行永远置灰，玩家点下去服务端 MatchManager.byId 返回 empty → 「战局不存在」。
+        // 现在：未开始的定义也算可加入（点下去由 C2SMatchJoinPacket 自动开局）；
+        // 进行中的仍要过中途加入窗口；已结束不可加入。
+        boolean joinable = !instanceIsFull(instance)
                 && status.joinWindowOpen()
-                && !instance.isFull()
-                && inMidJoinWindow(instance, nowMs);
+                && (status != MatchStatus.RUNNING || inMidJoinWindow(instance, nowMs));
         long minValue = definitionMinValue(definition);
         long maxValue = definitionMaxValue(definition);
         if (instance != null) {
@@ -152,6 +163,16 @@ public final class MatchLobbyService {
         }
         return new MatchLobbyEntry(id, type, MatchNames.displayName(definition.displayNameKey(), id),
                 status, phase, players, maxPlayers, secondsLeft, joinable, minValue, maxValue);
+    }
+
+    /**
+     * 实例是否已满员（没有实例时按「未满」处理——定义本身还没有人）。
+     *
+     * @param instance 战局实例（可空）
+     * @return 有实例且已满返回 true；无实例返回 false
+     */
+    private static boolean instanceIsFull(MatchInstance instance) {
+        return instance != null && instance.isFull();
     }
 
     /**

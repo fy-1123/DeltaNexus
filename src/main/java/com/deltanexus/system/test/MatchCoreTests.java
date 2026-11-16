@@ -909,10 +909,12 @@ public class MatchCoreTests {
             helper.fail("SETTLING/ENDED 都应映射为「已结束」");
             return;
         }
-        // 需求②：未开始不可加入 —— 只有 RUNNING 的窗口是开的
+        // B10c：未开始 / 进行中都可加入，只有已结束不行
+        // （旧断言是「只有 RUNNING 才允许加入」，那会让单人永远进不去——用户 m06735）
         for (MatchStatus status : MatchStatus.values()) {
-            if (status.joinWindowOpen() != (status == MatchStatus.RUNNING)) {
-                helper.fail("只有 RUNNING 才允许加入，实际 " + status.id());
+            boolean expected = status != MatchStatus.ENDED;
+            if (status.joinWindowOpen() != expected) {
+                helper.fail("未开始与进行中都应允许加入、已结束不可，实际 " + status.id());
                 return;
             }
         }
@@ -982,9 +984,12 @@ public class MatchCoreTests {
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void w12_lobby_entry_rules(GameTestHelper helper) {
         MatchLobbyEntry notStarted = MatchLobbyEntry.notStarted("factory", MatchType.RAID);
-        if (notStarted.status() != MatchStatus.NOT_STARTED || notStarted.joinable()
+        // B10c：notStarted() 是「零值构造器」，joinable 直接给 false（它不知道上限，无法判满）。
+        // 真实大厅走 MatchLobbyService.entry()，未开始 + 未满时 joinable 为 true —— 见
+        // b10c_notStartedDefinitionIsJoinable。这里只断言这个构造器的原样语义。
+        if (notStarted.status() != MatchStatus.NOT_STARTED
                 || notStarted.running() || notStarted.ended()) {
-            helper.fail("未开始条目应为 NOT_STARTED 且不可加入");
+            helper.fail("未开始条目应为 NOT_STARTED");
             return;
         }
         if (!"0/0".equals(notStarted.playersText())) {

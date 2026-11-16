@@ -98,9 +98,13 @@ public enum MatchStatus {
     }
 
     /**
-     * @return 该状态下「是否允许大厅加入」的<b>必要条件</b>（还要叠中途加入窗口与人数上限）
+     * @return 该状态下「是否允许大厅加入」的<b>必要条件</b>（还要叠人数上限；进行中还要叠中途加入窗口）
      */
     public boolean joinWindowOpen() {
-        return this == RUNNING;
+        // B10c（用户 m06735「无法进入」）：旧实现只认 RUNNING，把「还没开局」当成「不许进」，
+        // 结果 IDLE/QUEUED/PREPARING 三个本来最该进的阶段全被拦住；等真到 RUNNING 又要过
+        // mid_join 窗口，而推进到 RUNNING 本身要求先有人加入并准备 —— 单人永远进不去。
+        // 正确语义：未开始 = 「还没开局，进来准备」，本来就该能进；只有已结束不该进。
+        return this == NOT_STARTED || this == RUNNING;
     }
 }

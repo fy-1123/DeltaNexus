@@ -5,7 +5,8 @@ package com.deltanexus.system.match.core;
  *
  * <p>与 {@link MatchSummary}（只描述「正在跑的战局」）不同，本记录描述的是
  * <b>大厅要展示的一行</b>：一个 {@code enabled} 的定义 + 它当前的运行状态。没有活实例时
- * {@code status = NOT_STARTED}、人数 0、{@code joinable = false}。</p>
+ * {@code status = NOT_STARTED}、人数 0，但 {@code joinable} <b>仍可能为 true</b>——B10c 起
+ * 「未开始」也算可加入，点下去由服务端自动开局（用户 m06802 拍板）。</p>
  *
  * <p>字段全部是「展示所需的最小集合」，不含出生点、战利品、队伍等重数据；网络包
  * {@code S2CMatchListPacket} 按此顺序编码。</p>
@@ -18,7 +19,7 @@ package com.deltanexus.system.match.core;
  * @param players     当前人数（无实例时 0）
  * @param maxPlayers  人数上限（无实例时取定义的 max_players）
  * @param secondsLeft 剩余秒数（无实例或非 RUNNING 时 0）
- * @param joinable    大厅是否允许点「加入」（仅「进行中 + 中途加入窗口内 + 未满」为 true）
+ * @param joinable    大厅是否允许点「加入」（未开始且未满 / 进行中 + 中途加入窗口内且未满）
  * @param minValue    准入价值下限（0 = 不限）
  * @param maxValue    准入价值上限（{@link Long#MAX_VALUE} = 不限）
  */

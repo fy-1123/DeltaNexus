@@ -504,8 +504,10 @@ public final class MatchRegistryTests {
                     helper.fail("RAID 大厅条目类型应为 RAID：" + entry);
                     return;
                 }
-                if (entry.status() != MatchStatus.NOT_STARTED || entry.joinable()) {
-                    helper.fail("没有活实例的定义应为「未开始」且不可加入：" + entry);
+                // B10c：没有活实例的定义仍是「未开始」，但**可加入**（点下去服务端自动开局）。
+                // 旧断言是「未开始不可加入」，那正是用户 m06735「无法进入」的根因。
+                if (entry.status() != MatchStatus.NOT_STARTED || !entry.joinable()) {
+                    helper.fail("没有活实例的定义应为「未开始」且可加入（自动开局）：" + entry);
                     return;
                 }
                 if (entry.players() != 0 || entry.secondsLeft() != 0) {
@@ -529,6 +531,85 @@ public final class MatchRegistryTests {
             helper.succeed();
         } catch (Exception e) {
             helper.fail("w12LobbyListsAllEnabledDefinitions: " + e);
+        } finally {
+            cleanup(base);
+        }
+    }
+
+    /**
+     * B10c（用户 m06735「无法进入」+ m06802「点加入就自动开一局」）：
+     * 大厅里「还没 start 过」的定义必须可加入，且服务端能按定义自动开出实例。
+     *
+     * <p>守三条语义：</p>
+     * <ol>
+     *   <li>没有活实例的定义 → {@code status = NOT_STARTED} 但 {@code joinable = true}
+     *       （旧实现这里是 false，玩家点下去只能收到「战局不存在」）；</li>
+     *   <li>{@link MatchRegistry#start} 能把该定义开成实例，开完 {@code joinable} 仍为 true
+     *       （此时进 QUEUED，仍属「未开始」）；</li>
+     *   <li>{@code enabled = false} 的定义既不出现在大厅，也开不起来。</li>
+     * </ol>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void b10cNotStartedDefinitionIsJoinable(GameTestHelper helper) {
+        Path base = tempBase("b10c-join");
+        try {
+            Path raids = base.resolve(MatchRegistry.RAIDS_DIR);
+            writeJson(raids.resolve("factory.json"), RaidDefinition.defaultJson("factory", true));
+            writeJson(raids.resolve("ghost.json"), RaidDefinition.defaultJson("ghost", false));
+            MatchRegistry.loadFrom(base);
+            MatchManager.clear();
+
+            // ① 无实例：未开始 + 可加入
+            MatchLobbyEntry before = MatchLobbyService.find(MatchType.RAID, "factory").orElse(null);
+            if (before == null) {
+                helper.fail("enabled 定义应出现在大厅");
+                return;
+            }
+            if (before.status() != MatchStatus.NOT_STARTED || !before.joinable()) {
+                helper.fail("未 start 过的定义应是「未开始」且可加入（B10c），实际 " + before);
+                return;
+            }
+            if (before.players() != 0 || before.secondsLeft() != 0) {
+                helper.fail("无实例时人数/倒计时应为 0，实际 " + before);
+                return;
+            }
+
+            // ② 自动开局能成功，开完仍在「未开始」（IDLE，可继续加入）
+            long now = System.currentTimeMillis();
+            if (!MatchRegistry.start("factory", now)) {
+                helper.fail("start 应能按定义开出实例");
+                return;
+            }
+            MatchLobbyEntry after = MatchLobbyService.find(MatchType.RAID, "factory").orElse(null);
+            if (after == null) {
+                helper.fail("开局后仍应在大厅里");
+                return;
+            }
+            if (after.status() != MatchStatus.NOT_STARTED || !after.joinable()) {
+                helper.fail("刚开局（IDLE）应仍是「未开始」且可加入，实际 " + after);
+                return;
+            }
+
+            // ③ 禁用定义：不进大厅，也不在「可自动开局」的范围里。
+            // 注意：MatchRegistry.start 本身**不**拦 enabled —— 管理指令 /dn raid start 保留
+            // 「手动强开」的能力。拦 enabled 的是自动开局路径（C2SMatchJoinPacket.autoStart），
+            // 这里断言的是「定义可见性」这一层契约。
+            if (MatchLobbyService.find(MatchType.RAID, "ghost").isPresent()) {
+                helper.fail("enabled=false 的定义不应出现在大厅");
+                return;
+            }
+            RaidDefinition ghost = MatchRegistry.definition("ghost");
+            if (ghost == null) {
+                helper.fail("enabled=false 的定义仍应能被 definition() 取到（管理指令要用）");
+                return;
+            }
+            if (ghost.enabled()) {
+                helper.fail("ghost 定义应为 enabled=false");
+                return;
+            }
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("b10cNotStartedDefinitionIsJoinable: " + e);
         } finally {
             cleanup(base);
         }

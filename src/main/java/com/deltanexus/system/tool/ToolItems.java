@@ -10,8 +10,8 @@ import net.minecraftforge.registries.RegistryObject;
 /**
  * 配置辅助物品注册（W7 收尾，用户需求⑥：加更多物品来帮助配置）。
  *
- * <p>四种标记棒都是独立物品 id，<b>都进创造页</b> {@code deltanexus:items}
- * （W9-B 用户反馈 #1：和战利品绑定器并列，按 绑定器 → 撤离 → 战局 → 炸弹 → 刷兵 排序；
+ * <p>九根标记棒都是独立物品 id，<b>都进创造页</b> {@code deltanexus:items}（「三角联结：辅助工具」，
+ * B10c 起该页同时放战利品绑定器与全部标记棒，按 绑定器 → 搜打撤 → 战利品 → 爆破 → 世界 排序；
  * 仍然保留 {@code /dn tool ...} 发放方式）。模型统一用原版木棍
  * （{@code minecraft:item/stick}）：见 {@code assets/deltanexus/models/item/*_stick.json}。</p>
  *

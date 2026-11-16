@@ -27,8 +27,10 @@ import java.util.function.Supplier;
  *
  * <ol>
  *   <li>{@code PermissionManager.canUseFeatures(player)} 不通过 → {@code msg.dn.match.fail.banned}；</li>
- *   <li>{@code MatchManager.byId(matchId)} 不存在 → {@code msg.dn.match.fail.not_found}；</li>
- *   <li>阶段不是 IDLE / QUEUED，且不是「RUNNING 中途加入窗口开放」→ {@code msg.dn.match.fail.phase}；</li>
+ *   <li>{@code MatchManager.byId(matchId)} 不存在 → <b>先按定义自动开一局</b>（B10c），
+ *       开不起来才回 {@code msg.dn.match.fail.not_found}；</li>
+ *   <li>阶段不是 IDLE / QUEUED，且不是「RUNNING 中途加入窗口开放」→ {@code msg.dn.match.fail.phase}
+ *       （PREPARING 也算「正在开」，此时拒绝；B10c 起 IDLE/QUEUED 一定可进）；</li>
  *   <li>{@code MatchInstance#isFull()} → {@code msg.dn.match.fail.full}；</li>
  *   <li>准入价值不在 {@code [minValue, maxValue]}（区间二者皆为 0 时视为不设门槛）→
  *       {@code msg.dn.match.fail.value}；</li>
@@ -80,6 +82,15 @@ public class C2SMatchJoinPacket {
             }
             Optional<MatchInstance> target = MatchManager.byId(msg.matchId);
             if (target.isEmpty()) {
+                // B10c（用户 m06735「无法进入」+ m06802 拍板「点加入就自动开一局」）：
+                // 大厅列的是「全部 enabled 定义」，绝大多数还没有实例（管理员没 /dn raid start 过）。
+                // 旧行为直接回「战局不存在」，玩家在大厅里看得到却永远进不去。
+                // 现在：没有实例就按定义自动开一局，再重查一次；开不起来才回 not_found。
+                if (autoStart(msg.matchId, player, now)) {
+                    target = MatchManager.byId(msg.matchId);
+                }
+            }
+            if (target.isEmpty()) {
                 reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_NOT_FOUND, carried, 0L, 0L);
                 return;
             }
@@ -124,6 +135,49 @@ public class C2SMatchJoinPacket {
                     player.getGameProfile().getName(), instance.id(), instance.playerCount(),
                     carried, minValue, maxValue);
         });
+    }
+
+    /**
+     * 按定义自动开一局（B10c）。
+     *
+     * <p>顺序：先试搜打撤（{@link MatchRegistry#start}），再试爆破（{@link BombCatalog#start}）。
+     * 两个系统的 id 命名空间共用，正常情况下只有一个能命中；都命中不了说明该 id 根本
+     * 没有 enabled 定义，返回 false 让调用方回 {@code not_found}。</p>
+     *
+     * <p>这里不校验权限：调用点已经过 {@code canUseFeatures} 与 {@code worldAllows(RAID)}。
+     * 自动开局失败（并发上限、世界准备失败等）只记一行日志，玩家看到的仍是 not_found——
+     * 那是「管理员侧没配好」，不是玩家能解决的，不宜暴露内部原因。</p>
+     *
+     * @param matchId 战局 id
+     * @param player  请求加入的玩家（仅用于日志）
+     * @param nowMs   当前时间戳
+     * @return 是否成功开出实例
+     */
+    private static boolean autoStart(String matchId, ServerPlayer player, long nowMs) {
+        // 只自动开「enabled 的定义」：enabled=false 是管理员明确关掉的，玩家不该能靠点加入绕过去。
+        // （MatchRegistry.start 本身不拦 enabled —— 管理指令 /dn raid start 保留「手动强开」的能力。）
+        com.deltanexus.system.match.raid.RaidDefinition raid =
+                com.deltanexus.system.match.core.MatchRegistry.definition(matchId);
+        com.deltanexus.system.match.bomb.BombDefinition bomb =
+                com.deltanexus.system.match.bomb.BombCatalog.definition(matchId);
+        boolean raidEnabled = raid != null && raid.enabled();
+        boolean bombEnabled = bomb != null && bomb.enabled();
+        if (!raidEnabled && !bombEnabled) {
+            DeltaNexus.LOGGER.info("[DN] 玩家 {} 请求加入 {}：没有 enabled 定义，不自动开局",
+                    player.getGameProfile().getName(), matchId);
+            return false;
+        }
+        boolean started = raidEnabled
+                ? com.deltanexus.system.match.core.MatchRegistry.start(matchId, nowMs)
+                : com.deltanexus.system.match.bomb.BombCatalog.start(matchId, nowMs);
+        if (started) {
+            DeltaNexus.LOGGER.info("[DN] 玩家 {} 加入时自动开局 {}",
+                    player.getGameProfile().getName(), matchId);
+        } else {
+            DeltaNexus.LOGGER.info("[DN] 玩家 {} 请求加入 {}：自动开局失败（并发上限或世界准备失败）",
+                    player.getGameProfile().getName(), matchId);
+        }
+        return started;
     }
 
     /** 统一回失败包并记一行日志（失败原因以语言键形式下发，客户端自己翻译）。 */

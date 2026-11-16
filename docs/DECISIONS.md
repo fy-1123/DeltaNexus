@@ -460,3 +460,18 @@
 - **决策 7：教程加一节「编辑器能改到什么程度」。** 用户要的是「真正有用的教程」，那就必须讲清边界：标量✅ / 嵌套对象✅ / 数组增删✅ / 字典增删✅ / 数组项改名⚠️不支持 / 自由对象⚠️只读展示。含糊其辞比不写更糟。
 - **踩坑记录**：① **写配置教程必须先跑真实配置再动笔** —— 本轮三处错误全是凭 `edit` 的字段名列表推的，实际 switch 根本不认数组。② **切 Java 方法体用花括号深度，别用正则匹配缩进闭合括号** —— 方法内部有同缩进的嵌套块，正则会切错。③ **复现 bug 用只读探针**（`build/ProbeHooksBug.java` / `ProbeRebase.java`）—— 比改代码试错快，且留下可复跑证据。④ **中文 dump 到 GBK 控制台必乱码** —— 一律写 UTF-8 文件再 `read`。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 453 required tests passed :)`（`run/logs/latest.log:200`，2026-11-16 15:22:10，450 到 453 = `B7ConfigSchemaTests` 新增 3 例）；`python build/lang-check.py` 到 1403/1403 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,032,550 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10b 未新增网络包）。
+
+### D-51 「加入」死锁修复（`joinWindowOpen` 语义纠正 + 自动开局）与创造页合并为单页（2026-11-16）
+
+- **来源**：用户 m06735 截图（搜打撤大厅 `factory`「未开始 / 0/16 / --」，点「加入」无反应）+ m06737「无法进入；我不是把创造标签页物品和标记棒合并吗」+ m06802「合成一个页,叫：”三角联结：辅助工具“」。`ask_user_question` 两问的回答：加入方式 = 「点加入就自动开一局（推荐）」、单人开局 = 「保持需要点「准备」（推荐）」。
+- **决策 1：`MatchStatus.joinWindowOpen()` 改成 `NOT_STARTED || RUNNING`。** 旧实现只认 `RUNNING`，把「还没开局，进来准备」的 IDLE/QUEUED 当成「不许进」——语义搞反了。**只有 RUNNING 需要 mid_join 窗口**（进行中乱进会破坏战局），未开始本来就该允许加入。
+- **决策 2：`joinable` 显式写成三个合取项**，而不是复用 `inMidJoinWindow` 的「非 RUNNING 返回 false」：
+  `!instanceIsFull(instance) && status.joinWindowOpen() && (status != RUNNING || inMidJoinWindow(instance, nowMs))`。
+  把「无实例」当「未满」（`instanceIsFull` 对 null 返回 false），因为无实例时自动开局正是要做的事。
+- **决策 3：`enabled` 守卫放在自动开局路径（`C2SMatchJoinPacket.autoStart`），不放进 `MatchRegistry.start`。** `start` 的三道闸故意不含 `enabled`，因为管理指令 `/dn raid start` 要保留「手动强开禁用战局」的能力。**契约拆两层：定义可见性（大厅过滤）与自动开局门槛（玩家点加入）。** 这条是测试首跑红之后才想清楚的——测试原本断言「`enabled=false` 开不起来」，那会误伤管理指令。
+- **决策 4：单人开局仍需手动点「准备」。** 不自动 `ready`，避免「点一下加入就被丢进 10 分钟战局」。
+- **决策 5：创造页合并保留注册名 `items`，只改标题语言键。** `REGISTRY_ID` 是注册表键（存档/数据包引用），改它没有玩家可见收益；玩家看到的是 `TITLE_KEY`。删 `TOOLS_REGISTRY_ID` / `TOOLS_TITLE_KEY` / `TOOLS` 整个 `RegistryObject`，九根标记棒按 B6 四组顺序连同绑定器全放进一页。
+- **决策 6：`accept(Output, RegistryObject<Item>)` 保留「单个物品缺失只跳过」的容错。** 合并后一页 10 个物品，任何一个注册失败都不该让整页构建失败（`CreativeModeTab` 构建期抛异常会连带整个注册失败）。
+- **踩坑记录**：① **`RaidDefinition` 在 `com.deltanexus.system.match.raid` 包，不在 `match.core`** —— 写全限定名猜错时 `check-javac` 报「找不到符号」，但 `ERRORS=0` + `EXIT=1`，**必须看 EXIT 不看 ERRORS**；② `build/check-javac.log` 是 GBK 且中文已被替换成 `锟斤拷`，`decode('gbk', errors='replace')` 救不回来，只能读 ASCII 部分；③ **测试红了先问「是代码错还是断言错」** —— 本轮首跑红在 `enabled=false 的定义不应能开局`，实际是断言在测 `MatchRegistry.start` 本该允许的行为，改断言不改代码；④ `MatchLobbyEntry.notStarted(...)` 是「零值构造器」（不知道上限无法判满，joinable 恒 false），断言真实大厅行为必须走 `MatchLobbyService.entry()`。
+- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 454 required tests passed :)`（`run/logs/latest.log:66` / `:199-200`，2026-11-16 16:02:59，453 到 454 = `MatchRegistryTests` 新增 1 例）；`python build/lang-check.py` 到 1402/1402 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,033,869 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10c 未新增网络包）。
+
