@@ -26,7 +26,7 @@
 | `HANDOVER.md` | 项目架构、模块、配置、指令、测试基线总览 |
 | `README.md` | 面向使用者的功能/指令/配置说明 |
 
-## 0.6 当前主线：0.6.0 重建计划（B1–B6）
+## 0.6 当前主线：0.6.0 重建计划（B1–B7）
 
 `docs/0.6.0REBUILD-PLAN.md` 是 0.6.0 剩余工作的唯一事实源。它把「原插件有哪些坑、我们现状到哪、还要改什么」逐条对到文件与行号上。
 
@@ -41,6 +41,8 @@
 | B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次） |
 | B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | ✅ 已完成（2026-11-13，待用户验收；刷兵只恢复运行入口 list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒） |
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
+
+| B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + 自有容器界面迁 ModularUI | 🔧 **进行中**（2026-11-16；**配置编辑器已完成待验收**：`config/schema/` 6 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD / 指令树 / 界面迁移按用户 m02243 定的顺序在后） |
 
 批次内容以 `docs/0.6.0REBUILD-PLAN.md` §8 为准（该表是摘要，冲突时以计划文件为准）。
 
@@ -98,7 +100,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 439 用例**（`run/logs/latest.log:198`，2026-11-16 10:46，B6 世界规则第 17 位 + 十一处接线后；438 + 新增 `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 445 用例**（`run/logs/latest.log:198`，2026-11-16 12:29，B7 通用配置编辑器后；439 + 新增 `B7ConfigSchemaTests` 6 例）。历史：439（2026-11-16 10:46，B6 后；438 + `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -155,7 +157,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 439）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 445）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -270,3 +272,19 @@ python build/check-javac.py
 - **验证**：`python build/check-javac.py` → `FILES=473 EXIT=0`；`mc_gradle runGameTestServer --console=plain` → `All 439 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 10:46:55，批次求和 100+100+100+100+39 = 439）；`python build/lang-check.py` → 1095/1095 PASS；`mc_gradle build --offline --no-daemon` → jar **3,907,058 B / 1502 条目**（21s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B6 未新增网络包）。
 - **补漏（2026-11-16 11:01）**：第 17 位最初挂在 `ManufacturingService#openManufacture` 上，但**那个方法全仓没有调用者**（真实入口 `startTask` 只判 `canUseFeatures`）→ 「单独关制造」并未生效。已改在 `startTask` 拦 `DnGate.Feature.MANUFACTURE`（语义 = 不许生产、允许浏览）。**教训：接线不能只看「有没有加判定」，要 grep 那个方法在不在调用链上，零调用 = 死代码。**
 - **未做**：战局 / 撤离点 / 弹甲的游戏内配置页仍在 Web（B6 只补了四入口引导）；界面目视手测（无头环境）；DFS 两个验收缺陷仍未修；`docs/0.6.0` 完整验收指南待写（用户 m11649 第 4 条）。
+
+## 24. B7 完成摘要：游戏内通用配置编辑器（0.6.0Beta，2026-11-16）
+
+- **来源**：用户 m02161「实现游戏内可视化UI配置，要求：覆盖95%以上的配置，同时，从实际使用的角度出发，去改造现有指令树，排版UI，也可以加比如说撤离点配置等相关的工具，甚至是添加撤离点显示HUD系统等等」+ m02169「还有迁移游戏原版UI到modularui」；两问澄清：界面迁移**只迁自有容器界面**（不接管原版背包/箱子/熔炉）、顺序 = **配置UI → 撤离点工具+HUD → 指令树 → 界面迁移**；决策 `docs/DECISIONS.md` D-46。
+- **新建 `config/schema/` 6 个类**：`CfgFieldType`（8 种类型，未知回落 STRING 不崩页）/ `CfgField`（record + 工厂，路径约定「相对根的点路径，数组 `[n]`」）/ `CfgJsonPath`（按路径读写 + clamp，越界不扩容、`null` 删键）/ `CfgSchema`（页面定义 record + `fieldCount()`）/ `CfgSchemaJson`（schema ↔ JSON，**短键名省带宽**）/ `CfgSchemas`（**18 页全部字段定义**，600+ 行）/ `CfgSchemaDiff`（diff + 覆盖率）/ `CfgSchemaProvider`（服务端读写 + 往返校验 + 热重载桥）。
+- **四个 Cfg 网络包**：`C2SCfgRequestPacket` / `S2CCfgSchemaPacket`（schema + values + fileIds + errors）/ `C2SCfgEditPacket`（`List<Edit>`，`value == null` = 删键）/ `C2SCfgArrayPacket`（`key` 空 → 数组增删，非空 → 字典键增删）。**权限不足也必须回包（回空快照）**，否则界面永远打不开。
+- **客户端两件**：`client/config/ClientCfgState`（`received` + `version` + `matches(page,file)` 防快速切页时旧回执盖新页）+ `client/modularui/GenericConfigScreen`（约 620 行通用渲染器：BOOL → ToggleButton / INT·DOUBLE → 带 pattern 的 TextField / STRING → TextField / ENUM → 点击循环的 ButtonWidget / OBJECT → `§6` 分组标题 + 递归 / LIST → `#n` 行 + `§c✕` 删 + `§a+ 新增一项` / MAP → 键名 + 删 + `§a+ 新增键`）。
+- **入口**：`/dn config edit <页> [文件]`（18 个页 id 的 Tab 补全；`list()` 打一行说明 + 18 个 id）。沿用「先请求后开界面」：发 `C2SCfgRequestPacket` → 2 秒内等 `ClientCfgState.matches` 命中再开界面。
+- **两个真 bug（顺带修）**：① `trade` 页 module 写的是 `TRADE`（→ `config/deltanexus/trade/`），真实文件在**根下** `trade.json`（`TradeConfig.java:134`），改 `ROOT`；**`ConfigPaths.Module.TRADE` 枚举不动**。② `worldrules` 页按 `WorldSystem` 分组时，`BOTH.includes(owner)` 对任何功能都返回 true（`WorldSystem.java:59-65`）→ BOTH 位同时进三组、判据永不成立 → **一个开关都不显示**；改平铺 17 位。
+- **覆盖率算法重写**：两侧都归一到键路径（schema 侧 `[0]`→`[]`、`<id>`→`*`、自由对象→`path.**`；实际侧数组写 `[]`、`_` 开头注释键不计入分母），**glob 按段递归匹配**。第一版拼正则有两个系统性错：`**` 吞不掉 `loot_list[]` 这种带方括号的段、空数组比 schema 短一截 → 实测（`build/b7-glob-sim3.py` 9 条用例）后改分段比较。
+- **字段标签两级回退**：完整键 → `cfg.field.<字段名>`（**216 条**通用标签，`build/b7-lang-cfg-fields.py` 内含「schema 里每个字段名都必须在表里」的断言）→ 原始键名。**以后新字段只要名字见过一次就自动有中文名**。
+- **离线覆盖率报告**（新增，可反复用）：`build/CfgCoverageReport.java` + `build/b7-coverage-report.py`（**必须用 Minecraft 自带的 gson 2.10**；跑前必须先 `mc_gradle compileJava`，否则 `build/classes/java/main` 是旧的）。当前 **18 页全 1.00，`TOTAL 463/463`**。
+- **踩坑（必记）**：① **Minecraft 自带 gson 里 `JsonObject` / `JsonArray` 没有 `isEmpty()`** —— `check-javac.py` 的独立 gson 有，`mc_gradle` 真跑报「找不到符号」，一律 `size() == 0`。② **`CfgField.integer(...)` 范围参数是 `Integer`**（`:65`），`decimal(...)` 才是 `Double`（`:77`）。③ **深层嵌套 `List.of(...)` 手数括号必错** —— 本轮在 `extract()` / `loot()` / `trade()` 连翻三次，最终 `extract` 拆 7 个私有方法、`trade` 拆出 `pricePolicy`；改完先跑 `python build/paren.py '<起始行片段>'`。④ **`build/classes/java/main` 会落后于源码**。⑤ **覆盖率报告的路径解析必须与 `CfgSchemaProvider.resolve` 同语义**（`file` 以 `/` 结尾时是子目录前缀）。
+- **验证**：`python build/check-javac.py` 到 `FILES=488 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 445 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 12:29:29，439 到 445 = `B7ConfigSchemaTests` 6 例）；`python build/b7-coverage-report.py` 到 18 页全 1.00；`python build/lang-check.py` 到 1350/1350 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,004,176 B / 1529 条目；协议仍 `dn6`，注册项 80 到 84。
+- **未做**：界面目视手测（无头环境）；自由对象只读展示；多文件页靠点标题循环切文件（无下拉）；撤离点 HUD 增强 / 指令树改造 / 自有容器界面迁 ModularUI 都还在后面（用户 m02243 定的顺序）。
+

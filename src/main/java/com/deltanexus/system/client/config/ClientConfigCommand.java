@@ -4,11 +4,15 @@ import com.deltanexus.system.client.dfs.ClientDfsWorkbenchState;
 import com.deltanexus.system.client.door.ClientDoorConfigState;
 import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.client.modularui.ModularUIRuntime;
+import com.deltanexus.system.config.schema.CfgSchemas;
 import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
 import com.deltanexus.system.network.packet.C2SDfsWorkbenchConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -23,7 +27,12 @@ import net.minecraft.network.chat.Component;
  * /dn config loot       打开「战利品表级配置」页（需安装 ModularUI + OP2）
  * /dn config door       打开「门禁配置」页（需安装 ModularUI + OP2）
  * /dn config dfs        打开「DFS 改枪台兑换规则」页（需安装 ModularUI + OP2）
+ * /dn config edit &lt;页&gt; [文件]  打开通用配置编辑器（18 个配置页共用，需安装 ModularUI + OP2）
  * </pre>
+ *
+ * <p><b>通用配置编辑器（B7）</b>：{@code edit} 这一个子命令覆盖其余全部配置页——战局、爆破、战局全局、
+ * 撤离点、战利品、世界规则、物品价值、弹甲、弹夹、解谜容器、交易、网格分类、升级树、全局 lore、
+ * 安全箱限制、DFS、物品尺寸、工作台。加一页只需要在服务端加一份 schema，客户端不用改。</p>
  *
  * <p><b>四入口永久保留</b>（{@code 0.6.0REBUILD-PLAN.md} §5 核心原则 2）：游戏内 / Web / 指令 / 文件
  * 四条路永远都能改同一份配置，谁也不取代谁。游戏内页的价值在于「位置参数一键取、跨文件引用给下拉、
@@ -49,6 +58,9 @@ public final class ClientConfigCommand {
     private static final String LOOT = "loot";
     private static final String DOOR = "door";
     private static final String DFS = "dfs";
+    private static final String EDIT = "edit";
+    private static final String ARG_PAGE = "page";
+    private static final String ARG_FILE = "file";
 
     /** 等清单回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
     private static long pendingLootDeadline;
@@ -61,6 +73,29 @@ public final class ClientConfigCommand {
 
     /** 等 DFS 改枪台配置回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
     private static long pendingDfsDeadline;
+
+    /** 等通用配置快照回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
+    private static long pendingEditDeadline;
+
+    /** 待打开的通用配置页 id / 文件 id。 */
+    private static String pendingEditPage = "";
+    private static String pendingEditFile = "";
+
+    /** 18 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
+    private static final String[] PAGE_IDS = {
+            "raid", "bomb", "matchglobal", "extract", "loot", "worldrules", "value",
+            "ballistic", "magazines", "puzzle", "trade", "gridclass", "upgrade", "lore",
+            "safebox", "dfs", "sizes", "workbenches"
+    };
+
+    /** 页面 id 的补全（顺序与 {@link #PAGE_IDS} 一致，也就是游戏内菜单顺序）。 */
+    private static final SuggestionProvider<CommandSourceStack> PAGE_SUGGESTIONS =
+            (context, builder) -> {
+                for (String id : PAGE_IDS) {
+                    builder.suggest(id);
+                }
+                return builder.buildFuture();
+            };
 
     /** 等待回包的宽限（毫秒）：跨一次请求-响应往返足够，超时就带空清单开界面。 */
     private static final long PENDING_TIMEOUT_MS = 2_000L;
@@ -79,7 +114,16 @@ public final class ClientConfigCommand {
                 .then(Commands.literal(DOOR)
                         .executes(context -> openDoor(context.getSource())))
                 .then(Commands.literal(DFS)
-                        .executes(context -> openDfs(context.getSource())));
+                        .executes(context -> openDfs(context.getSource())))
+                .then(Commands.literal(EDIT)
+                        .then(Commands.argument(ARG_PAGE, StringArgumentType.word())
+                                .suggests(PAGE_SUGGESTIONS)
+                                .executes(context -> openEdit(context.getSource(),
+                                        StringArgumentType.getString(context, ARG_PAGE), ""))
+                                .then(Commands.argument(ARG_FILE, StringArgumentType.word())
+                                        .executes(context -> openEdit(context.getSource(),
+                                                StringArgumentType.getString(context, ARG_PAGE),
+                                                StringArgumentType.getString(context, ARG_FILE))))));
     }
 
     /** 无参：列出可用配置页（不打开界面）。 */
@@ -93,7 +137,37 @@ public final class ClientConfigCommand {
                 .append(Component.translatable("msg.dn.config.door.title")), false);
         source.sendSuccess(() -> Component.literal("  /dn config " + DFS + "  ")
                 .append(Component.translatable("msg.dn.config.dfs.title")), false);
+        source.sendSuccess(() -> Component.literal("  /dn config " + EDIT + " <页> [文件]  ")
+                .append(Component.translatable("msg.dn.config.edit.title")), false);
+        source.sendSuccess(() -> Component.literal("    §7" + String.join(" / ", PAGE_IDS)), false);
         source.sendSuccess(() -> Component.translatable("msg.dn.config.hint"), false);
+        return 1;
+    }
+
+    /**
+     * {@code /dn config edit <页> [文件]}：请求 schema + 当前值，收到后再打开通用编辑器。
+     *
+     * <p>与其它页同一条链路（先请求、收到包、再开界面）：{@code GenericConfigScreen.buildUI}
+     * 由父构造器调用，那时还拿不到服务端数据，必须先把快照灌进 {@link ClientCfgState}。</p>
+     */
+    private static int openEdit(CommandSourceStack source, String page, String file) {
+        if (Minecraft.getInstance().player == null) {
+            source.sendFailure(Component.translatable("msg.dn.config.no_player"));
+            return 0;
+        }
+        if (!ModularUIRuntime.modularUILoaded()) {
+            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
+            return 0;
+        }
+        String id = page == null ? "" : page.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Arrays.asList(PAGE_IDS).contains(id)) {
+            source.sendFailure(Component.translatable("msg.dn.config.edit.unknown", id));
+            return 0;
+        }
+        pendingEditPage = id;
+        pendingEditFile = file == null ? "" : file.trim();
+        PacketHandler.sendToServer(new C2SCfgRequestPacket(pendingEditPage, pendingEditFile));
+        pendingEditDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
         return 1;
     }
 
@@ -207,6 +281,36 @@ public final class ClientConfigCommand {
         tickLoot();
         tickDoor();
         tickDfs();
+        tickEdit();
+    }
+
+    /**
+     * 通用配置页：快照已到（或等超时）就开界面。
+     *
+     * <p>判 {@link ClientCfgState#matches}（页 id + 文件 id 都对上）而不是「有没有数据」：
+     * 玩家可能连着切两个页，用「有数据」判会把上一页的快照当成本页的。</p>
+     */
+    private static void tickEdit() {
+        if (pendingEditDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientCfgState.matches(pendingEditPage, pendingEditFile);
+        if (!ready && now < pendingEditDeadline) {
+            return;
+        }
+        pendingEditDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        String page = pendingEditPage;
+        String file = pendingEditFile;
+        pendingEditPage = "";
+        pendingEditFile = "";
+        if (!ModularUIRuntime.openGenericConfig(page, file)) {
+            Minecraft.getInstance().player.displayClientMessage(
+                    Component.translatable("msg.dn.config.modularui_missing"), false);
+        }
     }
 
     /** 战利品页：清单已到（或等超时）就开界面。 */
@@ -287,6 +391,10 @@ public final class ClientConfigCommand {
         pendingLootTable = "";
         pendingDoorDeadline = 0L;
         pendingDfsDeadline = 0L;
+        pendingEditDeadline = 0L;
+        pendingEditPage = "";
+        pendingEditFile = "";
+        ClientCfgState.clear();
         ClientLootConfigState.clear();
         ClientDoorConfigState.clear();
         ClientDfsWorkbenchState.clear();

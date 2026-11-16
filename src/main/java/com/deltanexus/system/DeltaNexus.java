@@ -128,6 +128,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.ExtractLeverTests.register();
         // 0.6.0 重建计划 B6：世界规则第 17 位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
         com.deltanexus.system.test.B6WorldWiringTests.register();
+        // 0.6.0Beta（B7）：游戏内通用配置编辑器（18 页 schema / 覆盖率 / JSON 往返 / diff / 路径）
+        com.deltanexus.system.test.B7ConfigSchemaTests.register();
         // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
         com.deltanexus.system.test.BallisticTests.register();
         com.deltanexus.system.test.BulletTests.register();

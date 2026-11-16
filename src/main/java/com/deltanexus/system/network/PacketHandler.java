@@ -14,8 +14,12 @@ import com.deltanexus.system.network.packet.C2SPickupGridStackPacket;
 import com.deltanexus.system.network.packet.C2SRefreshTasksPacket;
 import com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket;
 import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
+import com.deltanexus.system.network.packet.C2SCfgEditPacket;
+import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
 import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SDoorEditPacket;
+import com.deltanexus.system.network.packet.S2CCfgSchemaPacket;
 import com.deltanexus.system.network.packet.S2CDoorConfigPacket;
 import com.deltanexus.system.network.packet.C2SDfsWorkbenchConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SSetDfsWorkbenchConfigPacket;
@@ -355,6 +359,19 @@ public final class PacketHandler {
         c2s(C2SSetDfsWorkbenchConfigPacket.class,
                 C2SSetDfsWorkbenchConfigPacket::encode, C2SSetDfsWorkbenchConfigPacket::decode,
                 C2SSetDfsWorkbenchConfigPacket::handle);
+        // B7：通用配置编辑器（一份 schema 驱动 18 个配置页；请求 / 批量改值 / 数组与字典增删）
+        c2s(C2SCfgRequestPacket.class,
+                C2SCfgRequestPacket::encode, C2SCfgRequestPacket::decode,
+                C2SCfgRequestPacket::handle);
+        s2c(S2CCfgSchemaPacket.class,
+                S2CCfgSchemaPacket::encode, S2CCfgSchemaPacket::decode,
+                S2CCfgSchemaPacket::handle);
+        c2s(C2SCfgEditPacket.class,
+                C2SCfgEditPacket::encode, C2SCfgEditPacket::decode,
+                C2SCfgEditPacket::handle);
+        c2s(C2SCfgArrayPacket.class,
+                C2SCfgArrayPacket::encode, C2SCfgArrayPacket::decode,
+                C2SCfgArrayPacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

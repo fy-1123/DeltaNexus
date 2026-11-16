@@ -164,4 +164,27 @@ public final class ModularUIRuntime {
             return false;
         }
     }
+
+    /**
+     * 打开通用配置编辑器（0.6.0Beta B7）。
+     *
+     * <p>与其它 {@code openXxx()} 同一套骨架：先探测库、再 try 转发、失败只记日志不抛——
+     * 本类不含任何 {@code brachy.*} 引用，未装库时也不会 {@link NoClassDefFoundError}。</p>
+     *
+     * @param pageId 配置页 id
+     * @param fileId 文件 id（单文件页面传空串）
+     * @return 是否成功打开
+     */
+    public static boolean openGenericConfig(String pageId, String fileId) {
+        if (!modularUILoaded()) {
+            return false;
+        }
+        try {
+            ModularUIBridge.openGenericConfig(pageId, fileId);
+            return true;
+        } catch (Throwable t) {
+            com.deltanexus.system.DeltaNexus.LOGGER.error("ModularUI 通用配置页打开失败（{}）", pageId, t);
+            return false;
+        }
+    }
 }

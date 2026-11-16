@@ -1,0 +1,692 @@
+package com.deltanexus.system.client.modularui;
+
+import brachy.modularui.api.drawable.IDrawable;
+import brachy.modularui.api.widget.IWidget;
+import brachy.modularui.screen.CustomModularScreen;
+import brachy.modularui.screen.ModularPanel;
+import brachy.modularui.screen.viewport.ModularGuiContext;
+import brachy.modularui.value.BoolValue;
+import brachy.modularui.value.StringValue;
+import brachy.modularui.widgets.ButtonWidget;
+import brachy.modularui.widgets.CycleButtonWidget;
+import brachy.modularui.widgets.ListWidget;
+import brachy.modularui.widgets.TextWidget;
+import brachy.modularui.widgets.ToggleButton;
+import brachy.modularui.utils.Alignment;
+import brachy.modularui.widgets.layout.Flow;
+import brachy.modularui.widgets.textfield.TextFieldWidget;
+import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.client.config.ClientCfgState;
+import com.deltanexus.system.client.gui.DnUiTheme;
+import com.deltanexus.system.config.schema.CfgField;
+import com.deltanexus.system.config.schema.CfgFieldType;
+import com.deltanexus.system.config.schema.CfgJsonPath;
+import com.deltanexus.system.config.schema.CfgSchema;
+import com.deltanexus.system.config.schema.CfgSchemaDiff;
+import com.deltanexus.system.config.schema.CfgSchemaJson;
+import com.deltanexus.system.config.schema.CfgSchemaProvider;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
+import com.deltanexus.system.network.packet.C2SCfgEditPacket;
+import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
+import com.google.gson.JsonObject;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 通用配置编辑器（0.6.0Beta B7）。
+ *
+ * <p><b>一个界面服务全部 18 个配置页</b>：服务端下发 {@link CfgSchema}（字段树）+ 文件当前内容，
+ * 这里把字段树渲染成表单。加配置页 = 加一份 schema，<b>不用再写界面</b>——这是「覆盖 95% 以上配置」
+ * 唯一可持续的做法（手写 18 个界面，每个几百行，改一个字段要改两处）。</p>
+ *
+ * <h2>字段类型 → 控件</h2>
+ * <ul>
+ *   <li>{@code BOOL} → {@link ToggleButton}（填充≠边框，见 AGENTS §3 第 15 条）</li>
+ *   <li>{@code INT} / {@code DOUBLE} → {@link TextFieldWidget}（数字模式 + 范围夹取）</li>
+ *   <li>{@code STRING} → {@link TextFieldWidget}；{@code multiline} 给更宽的行与更长的上限</li>
+ *   <li>{@code ENUM} → {@link CycleButtonWidget}（点一下循环，选项来自 schema）</li>
+ *   <li>{@code OBJECT} → 标题行 + 缩进子字段</li>
+ *   <li>{@code LIST} → 每项一行（对象元素展开成子行）+ 行尾「✕」删除 + 组尾「+ 新增」</li>
+ *   <li>{@code MAP} → 每个键一行（键名只读显示）+ 「✕」删除 + 「+ 新增键」</li>
+ * </ul>
+ *
+ * <h2>草稿模型</h2>
+ * <p>所有编辑都写进 {@link #draft}（{@link JsonObject} 的深拷贝），点「保存」时用
+ * {@link CfgSchemaDiff#diff} 算出改动清单再提交。好处：</p>
+ * <ul>
+ *   <li>取消 / 关界面不落盘，误改不会写进文件；</li>
+ *   <li>只提交真正变了的字段，两个管理员同时改不同字段不会互相覆盖；</li>
+ *   <li>数组增删可以立即反映在界面上（重新渲染草稿），不用等服务端往返。</li>
+ * </ul>
+ *
+ * <h2>数据流</h2>
+ * <p>{@code ClientConfigCommand} 先发 {@link C2SCfgRequestPacket} → 收到
+ * {@code S2CCfgSchemaPacket} 写 {@link ClientCfgState} → 2 秒内等到包再打开本界面。
+ * 保存发 {@link C2SCfgEditPacket}，服务端无论成败都回新快照，{@code onUpdate} 比对 version 后刷新草稿。</p>
+ *
+ * <p>本类只在 ModularUI 已安装时被类加载（{@link ModularUIRuntime} 先判 {@code modularUILoaded()}），
+ * 未装库不会出现 {@link NoClassDefFoundError}。</p>
+ */
+public class GenericConfigScreen extends CustomModularScreen {
+
+    /** 面板宽度：够放「标签 130 + 控件 150 + 按钮」。 */
+    private static final int PANEL_WIDTH = 400;
+    /** 面板高度。 */
+    private static final int PANEL_HEIGHT = 280;
+    /** 表单滚动区高度。 */
+    private static final int LIST_HEIGHT = 214;
+    /** 标签列宽。 */
+    private static final int LABEL_WIDTH = 130;
+    /** 输入框宽 / 高。 */
+    private static final int FIELD_WIDTH = 140;
+    private static final int FIELD_HEIGHT = 14;
+    /** 开关边长。 */
+    private static final int TOGGLE_SIZE = 12;
+    /** 枚举按钮宽。 */
+    private static final int ENUM_WIDTH = 140;
+    /** 子字段缩进（像素 / 层）。 */
+    private static final int INDENT = 8;
+    /** 行高（含 childPadding 后的视觉高度）。 */
+    private static final int ROW_HEIGHT = 16;
+    /** 单个字符串字段的最大长度。 */
+    private static final int MAX_TEXT = 256;
+    /** 多行字段的最大长度。 */
+    private static final int MAX_MULTILINE = 4096;
+    /** 打开本界面的页面 id。 */
+    private static final String DEFAULT_PAGE = "raid";
+
+    // ================================================================ 静态草稿
+    //
+    // buildUI 由 CustomModularScreen 的父构造器调用，那时实例字段还没初始化，
+    // 所以草稿与控件引用都必须是静态（与现有四个配置页一致）。
+
+    /** 当前页面 id。 */
+    private static String pageId = DEFAULT_PAGE;
+    /** 当前文件 id（多文件页面用）。 */
+    private static String fileId = "";
+    /** 字段树。 */
+    private static CfgSchema schema = null;
+    /** 编辑中的草稿（服务端值的深拷贝）。 */
+    private static JsonObject draft = new JsonObject();
+    /** 服务端下发时的原始值（用于算 diff）。 */
+    private static JsonObject baseline = new JsonObject();
+    /** 多文件页面的可选文件 id。 */
+    private static List<String> fileIds = List.of();
+    /** 表单容器（重建时清空它）。 */
+    private static FormList formList = null;
+    /** 状态行文本。 */
+    private static String statusText = "";
+    /** 上次渲染时的状态版本号（判断要不要重建表单）。 */
+    private static int renderedVersion = -1;
+    /** 是否正在等待服务端回包。 */
+    private static boolean waiting = false;
+
+    public GenericConfigScreen() {
+        this(DEFAULT_PAGE, "");
+    }
+
+    public GenericConfigScreen(String page, String file) {
+        super(DeltaNexus.MODID);
+        useTheme(DnModularTheme.THEME_ID);
+        pageId = page == null ? DEFAULT_PAGE : page;
+        fileId = file == null ? "" : file;
+    }
+
+    /**
+     * 打开前的重置（由 {@link ModularUIBridge#openGenericConfig} 调用）。
+     *
+     * <p>必须清草稿：上一页的数据留在静态字段里会让新页面先闪一下旧内容。</p>
+     */
+    public static void resetDraft() {
+        schema = null;
+        draft = new JsonObject();
+        baseline = new JsonObject();
+        fileIds = List.of();
+        formList = null;
+        statusText = "";
+        renderedVersion = -1;
+        waiting = true;
+    }
+
+    /** 切到另一个文件（多文件页面用），会重新请求。 */
+    public static void switchFile(String page, String file) {
+        pageId = page == null ? DEFAULT_PAGE : page;
+        fileId = file == null ? "" : file;
+        resetDraft();
+        PacketHandler.sendToServer(new C2SCfgRequestPacket(pageId, fileId));
+    }
+
+    /** 请求当前页（切文件或刷新时调）。 */
+    public static void request() {
+        waiting = true;
+        statusText = "";
+        PacketHandler.sendToServer(new C2SCfgRequestPacket(pageId, fileId));
+    }
+
+    @Override
+    public ModularPanel<?> buildUI(ModularGuiContext context) {
+        ModularPanel<?> panel = ModularPanel.defaultPanel("dn_cfg_generic", PANEL_WIDTH, PANEL_HEIGHT)
+                .padding(8);
+        formList = new FormList()
+                .widthRel(1f)
+                .height(LIST_HEIGHT)
+                .crossAxisAlignment(Alignment.CrossAxis.START);
+        Flow column = Flow.col()
+                .widthRel(1f)
+                .coverChildrenHeight()
+                .childPadding(4)
+                .crossAxisAlignment(Alignment.CrossAxis.START)
+                .child(headerRow())
+                .child(toolbarRow())
+                .child(formList)
+                .child(new TextWidget<>(() -> Component.literal(statusText))
+                        .color(DnUiTheme.TEXT_MUTED)
+                        .maxWidth(PANEL_WIDTH - 24));
+        rebuildForm();
+        return panel.child(column).child(ButtonWidget.panelCloseButton());
+    }
+
+    /**
+     * 每 tick 检查服务端是否回了新快照。
+     *
+     * <p>{@code buildUI} 只跑一次，所以「保存成功 → 显示服务端真值」只能靠这里刷新。</p>
+     */
+    @Override
+    public void onUpdate() {
+        super.onUpdate();
+        if (!ClientCfgState.matches(pageId, fileId)) {
+            // 还没收到本页的快照：可能是刚打开、也可能是切了文件
+            if (waiting && ClientCfgState.received()) {
+                statusText = "收到的快照不是当前页（" + ClientCfgState.pageId() + "），请重试";
+            }
+            return;
+        }
+        if (ClientCfgState.version() == renderedVersion) {
+            return;
+        }
+        renderedVersion = ClientCfgState.version();
+        waiting = false;
+        applySnapshot();
+    }
+
+    /** 把 {@link ClientCfgState} 的快照灌进草稿并重建表单。 */
+    private static void applySnapshot() {
+        schema = CfgSchemaJson.decode(ClientCfgState.schema());
+        baseline = ClientCfgState.values().deepCopy();
+        draft = ClientCfgState.values().deepCopy();
+        fileIds = ClientCfgState.fileIds();
+        List<String> errors = ClientCfgState.errors();
+        if (!errors.isEmpty()) {
+            statusText = "§c" + String.join("；", errors);
+        } else {
+            statusText = "§7" + (schema == null ? "无字段" : schema.fields().size() + " 组字段")
+                    + " · 改完点「保存」";
+        }
+        rebuildForm();
+    }
+
+    // ================================================================ 顶部
+
+    /** 标题行：页面名 + 文件名 + 字段数。 */
+    private static IWidget headerRow() {
+        return new TextWidget<>(() -> {
+            String title = schema == null ? pageId : pageTitle(schema);
+            String suffix = fileId.isBlank() ? "" : "  §7[" + fileId + "]";
+            return Component.literal("§e" + title + suffix);
+        }).color(DnUiTheme.SECTION_TEXT);
+    }
+
+    /** 页面标题：优先用 lang 键，缺键回落 id。 */
+    private static String pageTitle(CfgSchema s) {
+        if (s.titleKey() != null && !s.titleKey().isBlank()) {
+            String translated = Component.translatable(s.titleKey()).getString();
+            if (!translated.equals(s.titleKey())) {
+                return translated;
+            }
+        }
+        return s.id();
+    }
+
+    /** 工具栏：文件下拉（多文件）+ 重新加载 + 保存。 */
+    private static IWidget toolbarRow() {
+        Flow row = Flow.row().coverChildrenHeight().childPadding(4);
+        if (fileIds.size() > 1) {
+            // 文件下拉：点一下循环到下一个文件（选项通常只有几个，不需要真正的下拉控件）
+            row.child(new ButtonWidget<>()
+                    .width(110)
+                    .height(FIELD_HEIGHT)
+                    .child(new TextWidget<>(() -> Component.literal("§b" + (fileId.isBlank() ? "选文件" : fileId))))
+                    .onMouseTapped((context, button) -> {
+                        int index = fileIds.indexOf(fileId);
+                        String next = fileIds.get((index + 1) % fileIds.size());
+                        switchFile(pageId, next);
+                        return true;
+                    }));
+        }
+        row.child(new ButtonWidget<>()
+                .width(60)
+                .height(FIELD_HEIGHT)
+                .child(new TextWidget<>(() -> Component.literal("§7重新加载")))
+                .onMouseTapped((context, button) -> {
+                    request();
+                    return true;
+                }));
+        row.child(new ButtonWidget<>()
+                .width(60)
+                .height(FIELD_HEIGHT)
+                .child(new TextWidget<>(() -> Component.literal("§a保存")))
+                .onMouseTapped((context, button) -> {
+                    save();
+                    return true;
+                }));
+        return row;
+    }
+
+    /** 保存：算 diff → 提交。没有改动就不发包。 */
+    private static void save() {
+        if (schema == null) {
+            statusText = "§c还没读到配置，无法保存";
+            return;
+        }
+        List<CfgSchemaProvider.Edit> edits = CfgSchemaDiff.diff(schema.fields(), baseline, draft);
+        if (edits.isEmpty()) {
+            statusText = "§7没有改动";
+            return;
+        }
+        statusText = "§7正在保存 " + edits.size() + " 项…";
+        waiting = true;
+        PacketHandler.sendToServer(new C2SCfgEditPacket(pageId, fileId, edits));
+    }
+
+    // ================================================================ 表单
+
+    /** 重建整张表单（首次渲染、收到新快照、数组增删后都调）。 */
+    private static void rebuildForm() {
+        if (formList == null) {
+            return;
+        }
+        while (!formList.getChildren().isEmpty()) {
+            formList.remove(0);
+        }
+        if (schema == null || schema.fields().isEmpty()) {
+            formList.child(new TextWidget<>(() -> Component.literal(
+                    waiting ? "§7正在读取…" : "§7这个页面没有可编辑字段")).color(DnUiTheme.TEXT_MUTED));
+            return;
+        }
+        List<IWidget> rows = new ArrayList<>();
+        for (CfgField field : schema.fields()) {
+            appendField(rows, field, 0);
+        }
+        formList.children(rows);
+    }
+
+    /** 递归追加一个字段（含其子字段）。 */
+    private static void appendField(List<IWidget> rows, CfgField field, int depth) {
+        if (field == null) {
+            return;
+        }
+        switch (field.type()) {
+            case OBJECT -> {
+                if (field.children().isEmpty()) {
+                    rows.add(leafRow(field, depth));
+                } else {
+                    rows.add(groupHeader(field, depth));
+                    for (CfgField child : field.children()) {
+                        appendField(rows, child, depth + 1);
+                    }
+                }
+            }
+            case LIST -> appendList(rows, field, depth);
+            case MAP -> appendMap(rows, field, depth);
+            default -> rows.add(leafRow(field, depth));
+        }
+    }
+
+    /** 对象分组的标题行（不可编辑，只做视觉分隔）。 */
+    private static IWidget groupHeader(CfgField field, int depth) {
+        return new TextWidget<>(() -> Component.literal(
+                "§6" + label(field)))
+                .color(DnUiTheme.SECTION_TEXT)
+                .left(depth * INDENT);
+    }
+
+    /** 标量字段一行：标签 + 控件。 */
+    private static IWidget leafRow(CfgField field, int depth) {
+        Flow row = Flow.row().coverChildrenHeight().childPadding(4).left(depth * INDENT);
+        row.child(labelWidget(field));
+        row.child(leafControl(field));
+        return row;
+    }
+
+    /** 标签控件（有 hint 时挂 tooltip）。 */
+    private static IWidget labelWidget(CfgField field) {
+        TextWidget<?> label = new TextWidget<>(() -> Component.literal(label(field)))
+                .width(LABEL_WIDTH - 4)
+                .color(DnUiTheme.TEXT_MUTED);
+        if (field.hasHint()) {
+            label.tooltip(t -> t.add(Component.translatable(field.hintKey())));
+        }
+        return label;
+    }
+
+    /** 字段标签：完整 lang 键 → {@code cfg.field.<字段名>} 通用键 → 原始键名。 */
+    private static String label(CfgField field) {
+        if (field.hasLabel()) {
+            String translated = Component.translatable(field.labelKey()).getString();
+            if (!translated.equals(field.labelKey())) {
+                return translated;
+            }
+        }
+        // B7：314 个标签键里有 204 个字段名是重复的（x/y/z、enabled、display_name…）。
+        // 逐条写完整键既啰嗦又容易漏，所以回退到「按字段名」的通用标签——
+        // 新加字段只要名字见过一次就自动有中文名，不用再补 lang。
+        String key = field.key() == null ? "?" : field.key();
+        if (!key.isEmpty()) {
+            String genericKey = "cfg.field." + key;
+            String translated = Component.translatable(genericKey).getString();
+            if (!translated.equals(genericKey)) {
+                return translated;
+            }
+        }
+        return key.isEmpty() ? "（根）" : key;
+    }
+
+    /** 标量控件。 */
+    private static IWidget leafControl(CfgField field) {
+        return switch (field.type()) {
+            case BOOL -> new ToggleButton()
+                    .size(TOGGLE_SIZE)
+                    .background(true, DnModularTheme.toggleBackground(true))
+                    .background(false, DnModularTheme.toggleBackground(false))
+                    .hoverBackground(true, DnModularTheme.toggleHoverBackground(true))
+                    .hoverBackground(false, DnModularTheme.toggleHoverBackground(false))
+                    .value(new BoolValue.Dynamic(
+                            () -> CfgJsonPath.getBool(draft, field.path(),
+                                    CfgJsonPath.getBool(baseline, field.path(), false)),
+                            value -> {
+                                setValue(field, value ? "true" : "false");
+                                statusText = "§7已改：" + label(field) + " = " + value;
+                            }));
+            case INT, DOUBLE -> numberField(field);
+            case ENUM -> enumButton(field);
+            case STRING -> textField(field);
+            default -> new TextWidget<>(() -> Component.literal("§7?"))
+                    .color(DnUiTheme.TEXT_MUTED);
+        };
+    }
+
+    /** 数字输入框：只接受数字（含负号小数点），失焦时按 schema 的 min/max 夹取。 */
+    private static IWidget numberField(CfgField field) {
+        TextFieldWidget widget = new TextFieldWidget()
+                .width(FIELD_WIDTH)
+                .height(FIELD_HEIGHT)
+                .setMaxLength(24)
+                .setPattern(java.util.regex.Pattern.compile("-?[0-9]*\\.?[0-9]*"))
+                .autoUpdateOnChange(true)
+                .value(new StringValue.Dynamic(
+                        () -> CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path())),
+                        text -> {
+                            if (text == null || text.isBlank() || text.equals("-") || text.equals(".")) {
+                                return;
+                            }
+                            setValue(field, text);
+                            statusText = "§7已改：" + label(field) + " = " + text;
+                        }));
+        if (field.hasHint()) {
+            widget.tooltip(t -> t.add(Component.translatable(field.hintKey())));
+        }
+        return widget;
+    }
+
+    /** 文本输入框（多行字段给更长的上限与更宽的框）。 */
+    private static IWidget textField(CfgField field) {
+        boolean wide = field.multiline();
+        TextFieldWidget widget = new TextFieldWidget()
+                .width(wide ? FIELD_WIDTH + 40 : FIELD_WIDTH)
+                .height(FIELD_HEIGHT)
+                .setMaxLength(wide ? MAX_MULTILINE : MAX_TEXT)
+                .autoUpdateOnChange(true)
+                .value(new StringValue.Dynamic(
+                        () -> CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path())),
+                        text -> {
+                            setValue(field, text == null ? "" : text);
+                            statusText = "§7已改：" + label(field);
+                        }));
+        if (field.hasHint()) {
+            widget.tooltip(t -> t.add(Component.translatable(field.hintKey())));
+        }
+        return widget;
+    }
+
+    /** 枚举按钮：点一下循环到下一个选项。 */
+    private static IWidget enumButton(CfgField field) {
+        List<String> options = field.options();
+        ButtonWidget<?> cycle = new ButtonWidget<>()
+                .width(ENUM_WIDTH)
+                .height(FIELD_HEIGHT)
+                .child(new TextWidget<>(() -> Component.literal(
+                        "§b" + enumLabel(field))))
+                .onMouseTapped((context, mouseButton) -> {
+                    if (options.isEmpty()) {
+                        return true;
+                    }
+                    String current = CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path()));
+                    int index = options.indexOf(current);
+                    String next = options.get((index + 1) % options.size());
+                    setValue(field, next);
+                    statusText = "§7已改：" + label(field) + " = " + next;
+                    // 枚举值可能决定别的字段是否可见（目前 schema 没有条件字段，先只刷新本行文本）
+                    return true;
+                });
+        if (field.hasHint()) {
+            cycle.tooltip(t -> t.add(Component.translatable(field.hintKey())));
+        }
+        return cycle;
+    }
+
+    /** 枚举当前值的显示名：`cfg.enum.<值>` 有翻译就用，否则原样。 */
+    private static String enumLabel(CfgField field) {
+        String current = CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path()));
+        if (current.isEmpty()) {
+            return "（空）";
+        }
+        String key = "cfg.enum." + current;
+        String translated = Component.translatable(key).getString();
+        return translated.equals(key) ? current : translated;
+    }
+
+    // ================================================================ 数组 / 字典
+
+    /** 数组字段：每个元素一组行 + 行尾删除 + 组尾新增。 */
+    private static void appendList(List<IWidget> rows, CfgField field, int depth) {
+        int count = CfgJsonPath.arraySize(draft, field.path());
+        rows.add(listHeader(field, depth, count));
+        CfgField element = field.element();
+        for (int i = 0; i < count; i++) {
+            final int index = i;
+            if (element != null && element.type() == CfgFieldType.OBJECT
+                    && !element.children().isEmpty()) {
+                rows.add(elementHeader(field, element, depth, index, count));
+                for (CfgField child : element.children()) {
+                    CfgField at = rebased(child, field.path() + "[" + index + "]");
+                    appendField(rows, at, depth + 2);
+                }
+            } else if (element != null) {
+                rows.add(elementLeafRow(field, rebased(element, field.path() + "[" + index + "]"),
+                        depth, index, count));
+            }
+        }
+        rows.add(addButton(field, depth));
+    }
+
+    /** 数组标题行：名称 + 元素个数。 */
+    private static IWidget listHeader(CfgField field, int depth, int count) {
+        return new TextWidget<>(() -> Component.literal(
+                "§6" + label(field) + "  §7(" + CfgJsonPath.arraySize(draft, field.path()) + " 项)"))
+                .color(DnUiTheme.SECTION_TEXT)
+                .left(depth * INDENT);
+    }
+
+    /** 对象元素的小标题 + 删除按钮。 */
+    private static IWidget elementHeader(CfgField field, CfgField element, int depth, int index,
+                                         int count) {
+        Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
+        row.child(new TextWidget<>(() -> Component.literal("§7#" + (index + 1)))
+                .width(24)
+                .color(DnUiTheme.TEXT_MUTED));
+        row.child(removeButton(field, index));
+        return row;
+    }
+
+    /** 标量元素一行：`#n` + 输入框 + 删除。 */
+    private static IWidget elementLeafRow(CfgField container, CfgField element, int depth, int index,
+                                          int count) {
+        Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
+        row.child(new TextWidget<>(() -> Component.literal("§7#" + (index + 1)))
+                .width(24)
+                .color(DnUiTheme.TEXT_MUTED));
+        row.child(leafControl(element));
+        row.child(removeButton(container, index));
+        return row;
+    }
+
+    /** 删除按钮：删掉数组的第 index 项。 */
+    private static IWidget removeButton(CfgField container, int index) {
+        return new ButtonWidget<>()
+                .width(14)
+                .height(FIELD_HEIGHT)
+                .child(new TextWidget<>(() -> Component.literal("§c✕")))
+                .onMouseTapped((context, button) -> {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(
+                            pageId, fileId, container.path(), index, ""));
+                    statusText = "§7正在删除第 " + (index + 1) + " 项…";
+                    waiting = true;
+                    return true;
+                });
+    }
+
+    /** 新增按钮：往数组末尾追加一项。 */
+    private static IWidget addButton(CfgField field, int depth) {
+        return new ButtonWidget<>()
+                .width(72)
+                .height(FIELD_HEIGHT)
+                .left((depth + 1) * INDENT)
+                .child(new TextWidget<>(() -> Component.literal("§a+ 新增一项")))
+                .onMouseTapped((context, button) -> {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(
+                            pageId, fileId, field.path(), -1, ""));
+                    statusText = "§7正在新增…";
+                    waiting = true;
+                    return true;
+                });
+    }
+
+    /** 字典字段：每个键一行（键名只读）+ 删除 + 新增键。 */
+    private static void appendMap(List<IWidget> rows, CfgField field, int depth) {
+        List<String> keys = CfgJsonPath.mapKeys(draft, field.path());
+        rows.add(new TextWidget<>(() -> Component.literal(
+                "§6" + label(field) + "  §7(" + CfgJsonPath.mapKeys(draft, field.path()).size() + " 项)"))
+                .color(DnUiTheme.SECTION_TEXT)
+                .left(depth * INDENT));
+        CfgField value = field.element();
+        for (String key : keys) {
+            String childPath = field.path().isEmpty() ? key : field.path() + "." + key;
+            if (value != null && value.type() == CfgFieldType.OBJECT && !value.children().isEmpty()) {
+                Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
+                row.child(new TextWidget<>(() -> Component.literal("§b" + key))
+                        .width(LABEL_WIDTH - 4)
+                        .color(DnUiTheme.TEXT_MUTED));
+                row.child(mapRemoveButton(field, key));
+                rows.add(row);
+                for (CfgField child : value.children()) {
+                    appendField(rows, rebased(child, childPath), depth + 2);
+                }
+            } else if (value != null) {
+                Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
+                row.child(new TextWidget<>(() -> Component.literal("§b" + key))
+                        .width(LABEL_WIDTH - 4)
+                        .color(DnUiTheme.TEXT_MUTED));
+                row.child(leafControl(rebased(value, childPath)));
+                row.child(mapRemoveButton(field, key));
+                rows.add(row);
+            }
+        }
+        rows.add(new ButtonWidget<>()
+                .width(72)
+                .height(FIELD_HEIGHT)
+                .left((depth + 1) * INDENT)
+                .child(new TextWidget<>(() -> Component.literal("§a+ 新增键")))
+                .onMouseTapped((context, button) -> {
+                    // 键名由玩家在聊天里输？不——这里直接生成一个占位键，玩家改不了键名时至少能加
+                    String placeholder = nextPlaceholderKey(field);
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(
+                            pageId, fileId, field.path(), -1, placeholder));
+                    statusText = "§7正在新增键 " + placeholder + "…";
+                    waiting = true;
+                    return true;
+                }));
+    }
+
+    /** 字典删除按钮。 */
+    private static IWidget mapRemoveButton(CfgField field, String key) {
+        return new ButtonWidget<>()
+                .width(14)
+                .height(FIELD_HEIGHT)
+                .child(new TextWidget<>(() -> Component.literal("§c✕")))
+                .onMouseTapped((context, button) -> {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(
+                            pageId, fileId, field.path(), -1, key));
+                    statusText = "§7正在删除键 " + key + "…";
+                    waiting = true;
+                    return true;
+                });
+    }
+
+    /** 生成一个当前字典里不存在的占位键（`new_key` / `new_key_2` / …）。 */
+    private static String nextPlaceholderKey(CfgField field) {
+        List<String> keys = CfgJsonPath.mapKeys(draft, field.path());
+        String base = "new_key";
+        if (!keys.contains(base)) {
+            return base;
+        }
+        for (int i = 2; i < 1000; i++) {
+            String candidate = base + "_" + i;
+            if (!keys.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return base + "_" + System.currentTimeMillis();
+    }
+
+    // ================================================================ 工具
+
+    /**
+     * 把值写进草稿。
+     *
+     * <p>统一走 {@link CfgJsonPath#valueOf} + {@code clamp}：界面上输错类型（比如在整数框里输了
+     * {@code 1.5}）会被夹到合法值，而不是把一个坏值提交给服务端。</p>
+     */
+    private static void setValue(CfgField field, String text) {
+        var value = CfgJsonPath.valueOf(field.type(), text);
+        value = CfgJsonPath.clamp(field, value);
+        CfgJsonPath.set(draft, field.path(), value);
+    }
+
+    /** 把子字段的相对路径重挂到新的父路径下（数组元素用）。 */
+    private static CfgField rebased(CfgField child, String parent) {
+        String tail = child.path() == null ? "" : child.path();
+        int dot = tail.lastIndexOf('.');
+        String leaf = dot >= 0 ? tail.substring(dot + 1) : tail;
+        String path = parent.isEmpty() ? leaf : parent + "." + leaf;
+        return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
+                child.options(), child.children(), child.min(), child.max(), child.multiline());
+    }
+
+    /** 表单容器（钉死两个类型参数，便于在静态方法里原地增删行）。 */
+    private static class FormList extends ListWidget<IWidget, FormList> {
+    }
+}

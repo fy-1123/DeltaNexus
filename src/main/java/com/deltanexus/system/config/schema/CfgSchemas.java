@@ -1,0 +1,898 @@
+package com.deltanexus.system.config.schema;
+
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.match.worldrule.WorldRuleConfig;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 各模块的配置 schema 定义（0.6.0Beta B7）。
+ *
+ * <p>这里是<b>唯一</b>需要为「新增一个配置页」写代码的地方——加一份 schema 就多一个游戏内页面，
+ * 不用再写界面、不用再加网络包（包是通用的，只传 schema + 当前值）。</p>
+ *
+ * <p><b>路径必须与 {@code CfgJsonPath} 的语义一致</b>：{@code "a.b"} 下钻对象、{@code "a[0].b"} 下钻数组。
+ * 每条路径都要能在对应文件的真实 JSON 里走到——写错不会报错，只会「改了没效果」，
+ * 所以 {@code CfgSchemaTests} 会拿真实文件逐条断言路径可达。</p>
+ *
+ * <p><b>lang 键约定</b>：标签键 = {@code "cfg." + 页面 id + "." + 路径（把 . 和 [n] 换成 _）}，
+ * 例如 {@code cfg.raid.team.max_size}。缺失时客户端显示原始键名（不会出裸键），
+ * 由 {@code build/cfg-lang.py} 批量补齐。</p>
+ */
+public final class CfgSchemas {
+
+    private CfgSchemas() {
+    }
+
+    // ================================================================ 页面注册表
+
+    /** 页面 id → schema 工厂。顺序即游戏内 `/dn config` 菜单顺序。 */
+    public static List<String> pageIds() {
+        return List.of("raid", "bomb", "matchglobal", "extract", "loot", "worldrules",
+                "value", "ballistic", "magazines", "puzzle", "trade", "gridclass",
+                "upgrade", "lore", "safebox", "dfs", "sizes", "workbenches");
+    }
+
+    /**
+     * 按页面 id 取 schema。
+     *
+     * @param pageId 页面 id（见 {@link #pageIds()}）
+     * @return schema；未知 id 返回 {@code null}
+     */
+    public static CfgSchema byPage(String pageId) {
+        if (pageId == null || pageId.isBlank()) {
+            return null;
+        }
+        switch (pageId.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "raid":
+                return raid();
+            case "bomb":
+                return bomb();
+            case "matchglobal":
+                return matchGlobal();
+            case "extract":
+                return extract();
+            case "loot":
+                return loot();
+            case "worldrules":
+                return worldRules();
+            case "value":
+                return value();
+            case "ballistic":
+                return ballistic();
+            case "magazines":
+                return magazines();
+            case "puzzle":
+                return puzzle();
+            case "trade":
+                return trade();
+            case "gridclass":
+                return gridClass();
+            case "upgrade":
+                return upgrade();
+            case "lore":
+                return lore();
+            case "safebox":
+                return safeBox();
+            case "dfs":
+                return dfs();
+            case "sizes":
+                return sizes();
+            case "workbenches":
+                return workbenches();
+            default:
+                return null;
+        }
+    }
+
+    // ================================================================ 战局（match/raids/*.json）
+
+    /**
+     * 搜打撤战局定义。
+     *
+     * <p>文件是<b>多份</b>（{@code match/raids/<id>.json}），所以这里用「文件名」而不是固定路径，
+     * 由 {@code CfgSchemaProvider} 负责列出目录下所有战局让玩家选。</p>
+     */
+    public static CfgSchema raid() {
+        List<CfgField> fields = new ArrayList<>();
+        // 文件里存着自己的 id；MatchRegistry 只在缺 id 时才用文件名兜底。
+        // 改这里等于改战局 id（撤离点、爆破、权限覆盖都按 id 引用），所以提示要写清楚。
+        fields.add(CfgField.text("id", "id", "cfg.raid.id", "cfg.raid.id.hint"));
+        fields.add(CfgField.text("display_name", "display_name", "cfg.raid.display_name"));
+        fields.add(CfgField.bool("enabled", "enabled", "cfg.raid.enabled"));
+        fields.add(CfgField.text("dimension", "dimension", "cfg.raid.dimension"));
+        fields.add(CfgField.integer("duration_seconds", "duration_seconds", "cfg.raid.duration_seconds",
+                "cfg.raid.duration_seconds.hint", 30, 86_400));
+        fields.add(CfgField.integer("invulnerable_seconds", "invulnerable_seconds",
+                "cfg.raid.invulnerable_seconds", "cfg.raid.invulnerable_seconds.hint", 0, 3_600));
+        fields.add(CfgField.enums("spawn_strategy", "spawn_strategy", "cfg.raid.spawn_strategy",
+                "cfg.raid.spawn_strategy.hint", "random", "sequential", "team"));
+
+        // 出生点数组
+        fields.add(CfgField.list("spawns", "spawns", "cfg.raid.spawns", "cfg.raid.spawns.hint",
+                CfgField.object(null, "spawns[0]", "", "", List.of(
+                        CfgField.decimal("x", "spawns[0].x", "cfg.raid.spawn.x"),
+                        CfgField.decimal("y", "spawns[0].y", "cfg.raid.spawn.y"),
+                        CfgField.decimal("z", "spawns[0].z", "cfg.raid.spawn.z"),
+                        CfgField.decimal("yaw", "spawns[0].yaw", "cfg.raid.spawn.yaw"),
+                        CfgField.decimal("pitch", "spawns[0].pitch", "cfg.raid.spawn.pitch"),
+                        CfgField.decimal("weight", "spawns[0].weight", "cfg.raid.spawn.weight",
+                                "cfg.raid.spawn.weight.hint", 0.0D, null)))));
+
+        // 撤离点 id 列表
+        fields.add(CfgField.list("extract_points", "extract_points", "cfg.raid.extract_points",
+                "cfg.raid.extract_points.hint", CfgField.text(null, "extract_points[0]", "")));
+
+        // 中途加入
+        fields.add(CfgField.object("mid_join", "mid_join", "cfg.raid.mid_join", "", List.of(
+                CfgField.bool("enabled", "mid_join.enabled", "cfg.raid.mid_join.enabled"),
+                CfgField.integer("deadline_second", "mid_join.deadline_second",
+                        "cfg.raid.mid_join.deadline_second", "", 0, 86_400))));
+
+        // 死亡重返
+        fields.add(CfgField.object("death_rejoin", "death_rejoin", "cfg.raid.death_rejoin", "", List.of(
+                CfgField.bool("enabled", "death_rejoin.enabled", "cfg.raid.death_rejoin.enabled"),
+                CfgField.integer("max_times", "death_rejoin.max_times",
+                        "cfg.raid.death_rejoin.max_times", "", 0, 64))));
+
+        // 准入价值
+        fields.add(CfgField.object("access_value", "access_value", "cfg.raid.access_value",
+                "cfg.raid.access_value.hint", List.of(
+                CfgField.integer("min", "access_value.min", "cfg.raid.access_value.min", "", 0, null),
+                CfgField.integer("max", "access_value.max", "cfg.raid.access_value.max", "", 0, null))));
+
+        // 队伍
+        fields.add(CfgField.object("team", "team", "cfg.raid.team", "", List.of(
+                CfgField.integer("min_teams", "team.min_teams", "cfg.raid.team.min_teams", "", 1, 64),
+                CfgField.integer("max_teams", "team.max_teams", "cfg.raid.team.max_teams", "", 1, 64),
+                CfgField.integer("min_size", "team.min_size", "cfg.raid.team.min_size", "", 1, 64),
+                CfgField.integer("max_size", "team.max_size", "cfg.raid.team.max_size", "", 1, 64),
+                CfgField.integer("queue_min_wait_seconds", "team.queue_min_wait_seconds",
+                        "cfg.raid.team.queue_min_wait_seconds", "", 0, 600))));
+
+        // 并发
+        fields.add(CfgField.object("multi_open", "multi_open", "cfg.raid.multi_open", "", List.of(
+                CfgField.bool("enabled", "multi_open.enabled", "cfg.raid.multi_open.enabled"),
+                CfgField.integer("max_concurrent", "multi_open.max_concurrent",
+                        "cfg.raid.multi_open.max_concurrent", "", 1, 64))));
+
+        // 背包规则
+        fields.add(CfgField.object("inventory", "inventory", "cfg.raid.inventory", "", List.of(
+                CfgField.bool("snapshot_on_join", "inventory.snapshot_on_join",
+                        "cfg.raid.inventory.snapshot_on_join"),
+                CfgField.bool("keep_on_death", "inventory.keep_on_death",
+                        "cfg.raid.inventory.keep_on_death"),
+                CfgField.bool("loot_to_warehouse", "inventory.loot_to_warehouse",
+                        "cfg.raid.inventory.loot_to_warehouse"))));
+
+        // 钩子命令
+        fields.add(CfgField.object("hooks", "hooks", "cfg.raid.hooks", "cfg.raid.hooks.hint", List.of(
+                CfgField.text("on_join", "hooks.on_join", "cfg.raid.hooks.on_join"),
+                CfgField.text("on_start", "hooks.on_start", "cfg.raid.hooks.on_start"),
+                CfgField.text("on_extract", "hooks.on_extract", "cfg.raid.hooks.on_extract"),
+                CfgField.text("on_death", "hooks.on_death", "cfg.raid.hooks.on_death"),
+                CfgField.text("on_end", "hooks.on_end", "cfg.raid.hooks.on_end"))));
+
+        return CfgSchema.of("raid", "msg.dn.config.page.raid", "msg.dn.config.page.raid.desc", "MATCH", "raids/", fields);
+    }
+
+    // ================================================================ 爆破（match/bomb/*.json）
+
+    public static CfgSchema bomb() {
+        List<CfgField> fields = new ArrayList<>();
+        // 与 raid 同理：id 是外部引用键（商店、出生点、钩子都按 id 找），改它等于换一张图。
+        fields.add(CfgField.text("id", "id", "cfg.bomb.id", "cfg.bomb.id.hint"));
+        fields.add(CfgField.text("display_name", "display_name", "cfg.bomb.display_name"));
+        fields.add(CfgField.bool("enabled", "enabled", "cfg.bomb.enabled"));
+        fields.add(CfgField.text("dimension", "dimension", "cfg.bomb.dimension"));
+        fields.add(CfgField.integer("queue_min_wait_seconds", "queue_min_wait_seconds",
+                "cfg.bomb.queue_min_wait_seconds", "", 0, 600));
+        fields.add(CfgField.integer("prep_seconds", "prep_seconds", "cfg.bomb.prep_seconds", "", 0, 600));
+        fields.add(CfgField.integer("extra_buy_seconds", "extra_buy_seconds",
+                "cfg.bomb.extra_buy_seconds", "", 0, 600));
+        fields.add(CfgField.integer("round_seconds", "round_seconds", "cfg.bomb.round_seconds", "", 10, 3_600));
+        fields.add(CfgField.decimal("plant_seconds", "plant_seconds", "cfg.bomb.plant_seconds", "", 0.0D, 60.0D));
+        fields.add(CfgField.decimal("defuse_seconds", "defuse_seconds", "cfg.bomb.defuse_seconds", "", 0.0D, 120.0D));
+        fields.add(CfgField.decimal("defuse_pliers_seconds", "defuse_pliers_seconds",
+                "cfg.bomb.defuse_pliers_seconds", "", 0.0D, 120.0D));
+        fields.add(CfgField.integer("c4_fuse_seconds", "c4_fuse_seconds", "cfg.bomb.c4_fuse_seconds", "", 5, 300));
+        fields.add(CfgField.integer("duration_seconds", "duration_seconds", "cfg.bomb.duration_seconds",
+                "", 60, 86_400));
+
+        fields.add(CfgField.object("rounds", "rounds", "cfg.bomb.rounds", "", List.of(
+                CfgField.integer("max_rounds", "rounds.max_rounds", "cfg.bomb.rounds.max_rounds", "", 1, 99),
+                CfgField.integer("win_score", "rounds.win_score", "cfg.bomb.rounds.win_score", "", 1, 99))));
+
+        fields.add(CfgField.object("economy", "economy", "cfg.bomb.economy", "", List.of(
+                CfgField.integer("start_money", "economy.start_money", "cfg.bomb.economy.start_money", "", 0, null),
+                CfgField.integer("round_base", "economy.round_base", "cfg.bomb.economy.round_base", "", 0, null),
+                CfgField.integer("plant_reward", "economy.plant_reward", "cfg.bomb.economy.plant_reward", "", 0, null),
+                CfgField.integer("defuse_reward", "economy.defuse_reward", "cfg.bomb.economy.defuse_reward", "", 0, null),
+                CfgField.integer("kill_reward", "economy.kill_reward", "cfg.bomb.economy.kill_reward", "", 0, null),
+                CfgField.integer("team_wipe_reward", "economy.team_wipe_reward",
+                        "cfg.bomb.economy.team_wipe_reward", "", 0, null))));
+
+        // 双方出生点与购买区（B7：真实结构是 teams.attacker / teams.defender 两个同构块）
+        fields.add(CfgField.object("teams", "teams", "cfg.bomb.teams", "cfg.bomb.teams.hint", List.of(
+                teamBlock("attacker", "cfg.bomb.teams.attacker"),
+                teamBlock("defender", "cfg.bomb.teams.defender"))));
+
+        fields.add(CfgField.list("plant_points", "plant_points", "cfg.bomb.plant_points",
+                "cfg.bomb.plant_points.hint", CfgField.text(null, "plant_points[]", "")));
+
+        fields.add(CfgField.object("shop", "shop", "cfg.bomb.shop", "", List.of(
+                CfgField.bool("enabled", "shop.enabled", "cfg.bomb.shop.enabled"),
+                CfgField.list("entries", "shop.entries", "cfg.bomb.shop.entries",
+                        "cfg.bomb.shop.entries.hint",
+                        CfgField.object(null, "shop.entries[0]", "", "", List.of(
+                                CfgField.text("id", "shop.entries[0].id", "cfg.bomb.shop.entry.id"),
+                                CfgField.text("icon_item", "shop.entries[0].icon_item",
+                                        "cfg.bomb.shop.entry.icon_item"),
+                                CfgField.enums("kind", "shop.entries[0].kind", "cfg.bomb.shop.entry.kind",
+                                        "", "item", "ammo", "armor"),
+                                CfgField.text("payload", "shop.entries[0].payload",
+                                        "cfg.bomb.shop.entry.payload"),
+                                CfgField.integer("price", "shop.entries[0].price",
+                                        "cfg.bomb.shop.entry.price", "", 0, null),
+                                CfgField.integer("limit_per_round", "shop.entries[0].limit_per_round",
+                                        "cfg.bomb.shop.entry.limit_per_round", "", 0, null)))))));
+
+        // 回合钩子（都是指令列表，按原版数据包风格一次执行全部）
+        fields.add(CfgField.object("hooks", "hooks", "cfg.bomb.hooks", "cfg.bomb.hooks.hint", List.of(
+                commandList("on_round_start", "hooks.on_round_start", "cfg.bomb.hooks.on_round_start"),
+                commandList("on_plant", "hooks.on_plant", "cfg.bomb.hooks.on_plant"),
+                commandList("on_defuse", "hooks.on_defuse", "cfg.bomb.hooks.on_defuse"),
+                commandList("on_match_end", "hooks.on_match_end", "cfg.bomb.hooks.on_match_end"))));
+
+        return CfgSchema.of("bomb", "msg.dn.config.page.bomb", "msg.dn.config.page.bomb.desc", "MATCH", "bomb/", fields);
+    }
+
+    /**
+     * 一支队伍的出生点与购买区（{@code teams.attacker} / {@code teams.defender} 同构）。
+     *
+     * @param team  队伍 id（{@code attacker} / {@code defender}）
+     * @param label 这一组字段的标签键前缀
+     * @return 队伍字段树
+     */
+    private static CfgField teamBlock(String team, String label) {
+        String base = "teams." + team;
+        return CfgField.object(team, base, label + ".name", "", List.of(
+                CfgField.list("spawns", base + ".spawns", label + ".spawns", label + ".spawns.hint",
+                        CfgField.object(null, base + ".spawns[0]", "", "", spawnFields(base + ".spawns[0]"))),
+                CfgField.object("buy_zone", base + ".buy_zone", label + ".buy_zone", label + ".buy_zone.hint",
+                        List.of(
+                                CfgField.bool("enabled", base + ".buy_zone.enabled", label + ".buy_zone.enabled"),
+                                CfgField.decimal("min_x", base + ".buy_zone.min_x", label + ".buy_zone.min_x"),
+                                CfgField.decimal("min_y", base + ".buy_zone.min_y", label + ".buy_zone.min_y"),
+                                CfgField.decimal("min_z", base + ".buy_zone.min_z", label + ".buy_zone.min_z"),
+                                CfgField.decimal("max_x", base + ".buy_zone.max_x", label + ".buy_zone.max_x"),
+                                CfgField.decimal("max_y", base + ".buy_zone.max_y", label + ".buy_zone.max_y"),
+                                CfgField.decimal("max_z", base + ".buy_zone.max_z", label + ".buy_zone.max_z")))));
+    }
+
+    /**
+     * 一个出生点的六个字段（战局与爆破共用）。
+     *
+     * @param base 该出生点在 JSON 里的路径前缀（如 {@code spawns[0]}）
+     * @return 字段列表
+     */
+    private static List<CfgField> spawnFields(String base) {
+        return List.of(
+                CfgField.decimal("x", base + ".x", "cfg.spawn.x"),
+                CfgField.decimal("y", base + ".y", "cfg.spawn.y"),
+                CfgField.decimal("z", base + ".z", "cfg.spawn.z"),
+                CfgField.decimal("yaw", base + ".yaw", "cfg.spawn.yaw"),
+                CfgField.decimal("pitch", base + ".pitch", "cfg.spawn.pitch"),
+                CfgField.integer("weight", base + ".weight", "cfg.spawn.weight", "", 0, 10_000));
+    }
+
+    /**
+     * 一组「指令列表」字段（回合钩子用）。
+     *
+     * @param key    JSON 键
+     * @param path   JSON 路径
+     * @param label  标签键
+     * @return 字段
+     */
+    private static CfgField commandList(String key, String path, String label) {
+        return CfgField.list(key, path, label, "", CfgField.text(null, path + "[]", ""));
+    }
+
+    // ================================================================ 战局全局（match/global.json）
+
+    public static CfgSchema matchGlobal() {
+        List<CfgField> fields = new ArrayList<>();
+
+        fields.add(CfgField.object("raid", "raid", "cfg.matchglobal.raid", "", List.of(
+                CfgField.bool("allow_manual_leave", "raid.allow_manual_leave",
+                        "cfg.matchglobal.raid.allow_manual_leave"),
+                CfgField.bool("reset_skills_on_start", "raid.reset_skills_on_start",
+                        "cfg.matchglobal.raid.reset_skills_on_start"),
+                CfgField.integer("max_concurrent_instances", "raid.max_concurrent_instances",
+                        "cfg.matchglobal.raid.max_concurrent_instances", "", 1, 64))));
+
+        fields.add(CfgField.object("bomb", "bomb", "cfg.matchglobal.bomb", "", List.of(
+                CfgField.bool("allow_mid_leave", "bomb.allow_mid_leave",
+                        "cfg.matchglobal.bomb.allow_mid_leave"),
+                CfgField.bool("reset_skill_cd_per_round", "bomb.reset_skill_cd_per_round",
+                        "cfg.matchglobal.bomb.reset_skill_cd_per_round"))));
+
+        fields.add(CfgField.object("death_box", "death_box", "cfg.matchglobal.death_box", "", List.of(
+                CfgField.bool("enabled", "death_box.enabled", "cfg.matchglobal.death_box.enabled"),
+                CfgField.text("block", "death_box.block", "cfg.matchglobal.death_box.block"),
+                CfgField.text("contents", "death_box.contents", "cfg.matchglobal.death_box.contents"),
+                CfgField.bool("owner_only", "death_box.owner_only", "cfg.matchglobal.death_box.owner_only"),
+                CfgField.integer("owner_only_seconds", "death_box.owner_only_seconds",
+                        "cfg.matchglobal.death_box.owner_only_seconds", "", 0, 86_400),
+                CfgField.integer("despawn_seconds", "death_box.despawn_seconds",
+                        "cfg.matchglobal.death_box.despawn_seconds", "", 0, 86_400),
+                CfgField.bool("marker_glow", "death_box.marker_glow", "cfg.matchglobal.death_box.marker_glow"),
+                CfgField.text("fallback", "death_box.fallback", "cfg.matchglobal.death_box.fallback"))));
+
+        // 九类战局内禁用权限：三态（跟随全局 / 允许 / 禁止），用 ENUM 表达
+        List<CfgField> perms = new ArrayList<>();
+        for (String key : com.deltanexus.system.match.core.MatchPermissions.KEYS) {
+            perms.add(CfgField.enums(key, "match_permissions." + key,
+                    "cfg.matchglobal.perm." + key, "cfg.matchglobal.perm.hint", "inherit", "allow", "deny"));
+        }
+        fields.add(CfgField.object("match_permissions", "match_permissions", "cfg.matchglobal.match_permissions",
+                "cfg.matchglobal.match_permissions.hint", perms));
+
+        return CfgSchema.of("matchglobal", "msg.dn.config.page.matchglobal", "msg.dn.config.page.matchglobal.desc",
+                "MATCH", "global.json", fields);
+    }
+
+    // ================================================================ 撤离点（extract/points.json）
+
+    public static CfgSchema extract() {
+        List<CfgField> fields = new ArrayList<>();
+        // B7：按 ExtractPoint / ExtractRequirement / ExtractTime 的真实 JSON 形状重写。
+        // 旧版写的是 x1/y1/z1 + requirement.kind + time.countdown_seconds，与源码对不上，
+        // 覆盖率与保存往返都会出错（ExtractPoint.Box 用 min_x…max_z，Mode 是 none/lever/item/currency）。
+        //
+        // 写法说明：这里刻意用局部变量一层层搭，不再写成一棵巨型嵌套 List.of(...)——
+        // 十层括号手数必错（这一轮已经错两次），拆开之后每个块都能单独看懂。
+        fields.add(CfgField.integer("version", "version", "cfg.extract.version", "", 1, 99));
+        fields.add(CfgField.map("points", "points", "cfg.extract.points", "cfg.extract.points.hint",
+                CfgField.object(null, "points.<id>", "", "", List.of(
+                        CfgField.text("display_name", "points.<id>.display_name", "cfg.extract.point.display_name"),
+                        CfgField.text("dimension", "points.<id>.dimension", "cfg.extract.point.dimension"),
+                        CfgField.bool("enabled", "points.<id>.enabled", "cfg.extract.point.enabled"),
+                        CfgField.enums("shape", "points.<id>.shape", "cfg.extract.point.shape", "",
+                                "box", "cylinder"),
+                        boxFields("points.<id>.box"),
+                        cylinderFields("points.<id>.cylinder"),
+                        timeFields("points.<id>.time"),
+                        CfgField.enums("settlement", "points.<id>.settlement", "cfg.extract.point.settlement",
+                                "cfg.extract.point.settlement.hint", "stay", "round_end"),
+                        requirementFields("points.<id>.requirement")))));
+
+        return CfgSchema.of("extract", "msg.dn.config.page.extract", "msg.dn.config.page.extract.desc", "EXTRACT", "points.json", fields);
+    }
+
+    /** 撤离点判定盒（{@code ExtractPoint.Box}，六个 {@code min_/max_} 字段）。 */
+    private static CfgField boxFields(String base) {
+        return CfgField.object("box", base, "cfg.extract.point.box", "cfg.extract.point.box.hint", List.of(
+                CfgField.decimal("min_x", base + ".min_x", "cfg.extract.point.box.min_x"),
+                CfgField.decimal("min_y", base + ".min_y", "cfg.extract.point.box.min_y"),
+                CfgField.decimal("min_z", base + ".min_z", "cfg.extract.point.box.min_z"),
+                CfgField.decimal("max_x", base + ".max_x", "cfg.extract.point.box.max_x"),
+                CfgField.decimal("max_y", base + ".max_y", "cfg.extract.point.box.max_y"),
+                CfgField.decimal("max_z", base + ".max_z", "cfg.extract.point.box.max_z")));
+    }
+
+    /** 撤离点圆柱判定区（{@code ExtractPoint.Cylinder}）。 */
+    private static CfgField cylinderFields(String base) {
+        return CfgField.object("cylinder", base, "cfg.extract.point.cylinder",
+                "cfg.extract.point.cylinder.hint", List.of(
+                CfgField.decimal("x", base + ".x", "cfg.extract.point.cylinder.x"),
+                CfgField.decimal("y", base + ".y", "cfg.extract.point.cylinder.y"),
+                CfgField.decimal("z", base + ".z", "cfg.extract.point.cylinder.z"),
+                CfgField.decimal("radius", base + ".radius", "cfg.extract.point.cylinder.radius"),
+                CfgField.decimal("height", base + ".height", "cfg.extract.point.cylinder.height")));
+    }
+
+    /** 撤离点计时（{@code ExtractTime}：warmup / open / stay）。 */
+    private static CfgField timeFields(String base) {
+        return CfgField.object("time", base, "cfg.extract.point.time", "", List.of(
+                CfgField.integer("warmup_seconds", base + ".warmup_seconds",
+                        "cfg.extract.point.time.warmup_seconds", "", 0, 86_400),
+                CfgField.integer("open_seconds", base + ".open_seconds",
+                        "cfg.extract.point.time.open_seconds", "", 0, 86_400),
+                CfgField.integer("stay_seconds", base + ".stay_seconds",
+                        "cfg.extract.point.time.stay_seconds", "", 0, 86_400)));
+    }
+
+    /** 撤离条件（{@code ExtractRequirement}：mode 决定用哪一块）。 */
+    private static CfgField requirementFields(String base) {
+        return CfgField.object("requirement", base, "cfg.extract.point.requirement", "", List.of(
+                CfgField.enums("mode", base + ".mode", "cfg.extract.point.requirement.mode",
+                        "cfg.extract.point.requirement.mode.hint", "none", "lever", "item", "currency"),
+                leverFields(base + ".levers"),
+                requirementItemsFields(base + ".items"),
+                requirementCurrencyFields(base + ".currency")));
+    }
+
+    /** 拉闸条件（{@code ExtractRequirement.Levers}，含 B5 的自带坐标列表）。 */
+    private static CfgField leverFields(String base) {
+        return CfgField.object("levers", base, "cfg.extract.point.requirement.levers", "", List.of(
+                CfgField.text("point_group", base + ".point_group",
+                        "cfg.extract.point.requirement.levers.point_group"),
+                CfgField.bool("need_all", base + ".need_all",
+                        "cfg.extract.point.requirement.levers.need_all"),
+                CfgField.integer("need_count", base + ".need_count",
+                        "cfg.extract.point.requirement.levers.need_count", "", 0, 64),
+                // B5：撤离点自带拉闸坐标（配了就不再看点位组）
+                CfgField.list("points", base + ".points", "cfg.extract.point.requirement.levers.points",
+                        "cfg.extract.point.requirement.levers.points.hint",
+                        CfgField.object(null, base + ".points[0]", "", "", List.of(
+                                CfgField.text("name", base + ".points[0].name", "cfg.extract.lever.name"),
+                                CfgField.decimal("x", base + ".points[0].x", "cfg.extract.lever.x"),
+                                CfgField.decimal("y", base + ".points[0].y", "cfg.extract.lever.y"),
+                                CfgField.decimal("z", base + ".points[0].z", "cfg.extract.lever.z"),
+                                CfgField.decimal("radius", base + ".points[0].radius",
+                                        "cfg.extract.lever.radius"),
+                                CfgField.bool("enabled", base + ".points[0].enabled",
+                                        "cfg.extract.lever.enabled"))))));
+    }
+
+    /** 物品条件（{@code ExtractRequirement.Items}）。 */
+    private static CfgField requirementItemsFields(String base) {
+        return CfgField.object("items", base, "cfg.extract.point.requirement.items", "", List.of(
+                CfgField.list("entries", base + ".entries",
+                        "cfg.extract.point.requirement.items.entries", "",
+                        CfgField.object(null, base + ".entries[0]", "", "", List.of(
+                                CfgField.text("item", base + ".entries[0].item", "cfg.extract.item.item"),
+                                CfgField.integer("count", base + ".entries[0].count",
+                                        "cfg.extract.item.count", "", 1, 64)))),
+                CfgField.bool("consume", base + ".consume",
+                        "cfg.extract.point.requirement.items.consume")));
+    }
+
+    /** 货币条件（{@code ExtractRequirement.Currency}）。 */
+    private static CfgField requirementCurrencyFields(String base) {
+        return CfgField.object("currency", base, "cfg.extract.point.requirement.currency", "", List.of(
+                CfgField.integer("amount", base + ".amount",
+                        "cfg.extract.point.requirement.currency.amount", "", 0, null),
+                CfgField.bool("consume", base + ".consume",
+                        "cfg.extract.point.requirement.currency.consume")));
+    }
+
+    // ================================================================ 战利品（loot/tables.json）
+
+    public static CfgSchema loot() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.loot.version", "", 1, 99));
+        // B7：战利品表是 PhatLoots 式的递归结构（collection 里还能套 collection），
+        // 旧版写的 {item,min,max,chance} 与 LootEntry/LootCollection 完全对不上。
+        // 这里把「集合」与「三种叶子条目」的字段都铺开，嵌套的 loot_list 交给自由对象编辑器。
+        fields.add(CfgField.map("tables", "tables", "cfg.loot.tables", "cfg.loot.tables.hint",
+                CfgField.object(null, "tables.<id>", "", "", List.of(
+                        CfgField.text("display_name", "tables.<id>.display_name", "cfg.loot.table.display_name"),
+                        CfgField.integer("reset_seconds", "tables.<id>.reset_seconds",
+                                "cfg.loot.table.reset_seconds", "", 0, 864_000),
+                        CfgField.bool("global", "tables.<id>.global", "cfg.loot.table.global"),
+                        CfgField.list("loot_list", "tables.<id>.loot_list", "cfg.loot.table.loot_list",
+                                "cfg.loot.table.loot_list.hint",
+                                CfgField.object(null, "tables.<id>.loot_list[0]", "", "",
+                                        lootNodeFields("tables.<id>.loot_list[0]")))))));
+
+        return CfgSchema.of("loot", "msg.dn.config.page.loot", "msg.dn.config.page.loot.desc", "LOOT", "tables.json", fields);
+    }
+
+    /**
+     * 一个战利品节点的字段（集合 / 物品 / 货币 / 指令四类共用一张表）。
+     *
+     * <p>为什么四类混在一张表里：{@code type} 决定哪些字段有意义，界面上按「填了哪个就用哪个」
+     * 更贴近实际配置习惯；分四个互斥子表单需要动态切换控件，收益不抵复杂度。</p>
+     *
+     * @param base 该节点在 JSON 里的路径前缀
+     * @return 字段列表
+     */
+    private static List<CfgField> lootNodeFields(String base) {
+        return List.of(
+                CfgField.enums("type", base + ".type", "cfg.loot.node.type", "cfg.loot.node.type.hint",
+                        "collection", "item", "currency", "command"),
+                CfgField.text("name", base + ".name", "cfg.loot.node.name"),
+                CfgField.decimal("probability", base + ".probability", "cfg.loot.node.probability",
+                        "cfg.loot.node.probability.hint", 0.0D, 100.0D),
+                // ---- 集合
+                CfgField.integer("lower_number_of_loots", base + ".lower_number_of_loots",
+                        "cfg.loot.node.lower", "", 0, 4_096),
+                CfgField.integer("upper_number_of_loots", base + ".upper_number_of_loots",
+                        "cfg.loot.node.upper", "", 0, 4_096),
+                CfgField.bool("roll_for_each", base + ".roll_for_each", "cfg.loot.node.roll_for_each"),
+                CfgField.object("loot_list", base + ".loot_list", "cfg.loot.node.loot_list",
+                        "cfg.loot.node.loot_list.hint", List.of()),
+                // ---- 物品
+                CfgField.object("item", base + ".item", "cfg.loot.node.item", "", List.of(
+                        CfgField.text("id", base + ".item.id", "cfg.loot.node.item.id"),
+                        CfgField.integer("count_min", base + ".item.count_min",
+                                "cfg.loot.node.item.count_min", "", 0, 1_000_000),
+                        CfgField.integer("count_max", base + ".item.count_max",
+                                "cfg.loot.node.item.count_max", "", 0, 1_000_000),
+                        CfgField.text("name", base + ".item.name", "cfg.loot.node.item.name"),
+                        CfgField.list("lore", base + ".item.lore", "cfg.loot.node.item.lore", "",
+                                CfgField.text(null, base + ".item.lore[]", "")),
+                        CfgField.text("nbt", base + ".item.nbt", "cfg.loot.node.item.nbt"))),
+                CfgField.bool("tiered", base + ".tiered", "cfg.loot.node.tiered"),
+                CfgField.bool("auto_enchant", base + ".auto_enchant", "cfg.loot.node.auto_enchant"),
+                CfgField.bool("generate_name", base + ".generate_name", "cfg.loot.node.generate_name"),
+                // ---- 货币
+                CfgField.integer("amount_min", base + ".amount_min", "cfg.loot.node.amount_min", "", 0, null),
+                CfgField.integer("amount_max", base + ".amount_max", "cfg.loot.node.amount_max", "", 0, null),
+                // ---- 指令
+                CfgField.text("command", base + ".command", "cfg.loot.node.command"));
+    }
+
+    // ================================================================ 世界规则（world_rules.json）
+
+    public static CfgSchema worldRules() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.worldrules.version", "", 1, 99));
+
+        // 默认值：17 位，平铺。
+        //
+        // 为什么不按 WorldSystem 分三组：WorldSystem.BOTH 的 includes() 对任何功能都返回 true
+        // （BOTH 组本来就该列出全部），于是三个组的开关加起来是 17 + RAID + BOMB，永远 ≥ 17，
+        // 「分组漏项就回退平铺」的判据永远不成立，界面上只剩三个分组头、一个开关都没有
+        // （B7 首跑就是这么红的）。要分组就得给每个开关挑唯一归属，而 BOTH 的语义恰恰是
+        // 「两个系统都要有」——挑哪边都是错的。平铺 17 行，配 world_rules.json 的
+        // default 本来就是一张扁平布尔表，最贴合文件形状。
+        List<CfgField> defaults = new ArrayList<>();
+        for (WorldFeature feature : WorldFeature.values()) {
+            defaults.add(CfgField.bool(feature.id(), "default." + feature.id(),
+                    "gui.dn.world.feature." + feature.id()));
+        }
+        fields.add(CfgField.object("default", "default", "cfg.worldrules.default",
+                "cfg.worldrules.default.hint", defaults));
+
+        // 按维度覆盖表：维度 id → 覆盖对象（只写与默认不同的位，缺位跟随默认）
+        fields.add(CfgField.map("by_dimension", "by_dimension", "cfg.worldrules.by_dimension",
+                "cfg.worldrules.by_dimension.hint",
+                CfgField.object(null, "by_dimension.<id>", "", "", List.of())));
+
+        return CfgSchema.of("worldrules", "msg.dn.config.page.worldrules", "msg.dn.config.page.worldrules.desc",
+                "ROOT", "world_rules.json", fields);
+    }
+
+    private static int countFields(List<CfgField> list) {
+        int n = 0;
+        for (CfgField f : list) {
+            n += 1 + countFields(f.children());
+        }
+        return n;
+    }
+
+    // ================================================================ 物品价值（value/item_values.json）
+
+    public static CfgSchema value() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.value.version", "", 1, 99));
+        fields.add(CfgField.integer("default", "default", "cfg.value.default", "cfg.value.default.hint", 0, null));
+        fields.add(CfgField.map("by_id", "by_id", "cfg.value.by_id", "cfg.value.by_id.hint",
+                CfgField.integer(null, "by_id.<id>", "")));
+        fields.add(CfgField.map("by_tag", "by_tag", "cfg.value.by_tag", "cfg.value.by_tag.hint",
+                CfgField.integer(null, "by_tag.<tag>", "")));
+        fields.add(CfgField.list("by_size", "by_size", "cfg.value.by_size", "cfg.value.by_size.hint",
+                CfgField.object(null, "by_size[0]", "", "", List.of(
+                        CfgField.integer("w", "by_size[0].w", "cfg.value.by_size.w", "", 1, 9),
+                        CfgField.integer("h", "by_size[0].h", "cfg.value.by_size.h", "", 1, 9),
+                        CfgField.integer("value", "by_size[0].value", "cfg.value.by_size.value", "", 0, null)))));
+        return CfgSchema.of("value", "msg.dn.config.page.value", "msg.dn.config.page.value.desc", "VALUE", "item_values.json", fields);
+    }
+
+    // ================================================================ 弹甲（ballistic/bullets.json）
+
+    public static CfgSchema ballistic() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.ballistic.version", "", 1, 99));
+        fields.add(CfgField.integer("default_level", "default_level", "cfg.ballistic.default_level", "", 0, 99));
+        fields.add(CfgField.integer("default_armor_level", "default_armor_level",
+                "cfg.ballistic.default_armor_level", "", 0, 99));
+        fields.add(CfgField.decimal("headshot_multiplier", "headshot_multiplier",
+                "cfg.ballistic.headshot_multiplier", "", 0.0D, 10.0D));
+        fields.add(CfgField.decimal("limb_multiplier", "limb_multiplier",
+                "cfg.ballistic.limb_multiplier", "", 0.0D, 10.0D));
+
+        fields.add(CfgField.list("tiers", "tiers", "cfg.ballistic.tiers", "cfg.ballistic.tiers.hint",
+                CfgField.object(null, "tiers[0]", "", "", List.of(
+                        CfgField.text("id", "tiers[0].id", "cfg.ballistic.tier.id"),
+                        CfgField.integer("level", "tiers[0].level", "cfg.ballistic.tier.level", "", 0, 99),
+                        CfgField.decimal("armor_penetration", "tiers[0].armor_penetration",
+                                "cfg.ballistic.tier.armor_penetration", "", 0.0D, null),
+                        CfgField.decimal("armor_damage", "tiers[0].armor_damage",
+                                "cfg.ballistic.tier.armor_damage", "", 0.0D, null),
+                        CfgField.decimal("flesh_damage", "tiers[0].flesh_damage",
+                                "cfg.ballistic.tier.flesh_damage", "", 0.0D, null),
+                        CfgField.list("items", "tiers[0].items", "cfg.ballistic.tier.items", "",
+                                CfgField.text(null, "tiers[0].items[0]", "")),
+                        CfgField.list("tags", "tiers[0].tags", "cfg.ballistic.tier.tags", "",
+                                CfgField.text(null, "tiers[0].tags[0]", ""))))));
+
+        fields.add(CfgField.list("matrix", "matrix", "cfg.ballistic.matrix", "cfg.ballistic.matrix.hint",
+                CfgField.object(null, "matrix[0]", "", "", List.of(
+                        CfgField.integer("ammo_level", "matrix[0].ammo_level", "cfg.ballistic.matrix.ammo_level",
+                                "", 0, 99),
+                        CfgField.integer("armor_level", "matrix[0].armor_level",
+                                "cfg.ballistic.matrix.armor_level", "", 0, 99),
+                        CfgField.decimal("flesh_multiplier", "matrix[0].flesh_multiplier",
+                                "cfg.ballistic.matrix.flesh_multiplier", "", 0.0D, null),
+                        CfgField.decimal("armor_damage_multiplier", "matrix[0].armor_damage_multiplier",
+                                "cfg.ballistic.matrix.armor_damage_multiplier", "", 0.0D, null)))));
+
+        return CfgSchema.of("ballistic", "msg.dn.config.page.ballistic", "msg.dn.config.page.ballistic.desc",
+                "BALLISTIC", "bullets.json", fields);
+    }
+
+    // ================================================================ 弹夹（ballistic/magazines.json）
+
+    public static CfgSchema magazines() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.magazines.version", "", 1, 99));
+        fields.add(CfgField.bool("default_allow", "default_allow", "cfg.magazines.default_allow",
+                "cfg.magazines.default_allow.hint"));
+        fields.add(CfgField.list("magazines", "magazines", "cfg.magazines.list", "cfg.magazines.list.hint",
+                CfgField.object(null, "magazines[0]", "", "", List.of(
+                        CfgField.text("id", "magazines[0].id", "cfg.magazines.entry.id"),
+                        CfgField.list("ammo_ids", "magazines[0].ammo_ids", "cfg.magazines.entry.ammo_ids", "",
+                                CfgField.text(null, "magazines[0].ammo_ids[0]", "")),
+                        CfgField.list("ammo_tags", "magazines[0].ammo_tags", "cfg.magazines.entry.ammo_tags", "",
+                                CfgField.text(null, "magazines[0].ammo_tags[0]", "")),
+                        CfgField.integer("capacity", "magazines[0].capacity", "cfg.magazines.entry.capacity",
+                                "", 0, 999)))));
+        return CfgSchema.of("magazines", "msg.dn.config.page.magazines", "msg.dn.config.page.magazines.desc",
+                "BALLISTIC", "magazines.json", fields);
+    }
+
+    // ================================================================ 解谜容器（container/puzzle_containers.json）
+
+    public static CfgSchema puzzle() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.puzzle.version", "", 1, 99));
+        fields.add(CfgField.map("containers", "containers", "cfg.puzzle.containers", "cfg.puzzle.containers.hint",
+                CfgField.object(null, "containers.<block>", "", "", List.of(
+                        CfgField.enums("kind", "containers.<block>.kind", "cfg.puzzle.container.kind", "",
+                                "none", "computer", "safe", "lock"),
+                        CfgField.text("loot_table", "containers.<block>.loot_table",
+                                "cfg.puzzle.container.loot_table"),
+                        CfgField.integer("slots", "containers.<block>.slots", "cfg.puzzle.container.slots",
+                                "", 1, 54),
+                        CfgField.integer("attempts", "containers.<block>.attempts",
+                                "cfg.puzzle.container.attempts", "", 0, 99),
+                        CfgField.integer("lockout_seconds", "containers.<block>.lockout_seconds",
+                                "cfg.puzzle.container.lockout_seconds", "", 0, 86_400),
+                        // B7：puzzle 是自由结构（computer 与 safe 两套解谜参数完全不同），
+                        // 不强行拆字段——整块当成一段 JSON 编辑，玩家照文档填即可。
+                        CfgField.object("puzzle", "containers.<block>.puzzle", "cfg.puzzle.container.puzzle",
+                                "cfg.puzzle.container.puzzle.hint", List.of())))));
+        return CfgSchema.of("puzzle", "msg.dn.config.page.puzzle", "msg.dn.config.page.puzzle.desc",
+                "CONTAINER", "puzzle_containers.json", fields);
+    }
+
+    // ================================================================ 交易行（trade/trade.json）
+
+    public static CfgSchema trade() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.trade.version", "", 1, 99));
+        fields.add(CfgField.object("settings", "settings", "cfg.trade.settings", "", List.of(
+                CfgField.decimal("multiplier", "settings.multiplier", "cfg.trade.settings.multiplier",
+                        "cfg.trade.settings.multiplier.hint", 0.0D, null),
+                CfgField.integer("feed_refresh_interval_s", "settings.feed_refresh_interval_s",
+                        "cfg.trade.settings.feed_refresh_interval_s", "", 1, 86_400),
+                CfgField.integer("eval_timeout_ms", "settings.eval_timeout_ms",
+                        "cfg.trade.settings.eval_timeout_ms", "", 1, 60_000),
+                CfgField.bool("sell_enabled", "settings.sell_enabled", "cfg.trade.settings.sell_enabled"),
+                CfgField.enums("sell_spread_guard", "settings.sell_spread_guard",
+                        "cfg.trade.settings.sell_spread_guard", "", "off", "warn", "block"),
+                CfgField.integer("refill_amount", "settings.refill_amount",
+                        "cfg.trade.settings.refill_amount", "", 0, 999),
+                CfgField.bool("empty_refill_enabled", "settings.empty_refill_enabled",
+                        "cfg.trade.settings.empty_refill_enabled"),
+                CfgField.integer("empty_refill_amount", "settings.empty_refill_amount",
+                        "cfg.trade.settings.empty_refill_amount", "", 0, 999),
+                CfgField.integer("empty_refill_interval_s", "settings.empty_refill_interval_s",
+                        "cfg.trade.settings.empty_refill_interval_s", "", 1, 86_400),
+                CfgField.bool("timer_refill_enabled", "settings.timer_refill_enabled",
+                        "cfg.trade.settings.timer_refill_enabled"),
+                CfgField.integer("timer_refill_amount", "settings.timer_refill_amount",
+                        "cfg.trade.settings.timer_refill_amount", "", 0, 999),
+                CfgField.integer("timer_refill_interval_s", "settings.timer_refill_interval_s",
+                        "cfg.trade.settings.timer_refill_interval_s", "", 1, 86_400))));
+        // categories / goods 是列表（TradeConfig 读的是数组，不是字典）。
+        // 每个元素按 TradeCategory / TradeGood 的真实 JSON 形状铺开：
+        //   category = {id, name}
+        //   good     = {id, category, display_name?, order, enabled, buyable, item{...}, prices{...}, stock_limits{...}?}
+        fields.add(CfgField.list("categories", "categories", "cfg.trade.categories",
+                "cfg.trade.categories.hint",
+                CfgField.object(null, "categories[]", "", "", List.of(
+                        CfgField.text("id", "categories[].id", "cfg.trade.category.id"),
+                        CfgField.text("name", "categories[].name", "cfg.trade.category.name")))));
+        fields.add(CfgField.list("goods", "goods", "cfg.trade.goods", "cfg.trade.goods.hint",
+                CfgField.object(null, "goods[]", "", "", List.of(
+                        CfgField.text("id", "goods[].id", "cfg.trade.good.id"),
+                        CfgField.text("category", "goods[].category", "cfg.trade.good.category"),
+                        CfgField.text("display_name", "goods[].display_name", "cfg.trade.good.display_name"),
+                        CfgField.integer("order", "goods[].order", "cfg.trade.good.order", "", -10_000, 10_000),
+                        CfgField.bool("enabled", "goods[].enabled", "cfg.trade.good.enabled"),
+                        CfgField.bool("buyable", "goods[].buyable", "cfg.trade.good.buyable"),
+                        // item 是 ItemSpec：id + 可选 NBT 模板 + 匹配模式 + 耐久条件
+                        CfgField.object("item", "goods[].item", "cfg.trade.good.item",
+                                "cfg.trade.good.item.hint", List.of(
+                                        CfgField.text("id", "goods[].item.id", "cfg.trade.good.item.id"),
+                                        CfgField.integer("unit_count", "goods[].item.unit_count",
+                                                "cfg.trade.good.item.unit_count", "", 1, 64),
+                                        CfgField.enums("match_mode", "goods[].item.match_mode",
+                                                "cfg.trade.good.item.match_mode", "",
+                                                "id", "full_nbt", "partial_nbt"),
+                                        CfgField.multiline("nbt", "goods[].item.nbt",
+                                                "cfg.trade.good.item.nbt", "cfg.trade.good.item.nbt.hint"))),
+                        // prices 下三个方向同构：mode(fixed|formula|code) + value / expr / script
+                        CfgField.object("prices", "goods[].prices", "cfg.trade.good.prices",
+                                "cfg.trade.good.prices.hint", List.of(
+                                        pricePolicy("buy", "goods[].prices.buy"),
+                                        pricePolicy("sell", "goods[].prices.sell"),
+                                        pricePolicy("market", "goods[].prices.market"))),
+                        CfgField.object("stock_limits", "goods[].stock_limits",
+                                "cfg.trade.good.stock_limits", "cfg.trade.good.stock_limits.hint", List.of(
+                                        CfgField.integer("min", "goods[].stock_limits.min",
+                                                "cfg.trade.good.stock_limits.min", "", -1, 1_000_000),
+                                        CfgField.integer("max", "goods[].stock_limits.max",
+                                                "cfg.trade.good.stock_limits.max", "", -1, 1_000_000),
+                                        CfgField.bool("block_below_min", "goods[].stock_limits.block_below_min",
+                                                "cfg.trade.good.stock_limits.block_below_min")))))));
+        // module 是 ROOT 而不是 TRADE：trade.json 在 deltanexus/ 根下（TradeConfig 用的是
+        // FMLPaths.CONFIGDIR.resolve("deltanexus/trade.json")），TRADE 这个枚举目录是给别处留的。
+        return CfgSchema.of("trade", "msg.dn.config.page.trade", "msg.dn.config.page.trade.desc", "ROOT", "trade.json", fields);
+    }
+
+    /** 交易行价格策略（buy / sell / market 三个方向同构）。 */
+    private static CfgField pricePolicy(String key, String base) {
+        return CfgField.object(key, base, "cfg.trade.good.prices." + key,
+                "cfg.trade.good.prices." + key + ".hint", List.of(
+                        CfgField.enums("mode", base + ".mode", "cfg.trade.good.price.mode",
+                                "cfg.trade.good.price.mode.hint", "fixed", "formula", "code"),
+                        CfgField.decimal("value", base + ".value", "cfg.trade.good.price.value",
+                                "cfg.trade.good.price.value.hint", 0.0D, null),
+                        CfgField.text("expr", base + ".expr", "cfg.trade.good.price.expr",
+                                "cfg.trade.good.price.expr.hint"),
+                        CfgField.multiline("script", base + ".script", "cfg.trade.good.price.script",
+                                "cfg.trade.good.price.script.hint")));
+    }
+
+    // ================================================================ 网格分类（grid/grid_classes.json）
+
+    public static CfgSchema gridClass() {
+        List<CfgField> fields = new ArrayList<>();
+        List<CfgField> classes = new ArrayList<>();
+        for (String name : List.of("common", "rare", "epic", "legendary")) {
+            classes.add(CfgField.list(name, "classes." + name, "cfg.gridclass.class." + name, "",
+                    CfgField.integer(null, "classes." + name + "[0]", "")));
+        }
+        fields.add(CfgField.object("classes", "classes", "cfg.gridclass.classes", "", classes));
+        fields.add(CfgField.map("items", "items", "cfg.gridclass.items", "cfg.gridclass.items.hint",
+                CfgField.text(null, "items.<id>", "")));
+        return CfgSchema.of("gridclass", "msg.dn.config.page.gridclass", "msg.dn.config.page.gridclass.desc",
+                "GRID", "grid_classes.json", fields);
+    }
+
+    // ================================================================ 升级树（grid/upgrade_tree.json）
+
+    public static CfgSchema upgrade() {
+        CfgField warehouseLevel = CfgField.object(null, "warehouse_upgrades[0]", "", "", List.of(
+                CfgField.integer("level", "warehouse_upgrades[0].level", "cfg.upgrade.level", "", 1, 99),
+                CfgField.integer("cost_money", "warehouse_upgrades[0].cost_money",
+                        "cfg.upgrade.cost_money", "", 0, null),
+                CfgField.integer("unlock_slots", "warehouse_upgrades[0].unlock_slots",
+                        "cfg.upgrade.unlock_slots", "", 0, 999),
+                CfgField.list("required_items", "warehouse_upgrades[0].required_items",
+                        "cfg.upgrade.required_items", "",
+                        CfgField.object(null, "warehouse_upgrades[0].required_items[0]", "", "", List.of(
+                                CfgField.text("item", "warehouse_upgrades[0].required_items[0].item",
+                                        "cfg.upgrade.required_items.item"),
+                                CfgField.integer("count", "warehouse_upgrades[0].required_items[0].count",
+                                        "cfg.upgrade.required_items.count", "", 1, 999))))));
+
+        CfgField safeBoxLevel = CfgField.object(null, "safe_box_upgrades[0]", "", "", List.of(
+                CfgField.integer("level", "safe_box_upgrades[0].level", "cfg.upgrade.level", "", 1, 99),
+                CfgField.integer("cost_money", "safe_box_upgrades[0].cost_money",
+                        "cfg.upgrade.cost_money", "", 0, null),
+                CfgField.integer("unlock_slots", "safe_box_upgrades[0].unlock_slots",
+                        "cfg.upgrade.unlock_slots", "", 0, 999),
+                CfgField.integer("unlock_rows", "safe_box_upgrades[0].unlock_rows",
+                        "cfg.upgrade.unlock_rows", "", 0, 99),
+                CfgField.integer("unlock_cols", "safe_box_upgrades[0].unlock_cols",
+                        "cfg.upgrade.unlock_cols", "", 0, 99),
+                CfgField.list("required_items", "safe_box_upgrades[0].required_items",
+                        "cfg.upgrade.required_items", "",
+                        CfgField.object(null, "safe_box_upgrades[0].required_items[0]", "", "", List.of(
+                                CfgField.text("item", "safe_box_upgrades[0].required_items[0].item",
+                                        "cfg.upgrade.required_items.item"),
+                                CfgField.integer("count", "safe_box_upgrades[0].required_items[0].count",
+                                        "cfg.upgrade.required_items.count", "", 1, 999))))));
+
+        List<CfgField> fields = List.of(
+                CfgField.list("warehouse_upgrades", "warehouse_upgrades", "cfg.upgrade.warehouse",
+                        "cfg.upgrade.hint", warehouseLevel),
+                CfgField.list("safe_box_upgrades", "safe_box_upgrades", "cfg.upgrade.safebox",
+                        "cfg.upgrade.hint", safeBoxLevel));
+
+        return CfgSchema.of("upgrade", "msg.dn.config.page.upgrade", "msg.dn.config.page.upgrade.desc",
+                "GRID", "upgrade_tree.json", fields);
+    }
+
+    // ================================================================ 全局 lore（core/global_lore.json）
+
+    public static CfgSchema lore() {
+        List<CfgField> fields = new ArrayList<>();
+        fields.add(CfgField.integer("version", "version", "cfg.lore.version", "", 1, 99));
+        fields.add(CfgField.list("rules", "rules", "cfg.lore.rules", "cfg.lore.rules.hint",
+                CfgField.object(null, "rules[0]", "", "", List.of(
+                        CfgField.text("id", "rules[0].id", "cfg.lore.rule.id"),
+                        CfgField.list("items", "rules[0].items", "cfg.lore.rule.items", "",
+                                CfgField.text(null, "rules[0].items[0]", "")),
+                        CfgField.list("tags", "rules[0].tags", "cfg.lore.rule.tags", "",
+                                CfgField.text(null, "rules[0].tags[0]", "")),
+                        CfgField.list("lore", "rules[0].lore", "cfg.lore.rule.lore", "cfg.lore.rule.lore.hint",
+                                CfgField.multiline(null, "rules[0].lore[0]", "", ""))))));
+        return CfgSchema.of("lore", "msg.dn.config.page.lore", "msg.dn.config.page.lore.desc", "CORE", "global_lore.json", fields);
+    }
+
+    // ================================================================ 安全箱限制（core/safe_box_restrictions.json）
+
+    public static CfgSchema safeBox() {
+        List<CfgField> fields = List.of(
+                CfgField.list("restrictions", "restrictions", "cfg.safebox.restrictions",
+                        "cfg.safebox.restrictions.hint",
+                        CfgField.object(null, "restrictions[0]", "", "", List.of(
+                                CfgField.text("item", "restrictions[0].item", "cfg.safebox.entry.item"),
+                                CfgField.text("tag", "restrictions[0].tag", "cfg.safebox.entry.tag"),
+                                CfgField.integer("max_count", "restrictions[0].max_count",
+                                        "cfg.safebox.entry.max_count", "", 0, 999)))));
+        return CfgSchema.of("safebox", "msg.dn.config.page.safebox", "msg.dn.config.page.safebox.desc",
+                "CORE", "safe_box_restrictions.json", fields);
+    }
+
+    // ================================================================ DFS 改枪台（dfs/dfs_workbench.json）
+
+    public static CfgSchema dfs() {
+        List<CfgField> fields = List.of(
+                CfgField.integer("version", "version", "cfg.dfs.version", "", 1, 99),
+                CfgField.bool("enabled", "enabled", "cfg.dfs.enabled", "cfg.dfs.enabled.hint"),
+                CfgField.decimal("exchange_gain", "exchange_gain", "cfg.dfs.exchange_gain",
+                        "cfg.dfs.exchange_gain.hint", 0.0D, 1024.0D),
+                CfgField.decimal("sacrifice_percent", "sacrifice_percent", "cfg.dfs.sacrifice_percent",
+                        "cfg.dfs.sacrifice_percent.hint", -2.0D, 1000.0D),
+                CfgField.decimal("improve_percent", "improve_percent", "cfg.dfs.improve_percent",
+                        "cfg.dfs.improve_percent.hint", -2.0D, 1000.0D));
+        return CfgSchema.of("dfs", "msg.dn.config.page.dfs", "msg.dn.config.page.dfs.desc", "DFS", "dfs_workbench.json", fields);
+    }
+
+    // ================================================================ 物品尺寸（grid/deltanexus-sizes.json）
+
+    public static CfgSchema sizes() {
+        List<CfgField> fields = List.of(
+                CfgField.map("__root", "", "msg.dn.config.page.sizes", "msg.dn.config.page.sizes.desc",
+                        CfgField.object(null, "<id>", "", "", List.of(
+                                CfgField.integer("w", "<id>.w", "cfg.sizes.w", "", 1, 9),
+                                CfgField.integer("h", "<id>.h", "cfg.sizes.h", "", 1, 9)))));
+        return CfgSchema.of("sizes", "msg.dn.config.page.sizes", "msg.dn.config.page.sizes.desc",
+                "GRID", "deltanexus-sizes.json", fields);
+    }
+
+    // ================================================================ 工作台注册表（core/workbenches.json）
+
+    public static CfgSchema workbenches() {
+        List<CfgField> fields = List.of(
+                CfgField.list("workbenches", "workbenches", "cfg.workbenches.list", "cfg.workbenches.list.hint",
+                        CfgField.object(null, "workbenches[0]", "", "", List.of(
+                                CfgField.text("id", "workbenches[0].id", "cfg.workbenches.entry.id"),
+                                CfgField.text("display", "workbenches[0].display", "cfg.workbenches.entry.display"),
+                                CfgField.text("recipes_dir", "workbenches[0].recipes_dir",
+                                        "cfg.workbenches.entry.recipes_dir")))));
+        return CfgSchema.of("workbenches", "msg.dn.config.page.workbenches", "msg.dn.config.page.workbenches.desc",
+                "CORE", "workbenches.json", fields);
+    }
+}

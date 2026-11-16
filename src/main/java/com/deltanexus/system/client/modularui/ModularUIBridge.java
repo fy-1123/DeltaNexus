@@ -67,4 +67,18 @@ public final class ModularUIBridge {
         DfsWorkbenchConfigScreen.resetDraft();
         ClientGUI.open(new DfsWorkbenchConfigScreen());
     }
+
+    /**
+     * 打开通用配置编辑器（0.6.0Beta B7，{@code /dn config edit <page>}）。
+     *
+     * <p>18 个配置页共用这一个界面：服务端按 {@code pageId} 下发 schema + 当前值，界面按字段树渲染。
+     * 先 {@link GenericConfigScreen#resetDraft()} 再开界面——草稿是静态的，不重置会先闪一下上一页的内容。</p>
+     *
+     * @param pageId 配置页 id（见 {@code CfgSchemas.pageIds()}）
+     * @param fileId 文件 id（多文件页面用；单文件页面传空串）
+     */
+    public static void openGenericConfig(String pageId, String fileId) {
+        GenericConfigScreen.resetDraft();
+        ClientGUI.open(new GenericConfigScreen(pageId, fileId));
+    }
 }
