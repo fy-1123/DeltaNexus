@@ -2,6 +2,7 @@ package com.deltanexus.system.server;
 
 import com.deltanexus.system.common.NbtSpec;
 import com.deltanexus.system.config.GlobalLoreConfig;
+import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.SyncLoreRulesPacket;
 import net.minecraft.server.MinecraftServer;
@@ -20,6 +21,10 @@ import java.util.List;
  *
  * <p>下发时机：玩家登录、{@code /dn reload}、{@code /dn lore} 规则变更、
  * Web 编辑器 lore 规则变更。</p>
+ *
+ * <p><b>B6 接线</b>：世界规则位 {@link WorldFeature#LORE} 关掉的维度不下发任何规则
+ * （价格开关强制 false + 空规则表），客户端 tooltip 就只剩原版内容。
+ * lore 全部经本类下发，拦在这里一处就够。</p>
  */
 public final class LoreRuleService {
 
@@ -32,7 +37,7 @@ public final class LoreRuleService {
             return;
         }
         boolean priceEnabled = DnGameRules.priceLoreEnabled(player);
-        PacketHandler.sendToPlayer(player, build(priceEnabled));
+        PacketHandler.sendToPlayer(player, buildFor(player, priceEnabled));
     }
 
     /** 向所有在线玩家下发当前规则快照（规则变更后即时生效，无需重登）。 */
@@ -41,10 +46,22 @@ public final class LoreRuleService {
             return;
         }
         boolean priceEnabled = server.overworld().getGameRules().getBoolean(DnGameRules.PRICE_LORE);
-        SyncLoreRulesPacket packet = build(priceEnabled);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            PacketHandler.sendToPlayer(p, packet);
+            // B6：按各自所在维度判定——不同维度的世界规则可以不一样，不能共用一份快照
+            PacketHandler.sendToPlayer(p, buildFor(p, priceEnabled));
         }
+    }
+
+    /**
+     * 按玩家所在维度的世界规则裁剪快照（B6）。
+     *
+     * <p>{@link WorldFeature#LORE} 关闭时返回「价格关 + 空规则」，客户端一行都不会追加。</p>
+     */
+    public static SyncLoreRulesPacket buildFor(ServerPlayer player, boolean priceEnabled) {
+        if (!DnGate.worldAllows(WorldFeature.LORE, player)) {
+            return new SyncLoreRulesPacket(false, List.of());
+        }
+        return build(priceEnabled);
     }
 
     /** 构建规则快照（价格开关 + 当前全局 lore 规则）。 */

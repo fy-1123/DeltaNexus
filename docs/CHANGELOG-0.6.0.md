@@ -230,6 +230,32 @@
 - **回归**：新增 `SpawnStrategyTests` 4 例（顺序 / 随机确定性 / 队伍共用 / 定义往返），全量 GameTest 424 → **428** 全绿；`RaidMatchTests` 里 4 处按旧三参 `pick` 调用的断言语义不变。
 - **未做**：没有游戏内配置页（战局页整体还在 Web）；`/dn raid edit` 的 `field` 段仍无 Tab 补全。
 
+### B5 — 撤离点激活组自带坐标 + 刷兵独立入口（用户 m10729「开B5B6」）
+
+- **撤离点自带拉闸坐标**：`requirement.levers.points` 列表（name / x / y / z / radius / enabled），与刷兵系统解耦——**自带坐标优先，没配才回落旧的 `point_group`（刷兵点位组，老配置兼容）**。删掉了「点位组必须非空」的旧早退，自带坐标配好就能用。
+- **新指令 `/dn raid extract lever <id>`**（OP4）：`list` / `add <name> [x y z]`（不传坐标取视线所指方块；同名覆盖并沿用旧半径/启停）/ `remove <name>` / `radius <name> <半径>` / `enable|disable <name>` / `clear`；`id` 与 `name` 都有 Tab 补全。
+- **刷兵独立入口恢复**（决策：只恢复运行入口）：`/dn spawner help|list [pattern]|info <name>|run <name>|dry-run <name>|log [level]`（OP2）；刷兵仍可由战局 JSON 的 `spawner_*` 字段调度，配置编辑仍走 Web 战局页 / 标记棒 / 直接改文件。
+- **需求摘要**：自带坐标时用新键 `msg.dn.extract.need.levers.points`（点位总数 / needAll / needCount），老 `msg.dn.extract.need.levers` 路径保留。
+- **Web**：撤离点表单 `requirement.levers` 卡片新增 `points` 子列表（Web 校验器已同步）。
+- **lang**：zh/en 1064 → **1088**（+24 键）；`msg.dn.help.raid` 补 `extract lever` 一行。
+- **回归**：新增 `ExtractLeverTests` 4 例（JSON 往返 / 目标过滤 / 半径匹配 / 摘要键），全量 GameTest 428 → **432** 全绿；`ExtractLeverProgress` / `ExtractRequirementChecker.levers` 判定未动。
+- **未做**：没有游戏内配置页（撤离点整体还在 Web，归 B6 骨架批次）。
+
+### B6 — 世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页（用户 m11649「开B6」）
+
+> 含一处补漏（2026-11-16 11:01）：第 17 位 `manufacture` 最初只挂在 `ManufacturingService#openManufacture` 上，而那个方法全仓没有调用者（真实入口 `startTask` 只判功能总开关）→ 「单独关制造」并未生效。已改在 `startTask` 拦 `DnGate.Feature.MANUFACTURE`：关制造时界面仍可浏览、**点「开始制造」被拒**。
+
+- **制造有了自己的开关**：`WorldFeature` 末尾追加 `manufacture`（第 17 位）。以前关掉「工作台」会连制造一起关，想单独关制造又关不掉——现在两件事分开。`/dn config world` 自动多一行。
+- **十一个「关了没效果」的开关全部接线**：仓库 / 工作台 / 特勤处 / 安全箱 / 胸挂背包（这五个原本只走 `DnGate` 的玩家权限，世界规则位是死的）+ 制造 + 全局 lore + 网格背包 + 搜打撤 + 爆破 + 撤离点。**在某个维度关掉之后，那个维度里真的用不了了**，提示是「该功能在当前维度已被世界规则关闭」。
+- **关网格背包连背包一起回原版**：这是维度级决定，不是按容器挑。
+- **关撤离点，拉闸也一起拦**：否则还能靠拉闸把撤离需求推到「已满足」，等于半个后门。
+- **标记棒按场景分组**：九根棒现在分四组——搜打撤（撤离点 / 战局出生点 / 刷兵点）、战利品（掉落 / 价值）、爆破（安放 / 拆弹）、世界（世界规则 / 传送）。**物品 id 一个没改**，旧存档里的棒照常能用；创造页按组排序，tooltip 第一行显示分组。
+- **Web 编辑器新增「门禁」页**：门列表（维度 + 坐标 + 认哪些卡 + 是否一次性）+ 卡定义（id / 显示名 / 种类 / 耐久 / 外壳物品），带完整校验。**注意 `doors.json` 存在世界存档里**（`saves/<世界>/deltanexus/`），所以服务端没起来时这一页读不到，会明确提示。
+- **顺带做的两件 UI 优化**（同一条反馈）：① 删掉容器界面底部「正在搜刮：被压暗的格子会自动揭开」那行字——压暗本身已经是提示；② **页签配色反转**：以前当前页是灰的、非当前页是金的，现在当前页金底、非当前页深灰。
+- **`/dn config` 补一句引导**：游戏内 / Web / 指令 / 文件 四条路都能改同一份配置，改完都是热重载生效。
+- **没有新增网络包**：世界规则接线全在既有包与既有服务类里，Web 门禁页走既有 `/api/config/*` 通道，协议仍 `dn6`、注册项仍 80。
+- **lang**：净增 7 条、删 1 条（`gui.dn.loot.hint`），总数 1088 → **1095**。**GameTest**：新增 `B6WorldWiringTests` 7 例，基线 432 → **439**。
+
 ## 2. 按玩家可感知性分类
 
 **1. 新玩法 / 新系统**

@@ -39,8 +39,8 @@
 | B2 | 门禁子系统（坐标表登记的门 + 一次性/耐久/永久卡 + 钥匙包容器物品 + Web 门禁页） | ✅ 已完成（2026-11-08，待用户验收；**Web 门禁页未做，留 B6**；游戏内配置页 `/dn config door` 已按 m08439 补齐） |
 | B3 | 战局内禁用权限 9 类（全局默认 + 战局覆盖 + 新权限位 `key_pack_edit`） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次；Web「战局·全局」页已做） |
 | B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次） |
-| B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | 未开始 |
-| B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 | 未开始 |
+| B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | ✅ 已完成（2026-11-13，待用户验收；刷兵只恢复运行入口 list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒） |
+| B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
 
 批次内容以 `docs/0.6.0REBUILD-PLAN.md` §8 为准（该表是摘要，冲突时以计划文件为准）。
 
@@ -77,7 +77,7 @@
 - **不要擅自升版本号**（用户明确要求：未授权不得改 `mod_version`，版本历史行也不得加新版本）。
 - 主要包：`src/main/java/com/deltanexus/system/`（功能模块）、`.../client/`（客户端 UI/HUD/键位）、`.../network/packet/`（C2S/S2C 包）、`.../test/`（GameTest）、`src/main/resources/assets/deltanexus/web/index.html`（Web 编辑器单页）。
 - 模块划分：match（战局：raid/bomb/core/world/worldrule）、extract（撤离点）、loot（战利品，只服务绑定容器）、container（解谜容器，电脑/保险箱已移除）、grid（网格背包）、warehouse/gear/trade/workbench/recipe/tree/class（仓储/装备/交易/工作台/配方/升级树/物品分类）、spawner（刷兵数据层，W13 起由 raid 的 `RaidSpawnerDriver` 调度）、ballistic（弹甲）、bullet（子弹分级：弹种×等级）、compat（TACZ/DFS/InfiniVerse 软依赖）、hud、web（Web 编辑器）、tool（9 种配置标记棒）。
-- **入口划分**：玩家/管理指令直接挂 `/dn` 根：`/dn raid ...`（搜打撤，含 `/dn raid world`、`/dn raid extract`）、`/dn bomb ...`（爆破，含 `/dn bomb world`）、`/dn world`（全部世界规则分组视图）。**没有 `/dn spawner`**（刷兵已并入战局配置）。
+- **入口划分**：玩家/管理指令直接挂 `/dn` 根：`/dn raid ...`（搜打撤，含 `/dn raid world`、`/dn raid extract`）、`/dn bomb ...`（爆破，含 `/dn bomb world`）、`/dn world`（全部世界规则分组视图）、`/dn spawner ...`（B5 恢复的**运行入口**：list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒）。
 
 ## 2. 构建 / 测试（每轮只跑必要次数）
 
@@ -98,7 +98,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 428 用例**（`run/logs/latest.log:210`，2026-11-10 15:37，B4 出生点三策略后；424 + 新增 `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 战局内禁用权限后；417 + 新增 `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + 新增 `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + B2 新增 7 例门禁用例）。历史：398（`run/logs/latest.log:229`，2026-11-06 17:52，W23 性能审计后；395 + W23 新增 3 例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。历史：395（`run/logs/latest.log:212`，2026-11-05，W22 随机铺格/搜过可开/类时长优先级 + m07096 冷却取货修复后；392 + W22 新增 3 例）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 439 用例**（`run/logs/latest.log:198`，2026-11-16 10:46，B6 世界规则第 17 位 + 十一处接线后；438 + 新增 `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups` 1 例）。历史：432（`run/logs/latest.log:218`，2026-11-13 15:51，B5 后；428 + `ExtractLeverTests` 4 例）。历史：428（`run/logs/latest.log:210`，2026-11-10 15:37，B4 后；424 + `SpawnStrategyTests` 4 例）。历史：424（`run/logs/latest.log:221`，2026-11-10 03:35，B3 后；417 + `MatchPermissionTests` 7 例）。历史：417（`run/logs/latest.log:220`，2026-11-09 02:26，DFS 改枪台后；405 + `DfsWorkbenchTests` 12 例）。历史：405（`run/logs/latest.log:227`，2026-11-08 01:42，B2 门禁后；398 + 7 例门禁用例）。**成功日志不逐条打印用例名**——核对用例是否真跑过要用「批次求和」（`defaultBatch:1..N` 各条数量相加），用名字 grep 返回空不能证明没跑（W23 踩过）。**`runGameTestServer` 不能只加 `--offline`**：`minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，没缓存时报 `No cached version available for offline mode`，要联网跑（B6 踩过）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -131,7 +131,7 @@ python build/check-javac.py
 | --- | --- |
 | `permissions.json` / `global.json`（刷兵保护）/ `logging.json`（刷兵日志）/ `trade.json` / `trade-stock.json` | `server/PermissionManager`、`spawner/GlobalConfig`、`spawner/LogConfig`、`trade/TradeConfig` |
 | `world_rules.json`、`match/raids/*.json`、`match/global.json`、`match/bomb/*.json`、`extract/points.json`、`loot/tables.json`、`ballistic/bullets.json`、`core/hud.json`、`web-editor.yml` | 见下方各模块 `*Config`（W14 起 `web-editor.yml` 新建默认 `enabled:false` + `127.0.0.1`） |
-| `world_rules.json`（16 个功能开关，按 `WorldFeature.system()` 分 通用/搜打撤/爆破 三组） | `match/worldrule/WorldRuleConfig` |
+| `world_rules.json`（**17** 个功能开关，按 `WorldFeature.system()` 分 通用/搜打撤/爆破 三组；第 17 位 `manufacture` 为 B6 新增） | `match/worldrule/WorldRuleConfig` |
 | `loot/tables.json`（**v4**，PhatLoots 语义；只有绑定容器会用它；表级 `display_name` / `reset_seconds` / `global` 可缺省，缺省时不写盘） | `loot/LootConfig` |
 | `ballistic/bullets.json`（tiers：同等级可多条、按 `items` 区分弹种；matrix/tooltip/reload 配置） | `bullet/BulletConfig`（`ballistic/BallisticConfig` W19 起只是空壳，方法签名保留但不再读写任何文件） |
 | `extract/points.json` | `extract/ExtractConfig` |
@@ -155,7 +155,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 428）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 439）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
@@ -173,69 +173,14 @@ python build/check-javac.py
 - **W17**（`DnModularTheme` 用 Java 侧 `IThemeApi.registerTheme` 注册、父主题 `DEFAULT`；主题必须在 `FMLCommonSetupEvent` 里 `enqueueWork` 登记；每个 widget 要成对写 `:hover`；开关外观由界面显式 `background(...)`）：`docs/PLAN-W17.md`。
 - **W18**（ModularUI 转必需前置 `mandatory=true`/`side=CLIENT`/`[3.3,)`；勾选框「填充≠边框」事故 → §3 第 15 条与 `docs/DECISIONS.md` D-32；`docs/CHANGELOG-0.6.0.md` 建立）：`docs/PLAN-W18.md`。
 
-## 13. W19 完成摘要（0.6.0Beta）
+## 13–17. W19–W23 完成摘要（已归档，详见台账）
 
-- **来源**：用户 m01413 七条反馈（B1 二次验收后提出）：「web编辑器重启后不要自动启动」「游戏内的配置入口呢？我不是说了游戏内配置人口要和web，指令提供的基本相同吗？」「W1~W18旧版本的东西可不要，因为没有发布，大胆切割」「我要的可以绑定/配置模式的东西呢？怎么指令也没有了」「还是没有刷新表的内容，像插件一样来个冷却间隔与提示，还有容器标题是图一，要改成可配置的东西」「图二描述的过于长了」；两张截图 m01409（标题栏裸键 `container.deltanexus.loot`）、m01411（Web 战利品页 318 字长说明）。用户六问拍板：Web 彻底删 `enabled` 字段 / 游戏内建通用骨架且本批只做战利品页 / 六类遗留全删 / 表级 `reset_seconds` + `global` / 表级 `display_name` / openmode 缺的是「tab 补全和 help」。
-- **A1 Web 永不自动启动**：`web/WebConfig` 的 `enabled` 字段整体删除（默认值常量、load/save 行、访问器一并删）；`DeltaNexus` 构造期只打一行提示，不再 `WebEditorServer.start()`；`/dn web on|off` 只管本次进程、不写盘；`WebEditorServer` 的 `web_enabled` 改读 `isRunning()`。
-- **A2–A7 六类遗留彻底删除**：`loot/LootTrigger` 枚举 + Web `by_trigger` 校验；`loot/LootService` 四个 `@Deprecated` 空壳及 4 处调用点；`ballistic/BallisticConfig.cleanupLegacyFilesOnce`（`BallisticConfig` 退化为空壳但保留签名）；`PuzzleContainerBlockEntity` + `PuzzleContainerMenu` + `PuzzleContainerScreen` + `PUZZLE_CONTAINER_MENU` 别名；v1/v2/v3 战利品结构迁移（只认 `loot_list`，`version != 4` 直接重写）；Web「高级 · 条件与旧版字段」折叠区与全部旧字段展示。
-- **A8 容器标题可配置**：`LootTable` 加 `display_name`；`LootContainerMenu.titleFor(tableId)` 三级回落（表级字面量 → `container.deltanexus.loot`「战利品容器」→ 绝不裸 id/裸键）。
-- **搜空冷却**：`LootTable` 加 `reset_seconds`（0 = 不冷却，上限 86 400）+ `global`；`LootSearchService` 新增 `COOLDOWN_UNTIL` / `startCooldown` / `cooldownRemainingMs` / `expireCooldown` / `announceCooldown` / `durationComponent` / `resetContainerAt` / `cooldownRemainingAt`；`reveal` 搜空时启动冷却并提示，`startSlot` 与 `openBoundContainer` 两处拦截（**W21 起 `reveal`/`startSlot` 已删，改 `beginLoot` + `finish`**）。冷却只存内存（重启重置，理由见 `DECISIONS.md` D-34 决策 5）。
-- **openmode 补齐**：命令本体早就在，补的是 `msg.dn.help.loot` 加 `openmode` / `reset` 两行、`/dn loot info` 加 `cooldown` / `reset_seconds` / `global` / `display_name` 四行、新增 `/dn loot reset [pos] [world]`、`mode` 补全 `direct|lock|decrypt`。
-- **Web 战利品页瘦身**：318 字说明改两句；帮助抽屉 5 条；表属性卡片加三个字段输入（默认值不写盘，与服务端 `toJson` 一致）；删 `lootRenderLegacy` / `lootIsV3` / `lootCondAdd|Del` / 7 条 `.dn-adv*` 死 CSS。
-- **游戏内第二配置页 `/dn config loot`**：新建 `client/modularui/LootConfigScreen`，两个页签——「表级字段」与「掉落条目」。数据流「先请求后开界面」（`C2SLootConfigRequestPacket` → `S2CLootTablesPacket` → `ClientLootConfigState` → `ClientConfigCommand.tick()` 2 秒内等包再开）；表级写回 `C2SSetLootTableFieldsPacket` → `LootConfig.updateTableFields`（OP2 校验、越界拒绝、写盘失败回滚）。**W19 UI 重做（用户 m03567「丑死了」「编辑表项也加上」）把条目编辑搬进游戏内**：条目树按表懒加载（`C2SLootTableDetailRequestPacket` → `S2CLootTableDetailPacket` 下发 `loot_list` JSON → `ClientLootConfigState.setDetail`），界面用 `LootTreeEdit` 做树变换（替换/删除/加子项/JSON 往返），整棵写回 `C2SSetLootTableLootListPacket` → `LootConfig.updateTableLootList`；单节点编辑走 `Dialog` 二级面板（`IPanelHandler.simple` + `deleteCachedPanel()` 复用）。**游戏内页仍不能新建表**（只能改已有表的字段与条目）。`ModularUIRuntime` 内 `brachy.` 计数保持 0。
-- **协议**：仍 `dn6`；注册项 69 → **76**（C2S 44 + S2C 32；W19 追加 4 个包含 `S2COpenLootConfigPacket`，UI 重做再追加 3 个条目编辑包）。**W21 删除 4 个搜索包（`C2SSearchStartPacket` / `C2SSearchCancelPacket` / `S2CSearchProgressPacket` / `S2CLootRevealPacket`）→ 72（C2S 42 + S2C 30）。**（W19/W20 的 76 是历史值，当前以 72 为准。）
-- **验证**：`python build/check-javac.py` FILES=439 EXIT=0；`./gradlew runGameTestServer` **398 全绿**（`run/logs/latest.log`，2026-11-03 23:22，基线 397 → 398）；`python build/w13-lang-check.py` **942/942** PASS；`./gradlew build` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,707,595 B）；`node --check` 通过（内联脚本 208,272 字符）。版本号保持 `0.6.0Beta`。
-- **未做**：界面目视手测（无头环境）；Web 战利品页仍未暴露 `open_mode`（方块级，归 B6 的 Web 门禁页）；战局/撤离点/弹甲配置页仍在 Web。
-
-## 14. W20 完成摘要：战利品容器三问（0.6.0Beta）
-
-- **来源**：用户 m04977「打开战利品容器没有东西，reset提示没有搜刮记录，reset除了【指标】【维度】还要【角1】【角2】【维度】与【维度】这两种方式」。决策见 `docs/DECISIONS.md` D-35。
-- **① 打开容器空 = 覆盖层门控 bug**：`client/gui/DnContainerScreen.render` 原 `if (!containerMode() || !ClientLootSearchState.hasAny()) return;` —— 新开容器时服务端只 `replayReveals` 补发**已揭示**格，无历史即 0 包 → `hasAny()` 恒 false → 整块搜索覆盖层不画（无压暗、无提示，只看到 54 个空槽位）。**修法：只判 `containerMode()`**。战利品容器槽位本来就是 `SimpleContainer(54)` 空占位（物品搜出时直接进背包），槽位空是设计。
-- **② reset「没有搜刮记录」= 维度键缺失**：`LootSearchService.POSITION_IDS` 原为 `Map<BlockPos, UUID>`，跨维度同坐标共用 UUID，且 `LootCommand.resetAt` 收了 `level` 却完全没用。现改为 `Map<PositionKey, UUID>`（`PositionKey = record(ResourceLocation dimension, BlockPos pos)`，维度取 `level.dimension().location()`，null 兜底 `minecraft:overworld`）；`resetContainerAt` / `cooldownRemainingAt` 都改收 `Level` 参数。
-- **③ reset 四种形态**：`reset`（视线所指）/ `reset <pos> [world]` / `reset <pos> <pos2> [world]`（双角盒，角点顺序任意）/ `reset <world>`（整维度）。`pos`（`BlockPosArgument`）与 `world`（`DimensionArgument`）同级同名但类型不重叠，Brigadier 能区分。批量结果走新增 `ResetReport(int containers, int removed)` + `isEmpty()`。
-- **`BlockPos` 在 1.20.1 没有 `min`/`max`**（javap 核实，只有 `betweenClosed` / `betweenClosedStream` / `randomBetweenClosed`）→ 盒归一必须手写 `Math.min`/`Math.max` 逐轴算 `minX/minY/minZ/maxX/maxY/maxZ`，再 `inside(...)`（含边界）。
-- **测试**：`LootServiceTests.loot_reset_single_box_and_dimension`（新增 1 例，覆盖单点/双角盒/整维度/空盒/不同坐标 UUID 不撞）。**坑**：`cooldownRemainingAt` 只在表 `resets()`（`reset_seconds > 0`）时才有冷却可查，用例必须装带 `reset_seconds` 的配置（新增 `RESET_CONFIG_JSON`），否则「reset 后无冷却」的断言恒真而假绿。另：`containerIdOf(player, pos)` 以 `player.containerMenu` 为键，同玩家同菜单对两坐标调用会复用 UUID，测试里造两个坐标要用两个玩家。
-- **lang**：新增 4 键 `msg.dn.loot.admin.reset.ok.box` / `reset.none.box` / `reset.ok.dimension` / `reset.none.dimension`；`msg.dn.help.loot` 的 reset 说明由 1 行拆成 3 行（单点 / 双角盒 / 整维度）。脚本 `build/w20-lang-reset.py`（断言式）。
-- **验证**：`python build/check-javac.py` FILES=439 EXIT=0；`mc_gradle runGameTestServer` **398 全绿**（`run/logs/latest.log:213`，2026-11-03 23:22，基线 397 → 398）；`python build/w13-lang-check.py` **942/942** PASS；`mc_gradle build --offline` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,707,595 B，1439 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 76。
-- **未做**：界面目视手测（无头环境）；`LootBinding.markGenerated` 仍零调用点（「只生成一次」是死代码）；`LootCommand.java:276` 有一行排版残留。
-## 15. W21 完成摘要：搜刮改成「开箱自动逐格揭开」（0.6.0Beta）
-
-- **来源**：用户 m05640「搜刮我不是要这种，要和插件的效果一样」——指 PhatLoots 那种手感。三问澄清结果：① 流程 = 开箱即自动逐格揭开（没有长按、没有进度条）；② 物品去向 = 留在容器槽里玩家自己拿；③ 单格时长 = 按物品稀有度，在背包 grid 的物品类 `class` 里加对应属性。决策见 `docs/DECISIONS.md` D-36。
-- **服务端流程**（`loot/LootSearchService`）：`beginLoot(player, pos, tableId, now)` 开箱即 `LootService.prepareForContainer`（整表掷一次）→ 切成 ≤54 堆铺进容器 → `LootSearchSession` 按每格时长排时间轴 → `tick` 里 `nextDueSlot` 到点 `revealSlot` 并把真物品 `container.setItem(slot, real)` → 全部揭开后 `finish`（表 `resets()` 时启动 W20 的冷却）。**`ServerPlayer` 每 tick 自动 `broadcastChanges`，服务端改容器内容无需手动广播**（javap 核实 `ServerPlayer.tick` offset 41-45）。
-- **`LootSearchSession` 重写**：从「线性进度 + `record Progress`」改成「`contents` + `slotSeconds[]` + `revealAtMs[]` + `BitSet revealed`」的绝对时间轴；`nextDueSlot` / `revealSlot` / `pause` / `resume` / `revealAllRemaining`。**空格不占时间**（`scheduleFrom` 只排有内容的格，否则 54 格里只掉 3 件也要等 54 格走完）。
-- **`LootContainerMenu` 成为真实内容源**：54 格改由服务端 `SimpleContainer` 持有；新增 `public static class LootSlot extends Slot`，`mayPickup` / `allowModification` 对占位物返回 false，`quickMoveStack` 对占位格直接返回 `ItemStack.EMPTY`（**javap 核实 `AbstractContainerMenu` 字节码里 `Slot.mayPickup` 出现在 5 处 `doClick` 分支**）；`removed(Player)` 由 `cancel` 改为 `pause`。
-- **占位物 `deltanexus:loot_search_item`**：`LootItems.LOOT_SEARCH_ITEM`（`stacksTo(1)` + `Rarity.EPIC`）+ `LootItems.searchPlaceholder()`（名字走 lang 键）；模型 `assets/deltanexus/models/item/loot_search_item.json` 只写 `{"parent":"minecraft:item/compass"}`，不新增纹理。**踩坑：`LootItems.register(IEventBus)` 一度被整段漏掉，`DeltaNexus.java:61` 报「找不到符号」——改 `LootItems` 时必须保留这个注册方法。**
-- **单格时长在 `GridClassConfig` 用独立键**：`grid_classes.json` 新增 `search_seconds`（类名 → 秒数），**不塞进 `classes` 的 `[R,G,B,A]` 数组**（否则破坏颜色解析）；`toJsonString` 只在非空时写该键，老文件字节等价。默认 `common 0.4 / rare 0.8 / epic 1.2 / legendary 1.8`，未配类兜底 `DEFAULT_SEARCH_SECONDS=0.5`，夹在 `[0.05, 30]`。
-- **删掉的链路**：4 个网络包（`C2SSearchStartPacket` / `C2SSearchCancelPacket` / `S2CSearchProgressPacket` / `S2CLootRevealPacket`）、客户端状态机 `ClientLootSearchState` 与其 8 个单测、`DnContainerScreen` 的长按/进度条/发包全部逻辑（现在只对占位格压暗 + 画一行 `gui.dn.loot.hint`）。注册项 76 → **72**（C2S 42 + S2C 30）。
-- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；`mc_gradle runGameTestServer` **392 全绿**（`run/logs/latest.log:298`，2026-11-04 16:50，基线 398 → 392 = 删 8 例）；`python build/w13-lang-check.py` **942/942** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,697,856 B，1433 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`。
-- **`build --offline` 前两次超时**（600s 报 `Gradle build daemon disappeared unexpectedly`、900s 无输出）→ 第三次加 `--no-daemon` 2m37s 成功。**以后打包直接用 `--no-daemon`。**
-
-## 16. W22 完成摘要：搜刮细节（随机铺格 / 搜过可开 / 不可跳过 / 每人独立进度 / 类时长优先级）
-
-- **来源**：用户 m06308「物品的位置要随机分布，不要排在一起，容器被搜索过了也要可以打开，确保搜索无法被一下跳过：打开容器后马上关闭再打开不会跳过搜索（原插件有这个bug），别人打开过的我再打开不会跳过（即每一个独立搜索进度）」+ m06309「物品类与默认搜索时间的优先级可调」。决策见 `docs/DECISIONS.md` D-37。
-- **随机铺格**：`LootService.prepare` 新增 `shuffledSlots(int, RandomSource)`（Fisher-Yates），先把 0..53 洗牌再逐堆落位。**测试不能假定内容在第 0 格**——`LootBindingCapabilityTests` 例 6 的硬断言已改成扫格找占位格。
-- **搜过的容器可打开**：新增静态表 `LEFTOVERS`（键 `containerId|playerId`），`beginLoot` 在 `SEARCHED` 非空时按快照摆回自己没拿走的东西；`snapshotOf` 跳过占位物；`pause`（关箱，含「无会话但已搜完」的情况）与 `finish`（揭完）都刷新快照。
-- **不能跳过搜索**：`pause` 不推进时间轴、`resume(nowMs)` 直接 `scheduleFrom(nowMs)` 重排剩余格。**这是故意的**——保存「已走毫秒」正是原插件的 bug。
-- **每人独立进度**：`SEARCHED` / `PAUSED` / `LEFTOVERS` 键都带 `playerId`；清理用 `endsWith('|'+playerId)` / `startsWith(containerId+'|')`，**改键格式必须同步这三处**。
-- **类时长优先级**：`GridClassConfig` 新增 `searchClassSecondsEnabled`（缺省 true）+ `searchDefaultSeconds`（缺省 0.5）；`searchSecondsOf` 在类没配时长时**一定回落兜底**（不秒搜）；`toJsonString` 只在偏离默认时写两个新键。
-- **指令 `/dn class search`**：`search` / `time <类> <秒>` / `clear <类>` / `default <秒>` / `on|off` / `help`，`/dn grid class search` 等价；写成功后 `ManufacturingService.broadcastGridConfig()`。`/dn class list` 每类显示搜刮时长。
-- **冷却只拦「再搜」，不拦「取货」**（用户 m07096「搜过的容器打不开，提示搜空等待冷却」）：`beginLoot` / `openBoundContainer` 的冷却门控是 `cooling > 0L && !hasLeftovers(containerId, playerId)`——容器里还有剩货就照常打开。
-- **`containerIdOf(ServerPlayer, BlockPos)` 必须坐标优先**（m07096 的第三个根因）：旧实现把 `player.containerMenu`（右键瞬间还是 `InventoryMenu`）`computeIfAbsent` 进 `MENU_IDS`，导致**背包菜单被永久绑到第一个容器的 UUID**，一个箱子进冷却会连累别的箱子。现在 `POSITION_IDS` 是唯一事实源，`MENU_IDS` 只做「当前菜单 → 刚才那个坐标」的桥。**以后任何「按菜单取容器身份」的写法都要先想这一步的菜单是谁。**
-- **`GridClassConfig` 没有 `clearForTests()`**：GameTest 调 setter 会写真实 `run/config/deltanexus/grid/grid_classes.json`，所以类时长用例只做只读断言。
-- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`；`mc_gradle runGameTestServer` **395 全绿**（`run/logs/latest.log:212`，2026-11-05 19:28，392 → 395 = 新增 3 例；m07096 修复后复跑仍 395）；`python build/w13-lang-check.py` **951/951** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,706,198 B，1433 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72（C2S 42 + S2C 30）。
-## 17. W23 完成摘要：性能审计（四处热路径修复 + 六项存疑只记录）
-
-- **来源**：用户 m00521「帮我审计代码并修复，检查潜在性能漏洞」；m00528「不要向我询问，此次对话，存疑就先记录不管他」（本会话禁用 ask_user_question，不确定项只进台账）。台账 `docs/AUDIT-PERF-W23.md`，决策 `docs/DECISIONS.md` D-38。
-- **方法**：先静态扫描（`build/perf-scan.py` 扫 433 个 java 文件、12 类模式 → `build/perf-scan.txt` 931 行），再对候选逐条取代码证据，最后**先写会失败的 GameTest 再改代码**（红 → 绿）。`STATIC_MAP` 62 张静态表逐条判定后，**唯一确证泄漏**是 `LootSearchService` 的 `CONTAINER_POSITIONS` / `CONTAINER_TABLES` / `POSITION_IDS`（`clearPlayer` 完全不动它们）。
-- **P-1 `MatchManager.instances()` 每 tick 重排**：`tickAll` / `MatchEvents` / `ExtractService` 三处每 tick 各调一次，每次 `new ArrayList` + `sort` + `List.copyOf`。改为 `volatile SNAPSHOT` + 双检锁缓存（`MatchManager.java:29/32/38/108-125`），`register`(`:55`)/`unregister`(`:68`)/`clear`(`:173`) 失效缓存，诊断探针 `snapshotRebuilds()`(`:128`)。**稳态返回同一实例**，字典序语义不变（`MatchCoreTests.java:721` 仍绿）。
-- **P-2 `RaidDefinition.allowedExtractPoints` 在玩家循环内重建列表**：构造期预计算 `teamAllowedExtractPoints`（`RaidDefinition.java:160/201`，`buildTeamAllowed`(`:610`) 全局在前→专属追加→去重保序→`List.copyOf`→`Map.copyOf`），`allowedExtractPoints`(`:594-601`) 变纯查表；未配/null/空白仍返回 `extractPoints` 字段本身。**不要改成惰性 `ConcurrentHashMap`**——该类 javadoc 明写「实例创建后不可变」。
-- **P-3 三张容器登记表无界增长（唯一确证泄漏）**：`tick` 每 `PRUNE_INTERVAL_TICKS = 600L`（`LootSearchService.java:64`）调 `pruneIdleContainers()`(`:1108`)；`registered <= live.size() + PRUNE_SLACK(256)`(`:67`) 直接早退不遍历；`unregisterContainer`(`:595`) 补 `POSITION_IDS.values().removeIf(...)`。**`SEARCHED` 绝不随登记回收**（否则是「开满 N 个箱子就能刷新战利品」的刷金漏洞）；`COOLDOWN_UNTIL` 有裸 UUID（global）与 `containerId|playerId` 两种键形态，解析要都吃得下（`collectContainerIds`(`:1132`)）。
-- **P-4 `DeltaNexus.onServerTick` 重复取值**：`ServerLifecycleHooks.getCurrentServer()` 4 次 + `System.currentTimeMillis()` 3 次 → 提为两个局部变量（`DeltaNexus.java:211-213`），**调用顺序与 null 语义逐字不变**（`BombService` 依赖 `tickAll` 之后的时刻）。
-- **判定为误报（记进台账别再翻）**：`NEW_IN_RENDER` 是 `MatchHookRunner.java:111` 指令钩子非渲染；`BLOCKENTITY_LOOKUP_LOOP` 7 处全单次事件路径；`LEVEL_GETBLOCKSTATE` 20 处无每 tick 调用；`SYNCHRONIZED` 81 处是各 Config 懒加载。
-- **存疑只记录（Q-1..Q-6）**：每格 `playRevealSound` 是手感设计；`SEARCHED` 不回收（见上）；`GridLockManager.MONITORS` 锁对象表无泄漏证据；`tick` 里 `new ArrayList<>(SESSIONS.keySet())` 会话数个位数；`ExtractService` 两个 `HashSet` 是 `retainAll` 正确性前提且已按 `PROBE_INTERVAL = 10` 节流；`unregisterContainer` 生产路径无调用点（已由 P-3 覆盖）。
-- **验证**：`python build/check-javac.py` `FILES=433 EXIT=0`（17:19）；`./gradlew runGameTestServer --offline --console=plain` **398 全绿**（`build/w23perf-gametest.log:1149` 与 `run/logs/latest.log:229`，17:52:27）；`./gradlew build --offline --no-daemon` 成功（`build/w23perf-build.log:39` `BUILD SUCCESSFUL in 2m 2s`，`build/libs/deltanexus-0.6.0Beta.jar` 3,709,634 B / 1433 条目，较前增 3,437 B）；jar 内 zh/en 均 951 键。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72。
-- **红状态怎么造**：先只写测试 → `check-javac` 报 10 条「找不到符号」且**只指向尚不存在的新方法**（`containerRegistrySize()` / `isRegisteredContainer(UUID)` / `snapshotRebuilds()`）。用例 2（缓存实例相等）不需要新符号，编译就能过、运行必红。
-- **未做**：界面目视手测（无头环境）；集显/客户端渲染性能未测（本轮修复全在服务端逻辑，与显卡无关）。
+- 这五轮的完整摘要（来源用户原话、逐项改动、验证数字、未做项）已归档到 `docs/PLAN-W13.md`（W19 段）、`docs/STATUS.md` §3b–§3g / §3e、`docs/DECISIONS.md` D-34～D-38，**本文件只留指针与最易踩的坑**。
+- **W19**（用户 m01413 七条反馈：Web 永不自动启动 / 六类 W1–W18 遗留彻底删除 / 容器标题可配置 / 搜空冷却 / openmode 补齐 / 第二配置页 `/dn config loot` / Web 文案瘦身）：`web-editor.yml` 的 `enabled` 字段整体删除，`/dn web on|off` 只管本次进程。**游戏内配置页必须「先请求后开界面」**（`CustomModularScreen.buildUI` 由父构造器调用一次、拿不到服务端数据），且**权限不足也必须回包（回空清单）**，否则界面永远打不开。
+- **W20**（用户 m04977：容器打开没东西 / reset 没记录 / reset 要多两种形态）：根因是 `DnContainerScreen.render` 的 `!ClientLootSearchState.hasAny()` 门控——新开容器服务端只补发已揭示格，无历史即 0 包。**修法只判 `containerMode()`**。`POSITION_IDS` 改 `Map<PositionKey, UUID>`（维度 + 坐标），跨维度同坐标不再共用 UUID。
+- **W21**（用户 m05640「搜刮要和插件的效果一样」）：改成 PhatLoots 式「开箱自动逐格揭开」，没有长按 / 进度条 / 客户端发包；单格时长按物品稀有度配在 `grid_classes.json` 的 `search_seconds`（**独立键，不塞进 `classes` 的 `[R,G,B,A]` 数组**）。删掉 4 个搜索包后注册项 76 → 72。
+- **W22**（用户 m06308 + m06309）：随机铺格（Fisher-Yates，**测试不能假定内容在第 0 格**）；搜过的容器可开（`LEFTOVERS` 键 `containerId|playerId`）；**不能跳过搜索**（`pause` 不推进时间轴，保存「已走毫秒」正是原插件的 bug）；每人独立进度（三张表的键都带 `playerId`，改键格式要同步三处）；类时长优先级可调。**`containerIdOf` 必须坐标优先**——把 `player.containerMenu` 当键会把背包菜单永久绑到第一个容器，一个箱子进冷却连累别的箱子。
+- **W23**（用户 m00521 性能审计，本会话禁用 `ask_user_question`，存疑只进台账）：唯一确证泄漏是 `LootSearchService` 三张容器登记表无界增长（`SEARCHED` **绝不随登记回收**，否则是刷金漏洞）。`MatchManager.instances()` 改双检锁缓存、`RaidDefinition` 构造期预计算 `teamAllowedExtractPoints`。**先写会失败的测试再改代码**，红状态靠 `check-javac` 报「找不到符号且只指向尚不存在的新方法」来造。
 
 ## 18. B2 完成摘要：门禁子系统（0.6.0Beta，2026-11-08）
 
@@ -294,3 +239,34 @@ python build/check-javac.py
 - **踩坑（必记）**：**GameTest 用例方法跑完必须显式 `helper.succeed()`**。只 `check(...)`/`helper.fail(...)` 而正常返回时框架不会上报，用例会挂到 `timeoutTicks` 报 `Didn't succeed or fail within 1200 ticks`——B4 首跑 4 例全红就是这个原因，与业务逻辑无关。
 - **验证**：`python build/check-javac.py` → `FILES=469 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` → `All 428 required tests passed :)`（`run/logs/latest.log:210`，2026-11-10 15:37:22，批次求和 100+100+100+100+28 = 428）；`python build/w13-lang-check.py` → 1064/1064 PASS；`mc_gradle build --offline --no-daemon` → jar **3,869,075 B / 1494 条目**（55s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B4 未新增网络包）。
 - **未做**：游戏内配置页（战局页整体在 Web，归 B6）；`/dn raid edit` 的 `field` 段 Tab 补全。
+
+## 22. B5 完成摘要：撤离点自带拉闸坐标 + 刷兵独立运行入口（0.6.0Beta，2026-11-13）
+
+- **来源**：用户 m10729「开B5B6」；需求 `docs/0.6.0REBUILD-PLAN.md` §5 第 5/9 条 + §8 B5 行；问答决策 m10826（刷兵「只恢复运行入口」、撤离点「指令逐点加 + Web 表单」）；决策 `docs/DECISIONS.md` D-44。
+- **改 `extract/ExtractRequirement.java`**：新增 `public record LeverPoint(String name, double x, double y, double z, double radius, boolean enabled)`（`fromJson` 空名返回 null、`radius` 负数夹 0、`toJson` 写六键）；`Levers` 扩成四参 `(pointGroup, needAll, needCount, List<LeverPoint> points)`，新增 `hasOwnPoints()` / `enabledPointCount()` 与 `public static Levers fromJson(JsonObject)`，紧凑构造器丢 null/空名项并 `List.copyOf`。
+- **改 `extract/ExtractLeverService.java`**：新增 `public record LeverTarget(key,x,y,z,radius)`；`ownTargets`（跳过停用/空名）/ `groupTargets(level, group)`（原 `groupPointNames`，改成直接产出坐标）/ `matchTarget(targets, pos)`（原 `matchPoint`，不再要 level）；`handle` 改成「自带坐标优先，没配才回落点位组」，**并删掉 `levers.pointGroup().isBlank()` 早退**——否则自带坐标配好也被跳过。四个成员改 `public` 供测试直接调用。
+- **改 `server/ExtractCommand.java`**（460 → 780 行）：新增 `leverNode()` 子树（`list` / `add <name> [x y z]` / `remove` / `radius` / `enable` / `disable` / `clear`）+ `EXTRACT_IDS` / `LEVER_NAMES` 两个补全 provider + `mutateLevers` / `savePoint` / `leverArray` / `lookedAtBlock`（`LOOK_RANGE = 6.0D`）四个工具。**同名 `add` 覆盖并沿用旧 radius/enabled**，回执按 `overwritten` 选 `lever.add.replaced` / `lever.add.new`。
+- **新建 `spawner/SpawnerCommand.java`**（约 180 行）：`help` / `list [pattern]` / `info <name>` / `run <name>` / `dry-run <name>` / `log [level]`，只调 `SpawnerManager.world` / `SpawnerService.run|preview` / `LogConfig.get`。**不含 `new/setup/set/nbt/point/group` 编辑子命令**（用户决策）。
+- **改 `CommandDN.java`**：`/dn spawner` 挂在 `/dn dfs` 之后（OP2），`helpModule` 补 `case "spawner"`，`HELP_MODULES` 补建议项。
+- **改 `extract/ExtractService.java`**：新增 `LANG_NEED_LEVERS_POINTS = "msg.dn.extract.need.levers.points"`，`requirementSummary` 在自带坐标时返回 `enabledPointCount|needAll|needCount`，老路径不变（客户端不解析该串，安全）。
+- **lang**：zh/en 1064 → **1088**（`msg.dn.extract.admin.lever.*` 16 条 + `msg.dn.extract.need.levers.points` + `msg.dn.spawner.admin.*` 6 条 + `msg.dn.help.spawner`；`msg.dn.help.raid` 补 `extract lever` 一行）。
+- **Web**：`cfgSchemaExtractPoint()` 的 `requirement.levers` 卡片把 `point_group` 标签改成「回落用」，并新增 `S.list('points', ...)` 子列表（name/x/y/z/radius/enabled）。
+- **新建 `test/ExtractLeverTests.java`**（4 例：JSON 往返 / 目标过滤 / 半径与最近匹配 / 摘要键）+ 结构模板 `extractlevertests.empty.snbt` 两处 + `DeltaNexus` 构造器注册。**每个方法末尾都调 `helper.succeed()`**。
+- **踩坑（必记）**：① `JsonArray` 在 Gson 2.10 **没有 `clear()`** → 倒序 `array.remove(i)`；② lambda 里引用被重新赋值的局部变量报「必须 final」→ 提成 `final boolean overwritten`；③ `Levers` 没有 `toJson()`（只有 `ExtractRequirement.toJson()`）→ 从 `point.requirement().toJson()` 取 `levers` 子对象。
+- **验证**：`python build/check-javac.py` → `FILES=471 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` → `All 432 required tests passed :)`（`run/logs/latest.log:218`，2026-11-13 15:51:17，批次求和 100+100+100+100+32 = 432）；`python build/w13-lang-check.py` → 1088/1088 PASS；`mc_gradle build --offline --no-daemon` → jar **3,892,365 B / 1499 条目**（1m 21s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B5 未新增网络包）。
+- **未做**：游戏内配置页（撤离点整体在 Web，归 B6）；`/dn spawner` 与 `/dn raid extract lever` 均无游戏内入口。
+
+## 23. B6 完成摘要：世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页（0.6.0Beta，2026-11-16）
+
+- **来源**：用户 m11649「提供，开B6，还有优化调不需要的文本：压暗的格子..；游戏内的UI标签页，当前的是金色的，非当前是灰色，反了，；然后给我出一份完整详细的0.6.0验收指南包括，验什么，怎么验，他的预期效果是什么」；需求 `docs/0.6.0REBUILD-PLAN.md` §5 决策 19/21/26 + 决策 6-5/6-6 + §8 B6 行；决策 `docs/DECISIONS.md` D-45。
+- **`WorldFeature.MANUFACTURE`（第 17 位）**：加在 `CONTAINER` 之后（前 16 位是位图契约，`1L << 16 = 65536` 不溢出）；`toJson` 自动写 17 项，老配置缺键回落 `true`（无需迁移）。
+- **`DnGate` 四层判定**：`Feature` 每项双参 `(matchIndex, worldFeature)` 共 7 项；`check` 顺序 = `canUseFeatures`（`msg.dn.feature.disabled`）→ `worldAllows`（`msg.dn.world.feature.disabled`）→ `canOpen`（`denyKey`）→ `inMatchAllowed`（`msg.dn.perm.match_denied`）。**`MANUFACTURE.matchIndex()` 借 `WORKBENCH`**（底层同一界面），`worldFeature()` 独立——这是 B6 的核心诉求。三个 `worldAllows` 重载（`Feature+ServerPlayer` / `WorldFeature+ServerPlayer` / `WorldFeature+Level`）对 null 一律放行。`allowsSilent` 也加了世界规则层，但**仍不含 `inMatchAllowed`**。
+- **五个从未接线的位落地**：`LORE` → `LoreRuleService.buildFor(player, priceEnabled)`（`sendToAll` 改逐玩家按维度构建，不再共用快照）；`GRID` → `GridRegistry.isGridContainer` 开头维度级早退（**背包也回原版**，用 `Level` 重载）；`RAID` → `C2SMatchJoinPacket` 权限之后插判定 + 新增 `S2CMatchJoinResultPacket.REASON_WORLD`；`BOMB` → 三个 C2S 包（plant/defuse/buy）在 `canUseFeatures` 后静默返回；`EXTRACT` → `ExtractService.interact` + `ExtractLeverService.handle` 各早退（**拉闸也要拦**，否则是半个后门）。
+- **工具棒分四组**：新建 `tool/ToolGroup`（`raid`/`loot`/`bomb`/`world` + `DISPLAY_ORDER` + `langKey()` = `gui.dn.tool.group.<id>`）；`ToolStickItem.Mode` 九项改双参 `(id, group)`，**枚举顺序与 item id 一个没动**（存档契约）；`appendHoverText` 第一行加分组行（`DARK_AQUA`）；`ModCreativeTabs` 创造页按组排序。
+- **Web「门禁」页**：`doors.json` 在 `saves/<世界>/deltanexus/` 而**不在 `config/deltanexus/`**，所以后端加 `worldDoorDir()`（`currentServer.getWorldPath(LevelResource.ROOT).resolve("deltanexus")`）+ `isKnownConfigModule` 区分两种错误文案；`configValidateDoor` 逐字段校验；前端 nav/section/`DN_TIPS`/`DN_HELP`/`TABS`/`CFG_META`（**prefix 必须 `Door`**）/`cfgOnTab`/`cfgReopen`/`cfgRefresh`/`cfgSchemaFor` 十处 + `doorDefaultDoc`/`cfgSchemaDoor`/`doorLoad`/`doorWithDefaults`。
+- **两处 UI 优化**（同一条反馈）：① 删 `DnContainerScreen.drawSearchOverlay` 末尾的提示行与 lang 键 `gui.dn.loot.hint`；② 页签配色反转——`DnModularTheme.tabBackground(boolean active)` + 两处 `tabRow` 显式 `PageButton.background(active, ...)`，**不动主题**（`ToggleButton` 是回归断言点）。
+- **`/dn config` 收尾**：`ClientConfigCommand` 的 javadoc 与 `list` 补四入口引导（`msg.dn.config.hint`）；`tick()` 说明三个 `pendingXxxDeadline` 各自独立。
+- **踩坑（必记）**：① **`runGameTestServer` 不能只靠 `--offline`**（缺 `net.minecraftforge:srgutils:0.4.11`）；② **`WorldRuleService.enabled(String, WorldFeature)` 不存在**，按维度 id 查要用 `enabledByDimension(String, WorldFeature)`；③ **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用**（第一版每条各读一次原文件，后一条覆盖前一条）；④ **`node` 不在 bash PATH**（用 `/c/Program Files/nodejs/node.exe`）；⑤ **AGENTS.md 65536 B 硬预算**——加摘要前先量字节，历史轮次摘要要尽早改指针行。
+- **验证**：`python build/check-javac.py` → `FILES=473 EXIT=0`；`mc_gradle runGameTestServer --console=plain` → `All 439 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 10:46:55，批次求和 100+100+100+100+39 = 439）；`python build/lang-check.py` → 1095/1095 PASS；`mc_gradle build --offline --no-daemon` → jar **3,907,058 B / 1502 条目**（21s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B6 未新增网络包）。
+- **补漏（2026-11-16 11:01）**：第 17 位最初挂在 `ManufacturingService#openManufacture` 上，但**那个方法全仓没有调用者**（真实入口 `startTask` 只判 `canUseFeatures`）→ 「单独关制造」并未生效。已改在 `startTask` 拦 `DnGate.Feature.MANUFACTURE`（语义 = 不许生产、允许浏览）。**教训：接线不能只看「有没有加判定」，要 grep 那个方法在不在调用链上，零调用 = 死代码。**
+- **未做**：战局 / 撤离点 / 弹甲的游戏内配置页仍在 Web（B6 只补了四入口引导）；界面目视手测（无头环境）；DFS 两个验收缺陷仍未修；`docs/0.6.0` 完整验收指南待写（用户 m11649 第 4 条）。

@@ -5,9 +5,11 @@ import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.raid.RaidInventoryService;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
 import com.deltanexus.system.server.CurrencyManager;
+import com.deltanexus.system.server.DnGate;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -53,6 +55,8 @@ public final class ExtractService {
     public static final String LANG_NEED_NONE = "msg.dn.extract.need.none";
     /** 需求摘要：还需拉闸（参数：点位组 / needAll / needCount）。 */
     public static final String LANG_NEED_LEVERS = "msg.dn.extract.need.levers";
+    /** 需求摘要：还需拉闸，撤离点自带坐标（B5；参数：点位总数 / needAll / needCount）。 */
+    public static final String LANG_NEED_LEVERS_POINTS = "msg.dn.extract.need.levers.points";
     /** 需求摘要：拉闸已完成。 */
     public static final String LANG_NEED_LEVERS_DONE = "msg.dn.extract.need.levers.done";
     /** 需求摘要：需要物品（参数：每项 {@code 物品id=数量}）。 */
@@ -285,6 +289,11 @@ public final class ExtractService {
         if (player == null || pointId == null || pointId.isBlank()) {
             return false;
         }
+        // B6（§5 第 21 条）：世界规则 EXTRACT 关掉的维度不能撤离。
+        // 静默返回 false，与本方法既有的「任何一项不满足就 false」风格一致。
+        if (!DnGate.worldAllows(WorldFeature.EXTRACT, player)) {
+            return false;
+        }
         MatchInstance found = MatchManager.byPlayer(player.getUUID()).orElse(null);
         if (!(found instanceof RaidMatchInstance raid) || raid.phase() != MatchPhase.RUNNING) {
             return false;
@@ -396,6 +405,13 @@ public final class ExtractService {
                     return LANG_NEED_LEVERS_DONE;
                 }
                 ExtractRequirement.Levers levers = requirement.levers();
+                // B5：自带坐标优先，摘要改用「本撤离点 N 个点位」的文案；老配置仍显示点位组。
+                if (levers != null && levers.hasOwnPoints()) {
+                    return LANG_NEED_LEVERS_POINTS
+                            + SUMMARY_SEPARATOR + levers.enabledPointCount()
+                            + SUMMARY_SEPARATOR + levers.needAll()
+                            + SUMMARY_SEPARATOR + levers.needCount();
+                }
                 return LANG_NEED_LEVERS
                         + SUMMARY_SEPARATOR + (levers == null ? "" : levers.pointGroup())
                         + SUMMARY_SEPARATOR + (levers != null && levers.needAll())

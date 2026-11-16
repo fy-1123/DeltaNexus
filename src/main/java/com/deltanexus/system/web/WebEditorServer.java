@@ -2451,7 +2451,40 @@ public final class WebEditorServer {
             case "loot" -> paths.dir(ConfigPaths.Module.LOOT);
             case "ballistic" -> paths.dir(ConfigPaths.Module.BALLISTIC);
             case "dfs" -> paths.dir(ConfigPaths.Module.DFS);
+            // B6（§5 第 26 条）：门禁配置在**世界存档目录**而不是 config/deltanexus——
+            // DoorWorldStore 以「世界文件夹路径」为键（克隆世界文件夹时配置自动携带），
+            // 所以这里必须从 currentServer 取 saves/<world>，且服务端不在线时无法定位。
+            case "door" -> worldDoorDir();
             default -> null;
+        };
+    }
+
+    /**
+     * 门禁配置目录（{@code saves/<world>/deltanexus}）。
+     *
+     * <p>B6：门禁是唯一一个「配置跟着存档走」的模块。{@code DoorWorldStore} 把
+     * {@code doors.json} 放在世界文件夹下，服务器未运行时拿不到存档路径，
+     * 返回 {@code null} 由调用方给出「需要服务端在线」的提示。</p>
+     *
+     * @return 目录；服务端未运行时 {@code null}
+     */
+    private static Path worldDoorDir() {
+        net.minecraft.server.MinecraftServer mc = currentServer;
+        if (mc == null) {
+            return null;
+        }
+        return mc.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("deltanexus");
+    }
+
+    /** 该模块是否已知（用于把「服务端未运行」和「未知模块」区分开）。 */
+    private static boolean isKnownConfigModule(String module) {
+        if (module == null) {
+            return false;
+        }
+        return switch (module) {
+            case "match_raids", "match_bomb", "match_global", "extract", "value",
+                 "world_rules", "loot", "ballistic", "dfs", "door" -> true;
+            default -> false;
         };
     }
 
@@ -2467,6 +2500,7 @@ public final class WebEditorServer {
             case "loot" -> "战利品";
             case "ballistic" -> "弹甲";
             case "dfs" -> "DFS 改枪台";
+            case "door" -> "门禁";
             default -> String.valueOf(module);
         };
     }
@@ -2489,6 +2523,14 @@ public final class WebEditorServer {
                     MagazineConfig.writeDefaultIfMissing();
                 }
                 case "dfs" -> com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
+                case "door" -> {
+                    // B6：首次访问时写三种示例卡（红钥匙 / 蓝卡一次性 / 黄钥匙耐久 5）
+                    com.deltanexus.system.door.DoorWorldStore store =
+                            com.deltanexus.system.door.DoorManager.world(currentServer);
+                    if (store != null) {
+                        store.writeDefaultIfMissing();
+                    }
+                }
                 default -> {
                 }
             }
@@ -2528,7 +2570,11 @@ public final class WebEditorServer {
         String module = str(body, "module");
         Path dir = configModuleDir(module);
         if (dir == null) {
-            return err("未知配置模块: " + module);
+            // B6：门禁模块的目录在世界存档里，服务端未运行时拿不到——不能报「未知模块」，
+            // 否则管理员会以为页面坏了。
+            return err(isKnownConfigModule(module)
+                    ? "服务器未运行：门禁配置存在世界存档里，需要服务端在线才能读取"
+                    : "未知配置模块: " + module);
         }
         configEnsureModule(module);
         JsonArray files = new JsonArray();
@@ -2729,6 +2775,8 @@ public final class WebEditorServer {
                 BulletConfig.reload();
                 MagazineConfig.reload();
             }
+            // B6：门禁走 DoorManager 的世界层缓存，reloadAll 会重读所有已加载世界的 doors.json
+            case "door" -> com.deltanexus.system.door.DoorManager.reloadAll(currentServer);
             default -> {
                 // all / 空 / 未知：全量重载，保持与 /dn reload 一致
                 return DnReloadService.reloadAll(currentServer);
@@ -2824,9 +2872,98 @@ public final class WebEditorServer {
             case "loot" -> configValidateLoot(json, errors);
             case "ballistic" -> configValidateBallistic(file, json, errors);
             case "dfs" -> configValidateDfsWorkbench(file, json, errors);
+            case "door" -> configValidateDoor(file, json, errors);
             default -> errors.add("未知配置模块: " + module);
         }
         return errors;
+    }
+
+    /**
+     * 门禁 {@code doors.json} 校验（B6，§5 第 6-5 条）。
+     *
+     * <p>形状：{@code {"doors":{"<维度|x,y,z>":{dimension,x,y,z,cards:[],once_only?}},
+     * "cards":{"<id>":{display_name?,kind,uses?,item}}}}。</p>
+     *
+     * <p>只校验「能不能被 {@code DoorWorldStore} 正确读回」，不校验门的方块是否真的存在——
+     * 那是游戏内的事，Web 只保证文件结构对。</p>
+     */
+    private static void configValidateDoor(String file, JsonObject json, List<String> errors) {
+        if (!"doors".equals(configFileId(file))) {
+            errors.add("未知门禁配置文件: " + file + "（本页只编辑 doors.json）");
+            return;
+        }
+        JsonElement doorsElement = json.get("doors");
+        if (doorsElement != null && !doorsElement.isJsonObject()) {
+            errors.add("doors 必须是对象（键 = 维度|x,y,z）");
+        } else if (doorsElement != null) {
+            for (var entry : doorsElement.getAsJsonObject().entrySet()) {
+                String key = entry.getKey();
+                if (!entry.getValue().isJsonObject()) {
+                    errors.add("doors[" + key + "] 必须是对象");
+                    continue;
+                }
+                JsonObject door = entry.getValue().getAsJsonObject();
+                String dimension = str(door, "dimension");
+                if (dimension == null || dimension.isBlank()) {
+                    errors.add("doors[" + key + "] 缺少 dimension");
+                }
+                for (String axis : new String[]{"x", "y", "z"}) {
+                    JsonElement v = door.get(axis);
+                    if (v == null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isNumber()) {
+                        errors.add("doors[" + key + "] 的 " + axis + " 必须是数字");
+                    }
+                }
+                JsonElement cardsElement = door.get("cards");
+                if (cardsElement != null && !cardsElement.isJsonArray()) {
+                    errors.add("doors[" + key + "] 的 cards 必须是数组");
+                } else if (cardsElement != null) {
+                    for (JsonElement card : cardsElement.getAsJsonArray()) {
+                        if (!card.isJsonPrimitive() || !card.getAsJsonPrimitive().isString()) {
+                            errors.add("doors[" + key + "] 的 cards 只能放卡 id 字符串");
+                            break;
+                        }
+                    }
+                }
+                JsonElement onceElement = door.get("once_only");
+                if (onceElement != null && (!onceElement.isJsonPrimitive()
+                        || !onceElement.getAsJsonPrimitive().isBoolean())) {
+                    errors.add("doors[" + key + "] 的 once_only 必须是布尔");
+                }
+            }
+        }
+        JsonElement cardsElement = json.get("cards");
+        if (cardsElement != null && !cardsElement.isJsonObject()) {
+            errors.add("cards 必须是对象（键 = 卡 id）");
+        } else if (cardsElement != null) {
+            for (var entry : cardsElement.getAsJsonObject().entrySet()) {
+                String cardId = entry.getKey();
+                if (cardId.isBlank()) {
+                    errors.add("cards 里存在空卡 id");
+                    continue;
+                }
+                if (!entry.getValue().isJsonObject()) {
+                    errors.add("cards[" + cardId + "] 必须是对象");
+                    continue;
+                }
+                JsonObject card = entry.getValue().getAsJsonObject();
+                String kind = str(card, "kind");
+                if (kind != null && com.deltanexus.system.door.DoorCardDef.Kind.parse(kind) == null) {
+                    errors.add("cards[" + cardId + "] 的 kind 取值无效: " + kind
+                            + "（仅支持 permanent / once / durable）");
+                }
+                JsonElement usesElement = card.get("uses");
+                if (usesElement != null && (!usesElement.isJsonPrimitive()
+                        || !usesElement.getAsJsonPrimitive().isNumber())) {
+                    errors.add("cards[" + cardId + "] 的 uses 必须是数字");
+                } else if (usesElement != null && usesElement.getAsInt() < 0) {
+                    errors.add("cards[" + cardId + "] 的 uses 不能为负");
+                }
+                String item = str(card, "item");
+                if (item != null && item.isBlank()) {
+                    errors.add("cards[" + cardId + "] 的 item 不能为空字符串");
+                }
+            }
+        }
     }
 
     /** 撤离点 points.json：points.<id> 逐个走 ExtractPoint.fromJson。 */

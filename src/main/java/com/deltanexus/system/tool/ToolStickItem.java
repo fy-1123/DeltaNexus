@@ -85,36 +85,49 @@ import java.util.List;
  */
 public class ToolStickItem extends Item {
 
-    /** 行为模式；{@code id} 即物品注册名后缀（也是语言键 {@code item.deltanexus.<id>} 的后缀）。 */
+    /**
+     * 行为模式；{@code id} 即物品注册名后缀（也是语言键 {@code item.deltanexus.<id>} 的后缀）。
+     *
+     * <p><b>枚举顺序是存档契约</b>：{@code Mode} 与 {@link ToolItems} 的注册顺序一一对应，
+     * 不要为了「按组排列」重排——B6 只加 {@link #group()} 字段，排序交给
+     * {@link ToolGroup#DISPLAY_ORDER} 在展示层做。</p>
+     */
     public enum Mode {
-        /** 撤离点棒。 */
-        EXTRACT("extract_stick"),
-        /** 战局出生点棒。 */
-        RAID_SPAWN("raid_spawn_stick"),
-        /** 刷兵点棒。 */
-        SPAWNER_POINT("spawner_point_stick"),
-        /** 炸弹安放点棒（写 {@code plant_points}）。 */
-        BOMB_PLANT("bomb_plant_stick"),
-        /** 炸弹拆包点棒（写 {@code defuse_points}）。 */
-        BOMB_DEFUSE("bomb_defuse_stick"),
-        /** 战利品试抽棒。 */
-        LOOT_ROLL("loot_roll_stick"),
-        /** 价值棒。 */
-        VALUE("value_stick"),
-        /** 世界规则快捷棒。 */
-        WORLD_RULE("world_rule_stick"),
-        /** 传送/观察点棒。 */
-        TELEPORT("teleport_stick");
+        /** 撤离点棒（搜打撤组）。 */
+        EXTRACT("extract_stick", ToolGroup.RAID),
+        /** 战局出生点棒（搜打撤组）。 */
+        RAID_SPAWN("raid_spawn_stick", ToolGroup.RAID),
+        /** 刷兵点棒（搜打撤组）。 */
+        SPAWNER_POINT("spawner_point_stick", ToolGroup.RAID),
+        /** 炸弹安放点棒（爆破组，写 {@code plant_points}）。 */
+        BOMB_PLANT("bomb_plant_stick", ToolGroup.BOMB),
+        /** 炸弹拆包点棒（爆破组，写 {@code defuse_points}）。 */
+        BOMB_DEFUSE("bomb_defuse_stick", ToolGroup.BOMB),
+        /** 战利品试抽棒（战利品组）。 */
+        LOOT_ROLL("loot_roll_stick", ToolGroup.LOOT),
+        /** 价值棒（战利品组）。 */
+        VALUE("value_stick", ToolGroup.LOOT),
+        /** 世界规则快捷棒（世界组）。 */
+        WORLD_RULE("world_rule_stick", ToolGroup.WORLD),
+        /** 传送/观察点棒（世界组）。 */
+        TELEPORT("teleport_stick", ToolGroup.WORLD);
 
         private final String id;
+        private final ToolGroup group;
 
-        Mode(String id) {
+        Mode(String id, ToolGroup group) {
             this.id = id;
+            this.group = group;
         }
 
         /** @return 注册名（物品 id 后缀 / 语言键后缀） */
         public String id() {
             return id;
+        }
+
+        /** @return 场景分组（B6，§6-6；只影响展示顺序与 tooltip，不影响 id） */
+        public ToolGroup group() {
+            return group;
         }
 
         /** @return 该模式右键时是否必须先有 NBT 目标 */
@@ -1054,7 +1067,11 @@ public class ToolStickItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        // 第一行先说「这根棒怎么用」——9 根棒外观相近，靠用途行区分（W14 用户反馈）
+        // B6（§6-6）：先报「这根棒属于哪个场景组」——9 根棒分成四组后，玩家先认组再认棒。
+        // 组名走语言键 gui.dn.tool.group.<id>，缺键时 translatableWithFallback 显示中文兜底。
+        tooltip.add(Component.translatableWithFallback(mode.group().langKey(), groupFallback())
+                .withStyle(ChatFormatting.DARK_AQUA));
+        // 第二行说「这根棒怎么用」——9 根棒外观相近，靠用途行区分（W14 用户反馈）
         tooltip.add(usageLine());
         CompoundTag tag = stack.getTag();
         if (tag != null) {
@@ -1082,6 +1099,16 @@ public class ToolStickItem extends Item {
         String id = mode.name().toLowerCase(java.util.Locale.ROOT);
         return Component.translatableWithFallback(KEY_TOOLTIP_USAGE_PREFIX + id, usageFallback())
                 .withStyle(ChatFormatting.GOLD);
+    }
+
+    /** @return 分组名的内置中文兜底（语言键缺失时使用，保证不出现裸键名） */
+    private String groupFallback() {
+        return switch (mode.group()) {
+            case RAID -> "搜打撤组";
+            case LOOT -> "战利品组";
+            case BOMB -> "爆破组";
+            case WORLD -> "世界组";
+        };
     }
 
     /** @return 用途行的内置中文兜底（语言键缺失时使用，保证不出现裸键名） */

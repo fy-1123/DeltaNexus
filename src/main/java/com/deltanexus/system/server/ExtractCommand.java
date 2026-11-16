@@ -7,17 +7,26 @@ import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractRequirement;
 import com.deltanexus.system.extract.ExtractSettlementMode;
 import com.deltanexus.system.extract.ExtractShape;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.fml.loading.FMLPaths;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -27,6 +36,8 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -56,6 +67,34 @@ public final class ExtractCommand {
     /** {@code pos} 子命令生成的高度（自脚下起 4 格）。 */
     private static final double POS_HEIGHT = 4.0D;
 
+    /** 视线取方块的搜索距离（与 {@code DoorCommand.LOOK_RANGE} 一致）。 */
+    private static final double LOOK_RANGE = 6.0D;
+
+    /** {@code lever} 子命令的撤离点 id 补全。 */
+    private static final SuggestionProvider<CommandSourceStack> EXTRACT_IDS = (ctx, builder) -> {
+        List<String> ids = new ArrayList<>(ExtractConfig.points().keySet());
+        return SharedSuggestionProvider.suggest(ids, builder);
+    };
+
+    /** {@code lever} 子命令的点位名补全（读当前撤离点已配的自带坐标）。 */
+    private static final SuggestionProvider<CommandSourceStack> LEVER_NAMES = (ctx, builder) -> {
+        String id;
+        try {
+            id = StringArgumentType.getString(ctx, "id");
+        } catch (IllegalArgumentException e) {
+            return builder.buildFuture();
+        }
+        ExtractPoint point = ExtractConfig.byId(id);
+        if (point == null) {
+            return builder.buildFuture();
+        }
+        List<String> names = new ArrayList<>();
+        for (ExtractRequirement.LeverPoint lever : point.requirement().levers().points()) {
+            names.add(lever.name());
+        }
+        return SharedSuggestionProvider.suggest(names, builder);
+    };
+
     private ExtractCommand() {
     }
 
@@ -84,6 +123,7 @@ public final class ExtractCommand {
                 .then(Commands.literal("pos")
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .executes(ExtractCommand::pos)))
+                .then(leverNode())
                 .then(Commands.literal("edit")
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .then(Commands.argument("field", StringArgumentType.word())
@@ -294,6 +334,333 @@ public final class ExtractCommand {
         source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "edit.ok", id, field, value), false);
         log(source, "edit", id + " " + field + "=" + value);
         return 1;
+    }
+
+    // ------------------------------------------------------------------
+    // 拉闸点位（B5：撤离点自带坐标）
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code /dn raid extract lever <id> ...} 子树（B5，§5 第 9 条）。
+     *
+     * <p>让撤离点自带激活组坐标，不再依赖刷兵点位组；未配时仍回落 {@code point_group}。</p>
+     */
+    static LiteralArgumentBuilder<CommandSourceStack> leverNode() {
+        return Commands.literal("lever")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .suggests(EXTRACT_IDS)
+                        .executes(ExtractCommand::leverList)
+                        .then(Commands.literal("list").executes(ExtractCommand::leverList))
+                        .then(Commands.literal("add")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(ctx -> leverAdd(ctx, null))
+                                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                .executes(ctx -> leverAdd(ctx, new int[]{
+                                                                        IntegerArgumentType.getInteger(ctx, "x"),
+                                                                        IntegerArgumentType.getInteger(ctx, "y"),
+                                                                        IntegerArgumentType.getInteger(ctx, "z")})))))))
+                        .then(Commands.literal("remove")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .suggests(LEVER_NAMES)
+                                        .executes(ExtractCommand::leverRemove)))
+                        .then(Commands.literal("radius")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .suggests(LEVER_NAMES)
+                                        .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0.0D))
+                                                .executes(ExtractCommand::leverRadius))))
+                        .then(Commands.literal("enable")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .suggests(LEVER_NAMES)
+                                        .executes(ctx -> leverEnabled(ctx, true))))
+                        .then(Commands.literal("disable")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .suggests(LEVER_NAMES)
+                                        .executes(ctx -> leverEnabled(ctx, false))))
+                        .then(Commands.literal("clear").executes(ExtractCommand::leverClear)));
+    }
+
+    /** {@code lever} 列出撤离点自带坐标。 */
+    private static int leverList(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        ExtractPoint point = ExtractConfig.byId(id);
+        if (point == null) {
+            return notFound(source, id);
+        }
+        ExtractRequirement.Levers levers = point.requirement().levers();
+        List<ExtractRequirement.LeverPoint> points = levers.points();
+        if (points.isEmpty()) {
+            source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.list.empty",
+                    id, levers.pointGroup()), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.list.header",
+                id, points.size(), levers.needAll(), levers.needCount()), false);
+        for (ExtractRequirement.LeverPoint lever : points) {
+            Component state = Component.translatable(LANG_PREFIX
+                    + (lever.enabled() ? "lever.state.on" : "lever.state.off"));
+            source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.list.entry",
+                    lever.name(),
+                    formatCoord(lever.x()) + ", " + formatCoord(lever.y()) + ", " + formatCoord(lever.z()),
+                    lever.radius(),
+                    state), false);
+        }
+        return 1;
+    }
+
+    /**
+     * 加一个自带坐标点。不传坐标时取执行者<b>视线所指方块</b>（照 {@code DoorCommand}）。
+     *
+     * @param xyz {@code [x, y, z]}；{@code null} 表示用视线所指方块
+     */
+    private static int leverAdd(CommandContext<CommandSourceStack> ctx, int[] xyz) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        String name = StringArgumentType.getString(ctx, "name").trim();
+        if (name.isEmpty() || name.indexOf('/') >= 0) {
+            source.sendFailure(Component.translatable(LANG_PREFIX + "lever.bad_name", name));
+            return 0;
+        }
+        ExtractPoint point = ExtractConfig.byId(id);
+        if (point == null) {
+            return notFound(source, id);
+        }
+        int[] coords = xyz;
+        if (coords == null) {
+            BlockPos looked = lookedAtBlock(source.getPlayer());
+            if (looked == null) {
+                source.sendFailure(Component.translatable(LANG_PREFIX + "lever.no_look"));
+                return 0;
+            }
+            coords = new int[]{looked.getX(), looked.getY(), looked.getZ()};
+        }
+        Path file = ExtractConfig.standardPath();
+        JsonObject root = readFile(file);
+        JsonObject points = pointsObject(root);
+        JsonElement element = points.get(id);
+        if (element == null || !element.isJsonObject()) {
+            return notFound(source, id);
+        }
+        JsonObject pointJson = element.getAsJsonObject();
+        JsonObject leversJson = childObject(childObject(pointJson, "requirement"), "levers");
+        JsonArray array = leverArray(leversJson);
+        // 同名覆盖：管理员重复 add 同一名字时按「改坐标」处理，不产生两条
+        JsonObject replaced = null;
+        for (JsonElement item : array) {
+            if (item.isJsonObject() && name.equals(item.getAsJsonObject().has("name")
+                    ? item.getAsJsonObject().get("name").getAsString().trim() : "")) {
+                replaced = item.getAsJsonObject();
+                break;
+            }
+        }
+        JsonObject entry = new JsonObject();
+        entry.addProperty("name", name);
+        entry.addProperty("x", (double) coords[0]);
+        entry.addProperty("y", (double) coords[1]);
+        entry.addProperty("z", (double) coords[2]);
+        entry.addProperty("radius", replaced != null && replaced.has("radius")
+                ? replaced.get("radius").getAsDouble() : 0.0D);
+        entry.addProperty("enabled", replaced == null || !replaced.has("enabled")
+                || replaced.get("enabled").getAsBoolean());
+        if (replaced != null) {
+            array.remove(replaced);
+        }
+        array.add(entry);
+        if (!savePoint(file, root, points, id, pointJson, source)) {
+            return 0;
+        }
+        String coordText = coords[0] + ", " + coords[1] + ", " + coords[2];
+        final boolean overwritten = replaced != null;
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX
+                        + (overwritten ? "lever.add.replaced" : "lever.add.new"),
+                id, name, coordText), false);
+        log(source, "lever.add", id + " " + name + " " + coordText);
+        return 1;
+    }
+
+    private static int leverRemove(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        String name = StringArgumentType.getString(ctx, "name").trim();
+        JsonObject[] holder = new JsonObject[2];
+        if (!mutateLevers(source, id, name, holder, leversJson -> {
+            JsonArray array = leverArray(leversJson);
+            JsonObject found = null;
+            for (JsonElement item : array) {
+                if (item.isJsonObject() && name.equals(item.getAsJsonObject().has("name")
+                        ? item.getAsJsonObject().get("name").getAsString().trim() : "")) {
+                    found = item.getAsJsonObject();
+                    break;
+                }
+            }
+            if (found != null) {
+                array.remove(found);
+            }
+            return found != null;
+        })) {
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.remove.ok", id, name), false);
+        log(source, "lever.remove", id + " " + name);
+        return 1;
+    }
+
+    private static int leverRadius(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        String name = StringArgumentType.getString(ctx, "name").trim();
+        double radius = Math.max(0.0D, DoubleArgumentType.getDouble(ctx, "radius"));
+        JsonObject[] holder = new JsonObject[2];
+        if (!mutateLevers(source, id, name, holder, leversJson -> {
+            for (JsonElement item : leverArray(leversJson)) {
+                if (item.isJsonObject() && name.equals(item.getAsJsonObject().has("name")
+                        ? item.getAsJsonObject().get("name").getAsString().trim() : "")) {
+                    item.getAsJsonObject().addProperty("radius", radius);
+                    return true;
+                }
+            }
+            return false;
+        })) {
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.radius.ok", id, name, radius), false);
+        log(source, "lever.radius", id + " " + name + "=" + radius);
+        return 1;
+    }
+
+    private static int leverEnabled(CommandContext<CommandSourceStack> ctx, boolean enabled) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        String name = StringArgumentType.getString(ctx, "name").trim();
+        JsonObject[] holder = new JsonObject[2];
+        if (!mutateLevers(source, id, name, holder, leversJson -> {
+            for (JsonElement item : leverArray(leversJson)) {
+                if (item.isJsonObject() && name.equals(item.getAsJsonObject().has("name")
+                        ? item.getAsJsonObject().get("name").getAsString().trim() : "")) {
+                    item.getAsJsonObject().addProperty("enabled", enabled);
+                    return true;
+                }
+            }
+            return false;
+        })) {
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX
+                + (enabled ? "lever.enable.ok" : "lever.disable.ok"), id, name), false);
+        log(source, enabled ? "lever.enable" : "lever.disable", id + " " + name);
+        return 1;
+    }
+
+    private static int leverClear(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        ExtractPoint point = ExtractConfig.byId(id);
+        if (point == null) {
+            return notFound(source, id);
+        }
+        int before = point.requirement().levers().points().size();
+        if (before == 0) {
+            source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.clear.empty", id), false);
+            return 1;
+        }
+        JsonObject[] holder = new JsonObject[2];
+        if (!mutateLevers(source, id, "", holder, leversJson -> {
+            // Gson 2.10 的 JsonArray 没有 clear()：只能倒序 remove
+            JsonArray array = leverArray(leversJson);
+            for (int i = array.size() - 1; i >= 0; i--) {
+                array.remove(i);
+            }
+            return true;
+        })) {
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "lever.clear.ok", id, before), false);
+        log(source, "lever.clear", id);
+        return 1;
+    }
+
+    /**
+     * 统一「读文件 → 改 {@code requirement.levers} → 写回 → 重载」流程。
+     *
+     * @param source 命令源
+     * @param id     撤离点 id
+     * @param name   被操作的点位名（仅用于「没命中」时的报错文案）
+     * @param holder 出参：{@code [0]} = 点位 JSON，{@code [1]} = {@code levers} 对象（供日志）
+     * @param action 改动动作，返回 false 表示没命中（点名不存在等）
+     * @return 成功返回 true
+     */
+    private static boolean mutateLevers(CommandSourceStack source, String id, String name,
+                                        JsonObject[] holder,
+                                        java.util.function.Predicate<JsonObject> action) {
+        ExtractPoint point = ExtractConfig.byId(id);
+        if (point == null) {
+            notFound(source, id);
+            return false;
+        }
+        Path file = ExtractConfig.standardPath();
+        JsonObject root = readFile(file);
+        JsonObject points = pointsObject(root);
+        JsonElement element = points.get(id);
+        if (element == null || !element.isJsonObject()) {
+            notFound(source, id);
+            return false;
+        }
+        JsonObject pointJson = element.getAsJsonObject();
+        JsonObject leversJson = childObject(childObject(pointJson, "requirement"), "levers");
+        holder[0] = pointJson;
+        holder[1] = leversJson;
+        if (!action.test(leversJson)) {
+            source.sendFailure(Component.translatable(LANG_PREFIX + "lever.not_found", id, name));
+            return false;
+        }
+        return savePoint(file, root, points, id, pointJson, source);
+    }
+
+    /** 写回单个撤离点并重载配置。 */
+    private static boolean savePoint(Path file, JsonObject root, JsonObject points, String id,
+                                     JsonObject pointJson, CommandSourceStack source) {
+        ExtractPoint updated = ExtractPoint.fromJson(id, pointJson);
+        if (updated == null) {
+            source.sendFailure(Component.translatable(LANG_PREFIX + "edit.invalid", id, "requirement.levers"));
+            return false;
+        }
+        points.add(id, updated.toJson());
+        if (!writeFile(file, root)) {
+            source.sendFailure(Component.translatable(LANG_PREFIX + "write.failed", file.toString()));
+            return false;
+        }
+        ExtractConfig.reload(file);
+        return true;
+    }
+
+    /** 取（必要时建）{@code levers.points} 数组。 */
+    private static JsonArray leverArray(JsonObject leversJson) {
+        JsonElement element = leversJson.get("points");
+        if (element != null && element.isJsonArray()) {
+            return element.getAsJsonArray();
+        }
+        JsonArray created = new JsonArray();
+        leversJson.add("points", created);
+        return created;
+    }
+
+    /** 视线所指方块（与 {@code DoorCommand.lookedAtBlock} 同源实现）。 */
+    @Nullable
+    private static BlockPos lookedAtBlock(@Nullable ServerPlayer player) {
+        if (player == null) {
+            return null;
+        }
+        HitResult hit = player.pick(LOOK_RANGE, 0.0F, false);
+        if (hit instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
+            return blockHit.getBlockPos();
+        }
+        return null;
+    }
+
+    private static String formatCoord(double value) {
+        return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     // ------------------------------------------------------------------

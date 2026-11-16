@@ -18,9 +18,9 @@ import net.minecraftforge.registries.RegistryObject;
  * <ul>
  *   <li>{@code deltanexus:items} — 通用物品页：战利品绑定器等玩法物品，
  *       <b>不再放标记棒</b>；</li>
- *   <li>{@code deltanexus:tools} — 标记棒页：9 根配置辅助标记棒，顺序固定为
- *       撤离 → 战局出生 → 刷兵 → 炸弹安放 → 炸弹拆包 → 战利品试抽 → 价值 →
- *       世界规则 → 传送。</li>
+ *   <li>{@code deltanexus:tools} — 标记棒页：9 根配置辅助标记棒，B6 起按场景分四组
+ *       显示（搜打撤：撤离 → 战局出生 → 刷兵；战利品：试抽 → 价值；爆破：安放 → 拆包；
+ *       世界：世界规则 → 传送）。<b>item id 与注册顺序不变</b>，只改显示顺序。</li>
  * </ul>
  *
  * <p>标记棒是配置各种点位 / 绑定的唯一入口，必须让创造模式玩家能直接拿到；
@@ -56,19 +56,29 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> accept(output, LootItems.LOOT_BINDER))
                     .build());
 
-    /** DeltaNexus 标记棒页（9 根配置辅助标记棒，W14 新增）。 */
+    /**
+     * DeltaNexus 标记棒页（9 根配置辅助标记棒，W14 新增，B6 按场景分组排序）。
+     *
+     * <p><b>B6（§6-6）</b>：显示顺序改成「搜打撤组 → 战利品组 → 爆破组 → 世界组」，
+     * 组内保持原注册顺序。item id 与 {@code ToolItems} 的注册顺序都没动——排序只发生在这里，
+     * 旧存档里的棒照样认得。</p>
+     */
     public static final RegistryObject<CreativeModeTab> TOOLS = TABS.register(TOOLS_REGISTRY_ID,
             () -> CreativeModeTab.builder()
                     .title(Component.translatable(TOOLS_TITLE_KEY))
                     .icon(() -> new ItemStack(ToolItems.EXTRACT_STICK.get()))
                     .displayItems((parameters, output) -> {
+                        // 搜打撤组
                         accept(output, ToolItems.EXTRACT_STICK);
                         accept(output, ToolItems.RAID_SPAWN_STICK);
                         accept(output, ToolItems.SPAWNER_POINT_STICK);
-                        accept(output, ToolItems.BOMB_PLANT_STICK);
-                        accept(output, ToolItems.BOMB_DEFUSE_STICK);
+                        // 战利品组
                         accept(output, ToolItems.LOOT_ROLL_STICK);
                         accept(output, ToolItems.VALUE_STICK);
+                        // 爆破组
+                        accept(output, ToolItems.BOMB_PLANT_STICK);
+                        accept(output, ToolItems.BOMB_DEFUSE_STICK);
+                        // 世界组
                         accept(output, ToolItems.WORLD_RULE_STICK);
                         accept(output, ToolItems.TELEPORT_STICK);
                     })

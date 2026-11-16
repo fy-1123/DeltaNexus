@@ -32,10 +32,10 @@ Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`
 - **HUD 重做**（0.6.0Beta / W15）：右上角只保留战局信息（阶段/剩余/队伍），天气/昼夜/维度整块移除；子弹等级移到屏幕左侧中部小方框（只显示数字、持 TACZ 枪械才显示）；撤离点移到右侧独立纯文字面板（点名/状态/倒计时、分页、无图标）；HUD 布局编辑器对应为 9 行（6 固定项 + 3 元素）。
 - **战局/爆破入口拆分**（0.6.0Beta / W15）：`M` 只开搜打撤大厅，爆破大厅用新按键 `key.dn.open_bomb_lobby`（默认未绑定）或 `/dn bomb`；大厅内不再有页签。
 - **撤离点队伍规则**（0.6.0Beta / W15）：战局 JSON 的 `team_extract_points` 为每个队伍追加专属撤离点（`{"team-1":["extract_a"]}`），`extract_points` 仍是所有队伍可用的全局点；拉杆/按钮、HUD 下发、交互结算全部按队伍过滤。
-- **游戏内配置页**（0.6.0Beta / W16–W19，ModularUI 为**必需前置**）：`/dn config world` 打开「世界规则 16 个开关」，按通用/搜打撤/爆破逐项开关、点击即时生效（改的是当前维度，服务端权威回写并广播）；**W19 新增 `/dn config loot`**——表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新，改的是 `tables.json`；**W19 UI 重做后条目也能在游戏内改**（「掉落条目」页签支持增删改整棵条目树并整棵写回），但**游戏内页仍不能新建表**。**装客户端时必须同时装 ModularUI 3.3.1**（`mods.toml` 里是 `mandatory=true` + `side="CLIENT"`，缺库或版本低于 3.3 会直接启动失败）；专用服务端不需要装。世界规则也可用 `/dn world` 指令改。（W17 起该页配色统一到仓库色系：深色战术面板 + 立体边 + 金色开关，见 `DnModularTheme`。）
+- **游戏内配置页**（0.6.0Beta / W16–W19，ModularUI 为**必需前置**）：`/dn config world` 打开「世界规则 17 个开关」（B6 加 `manufacture`），按通用/搜打撤/爆破逐项开关、点击即时生效（改的是当前维度，服务端权威回写并广播）；**W19 新增 `/dn config loot`**——表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新，改的是 `tables.json`；**W19 UI 重做后条目也能在游戏内改**（「掉落条目」页签支持增删改整棵条目树并整棵写回），但**游戏内页仍不能新建表**。**装客户端时必须同时装 ModularUI 3.3.1**（`mods.toml` 里是 `mandatory=true` + `side="CLIENT"`，缺库或版本低于 3.3 会直接启动失败）；专用服务端不需要装。世界规则也可用 `/dn world` 指令改。（W17 起该页配色统一到仓库色系：深色战术面板 + 立体边 + 金色开关，见 `DnModularTheme`。）
 
 
-> **W7 起**客户端旧指令并入 `/dn` 子指令；**W13 起服务端管理树直接挂 `/dn` 根**：`/dn raid …`（含 `/dn raid world`、`/dn raid extract`）、`/dn bomb …`（含 `/dn bomb world`）、`/dn world`（三组视图）；`/dn admin` 与 `/dn spawner` 均已不存在。
+> **W7 起**客户端旧指令并入 `/dn` 子指令；**W13 起服务端管理树直接挂 `/dn` 根**：`/dn raid …`（含 `/dn raid world`、`/dn raid extract`）、`/dn bomb …`（含 `/dn bomb world`）、`/dn world`（三组视图）；`/dn admin` 已不存在（`/dn spawner` 在 B5 恢复了运行入口，见下）。
 - **子弹分级 / 混合弹夹 / 伤害接管**（0.6.0Beta / W7，TACZ 软依赖）：TACZ 未安装时整块弹夹系统自动关闭并回落 W6-A 弹甲结算（`mods.toml` 可选 AFTER 依赖 + `compat/TaczRuntime` 惰性加载）。等级与弹药 id 解耦——同一 `tacz:ammo` 物品可带不同等级（`dn.BulletTier`），弹匣内**逐发记录等级**（`dn.MagLevels`）；每级可配护甲穿透 / 护甲伤害 / 肉伤与 6×6 伤害矩阵，`EntityHurtByGunEvent.Pre` 接管伤害并扣护甲耐久。玩家用左 Alt 循环可用等级，右上 HUD 显示当前等级与数值；背包把光标子弹拖到枪上 = 装填一发。管理员 `/dn bullet …`（OP2）维护 `ballistic/bullets.json` / `magazines.json`；W7 收尾新增 `BulletItemCatalog` 按 TACZ 真实弹种索引（每个 `tacz:ammo` + `AmmoId` 弹种 × 6 级）自动生成分级子弹，创造页 `deltanexus:bullet_tiers` 直接取用，`/dn bullet generate [levels]` 生成配置、`/dn bullet give <目标> <弹药id> <等级> [数量]` 发放，新增物品创造页 `deltanexus:items`（仅战利品绑定器）。W10 起：单发压弹时长 = 枪械换弹时长 × `reload_time_multiplier` ÷ 弹匣容量（`BulletReloadQueue` 服务端权威计时 + HUD 进度），R 键短按换弹 / 长按等级轮盘选级（TACZ 原换弹键按名解绑），`vanilla_ammo_levels` 配置原版弹药等同等级，护甲等级改为独立 NBT `dn.ArmorTier`（不再由子弹等级推断，子弹只决定穿透/伤害），分级子弹 tooltip 可配（`tier_tooltip_enabled`/`tier_tooltip_format`，默认「N级弹」）。W11 起：第一人称换弹动画改由客户端 TACZ 入口触发（服务端单独换弹不触发动画），分级伤害改为「当前枪械基础伤害 × 倍率」（旧定值字段按 /3、/20 自动迁移），无枪时 R 不生效，HUD/轮盘/tooltip 统一显示「N级弹」与倍率。
 - **统一 HUD（HUD 集合整合）**（0.6.0Beta / W7）：单块面板整合战局头 / 撤离点分页 / 维度昼夜天气 / 子弹等级，四角锚点、像素偏移、面板宽度、元素开关、撤离点每页数量与自动翻页间隔都可配（`config/deltanexus/core/hud.json`，展开格式）；战局/撤离点/世界状态行只在该战局正式开局（RUNNING）后显示，退出战局立即消失；**W13 起子弹等级行常驻**（不必进战局）；`/dn hud` 打开布局编辑器（或自设按键）。撤离点仍由每个战局的`extract_points[]` 绑定。关闭 `unified` 回退到 0.6 的三块独立 HUD。
 - **指令并入 `/dn` + Web 结构化表单**（0.6.0Beta / W7）：旧 `/dnmatch`、`/dnextract`、`/dnlock`、`/dndecrypt`、`/dnbomb` 迁移为 `/dn` 子指令（`/dn lock`、`/dn decrypt` 为同批迁移，W7 收尾按需求移除），服务端管理树 W7 时移入 `/dn admin`、**W13 起改为直接挂 `/dn raid` / `/dn bomb` / `/dn world`**，`/dn help` 恢复原有全部条目并覆盖新增子指令；Web 战局/撤离点/战利品/弹夹页改逐项表单（去掉大文本编辑器），移除独立物品价值页（价值改从物品 Lore 价格行解析求和），所有配置 JSON 统一展开格式；W7 收尾给页面响应加 `Cache-Control: no-store`、进入配置页自动打开首个文件、窄屏导航换行；W9 起五页（战局/撤离点/战利品/弹夹/世界规则）改为进入自动读取的语义化表单（去掉配置文件列表 / RAW JSON 预览 / 未加载空态），未知字段保存时原样保留，配色达 WCAG AA。
@@ -135,6 +135,9 @@ grid containers|register|unregister <类名>    容器注册管理
                                       战局内禁用权限的战局级覆盖（B3，OP4）：inherit = 删除这一位、跟随全局；
                                       只写覆盖的位，未覆盖的位跟随 match/global.json 的全局默认
 /dn raid extract list|info|create|delete|enable|disable|pos|edit
+/dn raid extract lever <id> list|add <name> [x y z]|remove <name>|radius <name> <半径>|enable|disable <name>|clear
+                                      撤离点自带拉闸坐标（B5，OP4）：不配 points 时回落刷兵点位组；
+                                      add 不传坐标取视线所指方块，同名覆盖并沿用旧半径/启停
                                        撤离点管理（W3，OP4）：list/info 查看 / create 写默认 JSON / delete 删文件 /
                                        enable|disable <id> 启停 / pos <id> 用当前坐标写 box 区域 /
                                        edit <id> <字段> <值>（display_name/enabled/dimension/shape/requirement.mode/time.*/settlement）
@@ -171,8 +174,9 @@ grid containers|register|unregister <类名>    容器注册管理
 gear unequip <backpack|rig>|open <backpack|rig>   卸下并放回背包 / 打开已装备容器
 
 web on|off                               启停 Web 网页编辑器
-（W13 起没有 /dn spawner：刷兵已并入战局。刷兵器与点位组留在世界存档 spawners.json/pointgroups.json，
-由战局 JSON 的 spawner_* 字段选择点位组并按开始秒数/间隔调度；配置用 Web 战局页或直接改文件）
+（B5 起 /dn spawner 恢复独立运行入口：help|list [pattern]|info <name>|run <name>|dry-run <name>|log [level]，OP2。
+刷兵仍可由战局 JSON 的 spawner_* 字段按开始秒数/间隔调度；刷兵器与点位组留在世界存档 spawners.json/pointgroups.json，
+配置编辑用 Web 战局页、标记棒或直接改文件）
 help                                    指令帮助
 ```
 
@@ -198,7 +202,7 @@ help                                    指令帮助
 /dn bomb defuse | stopdefuse             开始 / 中断拆包（需在 C4 附近，钳子可加速）
 
 /dn config                               列出可用的游戏内配置页（W16，客户端指令）
-/dn config world                         打开「世界规则 16 个开关」界面（W16；ModularUI 为必需前置，W18 起客户端缺库直接启动失败）
+/dn config world                         打开「世界规则 17 个开关」界面（W16；ModularUI 为必需前置，W18 起客户端缺库直接启动失败）
 /dn config loot                          打开「战利品表配置」界面（W19）：选表 → 改容器标题 / 搜空后冷却 / 全服共享 → 保存
 /dn config door                          打开「门禁配置」界面（B2）：受管门列表 + 卡定义（需装 ModularUI）
 /dn config dfs                           打开「DFS 改枪台兑换规则」界面：总开关 / 兑换比 / 最多降低 / 最多提升 → 保存
@@ -220,11 +224,11 @@ help                                    指令帮助
 | `lock_demo.json` | 密码锁演示盘面（0.6.0Beta）；**需手动创建，默认不自动生成**（缺省用内置默认盘面）：`columns/rows/target_row/hint/rows_per_second/speed_gain_per_column/perfect_tolerance_rows/hit_window_rows/max_misses/miss_cooldown_ms/auto_unlock_seconds/alphabet/title` |
 | `decrypt_demo.json` | 电脑解密盘面（0.6.0Beta）：`title/digits/auto_crack_seconds/max_misses`；**需手动创建，默认不自动生成**（密码随机生成，不落盘） |
 | `dfs/dfs_workbench.json` | ★ 0.6.0Beta（DFS，2026-11-09）：DFS 改枪台兑换规则——`version:1` + `enabled`（总开关）+ `exchange_gain`（降低 1 点换多少点，默认 2，0~1024）+ `sacrifice_percent`（最多降低百分比，默认 75）+ `improve_percent`（最多提升百分比，默认 -2）；**`-1` = 不限制、`-2` = 沿用原版公式**；`/dn reload` 热重载，也可 `/dn dfs workbench`、`/dn config dfs`、Web「DFS 改枪台」页改 |
-| `world_rules.json` | ★ 0.6.0Beta（W1-B，W7 收尾扩 16 项）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>` 单项覆盖；功能 id 见 `WorldFeature`；损坏回退默认；**W16 起可游戏内 `/dn config world` 可视化开关（需装 ModularUI）** |
+| `world_rules.json` | ★ 0.6.0Beta（W1-B，W7 收尾扩 16 项，B6 扩到 **17** 项）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>` 单项覆盖；功能 id 见 `WorldFeature`；损坏回退默认；**W16 起可游戏内 `/dn config world` 可视化开关（需装 ModularUI）** |
 | `match/global.json` | ★ 0.6.0Beta（W2/W13，B3 扩第 5 组）：战局全局规则——`raid`、`bomb`、`death_box`、`world`（dynamic_dimensions / dynamic_dimension_prefix / release_on_match_end = InfiniVerse 动态维度）、**`match_permissions`（B3：战局内禁用权限的全局默认，九键全量；出厂禁 仓库/工作台/交易行/卡包编辑）**；可 `/dn perm match` 或 Web「战局·全局」页改 |
 | `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13，B3 扩战局覆盖）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **`match_permissions`（B3：战局内禁用权限的战局级覆盖，只写要覆盖的位；空覆盖时该键完全不写）** / **`spawn_strategy`（B4：出生点分配策略 `random`（缺省）/ `sequential` / `team`）** / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
 | `value/item_values.json` | ★ 0.6.0Beta（W2，W3 扩展）：物品价值表——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低） |
-| `extract/points.json` | ★ 0.6.0Beta（W3）：撤离点配置——id / display_name / enabled / dimension / shape（box 或 cylinder）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；缺失自动生成空白表 |
+| `extract/points.json` | ★ 0.6.0Beta（W3，B5 扩 lever）：撤离点配置——id / display_name / enabled / dimension / shape（box 或 cylinder）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；**`requirement.levers.points`（B5：自带拉闸坐标列表 name/x/y/z/radius/enabled，优先于 `point_group`；未配回落刷兵点位组）**；缺失自动生成空白表 |
 | `match/bomb/<id>.json` | ★ 0.6.0Beta（W4）：爆破战局定义——攻守出生点与购买区 / 回合与经济 / 商店 / 下包点位组 / 钩子；缺失自动生成 `example.json` |
 | `loot/tables.json` | ★ 0.6.0Beta（W19 起为 **v4**）：战利品表——`version:4` + 表级三字段 `display_name`（容器标题，字面量）/ `reset_seconds`（搜空后冷却秒数，0 = 不冷却，上限 86400）/ `global`（冷却与已搜格全服共享）+ `loot_list` 嵌套 collection/item/currency/command（概率 0–100、深度 8 上限）；**v1/v2/v3 迁移与旧字段 `auto_loot`/`break_and_respawn`/`loot_conditions`/`by_trigger` 已彻底删除**，版本号不是 4 就按 v4 重写；**方块绑定 B1 起存方块实体 capability（不写 config、不写世界存档 SavedData）**，绑定器 `deltanexus:loot_binder`；**W19 起可游戏内 `/dn config loot` 改表级三字段** |
 | `container/puzzle_containers.json` | 历史解谜容器配置；W13 起电脑/保险箱方块已删除，加载时过滤旧 `deltanexus:computer|safe` 条目，默认空模板 |
@@ -387,6 +391,24 @@ gradlew build
 
 ## 版本历史（新上旧下）
 
+## 0.6.0Beta（B6）世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页
+
+- **制造有了自己的开关**：世界规则从 16 项扩到 **17** 项，第 17 位是 `manufacture`（制造）。以前关掉「工作台」会连制造一起关、想单独关制造又关不掉，现在两件事分开。`/dn config world` 自动多一行。
+- **十一个「关了没效果」的开关全部接线**（用户 m11649 之前它们只是摆设）：仓库 / 工作台 / 特勤处 / 安全箱 / 胸挂背包 / 制造 / 全局 lore / 网格背包 / 搜打撤 / 爆破 / 撤离点。**在某个维度关掉之后，那个维度里真的用不了了**，提示是「该功能在当前维度已被世界规则关闭」（`msg.dn.world.feature.disabled`）。
+- **关网格背包连背包一起回原版**（维度级决定，不按容器挑）；**关撤离点，拉闸也一起拦**（否则还能靠拉闸把需求推到「已满足」，等于半个后门）。
+- **标记棒按场景分四组**：搜打撤（撤离点 / 战局出生点 / 刷兵点）、战利品（掉落 / 价值）、爆破（安放 / 拆弹）、世界（世界规则 / 传送）。**物品 id 一个没改**，旧存档里的棒照常能用；创造页按组排序，tooltip 第一行显示分组。
+- **Web 编辑器新增「门禁」页**（nav 在「战局·全局」与「撤离点」之间）：门列表（维度 + 坐标 + 认哪些卡 + 是否一次性）+ 卡定义（id / 显示名 / 种类 / 耐久 / 外壳物品），带逐字段校验。**`doors.json` 存在世界存档里**（`saves/<世界>/deltanexus/doors.json`），所以服务端没起来时这一页读不到，会明确提示「服务器未运行」而不是「未知模块」。
+- **两处 UI 优化**（同一条反馈）：① 删掉容器界面底部「正在搜刮：被压暗的格子会自动揭开」那行字——压暗本身已经是提示；② **页签配色反转**：以前当前页是灰的、非当前页是金的，现在当前页金底、非当前页深灰。
+- **`/dn config` 补一句引导**：游戏内 / Web / 指令 / 文件 四条路都能改同一份配置，改完都是热重载生效。
+- **没有新增网络包**：协议仍 `dn6`、注册项仍 80。**GameTest** 基线 432 → **439**（新增 `B6WorldWiringTests` 7 例）。**lang** 1088 → **1095**（净增 7 条、删 1 条）。
+
+## 0.6.0Beta（B5）撤离点自带拉闸坐标 + 刷兵独立运行入口
+
+- **撤离点自带拉闸坐标**（用户 m10729「开B5B6」）：`requirement.levers.points` 列表（name/x/y/z/radius/enabled），与刷兵系统解耦；**自带坐标优先，没配 `points` 才回落旧的 `point_group`（刷兵点位组，老配置兼容）**。新指令 `/dn raid extract lever <id> list|add <name> [x y z]|remove <name>|radius <name> <半径>|enable|disable <name>|clear`（OP4）——`add` 不传坐标取视线所指方块，同名覆盖并沿用旧半径/启停。
+- **刷兵独立入口恢复**（决策 m10826：只恢复运行入口）：`/dn spawner help|list [pattern]|info <name>|run <name>|dry-run <name>|log [level]`（OP2）。刷兵仍可由战局 `spawner_*` 字段调度；配置编辑仍走 Web 战局页 / 标记棒 / 直接改文件。
+- **Web**：撤离点表单 `requirement.levers` 卡片新增 `points` 列表（Web 校验器已同步）。
+- **已知限制**：`/dn raid extract lever` 与 `/dn spawner` 都没有游戏内配置页（B6 只补了 `/dn config` 的四入口引导，战局/撤离点页仍在 Web）。
+
 ## 0.6.0Beta（B2）门禁子系统：受管门 / 三种卡 / 钥匙包
 
 - **受管门 = 坐标表里的门**（用户 m07644「开始 B2 门禁子系统」）：管理员用 `/dn door add` 把视线所指的门登记进 `saves/<世界>/deltanexus/doors.json`，登记后这扇门只认卡；**没登记的门完全不受影响**（原版照常开）。坐标存下半块，从上半还是下半点都算同一扇门。
@@ -397,7 +419,7 @@ gradlew build
 - **新指令 `/dn door`**（OP2）：`list` 看所有受管门 / `add [坐标] [卡id...]` 登记视线所指的门 / `remove [坐标]` / `info [坐标]` / `once <坐标> <true|false>` 设为一次性门 / `card list|set|remove|give` 管卡定义与发卡 / `help`。
 - **不做的事**（明确非目标）：不做重锁调度、不做临时解锁、不做自动关门——这三件在参考插件里是为 PvP 反复争夺设计的，我们的门只在战局内存在，加了只会制造「玩家被关在门里」。
 - **游戏内配置页 `/dn config door`**（用户 m08439 追问后补齐）：与 `/dn config world`、`/dn config loot` 并列。两个页签——「受管门」（输入卡 id → 「加准星所指」按钮把准星那扇门登记进来；每行可切「一次性」开关、可 `×` 删除）与「卡定义」（id / 种类下拉 permanent·once·durable / 耐久 / 外壳物品 → 保存卡、删除卡、发我一张）。**加门时坐标由服务端射线取，客户端不传坐标**，避免伪造。
-- **已知限制**：红石信号会覆盖门禁开的门（受管门别接红石）；Web 门禁页还没做；卡的 tooltip 目前只显示外壳物品名。
+- **已知限制**：红石信号会覆盖门禁开的门（受管门别接红石）；卡的 tooltip 目前只显示外壳物品名。**Web 门禁页 B6 已补**（见下）。
 - **验证**：`python build/check-javac.py` `FILES=448 EXIT=0`；`mc_gradle runGameTestServer` **405 全绿**（`run/logs/latest.log:227`，2026-11-08，基线 398 → 405 = 新增 7 例）；`python build/w13-lang-check.py` **980/980** PASS；`mc_gradle build --offline --no-daemon` 成功（`build/libs/deltanexus-0.6.0Beta.jar` 3,765,800 B，1455 条目）。版本号保持 `0.6.0Beta`，协议仍 `dn6`，注册项仍 72。
 
 ## 0.6.0Beta（DFS）改枪台兑换规则可配置：兑换比 / 最多降低 / 最多提升
@@ -457,7 +479,7 @@ gradlew build
 ## 0.6.0Beta（W16）UI 前置库与游戏内配置页
 
 - **接入 UI 前置库 ModularUI 3.3.1**（LGPL-3.0，**W18 起为必需前置**）：`compileOnly` 接 `libs/modularui-mc1.20.1-3.3.1-dev.jar`，`mods.toml` 声明 `mandatory=true` + `side="CLIENT"` + `versionRange="[3.3,)"` + `ordering=AFTER`；客户端缺库/版本过低直接启动失败，专用服务端与 GameTestServer 不需要装库。
-- **首个游戏内配置页 `/dn config world`**：16 个世界功能开关可视化（按通用/搜打撤/爆破三段列出，组内顺序 = 网络位图位序），点击即时生效；改动走新的 C2S `SetWorldRule` 包，服务端校验权限后改 `world_rules.json` 并广播给所有客户端。
+- **首个游戏内配置页 `/dn config world`**：17 个世界功能开关可视化（B6 加第 17 位 `manufacture`）（按通用/搜打撤/爆破三段列出，组内顺序 = 网络位图位序），点击即时生效；改动走新的 C2S `SetWorldRule` 包，服务端校验权限后改 `world_rules.json` 并广播给所有客户端。
 - **W19 第二个游戏内配置页 `/dn config loot`**：表 id 下拉 + 容器标题 + 搜空后冷却秒数 + 全服共享开关 + 保存/刷新，改的是 `tables.json` 的表级三字段；数据流是「先请求表清单、收到后再开界面」（`C2SLootConfigRequestPacket` → `S2CLootTablesPacket`），写回走 `C2SSetLootTableFieldsPacket`（OP2 校验、越界拒绝、写盘失败回滚）。**W19 UI 重做（m03567）**：两页签「表级字段 / 掉落条目」；条目页按表拉 `loot_list`（`C2SLootTableDetailRequestPacket` → `S2CLootTableDetailPacket`）、逐行缩进展示、点行开 `Dialog` 改单节点、工具条增删、整棵写回 `C2SSetLootTableLootListPacket`（服务端 `LootConfig.updateTableLootList` 逐层重建 + 写盘失败回滚）。游戏内页仍**不能新建表**。
 - **协议 `dn5` → `dn6`**（W16 时 29 包 = C2S 15 + S2C 14；W19 UI 重做后 76 个注册项 = C2S 44 + S2C 32；**W21 删 4 个搜索包后 72 个 = C2S 42 + S2C 30**，协议字符串不变）：装了旧客户端的玩家会被版本校验挡在门外，需同版本。
 - 世界规则仍可用 `/dn world list|set|reset` 指令改（未装库时是唯一入口）。

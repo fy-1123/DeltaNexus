@@ -781,7 +781,8 @@ public final class ManufacturingService {
 
     /** 打开制造台：被动计算 + 发送同步包 + 打开屏幕（显示名来自工作台配置）。 */
     public static void openManufacture(ServerPlayer player, String workbenchId) {
-        if (!DnGate.check(player, DnGate.Feature.WORKBENCH, "msg.dn.perm.denied.workbench")) {
+        // B6：制造有自己的世界规则位（WorldFeature.MANUFACTURE），权限仍沿用工作台
+        if (!DnGate.check(player, DnGate.Feature.MANUFACTURE, "msg.dn.perm.denied.workbench")) {
             return;
         }
         WorkbenchRegistry.Workbench wb = WorkbenchRegistry.get().getById(workbenchId);
@@ -853,10 +854,19 @@ public final class ManufacturingService {
         syncManufacture(player, workbenchId);
     }
 
-    /** 开始制造任务：校验等级/队列/材料 -> 消耗输入 -> 快照耗时（乘配置倍率）-> 入队。 */
+    /**
+     * 开始制造任务：校验等级/队列/材料 -> 消耗输入 -> 快照耗时（乘配置倍率）-> 入队。
+     *
+     * <p><b>B6 补漏</b>：这里原本只判 {@code PermissionManager.canUseFeatures}，而第 17 位
+     * {@link com.deltanexus.system.match.worldrule.WorldFeature#MANUFACTURE} 只挂在
+     * {@link #openManufacture} 上——那个方法全仓没有调用者（真正的入口是
+     * {@link #openWorkbenchOverview}，判的是 {@code WORKBENCH}）。结果是「单独关制造」并不生效。
+     * 现在改判 {@link DnGate.Feature#MANUFACTURE}：它能一次覆盖全局开关、世界规则位、
+     * 玩家权限与战局内禁用四层，且提示各归各的。</p>
+     */
     public static void startTask(ServerPlayer player, String workbenchId, String recipeId) {
-        if (!PermissionManager.canUseFeatures(player)) {
-            msg(player, "msg.dn.feature.disabled");
+        // B6：制造自己的世界规则位（MANUFACTURE）+ 工作台权限，取代原来的裸功能总开关判定
+        if (!DnGate.check(player, DnGate.Feature.MANUFACTURE, "msg.dn.perm.denied.workbench")) {
             return;
         }
         IPlayerData data = data(player);

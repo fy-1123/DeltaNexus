@@ -1982,6 +1982,7 @@
             <span class="nav-item" data-target="sec-cfgmatch"><span class="icon">🎯</span>搜打撤配置</span>
             <span class="nav-item" data-target="sec-cfgbomb"><span class="icon">💣</span>爆破配置</span>
             <span class="nav-item" data-target="sec-cfgmatchglobal"><span class="icon">🧭</span>战局·全局</span>
+            <span class="nav-item" data-target="sec-cfgdoor"><span class="icon">🔑</span>门禁</span>
             <span class="nav-item" data-target="sec-cfgextract"><span class="icon">🚪</span>撤离点</span>
             <span class="nav-item" data-target="sec-cfgloot"><span class="icon">🎁</span>战利品</span>
             <span class="nav-item" data-target="sec-cfgballistic"><span class="icon">🛡️</span>弹夹 · 护甲</span>
@@ -2542,6 +2543,21 @@
             <div id="cfgMatchGlobalForm" class="cfg-form"><p class="w9-empty">正在读取 match/global.json…</p></div>
         </section>
 
+        <!-- 门禁（0.6.0Beta B6：saves/<世界>/deltanexus/doors.json，受管门 + 卡定义） -->
+        <section id="sec-cfgdoor" class="section-panel">
+            <div class="sec-head">
+                <h2>门禁</h2>
+                <p class="sec-desc">登记<b>受管门</b>（哪些门要刷）与<b>卡定义</b>（每种卡叫什么、能用几次、用哪种物品当外壳）。坐标一律填<b>下半块</b>；门的开/关状态不存这里（那是原版方块状态，崩服重进天然是关的）。文件在 <code>saves/&lt;世界&gt;/deltanexus/doors.json</code>——跟着存档走，克隆世界时配置一起带走。游戏内也可用 <code>/dn door</code> 与 <code>/dn config door</code> 编辑。</p>
+            </div>
+            <div class="w9-toolbar">
+                <button class="btn" onclick="cfgReopen('door')">↺ 重新加载</button>
+                <button class="btn green" onclick="cfgSave('door')">💾 保存并生效</button>
+                <span class="grow"></span>
+                <span id="cfgDoorMsg" class="w9-status"></span>
+            </div>
+            <div id="cfgDoorForm" class="cfg-form"><p class="w9-empty">正在读取 doors.json…</p></div>
+        </section>
+
         <!-- 爆破配置（0.6.0Beta W15 D6：独立页，只编辑 match/bomb/*.json） -->
         <section id="sec-cfgbomb" class="section-panel">
             <div class="sec-head">
@@ -2780,6 +2796,7 @@
             'sec-trade': '交易行：商品、价格与库存；库存单独存放，改价后重载才刷新客户端。',
             'sec-cfgmatch': '搜打撤配置：选一个 raid 文件，编辑出生点、撤离点、队伍适用撤离点与准入价值。爆破战局在左侧「爆破配置」页。',
             'sec-cfgmatchglobal': '战局全局规则：四组通用配置 + 九类「战局内禁用权限」；改完点「保存并生效」立刻对在线战局生效。',
+            'sec-cfgdoor': '门禁：登记受管门与卡定义；坐标填下半块，卡 id 大小写不敏感。文件在世界存档里，需要服务端在线才能读写。',
             'sec-cfgbomb': '爆破配置：选一个 bomb 文件，编辑买点、出生点、阶段时长与包点 / 拆包点。',
             'sec-cfgextract': '撤离点：每个点一张卡片，可增删 / 复制，也可按在线玩家坐标一键取点。',
             'sec-cfgloot': '战利品：左侧选表 → 先填容器标题与搜空后冷却，再配掉落条目（点摘要行展开）。',
@@ -2852,6 +2869,13 @@
                 { t: '战局单独覆盖', d: '某个战局要不一样时用 /dn raid perm <战局id> set <类型> <allow|deny|inherit>；inherit = 删掉这一位，回到跟随全局。' },
                 { t: '生效时机', d: '管理员改动立即生效（每次判定现查配置），不需要等下一局，也不需要玩家重进。' },
                 { t: '四组通用规则', d: '战局（手动离开 / 开局重置技能 / 并发上限）、爆破、死亡盒（方块 / 内容 / 归属 / 消失秒数）、战局世界（动态维度开关）。' }
+            ],
+            'sec-cfgdoor': [
+                { t: '文件跟着存档走', d: '门禁配置在 saves/<世界>/deltanexus/doors.json，不是 config/deltanexus——克隆世界文件夹时门禁配置一起带走。服务端未运行时本页读不到，会提示需要服务端在线。' },
+                { t: '坐标填下半块', d: '门是两格高方块，坐标一律填下半块（玩家点上半块时服务端会自动归一再查表）。y 填错一格就查不到门，表现为「这扇门根本不拦」。' },
+                { t: '三种卡', d: 'permanent = 无限次不消耗；once = 一次性，整组只消耗 1 个；durable = 耐久，每刷一次扣 1 点，扣完变废卡。耐久卡的 uses 就是满耐久。' },
+                { t: 'once_only 的门', d: '门的 once_only 勾上后只认一次性卡：耐久卡与永久卡一律不认。用途是「一次性通行证专用门」——过了就作废，拿永久卡来刷也不行。' },
+                { t: '不受管的门不会被拦', d: '只有登记在这里的门才会拦人；没登记的门照原版行为。所以改完记得点「保存并生效」，并在游戏里实测一扇。' }
             ],
             'sec-cfgbomb': [
                 { t: '先选文件再编辑', d: '「文件」下拉只列 match/bomb 下的爆破战局文件；与「搜打撤配置」各自独立保存，不会互相覆盖。' },
@@ -2973,7 +2997,7 @@
 
             // 恢复上次活跃页签（仅白名单内 id，防 localStorage 注入非法选择器）
             // W7：物品价值不再有独立编辑页（⑰），价值由 value/item_values.json + 物品 lore 自动推导
-            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgballistic', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
+            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgdoor', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgballistic', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
             const saved = localStorage.getItem('dn_activeTab');
             if (TABS.indexOf(saved) >= 0) activateTab(saved);
 
@@ -4810,6 +4834,7 @@
             match: { prefix: 'Match', module: 'match_raids', label: '搜打撤' },
             bomb: { prefix: 'Bomb', module: 'match_bomb', label: '爆破' },
             matchglobal: { prefix: 'MatchGlobal', module: 'match_global', label: '战局·全局' },
+            door: { prefix: 'Door', module: 'door', label: '门禁' },
             extract: { prefix: 'Extract', module: 'extract', label: '撤离点' },
             loot: { prefix: 'Loot', module: 'loot', label: '战利品' },
             ballistic: { prefix: 'Ballistic', module: 'ballistic', label: '弹夹/护甲' },
@@ -4878,6 +4903,7 @@
                 'sec-cfgmatch': 'match',
                 'sec-cfgbomb': 'bomb',
                 'sec-cfgmatchglobal': 'matchglobal',
+                'sec-cfgdoor': 'door',
                 'sec-cfgextract': 'extract',
                 'sec-cfgloot': 'loot',
                 'sec-cfgballistic': 'ballistic',
@@ -4994,6 +5020,7 @@
             if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'matchglobal') { await matchGlobalLoad(); return; }
+            if (page === 'door') { await doorLoad(); return; }
             await cfgRefresh(page);
         }
 
@@ -5005,6 +5032,7 @@
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'dfs') { await dfsLoad(); return; }
             if (page === 'matchglobal') { await matchGlobalLoad(); return; }
+            if (page === 'door') { await doorLoad(); return; }
         }
 
         function cfgPickFile(page) {
@@ -5895,9 +5923,16 @@
                 S.obj('requirement', '撤离需求', [
                     S.en('mode', '需求类型', ['none', 'lever', 'item', 'currency']),
                     S.obj('levers', '拉杆', [
-                        S.str('point_group', '点位组（刷兵点位组名；拉杆/按钮均可）'),
+                        S.str('point_group', '点位组（回落用：自带坐标为空时才读刷兵点位组）'),
                         S.bool('need_all', '需要全部（否则按需要数量）'),
-                        S.int('need_count', '需要数量')
+                        S.int('need_count', '需要数量'),
+                        S.list('points', '自带拉闸坐标（B5 起优先于点位组；留空则回落点位组）',
+                            S.obj(null, '点位', [
+                                S.str('name', '点位名（指令里用它引用，不能含斜杠）'),
+                                S.num('x', 'x'), S.num('y', 'y'), S.num('z', 'z'),
+                                S.num('radius', '半径（0 = 用默认 1.5 格）'),
+                                S.bool('enabled', '启用')
+                            ]), '拉闸/按钮只要落在半径内就算触发；半径 0 用默认值')
                     ]),
                     S.obj('items', '物品', [
                         S.list('entries', '物品条目', S.obj(null, '条目', [
@@ -6139,6 +6174,7 @@
             if (page === 'ballistic') return cfgSchemaBullets();
             if (page === 'dfs') return cfgSchemaDfsWorkbench();
             if (page === 'matchglobal') return cfgSchemaMatchGlobal();
+            if (page === 'door') return cfgSchemaDoor();
             return null;
         }
 
@@ -6316,6 +6352,82 @@
             const perms = json.match_permissions;
             if (!perms || typeof perms !== 'object' || Array.isArray(perms)) {
                 doc.match_permissions = Object.assign({}, MATCH_PERM_FACTORY);
+            }
+            return doc;
+        }
+
+        // ============================================================
+        //  门禁（0.6.0Beta B6，§5 第 6-5 / 26 条）
+        //   文件：saves/<世界>/deltanexus/doors.json（不是 config/deltanexus！）
+        //   形状：{ doors: { "<维度|x,y,z>": {dimension,x,y,z,cards:[],once_only?} },
+        //           cards: { "<卡id>": {display_name?,kind,uses?,item} } }
+        //   - 门的键由「维度 + 坐标」拼出来，前端改坐标时同步重算键（服务端 DoorEntry.keyOf 同格式）
+        //   - kind: permanent / once / durable；uses 只有 durable 用
+        // ============================================================
+        function doorDefaultDoc() {
+            return {
+                doors: {},
+                cards: {
+                    red_key: { display_name: '红钥匙', kind: 'permanent', item: 'minecraft:iron_ingot' },
+                    blue_key: { display_name: '蓝卡（一次性）', kind: 'once', uses: 1, item: 'minecraft:paper' },
+                    yellow_key: { display_name: '黄钥匙（耐久 5）', kind: 'durable', uses: 5, item: 'minecraft:gold_ingot' }
+                }
+            };
+        }
+
+        function cfgSchemaDoor() {
+            return S.obj(null, '门禁', [
+                S.list('doors', '受管门（只有登记的门才会拦人）', S.obj(null, '门', [
+                    S.str('dimension', '维度 id', '如 minecraft:overworld / deltanexus:match_raid_demo'),
+                    S.int('x', 'x'), S.int('y', 'y（下半块）'), S.int('z', 'z'),
+                    S.list('cards', '认哪些卡（任一即可）', S.str(null, '卡 id'), '留空 = 只有管理员 /dn door unlock 能开'),
+                    S.bool('once_only', '只认一次性卡', '勾上后耐久卡与永久卡一律不认')
+                ]), '按「维度 + 下半块坐标」登记；改完点保存才会生效'),
+                S.map('cards', '卡定义（卡 id → 定义）', S.obj(null, '卡', [
+                    S.str('display_name', '显示名', '留空则显示卡 id'),
+                    S.en('kind', '种类', ['permanent', 'once', 'durable'],
+                        'permanent = 无限次；once = 一次性；durable = 耐久，每次扣 1'),
+                    S.int('uses', '耐久次数', '只有 durable 用；其余种类忽略'),
+                    S.str('item', '外壳物品 id', '卡是普通物品 + NBT，换外壳不用改代码，如 minecraft:gold_ingot')
+                ]), '键就是卡 id，门与 /dn door card give 都引用它', true)
+            ]);
+        }
+
+        async function doorLoad() {
+            const st = cfgState('door');
+            st.module = 'door';
+            const file = 'doors.json';
+            const r = await cfgReadFile('door', file);
+            if (r.ok) {
+                CFG.doc = { page: 'door', module: 'door', file: file, json: doorWithDefaults(r.json) };
+                st.file = file;
+                cfgRenderForm('door');
+                cfgMsg('door', '已加载 doors.json', true);
+                return;
+            }
+            const exists = await cfgFileExists('door', file);
+            if (exists) {
+                cfgMsg('door', 'doors.json 解析失败：' + (r.msg || ''), false);
+                const form = cfgEl('door', 'Form');
+                if (form) form.innerHTML = '<p class="w9-empty">doors.json 存在但无法解析，请修复文件后点「重新加载」。</p>';
+                return;
+            }
+            // 服务端未运行 / 文件还没生成：都给出可操作的提示，不静默空着
+            CFG.doc = { page: 'door', module: 'door', file: file, json: doorDefaultDoc() };
+            st.file = file;
+            cfgRenderForm('door');
+            cfgMsg('door', '读取不到 doors.json（服务端未运行，或该世界还没有门禁配置）；点「保存并生效」会按当前表单创建', false);
+        }
+
+        /** 缺失字段补默认值：doors / cards 两个子对象逐键合并。 */
+        function doorWithDefaults(json) {
+            const doc = doorDefaultDoc();
+            if (!json || typeof json !== 'object' || Array.isArray(json)) return doc;
+            if (json.doors && typeof json.doors === 'object' && !Array.isArray(json.doors)) {
+                doc.doors = json.doors;
+            }
+            if (json.cards && typeof json.cards === 'object' && !Array.isArray(json.cards)) {
+                doc.cards = json.cards;
             }
             return doc;
         }

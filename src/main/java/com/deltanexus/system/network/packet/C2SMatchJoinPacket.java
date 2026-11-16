@@ -7,7 +7,9 @@ import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchSummary;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.server.PermissionManager;
 import com.deltanexus.system.value.ItemValueService;
 import net.minecraft.network.FriendlyByteBuf;
@@ -68,6 +70,12 @@ public class C2SMatchJoinPacket {
 
             if (!PermissionManager.canUseFeatures(player)) {
                 reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_BANNED, carried, 0L, 0L);
+                return;
+            }
+            // B6（§5 第 21 条）：世界规则 RAID 关掉的维度不许入局。
+            // 放在权限之后：没权限的人看到的仍应是「被禁」，而不是「这个维度关了」。
+            if (!DnGate.worldAllows(WorldFeature.RAID, player)) {
+                reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_WORLD, carried, 0L, 0L);
                 return;
             }
             Optional<MatchInstance> target = MatchManager.byId(msg.matchId);

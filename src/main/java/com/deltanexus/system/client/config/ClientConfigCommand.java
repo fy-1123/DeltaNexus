@@ -19,9 +19,15 @@ import net.minecraft.network.chat.Component;
  *
  * <pre>
  * /dn config            打印可用配置页
- * /dn config world      打开「世界规则 16 个开关」页（需安装 ModularUI）
+ * /dn config world      打开「世界规则 17 个开关」页（需安装 ModularUI）
  * /dn config loot       打开「战利品表级配置」页（需安装 ModularUI + OP2）
+ * /dn config door       打开「门禁配置」页（需安装 ModularUI + OP2）
+ * /dn config dfs        打开「DFS 改枪台兑换规则」页（需安装 ModularUI + OP2）
  * </pre>
+ *
+ * <p><b>四入口永久保留</b>（{@code 0.6.0REBUILD-PLAN.md} §5 核心原则 2）：游戏内 / Web / 指令 / 文件
+ * 四条路永远都能改同一份配置，谁也不取代谁。游戏内页的价值在于「位置参数一键取、跨文件引用给下拉、
+ * 分模块给引导」——不是把 Web 表单原样搬进游戏里。</p>
  *
  * <p>纯客户端指令（不需要 OP，真正的权限门在服务端：{@code C2SSetWorldRulePacket} 校验
  * 玩家功能开关 + OP2；{@code C2SSetLootTableFieldsPacket} 同样校验，没权限的改动会被服务端丢弃）。
@@ -87,6 +93,7 @@ public final class ClientConfigCommand {
                 .append(Component.translatable("msg.dn.config.door.title")), false);
         source.sendSuccess(() -> Component.literal("  /dn config " + DFS + "  ")
                 .append(Component.translatable("msg.dn.config.dfs.title")), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.config.hint"), false);
         return 1;
     }
 
@@ -192,6 +199,9 @@ public final class ClientConfigCommand {
      * 客户端每 tick 调一次（{@code ClientEvents#onClientTick} 的 END 阶段）。
      *
      * <p>清单已到（或等超时）就打开界面；打开后清掉待打开状态，避免重复弹窗。</p>
+     *
+     * <p>三个 {@code pendingXxxDeadline} 各自独立：玩家连着敲 {@code /dn config loot} 再
+     * {@code /dn config door}，两页都会按各自的回包先后打开，不会互相吞掉。</p>
      */
     public static void tick() {
         tickLoot();

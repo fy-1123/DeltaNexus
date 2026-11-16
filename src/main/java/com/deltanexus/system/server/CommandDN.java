@@ -184,6 +184,7 @@ public final class CommandDN {
         builder.suggest("door", Component.literal("门禁（受管门/卡）"));
         builder.suggest("dfs", Component.literal("DFS 改枪台兑换规则"));
         builder.suggest("bullet", Component.literal("子弹分级/弹匣"));
+        builder.suggest("spawner", Component.literal("刷兵运行入口"));
         builder.suggest("tool", Component.literal("配置标记棒"));
         builder.suggest("migrate", Component.literal("旧配置迁移"));
         builder.suggest("help", Component.literal("本帮助"));
@@ -809,6 +810,9 @@ public final class CommandDN {
                 .then(com.deltanexus.system.compat.dfs.DfsWorkbenchCommand.dfsNode()
                         .requires(s -> s.hasPermission(2))
                         .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "dfs"))))
+                // spawner（0.6.0Beta B5：刷兵独立运行入口——list / info / run / dry-run / log）
+                .then(com.deltanexus.system.spawner.SpawnerCommand.spawnerNode()
+                        .requires(s -> s.hasPermission(2)))
                 // bullet（W7 模块四：子弹分级 / 弹匣包含关系管理）
                 .then(com.deltanexus.system.server.BulletCommand.bulletNode()
                         .requires(s -> s.hasPermission(2))
@@ -2152,6 +2156,7 @@ public final class CommandDN {
             case "door" -> "msg.dn.help.door";
             case "dfs" -> "msg.dn.help.dfs";
             case "bullet" -> "msg.dn.help.bullet";
+            case "spawner" -> "msg.dn.help.spawner";
             case "tool" -> "msg.dn.help.tool";
             case "migrate" -> "msg.dn.migrate.help";
             case "help" -> "msg.dn.help";

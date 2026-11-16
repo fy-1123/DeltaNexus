@@ -302,4 +302,24 @@ public final class DnModularTheme {
         return IDrawable.of(on ? fill(TOGGLE_ON_HOVER_BG) : fill(TOGGLE_OFF_BG),
                 frame(DnUiTheme.HOVER_BORDER));
     }
+
+    /**
+     * 页签背景（B6，用户 m11649「游戏内的 UI 标签页，当前的是金色的，非当前是灰的，反了」）。
+     *
+     * <p><b>为什么必须由界面显式传、不能靠主题</b>：库的 {@code PageButton} 把「当前页」
+     * 映射到<b>常规态</b>（{@code PageButton.java:35-38}：{@code isActive() ^ invertSelected() ? 常规 : selected}），
+     * 而我们的 {@code toggleButton} 主题里常规态是「关」（深灰）、{@code SELECTED_BACKGROUND} 才是「开」（暗金）。
+     * 于是画出来正好相反——当前页灰、其它页金。改主题会把 {@code ToggleButton} 的开关语义一起翻掉
+     * （{@code AGENTS.md} §3 第 15 条要求开态填充与边框不同色，是回归断言点），所以改成在
+     * {@code tabRow} 里用 {@link brachy.modularui.widgets.PageButton#background(boolean, IDrawable...)}
+     * 分别给「当前 / 非当前」两套外观。</p>
+     *
+     * @param active {@code true} = 当前页（暗金底 + 金框，视觉上最亮），
+     *               {@code false} = 非当前页（深底 + 灰细边，退到背景里）
+     */
+    public static IDrawable tabBackground(boolean active) {
+        return active
+                ? IDrawable.of(fill(TOGGLE_ON_BG), frame(DnUiTheme.HOVER_BORDER))
+                : IDrawable.of(fill(TOGGLE_OFF_BG), frame(TOGGLE_OFF_EDGE));
+    }
 }

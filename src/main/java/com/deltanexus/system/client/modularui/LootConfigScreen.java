@@ -335,20 +335,31 @@ public class LootConfigScreen extends CustomModularScreen {
                         }));
     }
 
-    /** 页签行：两枚 {@link PageButton}，外观由 {@code DnModularTheme} 的 {@code toggleButton} 主题决定。 */
+    /**
+     * 页签行：两枚 {@link PageButton}。
+     *
+     * <p>外观<b>不能</b>交给 {@code toggleButton} 主题：库的 {@code PageButton} 把「当前页」映射到常规态、
+     * 把「非当前页」映射到 {@code SELECTED_BACKGROUND}，而我们的主题常规态是「关」、selected 才是「开」，
+     * 画出来正好反了（用户 m11649）。所以这里用 {@link PageButton#background(boolean, IDrawable...)}
+     * 显式给两套外观，见 {@link DnModularTheme#tabBackground(boolean)}。</p>
+     */
     private static Flow tabRow(PagedWidget.Controller controller) {
         return Flow.row()
                 .coverChildrenHeight()
                 .childPadding(2)
                 .crossAxisAlignment(Alignment.CrossAxis.START)
-                .child(new PageButton(0, controller)
-                        .width(TAB_WIDTH)
-                        .height(FIELD_HEIGHT)
-                        .overlay(Text.lang("msg.dn.config.loot.tab.fields")))
-                .child(new PageButton(1, controller)
-                        .width(TAB_WIDTH)
-                        .height(FIELD_HEIGHT)
-                        .overlay(Text.lang("msg.dn.config.loot.tab.entries")));
+                .child(tabButton(0, controller, "msg.dn.config.loot.tab.fields"))
+                .child(tabButton(1, controller, "msg.dn.config.loot.tab.entries"));
+    }
+
+    /** 单枚页签：当前 / 非当前两套背景各设一次（{@code active=true} 走 {@code getBackground()}，false 走 inactiveTexture）。 */
+    private static PageButton tabButton(int index, PagedWidget.Controller controller, String labelKey) {
+        return new PageButton(index, controller)
+                .width(TAB_WIDTH)
+                .height(FIELD_HEIGHT)
+                .background(true, DnModularTheme.tabBackground(true))
+                .background(false, DnModularTheme.tabBackground(false))
+                .overlay(Text.lang(labelKey));
     }
 
     /** 第一页：表级字段 + 保存。 */

@@ -1,6 +1,8 @@
 package com.deltanexus.system.network.packet;
 
 import com.deltanexus.system.match.bomb.BombService;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -35,6 +37,11 @@ public final class C2SBombDefusePacket {
     public static void handle(C2SBombDefusePacket msg, Supplier<NetworkEvent.Context> ctx) {
         DnPacket.runOnServer(ctx, player -> {
             if (!PermissionManager.canUseFeatures(player)) {
+                return;
+            }
+            // B6（§5 第 21 条）：世界规则 BOMB 关掉的维度不处理爆破交互。
+            // 静默返回：C2S 包既有约定是失败不回错误，文案由客户端侧播报。
+            if (!DnGate.worldAllows(WorldFeature.BOMB, player)) {
                 return;
             }
             BombService.setDefusing(player, msg.active);

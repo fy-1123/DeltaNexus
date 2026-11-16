@@ -352,3 +352,33 @@
 - **决策 7：非法值三重拦截。** ① `SpawnStrategy.byId` 未知返回 null；② `RaidDefinition.fromJson` 用 `byIdOrDflt` 回落 `random`（不能让整份定义解析失败）；③ `WebEditorServer.configValidateJson` 报错拦在写盘前（否则静默回落，管理员以为生效了）。指令侧 `applyEdit` 只接受规范 id，写回统一成 `strategy.id()`。
 - **验证**：`python build/check-javac.py` 到 `FILES=469 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` 到 `All 428 required tests passed :)`（`run/logs/latest.log:210`，2026-11-10 15:37:22，424 到 428 = `SpawnStrategyTests` 4 例）；`python build/w13-lang-check.py` 到 1064/1064 PASS；`mc_gradle build --offline --no-daemon` 出 jar 3,869,075 B / 1494 条目。
 - **踩坑记录**：GameTest 用例跑完必须显式 `helper.succeed()`，漏了会挂到 `timeoutTicks` 报 `Didn't succeed or fail within 1200 ticks` —— B4 首跑 4 例全红就是这个原因，与业务逻辑无关。
+
+### D-44 B5 撤离点自带坐标 + 刷兵独立运行入口
+
+- **日期**：2026-11-13（0.6.0Beta B5，用户 m10729「开B5B6」；问答决策 m10826「只恢复刷兵运行入口」+「撤离点自带坐标 = 指令逐点加 + Web 表单」）。
+- **决策 1：`Levers` 扩四参而不是新建 record。** 自带坐标是 `Levers` 的一部分（`need_all` / `need_count` 语义天然属于它），拆出去会让 `fromJson`/`toJson`/`handle` 三处同时打架。
+- **决策 2：自带坐标优先、`point_group` 保留回落。** 老配置只有 `point_group`（刷兵点位组），直接删掉等于破坏存量；`hasOwnPoints()` 为假时回落 `groupTargets`，两种来源统一收敛到 `LeverTarget`。
+- **决策 3：删掉 `pointGroup().isBlank()` 早退。** 它当初是「没配点位组就不算 lever 配置」，B5 起自带坐标也是有效配置，保留这道闸会把新配置挡在门外。
+- **决策 4：`/dn spawner` 只恢复运行入口。** 用户 m10826 明确「只恢复运行入口」（不搬 new/setup/set/nbt/point/group 编辑子命令），配置编辑继续走 Web + 标记棒；避免把 W12 已删的硬编码中文指令树原样搬回来。
+- **决策 5：摘要用新键 `msg.dn.extract.need.levers.points`。** 老 `msg.dn.extract.need.levers` 的占位符（点位组名）对自带坐标没有意义；客户端 `ExtractHudOverlay.statusText` 只按 phase 出文案、不解析 `|`，加键零风险。
+- **决策 6：Web 表单直接加 `S.list('points', ...)` 子列表。** 与 `S.map('points')` 的其它卡片同构；`point_group` 标签改为「回落用」避免管理员误解优先级。
+- **决策 7：同名 `add` 覆盖并沿用旧 radius/enabled。** 指令重跑同一点名（如换个坐标）不该把半径与启停状态重置成默认；`overwritten` 标记决定回执文案（`lever.add.replaced` vs `lever.add.new`）。
+- **验证**：`python build/check-javac.py` 到 `FILES=471 EXIT=0`；`mc_gradle runGameTestServer --offline --console=plain` 到 `All 432 required tests passed :)`（`run/logs/latest.log:218`，2026-11-13 15:51:17，428 到 432 = `ExtractLeverTests` 4 例）；`python build/w13-lang-check.py` 到 1088/1088 PASS；`mc_gradle build --offline --no-daemon` 出 jar 3,892,365 B / 1499 条目。
+- **踩坑记录**：① `JsonArray` 在 Gson 2.10 没有 `clear()` → 倒序 `array.remove(i)`；② lambda 里引用被重新赋值的局部变量报「必须 final」→ 提成 `final boolean overwritten`；③ `ExtractLeverTests` 想调 `Levers.toJson()` 但该 record 没有（只有 `ExtractRequirement.toJson()`）→ 改从 `point.requirement().toJson()` 取 `levers` 子对象。
+
+
+### D-45 B6 世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页
+
+- **日期**：2026-11-16（0.6.0Beta B6，用户 m11649「提供，开B6，还有优化调不需要的文本：压暗的格子..；游戏内的UI标签页，当前的是金色的，非当前是灰色，反了，；然后给我出一份完整详细的0.6.0验收指南」）。
+- **决策 1：`MANUFACTURE` 只能追加在 `CONTAINER` 之后。** `WorldFeature` 的 `ordinal()` 就是 `S2CWorldRulesPacket` 的位图位序（`1L << ordinal()`），插在中间等于让所有客户端把开关读错位。`1L << 16 = 65536`，`long` 还有 47 位空余，不溢出。
+- **决策 2：`MANUFACTURE.matchIndex()` 借 `WORKBENCH`，`worldFeature()` 独立。** 战局内禁用权限问的是「这个人能不能碰制造界面」，而制造界面就是工作台界面（`ManufacturingService.openManufacture` 与 `openWorkbenchOverview` 共用），多开一个战局权限位会让管理员要配两处才能关掉同一件事。世界规则位则必须独立——否则「关工作台会连累制造」「想单独关制造关不掉」这两个老毛病都修不掉，而它们正是 B6 要解决的。
+- **决策 3：世界规则判定放在「功能总开关之后、玩家权限之前」。** 语义上「这个维度根本没开这个功能」优先于「你没权限用这个功能」——先告诉玩家维度关了，比先告诉他没权限更接近事实，也避免管理员为了「让某人看不见」去动权限表。反过来 `RAID` 入局那处放在权限**之后**：没权限的人看到的仍应是「被禁」，而不是「这个维度关了」。
+- **决策 4：`GRID` 维度级早退，背包也回原版。** 「这个维度不要格子格式」是维度级决定，不是按容器挑。`GridRegistry.isGridContainer` 里背包那一支原本无条件返回 `true`（背包永远接管），B6 把它挪到世界规则判定之后——关掉 `GRID` 的维度里连背包都是原版 36 格。用 `worldAllows(WorldFeature, Level)` 重载是因为形参是 `Player` 而不是 `ServerPlayer`。
+- **决策 5：`LORE` 只在 `LoreRuleService` 拦，价值侧不动。** `ItemValueService.collectLoreLines(ItemStack)` 拿不到 `ServerPlayer`/`Level`，没法按维度判定；而 `LoreRuleService` 已经把「价格开关 false + 空规则表」下发到客户端，玩家可见的 tooltip 里不再有 lore 行。价值侧继续按配置算只是内部口径差异，不影响玩家行为——为它硬塞一个 `Level` 参数会污染整条 `carriedValue` 调用链。
+- **决策 6：`EXTRACT` 的拉闸路径也要拦。** 只拦 `ExtractService.interact` 的话，玩家还能靠拉闸把撤离需求推进到「已满足」，等于半个后门。
+- **决策 7：工具棒只加分组、不改 id 也不改枚举顺序。** `Mode` 的 `ordinal()` 与 `ToolItems` 的注册名都进过存档（NBT 里的 `dn.tool.*` 键 + 物品堆 id），改顺序会让旧存档里的棒变成另一根。分组信息只活在 `ToolGroup` 与 `appendHoverText` 里，纯展示层。
+- **决策 8：Web 门禁页走 `worldDoorDir()` 特殊分支，不塞进 `ConfigPaths`。** `doors.json` 在世界存档（`saves/<世界>/deltanexus/`）而不是 `config/deltanexus/`——它是存档数据不是全局配置，跟着世界走才对。代价是服务端没起来时读不到，所以 `configList` 的错误文案要区分「未知配置模块」与「服务器未运行：门禁配置存在世界存档里」。
+- **决策 9：页签配色改界面不改主题。** 库 `PageButton.getActiveWidgetTheme`（`:35-38`）把「当前页」映射到**常规**态、非当前页映射到 `SELECTED_BACKGROUND`；我们的 `toggleButton` 主题常规态是「关」（深灰 `TOGGLE_OFF_BG`）、selected 才是「开」（暗金 `TOGGLE_ON_BG`），组合出来当前页灰、非当前页金。**不能对调主题**——`ToggleButton` 也吃这份主题，而 `AGENTS.md` §3 第 15 条要求开态填充色 ≠ 边框色（W18 事故的回归断言点）。修法是 `DnModularTheme.tabBackground(boolean active)` + 两处 `tabRow` 显式 `PageButton.background(active, ...)`（库 `:59-71`：`true` 走常规背景、`false` 写 `inactiveTexture`）。
+- **B6 补漏（2026-11-16 11:01）：第 17 位要拦在 `startTask`，不是拦打开界面**。写验收指南核对指令路径时发现 `ManufacturingService#openManufacture`（唯一带 `MANUFACTURE` 判定的方法）**全仓没有调用者**——`/dn open manufacture` 调的是 `openWorkbenchOverview`（判 `WORKBENCH`），真实入口 `startTask` 只判 `canUseFeatures`，所以「单独关制造」此前并未生效。**教训：接线不能只看「有没有加上判定」，还要确认那个判定所在的方法在不在调用链上**（grep 调用点，零调用 = 死代码）。改判 `DnGate.check(..., Feature.MANUFACTURE, ...)` 后语义定为「不许生产、允许浏览」——拦在 `startTask` 而不是拦打开界面，管理员想只停生产时不会把配方浏览一起停掉。
+- **验证**：`python build/check-javac.py` 到 `FILES=473 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 439 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 10:46:55，438 到 439 = `B6WorldWiringTests.toolSticksKeepIdsAndGetGroups`）；`python build/lang-check.py` 到 1095/1095 PASS；`mc_gradle build --offline --no-daemon` 出 jar 3,907,058 B / 1502 条目（补漏后重打）；协议仍 `dn6`，注册项仍 80。
+- **踩坑记录**：① **`runGameTestServer` 不能只靠 `--offline`** —— `minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，只在联网时下载过，离线跑报 `No cached version available for offline mode`；`build` / `compileJava` 才是离线稳的。② **`WorldRuleService.enabled(String, WorldFeature)` 不存在** —— 只有 `enabled(Level, ...)` 与 `enabled(ServerLevel, ...)`，按维度 id 查要用 `enabledByDimension(String, WorldFeature)`（首跑 4 处「找不到符号」就是照记忆写出来的）。③ **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用** —— 第一版每条各读一次原文件，后一条覆盖前一条，`b6-wire-lore.py` 因此只落了最后一条，要用 `b6-wire-lore2.py` 补。④ **`node` 不在 bash 的 PATH 里** —— 必须用 `/c/Program Files/nodejs/node.exe`。⑤ **AGENTS.md 有 65536 B 硬预算** —— 加 B6 摘要前它已 63,380 B，先把 W19–W23 五节（20,253 B）压成指针行（省 18 KB），否则新摘要在系统提示里会被静默截断。

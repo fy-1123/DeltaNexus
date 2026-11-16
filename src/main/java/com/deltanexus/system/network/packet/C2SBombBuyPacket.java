@@ -4,6 +4,8 @@ import com.deltanexus.system.match.bomb.BombMatchInstance;
 import com.deltanexus.system.match.bomb.BombShopService;
 import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchManager;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,6 +51,11 @@ public final class C2SBombBuyPacket {
     public static void handle(C2SBombBuyPacket msg, Supplier<NetworkEvent.Context> ctx) {
         DnPacket.runOnServer(ctx, player -> {
             if (!PermissionManager.canUseFeatures(player)) {
+                return;
+            }
+            // B6（§5 第 21 条）：世界规则 BOMB 关掉的维度不处理爆破交互。
+            // 静默返回：C2S 包既有约定是失败不回错误，文案由客户端侧播报。
+            if (!DnGate.worldAllows(WorldFeature.BOMB, player)) {
                 return;
             }
             Optional<MatchInstance> own = MatchManager.byPlayer(player.getUUID());

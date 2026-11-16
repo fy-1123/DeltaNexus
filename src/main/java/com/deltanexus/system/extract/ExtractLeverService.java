@@ -5,6 +5,8 @@ import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerManager;
 import com.deltanexus.system.spawner.SpawnerWorldStore;
@@ -30,12 +32,12 @@ import java.util.UUID;
 /**
  * 撤离点拉杆/按钮接线（W14，用户反馈：「撤离点的拉杆不只是拉杆，按钮也行」）。
  *
- * <p>撤离点 {@code requirement.mode=lever} 的 {@code point_group} 复用刷兵系统的点位组
- * （{@code pointgroups.json} → {@code spawners.json} 的点位）。玩家在战局内右键
- * <b>拉杆或按钮</b>，且方块位置与组内某个点位对齐时记一次激活：</p>
+ * <p>B5 起撤离点<b>自带坐标列表</b>（{@code requirement.levers.points}），与刷兵系统解耦；
+ * 没配自带坐标时仍回落到刷兵点位组（{@code pointgroups.json}），老配置继续可用。
+ * 玩家在战局内右键 <b>拉杆或按钮</b>，且方块位置与某个目标点对齐时记一次激活：</p>
  * <ul>
- *   <li>同一撤离点 + 同一点位只计一次（重复点击不刷进度）；</li>
- *   <li>{@code need_all=true} 时需触发组内全部点位；否则按 {@code need_count}
+ *   <li>同一撤离点 + 同一目标只计一次（重复点击不刷进度）；</li>
+ *   <li>{@code need_all=true} 时需触发全部目标；否则按 {@code need_count}
  *       （未配置则等同全部）；</li>
  *   <li>达成后调用 {@link ExtractService#openLevers(String, String)}，撤离点需求变为已满足；</li>
  *   <li>战局内永久有效、不回滚；战局结束/配置重载时清理。</li>
@@ -92,6 +94,11 @@ public final class ExtractLeverService {
         if (player == null || level == null || pos == null) {
             return false;
         }
+        // B6（§5 第 21 条）：世界规则 EXTRACT 关掉的维度拉闸也不生效——
+        // 否则「撤离被关」还能通过拉闸推进需求，等于半个后门。
+        if (!DnGate.worldAllows(WorldFeature.EXTRACT, player)) {
+            return false;
+        }
         String dimension = level.dimension().location().toString();
         for (MatchInstance instance : MatchManager.instances()) {
             if (!(instance instanceof RaidMatchInstance raid) || raid.phase() != MatchPhase.RUNNING) {
@@ -116,30 +123,34 @@ public final class ExtractLeverService {
                     continue;
                 }
                 ExtractRequirement.Levers levers = point.requirement().levers();
-                if (levers == null || levers.pointGroup().isBlank()) {
+                if (levers == null) {
                     continue;
                 }
                 if (!point.dimension().equals(dimension)) {
                     continue;
                 }
-                List<String> names = groupPointNames(level, levers.pointGroup());
-                if (names.isEmpty()) {
+                // B5（§5 第 9 条）：撤离点自带坐标优先；没配才回落刷兵点位组（老配置兼容）。
+                List<LeverTarget> targets = levers.hasOwnPoints()
+                        ? ownTargets(levers)
+                        : groupTargets(level, levers.pointGroup());
+                if (targets.isEmpty()) {
                     notify(raid, player, point, Component.translatable(KEY_NO_POINTS));
                     return true;
                 }
-                String matched = matchPoint(level, names, pos);
+                String matched = matchTarget(targets, pos);
                 if (matched == null) {
                     continue;
                 }
                 int activated = ExtractLeverProgress.trigger(raid.id(), point.id(), matched);
+                int total = targets.size();
                 boolean done = ExtractLeverProgress.satisfied(
-                        activated, names.size(), levers.needAll(), levers.needCount());
+                        activated, total, levers.needAll(), levers.needCount());
                 if (done) {
                     ExtractService.openLevers(raid.id(), point.id());
                     notify(raid, player, point, Component.translatable(KEY_DONE, pointName(point)));
                 } else {
-                    int need = levers.needAll() ? names.size()
-                            : (levers.needCount() <= 0 ? names.size() : Math.min(levers.needCount(), names.size()));
+                    int need = levers.needAll() ? total
+                            : (levers.needCount() <= 0 ? total : Math.min(levers.needCount(), total));
                     notify(raid, player, point, Component.translatable(KEY_PROGRESS, activated, need));
                 }
                 return true;
@@ -160,10 +171,40 @@ public final class ExtractLeverService {
         }
     }
 
-    /** 组内全部点位名（去重；组名也可直接写单个刷兵器名）。 */
-    static List<String> groupPointNames(ServerLevel level, String group) {
+    /**
+     * 一个可匹配的拉闸目标（B5 起统一「自带坐标」与「刷兵点位组」两种来源）。
+     *
+     * @param key      进度去重用的稳定键（自带坐标 = 点位名；点位组 = {@code 刷兵器名/点名}）
+     * @param x        坐标 X
+     * @param y        坐标 Y
+     * @param z        坐标 Z
+     * @param radius   水平匹配半径（0 = 只用默认容差）
+     */
+    public record LeverTarget(String key, double x, double y, double z, double radius) {
+    }
+
+    /** 撤离点自带的坐标列表（只取启用的点）。 */
+    public static List<LeverTarget> ownTargets(ExtractRequirement.Levers levers) {
+        List<LeverTarget> out = new ArrayList<>();
+        if (levers == null) {
+            return out;
+        }
+        for (ExtractRequirement.LeverPoint point : levers.points()) {
+            if (point == null || !point.enabled() || point.name().isEmpty()) {
+                continue;
+            }
+            out.add(new LeverTarget(point.name(), point.x(), point.y(), point.z(), point.radius()));
+        }
+        return out;
+    }
+
+    /** 组内全部点位（去重；组名也可直接写单个刷兵器名）。老配置的回落来源。 */
+    public static List<LeverTarget> groupTargets(ServerLevel level, String group) {
+        if (group == null || group.isBlank()) {
+            return List.of();
+        }
         SpawnerWorldStore store = SpawnerManager.world(level);
-        Set<String> out = new LinkedHashSet<>();
+        Set<String> names = new LinkedHashSet<>();
         List<String> members = store.groups().get(group);
         if (members == null || members.isEmpty()) {
             if (store.has(group)) {
@@ -181,16 +222,10 @@ public final class ExtractLeverService {
                 if (entry.getValue() == null || !entry.getValue().enabled) {
                     continue;
                 }
-                out.add(spawnerName + "/" + entry.getKey());
+                names.add(spawnerName + "/" + entry.getKey());
             }
         }
-        return new ArrayList<>(out);
-    }
-
-    /** 找出与方块坐标对齐的点位（最近者优先）。 */
-    static String matchPoint(ServerLevel level, List<String> names, BlockPos pos) {
-        SpawnerWorldStore store = SpawnerManager.world(level);
-        Map<String, double[]> coords = new HashMap<>();
+        List<LeverTarget> out = new ArrayList<>();
         for (String key : names) {
             int slash = key.indexOf('/');
             String spawnerName = slash >= 0 ? key.substring(0, slash) : key;
@@ -203,25 +238,35 @@ public final class ExtractLeverService {
             if (point == null) {
                 continue;
             }
-            coords.put(key, new double[]{point.x, point.y, point.z, point.radius});
+            out.add(new LeverTarget(key, point.x, point.y, point.z, point.radius));
+        }
+        return out;
+    }
+
+    /** 找出与方块坐标对齐的目标（最近者优先）。 */
+    public static String matchTarget(List<LeverTarget> targets, BlockPos pos) {
+        if (targets == null || targets.isEmpty() || pos == null) {
+            return null;
         }
         String best = null;
         double bestDistance = Double.MAX_VALUE;
         double x = pos.getX() + 0.5D;
         double y = pos.getY() + 0.5D;
         double z = pos.getZ() + 0.5D;
-        for (Map.Entry<String, double[]> entry : coords.entrySet()) {
-            double[] c = entry.getValue();
-            double radius = Math.max(MATCH_RADIUS, c[3]);
-            double dx = x - c[0];
-            double dz = z - c[2];
-            if (dx * dx + dz * dz > radius * radius || Math.abs(y - c[1]) > MATCH_Y) {
+        for (LeverTarget target : targets) {
+            if (target == null) {
                 continue;
             }
-            double distance = dx * dx + dz * dz + (y - c[1]) * (y - c[1]);
+            double radius = Math.max(MATCH_RADIUS, target.radius());
+            double dx = x - target.x();
+            double dz = z - target.z();
+            if (dx * dx + dz * dz > radius * radius || Math.abs(y - target.y()) > MATCH_Y) {
+                continue;
+            }
+            double distance = dx * dx + dz * dz + (y - target.y()) * (y - target.y());
             if (distance < bestDistance) {
                 bestDistance = distance;
-                best = entry.getKey();
+                best = target.key();
             }
         }
         return best;

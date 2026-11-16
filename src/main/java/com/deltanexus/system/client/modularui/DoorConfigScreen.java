@@ -190,20 +190,30 @@ public class DoorConfigScreen extends CustomModularScreen {
                 .maxWidth(PANEL_WIDTH - 24);
     }
 
-    /** 页签行。 */
+    /**
+     * 页签行。
+     *
+     * <p>外观显式给两套（见 {@link DnModularTheme#tabBackground(boolean)}）：库的 {@code PageButton}
+     * 把「当前页」映射到常规态、「非当前页」映射到 {@code SELECTED_BACKGROUND}，靠主题会画反
+     * （用户 m11649「当前的是金色的，非当前是灰的，反了」）。</p>
+     */
     private static Flow tabRow(PagedWidget.Controller controller) {
         return Flow.row()
                 .coverChildrenHeight()
                 .childPadding(2)
                 .crossAxisAlignment(Alignment.CrossAxis.START)
-                .child(new PageButton(0, controller)
-                        .width(TAB_WIDTH)
-                        .height(FIELD_HEIGHT)
-                        .overlay(Text.lang("msg.dn.config.door.tab.doors")))
-                .child(new PageButton(1, controller)
-                        .width(TAB_WIDTH)
-                        .height(FIELD_HEIGHT)
-                        .overlay(Text.lang("msg.dn.config.door.tab.cards")));
+                .child(tabButton(0, controller, "msg.dn.config.door.tab.doors"))
+                .child(tabButton(1, controller, "msg.dn.config.door.tab.cards"));
+    }
+
+    /** 单枚页签：当前 / 非当前两套背景各设一次。 */
+    private static PageButton tabButton(int index, PagedWidget.Controller controller, String labelKey) {
+        return new PageButton(index, controller)
+                .width(TAB_WIDTH)
+                .height(FIELD_HEIGHT)
+                .background(true, DnModularTheme.tabBackground(true))
+                .background(false, DnModularTheme.tabBackground(false))
+                .overlay(Text.lang(labelKey));
     }
 
     // ------------------------------------------------------------------

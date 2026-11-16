@@ -2,6 +2,8 @@ package com.deltanexus.system.grid;
 
 import com.deltanexus.system.api.IPlayerData;
 import com.deltanexus.system.config.SafeBoxRestrictions;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.server.ManufacturingService;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
@@ -40,6 +42,12 @@ public final class GridRegistry {
     /** 是否对该容器启用格子格式。 */
     public static boolean isGridContainer(Player player, Object container) {
         if (container == null) {
+            return false;
+        }
+        // B6（§5 第 21 条）：世界规则 GRID 关掉的维度整体回原版格——背包也一起回，
+        // 因为「这个维度不要格子格式」是维度级决定，不是按容器挑。
+        // player 可能是 null（部分静态调用点），此时与其它门禁一致按放行处理。
+        if (player != null && !DnGate.worldAllows(WorldFeature.GRID, player.level())) {
             return false;
         }
         if (container instanceof Inventory) {

@@ -124,6 +124,10 @@ public class DeltaNexus {
         com.deltanexus.system.test.MatchPermissionTests.register();
         // 0.6.0 重建计划 B4：出生点三策略（顺序 / 随机 / 同队共用一处）
         com.deltanexus.system.test.SpawnStrategyTests.register();
+        // 0.6.0 重建计划 B5：撤离点自带拉闸坐标（JSON 往返 / 匹配语义 / 需求摘要）
+        com.deltanexus.system.test.ExtractLeverTests.register();
+        // 0.6.0 重建计划 B6：世界规则第 17 位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
+        com.deltanexus.system.test.B6WorldWiringTests.register();
         // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
         com.deltanexus.system.test.BallisticTests.register();
         com.deltanexus.system.test.BulletTests.register();

@@ -7,6 +7,8 @@ import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPermissions;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.match.worldrule.WorldFeature;
+import com.deltanexus.system.match.worldrule.WorldRuleService;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -50,23 +52,41 @@ public final class DnGate {
 
     /** 受全局功能开关与单项权限约束的功能。 */
     public enum Feature {
-        TRADE(MatchPermissions.TRADE),
-        WAREHOUSE(MatchPermissions.WAREHOUSE),
-        WORKBENCH(MatchPermissions.WORKBENCH),
-        SPECIAL(MatchPermissions.SPECIAL),
-        SAFE_BOX(MatchPermissions.SAFE_BOX),
-        GEAR(MatchPermissions.GEAR);
+        TRADE(MatchPermissions.TRADE, WorldFeature.TRADE),
+        WAREHOUSE(MatchPermissions.WAREHOUSE, WorldFeature.WAREHOUSE),
+        WORKBENCH(MatchPermissions.WORKBENCH, WorldFeature.WORKBENCH),
+        SPECIAL(MatchPermissions.SPECIAL, WorldFeature.SPECIAL),
+        SAFE_BOX(MatchPermissions.SAFE_BOX, WorldFeature.SAFE_BOX),
+        GEAR(MatchPermissions.GEAR, WorldFeature.GEAR),
+        /**
+         * 制造（B6，第 7 项）。
+         *
+         * <p>战局内禁用下标借 {@link MatchPermissions#WORKBENCH}——制造界面的底层是工作台，
+         * 战局规则「禁工作台」理应连制造一起禁（B6 之前 {@code openManufacture} 传的就是
+         * {@code Feature.WORKBENCH}）。但<b>世界规则位是独立的</b> {@link WorldFeature#MANUFACTURE}，
+         * 管理员可以在 {@code /dn config world} 里只关制造、不动工作台。</p>
+         */
+        MANUFACTURE(MatchPermissions.WORKBENCH, WorldFeature.MANUFACTURE);
 
         /** 对应 {@link MatchPermissions} 的类型下标（战局内禁用表用）。 */
         private final int matchIndex;
 
-        Feature(int matchIndex) {
+        /** 对应 {@link WorldFeature}（B6：世界规则开关，按维度生效）。 */
+        private final WorldFeature worldFeature;
+
+        Feature(int matchIndex, WorldFeature worldFeature) {
             this.matchIndex = matchIndex;
+            this.worldFeature = worldFeature;
         }
 
         /** @return 对应 {@link MatchPermissions} 的类型下标 */
         public int matchIndex() {
             return matchIndex;
+        }
+
+        /** @return 对应 {@link WorldFeature}（永不为 {@code null}） */
+        public WorldFeature worldFeature() {
+            return worldFeature;
         }
     }
 
@@ -92,12 +112,13 @@ public final class DnGate {
     }
 
     /**
-     * 全局功能开关 + 对应功能的 {@code canOpenXxx} + 战局内禁用，<b>完全静默</b>：对应原先
+     * 全局功能开关 + 世界规则 + 对应功能的 {@code canOpenXxx}，<b>完全静默</b>：对应原先
      * {@code if (!canUseFeatures(player)) return;} 紧跟 {@code if (!canOpenXxx(player)) return;} 的静默版本
      * （滚动仓库等伪造包防护路径）。
      */
     public static boolean allowsSilent(ServerPlayer player, Feature feature) {
-        return player == null || (PermissionManager.canUseFeatures(player) && canOpen(feature, player));
+        return player == null
+                || (PermissionManager.canUseFeatures(player) && worldAllows(feature, player) && canOpen(feature, player));
     }
 
     /**
@@ -113,6 +134,11 @@ public final class DnGate {
             ServerFeedback.hotbar(player, "msg.dn.feature.disabled");
             return false;
         }
+        if (!worldAllows(feature, player)) {
+            // 世界规则是「这个维度里该功能关了」，与「你没权限」是两件事，用独立提示
+            ServerFeedback.hotbar(player, "msg.dn.world.feature.disabled");
+            return false;
+        }
         if (!canOpen(feature, player)) {
             if (denyKey != null) {
                 ServerFeedback.hotbar(player, denyKey);
@@ -125,6 +151,60 @@ public final class DnGate {
             return false;
         }
         return true;
+    }
+
+    /**
+     * 世界规则层（B6，§5 第 21 条）：当前维度是否开启该功能。
+     *
+     * <p><b>为什么 B6 才加</b>：这 6 项（+ {@link Feature#MANUFACTURE}）的开关此前只看
+     * {@link PermissionManager}，管理员在 {@code /dn config world} 关掉 {@code warehouse}
+     * 之后仓库照样能开——世界规则位图里那一位形同虚设。B6 把这一层接上，
+     * 位序与协议不变，只多一次按维度的查表（{@link WorldRuleService} 已按维度缓存）。</p>
+     *
+     * @param feature 功能
+     * @param player  玩家（取 {@code level()} 判维度）
+     * @return 该维度允许返回 true；玩家为 {@code null} 也返回 true（与其它门禁一致）
+     */
+    public static boolean worldAllows(Feature feature, @Nullable ServerPlayer player) {
+        if (player == null || feature == null) {
+            return true;
+        }
+        return WorldRuleService.enabled(player.level(), feature.worldFeature());
+    }
+
+    /**
+     * 世界规则层（按 {@link WorldFeature} 直接判定）。
+     *
+     * <p>给不经过 {@link Feature} 枚举的模块用：{@code LORE} / {@code GRID} / {@code RAID} /
+     * {@code BOMB} / {@code EXTRACT} 这五位没有对应的 {@code canOpenXxx} 权限，
+     * 只要问「这个维度开没开」就够了。</p>
+     *
+     * @param feature 世界功能位
+     * @param player  玩家（取 {@code level()} 判维度）；{@code null} 视为允许
+     * @return 该维度允许返回 true
+     */
+    public static boolean worldAllows(@Nullable WorldFeature feature, @Nullable ServerPlayer player) {
+        if (player == null || feature == null) {
+            return true;
+        }
+        return WorldRuleService.enabled(player.level(), feature);
+    }
+
+    /**
+     * 世界规则层（按维度判定，不需要玩家）。
+     *
+     * <p>给拿不到 {@link ServerPlayer} 的调用点用（例如网格接管判定同时会被客户端问一次）。
+     * 传 {@code null} 维度按「允许」处理，与 {@link WorldRuleService#enabled(net.minecraft.world.level.Level, WorldFeature)} 一致。</p>
+     *
+     * @param feature 世界功能位
+     * @param level   维度；{@code null} 视为允许
+     * @return 该维度允许返回 true
+     */
+    public static boolean worldAllows(@Nullable WorldFeature feature, @Nullable net.minecraft.world.level.Level level) {
+        if (level == null || feature == null) {
+            return true;
+        }
+        return WorldRuleService.enabled(level, feature);
     }
 
     /** 玩家数据（无 capability 或玩家为 {@code null} 时返回 {@code null}）。 */
@@ -178,6 +258,8 @@ public final class DnGate {
             case SPECIAL -> PermissionManager.canOpenSpecial(player);
             case SAFE_BOX -> PermissionManager.canOpenSafeBox(player);
             case GEAR -> PermissionManager.canOpenGear(player);
+            // 制造界面的底层是工作台，权限沿用工作台；世界规则位是独立的 MANUFACTURE
+            case MANUFACTURE -> PermissionManager.canOpenWorkbench(player);
         };
     }
 }

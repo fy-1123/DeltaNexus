@@ -50,7 +50,18 @@ public enum WorldFeature {
     /** 战利品逐格搜索动画（W5-B 搜索会话；关闭后不再发起搜索会话）。 */
     LOOT_SEARCH(WorldSystem.BOTH),
     /** 解谜容器（W5-C 电脑/保险箱）。 */
-    CONTAINER(WorldSystem.BOTH);
+    CONTAINER(WorldSystem.BOTH),
+    /**
+     * 制造（B6，第 17 位；{@code 1L << 16}，不溢出）。
+     *
+     * <p>B6 之前制造界面借 {@code WORKBENCH} 的权限判定（{@code ManufacturingService#openManufacture}
+     * 传的是 {@code DnGate.Feature.WORKBENCH}），所以管理员关掉工作台会连制造一起关、
+     * 想单独关制造又关不掉。B6 起它有自己的位，可以独立开关。</p>
+     *
+     * <p><b>必须加在 {@link #CONTAINER} 之后</b>：前面的 16 位序号是位图契约，
+     * 插入中间会让所有已存的 {@code world_rules.json} 位图错位。</p>
+     */
+    MANUFACTURE(WorldSystem.BOTH);
 
     private static final WorldFeature[] VALUES = values();
 

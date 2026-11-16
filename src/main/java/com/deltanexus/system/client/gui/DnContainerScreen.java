@@ -42,12 +42,14 @@ import java.util.TreeSet;
  * <p><b>搜刮表现（W21 重写，用户 m05417「要和插件的效果一样」）</b>：旧的「长按 0.1 秒 +
  * 进度条 + 客户端自行画已揭示物品」整套已删除。现在战利品容器是<b>服务端权威的真实容器</b>：
  * 未揭开的格子由服务端铺占位物品（{@code deltanexus:loot_search_item}，拿不走），到点换成真物品，
- * 槽位同步走原版 {@code broadcastChanges}。客户端只做两件事：</p>
- * <ol>
- *   <li>给「还是占位物品」的格子压一层暗色，让「还没摸到」与「已经摸到」一眼可分；</li>
- *   <li>在面板底部画一行提示（{@code gui.dn.loot.hint}），告诉玩家这箱子正在自动揭开。</li>
- * </ol>
- * <p><b>不发任何包、没有长按、没有进度条</b>。</p>
+ * 槽位同步走原版 {@code broadcastChanges}。客户端只做一件事：给「还是占位物品」的格子压一层暗色，
+ * 让「还没摸到」与「已经摸到」一眼可分。</p>
+ *
+ * <p><b>为什么不再画底部提示行</b>（用户 m11649「优化掉不需要的文本：压暗的格子…」）：
+ * 压暗本身已经把状态说清楚了，再补一行「被压暗的格子会自动揭开」属于重复解释；面板底部那行
+ * 还挤占了物品栏上方的留白。所以整行删掉，{@code gui.dn.loot.hint} 语言键一并移除。</p>
+ *
+ * <p><b>不发任何包、没有长按、没有进度条、没有文字提示</b>。</p>
  */
 public class DnContainerScreen extends DnInventoryScreen {
 
@@ -133,7 +135,6 @@ public class DnContainerScreen extends DnInventoryScreen {
     private void drawSearchOverlay(GuiGraphics gg) {
         List<Integer> slots = rightColumnSlots();
         int limit = Math.min(SEARCH_MAX_SLOT, slots.size());
-        boolean anySearching = false;
         for (int n = 0; n < limit; n++) {
             int menuIndex = slots.get(n);
             Slot slot = menu.slots.get(menuIndex);
@@ -145,17 +146,10 @@ public class DnContainerScreen extends DnInventoryScreen {
                 continue;
             }
             // 还是占位物品：压一层暗色 + 细描边，表示「这一格还没摸到」
-            anySearching = true;
             gg.fill(slot.x, slot.y, slot.x + 16, slot.y + 16,
                     DnUiTheme.worldColor(DnUiTheme.WORLD_BACKGROUND));
             gg.renderOutline(slot.x, slot.y, 16, 16, DnUiTheme.EDGE_DARK);
         }
-        if (!anySearching) {
-            return;
-        }
-        Component hint = Component.translatable("gui.dn.loot.hint");
-        DnUiTheme.drawTacticalLabel(gg, this.font, hint,
-                containerPanelX + 6, panelsTopY + mainPanelH - 14, 190);
     }
 
     /**

@@ -40,6 +40,8 @@ public class S2CMatchJoinResultPacket {
     public static final String REASON_FULL = "msg.dn.match.fail.full";
     /** 准入价值不在 [min, max] 区间。 */
     public static final String REASON_VALUE = "msg.dn.match.fail.value";
+    /** 该维度的世界规则把「搜打撤」关了（B6，§5 第 21 条）。 */
+    public static final String REASON_WORLD = "msg.dn.match.fail.world";
     /** 成功时的空原因键。 */
     public static final String REASON_NONE = "";
 
