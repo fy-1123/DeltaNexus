@@ -476,4 +476,139 @@ public class B7ConfigSchemaTests {
         com.deltanexus.system.client.config.ClientCfgState.clear();
         helper.succeed();
     }
+
+    /**
+     * 标量数组 / 字典值的路径重挂必须「父路径即最终路径」，不能再拼一层。
+     *
+     * <p>旧实现无条件取「最后一个点之后的叶子名」，对 {@code extract_points[0]} 这种
+     * 没有点的声明路径会拼出 {@code extract_points[0].extract_points[0]}，
+     * 读永远 null、写会新建幽灵键。所有标量数组的取值都因此失效。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void rebasePathHandlesScalarAndObjectElements(GameTestHelper helper) {
+        // ① 对象元素下的子字段：取叶子名拼到父路径
+        if (!"spawns[3].x".equals(CfgJsonPath.rebasePath("spawns[0].x", "spawns[3]"))) {
+            helper.fail("对象元素子字段应拼成 spawns[3].x，实际 "
+                    + CfgJsonPath.rebasePath("spawns[0].x", "spawns[3]"));
+            return;
+        }
+        // ② 标量元素自身：父路径即最终路径
+        if (!"extract_points[2]".equals(CfgJsonPath.rebasePath("extract_points[0]", "extract_points[2]"))) {
+            helper.fail("标量元素不应再拼一层，实际 "
+                    + CfgJsonPath.rebasePath("extract_points[0]", "extract_points[2]"));
+            return;
+        }
+        // ③ 字典的值是标量：父路径 = 容器 + 键
+        if (!"by_id.minecraft:diamond".equals(CfgJsonPath.rebasePath("by_id[]", "by_id.minecraft:diamond"))) {
+            helper.fail("字典标量值不应再拼一层，实际 "
+                    + CfgJsonPath.rebasePath("by_id[]", "by_id.minecraft:diamond"));
+            return;
+        }
+        // ④ 字典的值是对象：子字段仍取叶子名
+        if (!"points.example.display_name".equals(
+                CfgJsonPath.rebasePath("points.<id>.display_name", "points.example"))) {
+            helper.fail("字典对象值的子字段应拼成 points.example.display_name");
+            return;
+        }
+        // ⑤ 空父路径（根下的数组）：标量元素路径就是自己
+        if (!"extract_points[0]".equals(CfgJsonPath.rebasePath("extract_points[0]", ""))) {
+            helper.fail("空父路径时应保留元素自身路径");
+            return;
+        }
+
+        // ⑥ 端到端：重挂后的路径必须真能读到值
+        JsonObject root = new JsonObject();
+        JsonArray arr = new JsonArray();
+        arr.add("north_gate");
+        arr.add("sewer");
+        root.add("extract_points", arr);
+        String path = CfgJsonPath.rebasePath("extract_points[0]", "extract_points[1]");
+        if (!"sewer".equals(CfgJsonPath.getString(root, path, ""))) {
+            helper.fail("重挂后的路径应能读到 sewer，实际读到 "
+                    + CfgJsonPath.getString(root, path, "") + "（路径 " + path + "）");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * hooks 必须是字符串数组，不能声明成 text。
+     *
+     * <p>声明成 text 时编辑器把数组压成一行 JSON 展示，玩家一改就把数组替换成字符串，
+     * 而 {@code RaidDefinition.stringList()} 只认数组、类型不符静默返回空表，
+     * 往返校验也查不出来 → 保存后钩子命令全部消失且无提示。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void raidHooksAreListsNotText(GameTestHelper helper) {
+        CfgSchema schema = CfgSchemas.byPage("raid");
+        if (schema == null) {
+            helper.fail("raid 页没有 schema");
+            return;
+        }
+        CfgField hooks = findField(schema.fields(), "hooks");
+        if (hooks == null) {
+            helper.fail("raid schema 缺 hooks 分组");
+            return;
+        }
+        for (String name : List.of("on_join", "on_start", "on_extract", "on_death", "on_end")) {
+            CfgField child = findField(hooks.children(), "hooks." + name);
+            if (child == null) {
+                helper.fail("hooks 缺字段 " + name);
+                return;
+            }
+            if (child.type() != CfgFieldType.LIST) {
+                helper.fail("hooks." + name + " 必须是 LIST（是 " + child.type()
+                        + "）；声明成 STRING 会把数组替换成字符串并静默丢掉全部命令");
+                return;
+            }
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 配置文件里写出的每个顶层键，schema 都必须声明，否则编辑器改不了。
+     *
+     * <p>{@link CfgSchemaDiff#coverage} 的分母来自 schema，所以「schema 漏字段」
+     * 不会拉低覆盖率——这是覆盖率指标的结构性盲区，用这条用例补上。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void raidSchemaCoversEveryWrittenKey(GameTestHelper helper) {
+        CfgSchema schema = CfgSchemas.byPage("raid");
+        if (schema == null) {
+            helper.fail("raid 页没有 schema");
+            return;
+        }
+        // 用真实配置文件（run/config/deltanexus/match/raids/ 下第一份）而不是内存默认值，
+        // 这样连「玩家已经写进文件、但 schema 忘了声明」的键也能抓到。
+        JsonObject actual = CfgSchemaProvider.snapshot("raid", "");
+        if (actual == null) {
+            helper.fail("读不到 raid 配置文件");
+            return;
+        }
+        List<String> missing = new ArrayList<>();
+        for (String key : actual.keySet()) {
+            if (findField(schema.fields(), key) == null) {
+                missing.add(key);
+            }
+        }
+        if (!missing.isEmpty()) {
+            helper.fail("raid 配置文件里有、schema 里没有的键（编辑器改不了）：" + missing);
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** 按 key 在字段树里找字段（先比 key，再比完整路径）。 */
+    private static CfgField findField(List<CfgField> fields, String key) {
+        for (CfgField field : fields) {
+            if (key.equals(field.key()) || key.equals(field.path())) {
+                return field;
+            }
+            CfgField nested = findField(field.children(), key);
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
+    }
 }

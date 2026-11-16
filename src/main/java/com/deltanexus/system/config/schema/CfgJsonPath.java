@@ -480,6 +480,43 @@ public final class CfgJsonPath {
         return primitive.getAsString();
     }
 
+    /**
+     * 把「声明路径」重挂到「实际父路径」下（数组元素 / 字典值用）。
+     *
+     * <p><b>两种声明形态必须分开处理</b>：</p>
+     * <ul>
+     *   <li><b>对象元素下的子字段</b>：声明路径带点（{@code spawns[0].x}、
+     *       {@code points.<id>.display_name}），取最后一段叶子名拼到父路径后面 →
+     *       {@code spawns[3].x}、{@code points.example.display_name}。</li>
+     *   <li><b>标量元素 / 字典值本身</b>：声明路径<b>没有点</b>（{@code extract_points[0]}、
+     *       {@code by_id[]}、{@code team_extract_points[]}），它自己就是「容器路径 + 占位符」，
+     *       父路径就是它的最终路径，<b>不能再拼一层</b>。</li>
+     * </ul>
+     *
+     * <p>曾经无条件取「最后一个点之后的叶子名」，对第二种形态拼出
+     * {@code extract_points[0].extract_points[0]} 这种不存在的路径 → 读永远 null、
+     * 写会新建幽灵键。所有标量数组（{@code extract_points}、{@code spawner_groups}、
+     * {@code by_id}、{@code by_tag}…）的取值都因此失效。</p>
+     *
+     * @param declaredPath 子字段在 schema 里声明的路径（相对根，可为 null）
+     * @param parent       实际父路径（已展开下标 / 键名）
+     * @return 重挂后的实际路径
+     */
+    public static String rebasePath(String declaredPath, String parent) {
+        String tail = declaredPath == null ? "" : declaredPath;
+        String safeParent = parent == null ? "" : parent;
+        int dot = tail.lastIndexOf('.');
+        if (dot < 0) {
+            // 标量元素 / 字典值自身：父路径即最终路径。
+            // 父路径为空说明调用方没给上下文（正常流程不会出现，appendList / appendMap
+            // 总会传「容器路径 + 下标/键」）——这时保留声明路径，绝不能返回空串，
+            // 空串会被 CfgJsonPath.set 当成「原地替换根」，一次误写就把整份配置抹掉。
+            return safeParent.isEmpty() ? tail : safeParent;
+        }
+        String leaf = tail.substring(dot + 1);
+        return safeParent.isEmpty() ? leaf : safeParent + "." + leaf;
+    }
+
     /** 按 {@link CfgField#min()} / {@link CfgField#max()} 夹取数值；非数字原样返回。 */
     public static JsonElement clamp(CfgField field, JsonElement value) {
         if (field == null || value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {

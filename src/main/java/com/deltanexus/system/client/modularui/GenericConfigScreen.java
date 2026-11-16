@@ -601,7 +601,10 @@ public class GenericConfigScreen extends CustomModularScreen {
         CfgField value = field.element();
         for (String key : keys) {
             String childPath = field.path().isEmpty() ? key : field.path() + "." + key;
-            if (value != null && value.type() == CfgFieldType.OBJECT && !value.children().isEmpty()) {
+            if (value == null) {
+                continue;
+            }
+            if (value.type() == CfgFieldType.OBJECT && !value.children().isEmpty()) {
                 Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
                 row.child(new TextWidget<>(() -> Component.literal("§b" + key))
                         .width(LABEL_WIDTH - 4)
@@ -611,7 +614,17 @@ public class GenericConfigScreen extends CustomModularScreen {
                 for (CfgField child : value.children()) {
                     appendField(rows, rebased(child, childPath), depth + 2);
                 }
-            } else if (value != null) {
+            } else if (value.type() == CfgFieldType.LIST || value.type() == CfgFieldType.MAP) {
+                // 字典的值本身是数组/字典（如 team_extract_points 的值是撤离点 id 数组）：
+                // 键名行带删除按钮，值交给 appendField 递归展开。
+                Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
+                row.child(new TextWidget<>(() -> Component.literal("§b" + key))
+                        .width(LABEL_WIDTH - 4)
+                        .color(DnUiTheme.TEXT_MUTED));
+                row.child(mapRemoveButton(field, key));
+                rows.add(row);
+                appendField(rows, rebased(value, childPath), depth + 2);
+            } else {
                 Flow row = Flow.row().coverChildrenHeight().childPadding(4).left((depth + 1) * INDENT);
                 row.child(new TextWidget<>(() -> Component.literal("§b" + key))
                         .width(LABEL_WIDTH - 4)
@@ -682,12 +695,14 @@ public class GenericConfigScreen extends CustomModularScreen {
         CfgJsonPath.set(draft, field.path(), value);
     }
 
-    /** 把子字段的相对路径重挂到新的父路径下（数组元素用）。 */
+    /**
+     * 把子字段的相对路径重挂到新的父路径下（数组元素 / 字典值用）。
+     *
+     * <p>规则见 {@link CfgJsonPath#rebasePath(String, String)}——抽到那边是为了能被
+     * GameTest 直接断言（界面类带 {@code brachy.*} 依赖，专用服务端跑不了）。</p>
+     */
     private static CfgField rebased(CfgField child, String parent) {
-        String tail = child.path() == null ? "" : child.path();
-        int dot = tail.lastIndexOf('.');
-        String leaf = dot >= 0 ? tail.substring(dot + 1) : tail;
-        String path = parent.isEmpty() ? leaf : parent + "." + leaf;
+        String path = CfgJsonPath.rebasePath(child.path(), parent);
         return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
                 child.options(), child.children(), child.min(), child.max(), child.multiline());
     }

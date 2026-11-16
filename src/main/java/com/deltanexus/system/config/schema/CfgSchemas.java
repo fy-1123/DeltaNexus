@@ -125,6 +125,32 @@ public final class CfgSchemas {
         fields.add(CfgField.list("extract_points", "extract_points", "cfg.raid.extract_points",
                 "cfg.raid.extract_points.hint", CfgField.text(null, "extract_points[0]", "")));
 
+        // 队伍专属撤离点（D4）：键是 team-1 / team-2…，值是撤离点 id 数组，与上面的全局取并集。
+        //
+        // B10 修：这个字段一直在 defaultJson 里写出，但从来没进过 schema，
+        // 所以游戏内编辑器看不到也改不了（Web 编辑器有）。补齐。
+        fields.add(CfgField.map("team_extract_points", "team_extract_points",
+                "cfg.raid.team_extract_points", "cfg.raid.team_extract_points.hint",
+                CfgField.list(null, "team_extract_points[]", "", "",
+                        CfgField.text(null, "team_extract_points[][]", ""))));
+
+        // 刷兵（W12：刷兵是战局子系统；六个字段都是扁平键，不是嵌套对象）
+        //
+        // B10 修：这六项一直在 defaultJson 里写出，却完全不在 schema 里——
+        // 游戏内编辑器改不了刷兵，Web 编辑器能改。补齐后两边能力对齐。
+        fields.add(CfgField.bool("spawner_enabled", "spawner_enabled", "cfg.raid.spawner_enabled",
+                "cfg.raid.spawner_enabled.hint"));
+        fields.add(CfgField.text("spawner_world", "spawner_world", "cfg.raid.spawner_world",
+                "cfg.raid.spawner_world.hint"));
+        fields.add(CfgField.integer("spawner_start_seconds", "spawner_start_seconds",
+                "cfg.raid.spawner_start_seconds", "cfg.raid.spawner_start_seconds.hint", 0, 604_800));
+        fields.add(CfgField.integer("spawner_interval_seconds", "spawner_interval_seconds",
+                "cfg.raid.spawner_interval_seconds", "cfg.raid.spawner_interval_seconds.hint",
+                0, 604_800));
+        fields.add(commandList("spawner_groups", "spawner_groups", "cfg.raid.spawner_groups"));
+        fields.add(CfgField.integer("spawner_max_alive", "spawner_max_alive",
+                "cfg.raid.spawner_max_alive", "cfg.raid.spawner_max_alive.hint", 0, null));
+
         // 中途加入
         fields.add(CfgField.object("mid_join", "mid_join", "cfg.raid.mid_join", "", List.of(
                 CfgField.bool("enabled", "mid_join.enabled", "cfg.raid.mid_join.enabled"),
@@ -167,13 +193,19 @@ public final class CfgSchemas {
                 CfgField.bool("loot_to_warehouse", "inventory.loot_to_warehouse",
                         "cfg.raid.inventory.loot_to_warehouse"))));
 
-        // 钩子命令
+        // 钩子命令（**是字符串数组，不是单个字符串**）
+        //
+        // B10 修：这里原本写的是 CfgField.text(...)，把数组当字符串渲染。玩家在编辑器里
+        // 一改，CfgJsonPath.valueOf(STRING, ...) 就会把 JsonArray 整个替换成 JsonPrimitive，
+        // 而 RaidDefinition.stringList() 只认 isJsonArray()、类型不符静默返回空表，
+        // roundTripProblem 也检查不出来 → 保存后钩子命令全部消失且没有任何提示。
+        // bomb() 页一直是对的（用 commandList），raid() 页漏跟。
         fields.add(CfgField.object("hooks", "hooks", "cfg.raid.hooks", "cfg.raid.hooks.hint", List.of(
-                CfgField.text("on_join", "hooks.on_join", "cfg.raid.hooks.on_join"),
-                CfgField.text("on_start", "hooks.on_start", "cfg.raid.hooks.on_start"),
-                CfgField.text("on_extract", "hooks.on_extract", "cfg.raid.hooks.on_extract"),
-                CfgField.text("on_death", "hooks.on_death", "cfg.raid.hooks.on_death"),
-                CfgField.text("on_end", "hooks.on_end", "cfg.raid.hooks.on_end"))));
+                commandList("on_join", "hooks.on_join", "cfg.raid.hooks.on_join"),
+                commandList("on_start", "hooks.on_start", "cfg.raid.hooks.on_start"),
+                commandList("on_extract", "hooks.on_extract", "cfg.raid.hooks.on_extract"),
+                commandList("on_death", "hooks.on_death", "cfg.raid.hooks.on_death"),
+                commandList("on_end", "hooks.on_end", "cfg.raid.hooks.on_end"))));
 
         return CfgSchema.of("raid", "msg.dn.config.page.raid", "msg.dn.config.page.raid.desc", "MATCH", "raids/", fields);
     }

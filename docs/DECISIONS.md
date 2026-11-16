@@ -447,3 +447,16 @@
 - **决策 9：为这条 bug 单独加一条 GameTest，而不是靠手测。** `emptyFileIdMeansServerPicks` 守住三条语义：空 file 只比页、非空 file 仍精确比、`ClientCfgState.fileId()` 保持服务端回传真值。这类「两端认知不一致」的 bug 手测很容易漏（单文件页不触发），必须有断言兜着。
 - **踩坑记录**：① **`check-javac.py` 要判 `EXIT` 不是 `ERRORS`** —— 本轮 lambda 捕获非 final 局部变量报的是 `FILES=491 EXIT=1 ERRORS=0`，只看 `ERRORS=0` 会误判成通过；真错误行要 `open("build/check-javac.log","rb").read().decode("gbk",errors="replace")` 再写 UTF-8 文件才读得出来。② **lambda 里捕获的局部变量必须 final** —— 第一版写成 `String file = pendingEditFile; ... file = ClientCfgState.fileId();` 直接编译失败，改成「先算 `pendingFile`，再 `final String file = pendingFile`」。③ **Python 读中文源码 dump 到 GBK 控制台必乱码** —— 一律写 `build/aN.txt`（UTF-8）再 `read`。④ **服务端「替客户端做选择」必须让客户端知道** —— 这类静默回填在多文件、多默认值的场景里是系统性隐患：客户端拿原值比对永远不等，且失败点会跑到很远的地方（渲染层）才暴露。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 450 required tests passed :)`（`run/logs/latest.log:284`，2026-11-16 14:25:54，449 到 450 = `emptyFileIdMeansServerPicks` 1 例）；`python build/lang-check.py` 到 1384/1384 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,344 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10 未新增网络包）。
+
+### D-50 B10b：配置编辑器三缺陷修复 + 搜打撤完整教程（2026-11-16）
+
+- **来源**：用户 m05318「你把搜打撤在一个大类完整的一个配置教程给我：包含，至少要配置的系统，每个系统至少要配置的选项，可以配置的选项，每个内容都至少有一个，比如，至少教人创建一个战局，一个撤离点。不是那一种大致讲几句就没有的空话，而是真正有用的教程」。写教程时逐条核对源码，发现三处真实缺陷。
+- **决策 1：schema 字段类型必须与 `fromJson` 实际接受的一致，这是硬约束不是风格问题。** `hooks.*` 声明成 `text` 而实际是字符串数组 → 编辑器把数组渲染成紧凑 JSON 字符串 → 用户一改就把整个 `JsonArray` 替换成字符串 → `stringList` 只认 `isJsonArray()` 返回空表 → **命令全丢且往返校验查不出来**。改用已存在的 `commandList` helper（`bomb()` 页早就这么写，`raid()` 没跟上）。
+- **决策 2：给「schema 漏字段」补一条反向校验测试，而不是只把漏的字段填上。** 覆盖率 100% 是假象——`CfgSchemaDiff.coverage` 的分母来自 schema 自己，漏掉的字段永远不进分母。`raidSchemaCoversEveryWrittenKey` 改用 `RaidDefinition.defaultJson` 的实际键集做反向校验，以后任何「文件里有、schema 没有」的键都会让测试红。
+- **决策 3：把 `rebased` 的路径重挂逻辑抽成纯函数 `CfgJsonPath.rebasePath`，而不是就地改界面类。** 理由：`GenericConfigScreen` 带 `brachy.*` 依赖，专用服务端跑不了 GameTest，逻辑藏在里面就永远测不到。抽出来后 6 条断言一次覆盖对象子字段 / 标量数组 / 字典值 / 深层路径 / 空父路径 / 端到端读取。
+- **决策 4：`rebasePath` 空父路径时保留元素自身路径，绝不返回空串。** `CfgJsonPath.set(root, "", value)` 把空串当成「原地替换根」，一次误写就抹掉整份配置。这条是 GameTest 首跑红出来的，不是预防性设计——**测试抓到了一个真实的破坏性隐患**。
+- **决策 5：`appendMap` 补「字典的值是数组/字典」分支。** `team_extract_points` 的值是 `["north_gate"]`，原来只有 OBJECT 和「其它 → leafControl」两分支，数组值直接画不出来。
+- **决策 6：教程里「改不了」的字段一律改成「编辑器 / Web / 改 JSON 三条路」，不再给不存在的指令。** `MatchCommand.applyEdit` 的 switch 只认标量，`extract_points` / `spawns` / `spawner_groups` / `hooks.*` 一律返回 false。原先教程里 5 行 `/dn raid edit ... spawner_*` 全部改掉。
+- **决策 7：教程加一节「编辑器能改到什么程度」。** 用户要的是「真正有用的教程」，那就必须讲清边界：标量✅ / 嵌套对象✅ / 数组增删✅ / 字典增删✅ / 数组项改名⚠️不支持 / 自由对象⚠️只读展示。含糊其辞比不写更糟。
+- **踩坑记录**：① **写配置教程必须先跑真实配置再动笔** —— 本轮三处错误全是凭 `edit` 的字段名列表推的，实际 switch 根本不认数组。② **切 Java 方法体用花括号深度，别用正则匹配缩进闭合括号** —— 方法内部有同缩进的嵌套块，正则会切错。③ **复现 bug 用只读探针**（`build/ProbeHooksBug.java` / `ProbeRebase.java`）—— 比改代码试错快，且留下可复跑证据。④ **中文 dump 到 GBK 控制台必乱码** —— 一律写 UTF-8 文件再 `read`。
+- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 453 required tests passed :)`（`run/logs/latest.log:200`，2026-11-16 15:22:10，450 到 453 = `B7ConfigSchemaTests` 新增 3 例）；`python build/lang-check.py` 到 1403/1403 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,032,550 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B10b 未新增网络包）。
