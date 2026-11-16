@@ -414,6 +414,7 @@ gradlew build
 - **多文件页**：战局（`match/raids/*.json`）与爆破（`match/bomb/*.json`）是目录，点标题循环切文件；其余 16 页是单文件。
 - **顺带修两个真 bug**：① 交易行页原来指向 `config/deltanexus/trade/trade.json`，而真实文件在**根下** `trade.json`（`TradeConfig.java:134`），改了也读不到；② 世界规则页原来按 `WorldSystem` 分三组，而 `BOTH.includes(owner)` 对任何功能都返回 true（`WorldSystem.java:59-65`），结果**一个开关都不显示**，现改平铺 17 位 + 独立的 `by_dimension` 覆盖表。
 - **已知限制**：自由对象（如战利品条目的 `nbt`、`loot_list` 嵌套树）只读展示，深层编辑仍走 Web；多文件页靠点标题循环，没有下拉；界面目视手测仍待用户验收（无头环境跑不了 GUI）。
+- **界面迁移不做**：原本计划的「自有容器界面迁 ModularUI」经拍板取消（决策 D-48）。原因是 ModularUI 的真槽位只能活在 `ModularContainerMenu` 里，而那个类的构造器**禁止用 Forge 的 `player.openMenu(...)` 打开**、必须走 `UIFactory`/`GuiManager`，仓库 / 装备 / 钥匙包三个带槽位界面迁过去等于重写整个容器子系统（12 行滚动视口、原位替换槽位、出售模式多选拖选、Shift 分组全部作废重写）。**配置页照旧用 ModularUI**（`mods.toml` 里仍是必需前置），仓库等界面继续用自绘的 `DnUiTheme` / `DnPanelTheme`，两套视觉并存但各自统一。
 
 ## 0.6.0Beta（B6）世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页
 

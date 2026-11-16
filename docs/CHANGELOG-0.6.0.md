@@ -267,6 +267,7 @@
 - **覆盖率是可验证的**：新建了离线报告工具（`build/CfgCoverageReport.java` + `build/b7-coverage-report.py`），按真实配置文件算每页覆盖率，当前 **18 页全 100%，总计 463/463**。GameTest 里也有一条用例守着「任何一页掉到 95% 以下就红」。
 - **lang**：+255 条（`cfg.field.*` 216 + `msg.dn.config.page.*` 36 + 编辑页文案 3），总数 1095 → **1350**。**GameTest**：新增 `B7ConfigSchemaTests` 6 例，基线 439 → **445**。**网络包**：+4 个（`C2SCfgRequestPacket` / `S2CCfgSchemaPacket` / `C2SCfgEditPacket` / `C2SCfgArrayPacket`），注册项 80 → **84**，协议仍 `dn6`。
 - **已知限制**：自由结构（`puzzle.containers.<方块>.puzzle` 的电脑/保险箱参数、`world_rules.json` 的 `by_dimension` 覆盖表）在游戏内只显示为只读提示，要改还得点 Web 页；多文件页（战局 / 爆破）靠点标题循环切文件，还没有下拉列表。
+- **界面迁移取消**：B7 原计划的第四项「自有容器界面迁 ModularUI」经用户拍板取消（决策 D-48）。取证结论：ModularUI 的真槽位只能进 `ModularContainerMenu`，而它禁止 Forge `openMenu` 打开、必须走 `UIFactory`；仓库 / 装备 / 钥匙包迁过去等于重写容器子系统（滚动视口 / 出售模式 / Shift 分组全废）。纯客户端 7 个界面（工作台 / 制造台 / 交易行 / 特勤处 / 大厅 / 安全锁 / 电脑解密）虽可低风险迁移，用户选择一并放弃。**代码一行未改。**
 
 ### B8 — 入口改造：终端总览 GUI + 指令树 4 顶层 + 引导教程 + 撤离点 HUD 方向/距离（用户 m03783「都改成游戏内UI了，怎么入口还是要指令」+ m03784「还有添加引导教程，以及HUD辅助/增强系统等」）
 

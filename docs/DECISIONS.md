@@ -412,4 +412,24 @@
 - **踩坑记录**：① **`build/b8-lang-*.py` 里 `KEY_PAIRS` 每项是三元素元组**（key, zh, en），`[(k, v[idx]) for k, v in KEY_PAIRS[1:]]` 会报 `ValueError: too many values to unpack (expected 2)`，正确写法 `[(item[0], item[idx]) for item in KEY_PAIRS[1:]]`。② **`check-javac.py` 的 stderr 中文在 GBK 控制台是乱码**，但末行 `FILES=... EXIT=... ERRORS=...` 是 ASCII，看末行就够。③ **老测试因设计演进变红时，先判断是断言该改还是代码该改** —— `w12CommandTreeRaidBombWithoutAdmin` 断言 `/dn admin` 不存在，B8 把它加回来了，改断言（并升级成「redirect 目标 `==` 真实节点」的强断言）而不是删掉这个功能。④ **`runGameTestServer` 仍不能只加 `--offline`**（缺 `net.minecraftforge:srgutils:0.4.11`），B8 两次都是联网跑的。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 449 required tests passed :)`（`run/logs/latest.log:205`，2026-11-16 13:36:46，445 到 449 = `ExtractServiceTests` 新增 4 例）；`python build/lang-check.py` 到 1396/1396 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,271 B / 1534 条目；协议仍 `dn6`，注册项仍 84（B8 未新增网络包）。
 
+### D-48 B7 第四项「自有容器界面迁 ModularUI」经用户拍板取消（2026-11-16）
+
+- **来源**：用户 m02169「还有迁移游戏原版UI到modularui」→ m02243 定为 B7 最后一项 → B8 完成后用户 m04761「完成B7 最后一项」→ 取证后请示，用户 **m04866 原话「那算了不迁了」**。
+- **决策 1：不做。代码一行未改。** 取证成本已付（约 40 分钟 javap + 源码通读），结论沉淀在本条，避免以后有人再走一遍同样的路。
+- **决策 2：技术结论——ModularUI 的「真槽位」只能活在 `ModularContainerMenu` 里。** `brachy/modularui/screen/ModularContainerMenu.java:67` 的构造器
+  `public <T extends GuiData> ModularContainerMenu(int containerId, Inventory playerInv, @Nullable FriendlyByteBuf data)` 方法体第一句就
+  `throw new IllegalArgumentException("Do not open the modular container the forge way. Use an UIFactory!");` —— 不能用 Forge 的 `player.openMenu(...)` 打开，
+  必须走 `SimpleUIFactory` / `GuiManager`。而 `ModularScreen.getContainer()`（`ModularScreen.java:672`）会对非 `ModularContainerMenu` 直接强转抛 `ClassCastException`。
+- **决策 3：迁移范围的两条路，成本差一个量级。**
+  - **路线 1（纯客户端界面）**：工作台总览 425 行 / 制造台 379 / 交易行 671 / 特勤处 357 / 战局大厅 624 / 安全锁 420 / 电脑解密 416 ≈ 3300 行。这些 `extends Screen` 无真实槽位，
+    `isClientOnly()` 经 `!isContainerScreen()` 短路为 true，不碰 `getContainer()`、不需要同步处理器——**与现有 `GenericConfigScreen` 完全同路，风险低**。
+  - **路线 2（含槽位容器）**：仓库 `WarehouseScreen` 1352 + `WarehouseMenu`（12 行滚动视口、原位替换槽位）、装备 `GearScreen` + `GearMenu`、钥匙包 `KeyPackScreen` + `KeyPackMenu`，
+    需整体换成 `ModularContainerMenu` 子类 + `ModularSlot`/`ItemSlot` 绑定 + 重做 Shift 点击分组 + 重做我们的滚动视口与出售模式多选拖选。**这不是「迁界面」，是重写容器子系统**。
+- **决策 4：用户选择「都不迁」。** 已取证并如实呈报两条路的成本差异（含「先迁 1-2 个当样板」的中间选项），用户明确回答「那算了不迁了」——不是「以后再迁」，是**取消**。
+- **决策 5：B7 至此四项全部收口。** 配置编辑器（✅ 已完成并提交 `dce6289`）、撤离点工具 + HUD 增强（✅ 已随 B8 完成）、指令树改造（✅ 已随 B8 完成）、界面迁移（**用户取消**）。
+- **保留的既有资产**：`client/modularui/` 下 7 个类不动（配置页照旧用 ModularUI）；`DnUiTheme` / `DnPanelTheme` 两套自绘主题继续服务仓库/装备/交易行等界面；`ModularUI` 仍是必需前置（`mods.toml` `mandatory=true`），因为配置页依赖它。
+- **踩坑记录**：① **「迁界面」和「迁容器」是两件事** —— 先确认目标类是否 `AbstractContainerScreen`，再谈迁移方案；`Screen` 能迁、`AbstractContainerScreen` 不能。② **`IVanillaSlot` 全库唯一实现是 `ItemSlot`**（`grep -rln "implements.*IVanillaSlot"` 只有一处），它是画槽的控件不是 MC 的 `Slot`；真正能 `addSlot` 进菜单的是 `ModularSlot extends SlotItemHandler`，但那个菜单必须是 `ModularContainerMenu`。③ **`brachy.modularui.widgets` 下没有 `ScrollPanel`**，滚动只有 `ListWidget` / `Grid` —— 仓库那种「12 行视口 + 原位替换槽位」在 ModularUI 里没有现成等价物。
+- **验证**：本条不涉及代码，`git status --porcelain` 保持干净（HEAD = `86c2d4e`）；仅文档改动。
+
+
 - **踩坑记录**：① **`runGameTestServer` 不能只靠 `--offline`** —— `minecraftCopy` 配置要 `net.minecraftforge:srgutils:0.4.11`，只在联网时下载过，离线跑报 `No cached version available for offline mode`；`build` / `compileJava` 才是离线稳的。② **`WorldRuleService.enabled(String, WorldFeature)` 不存在** —— 只有 `enabled(Level, ...)` 与 `enabled(ServerLevel, ...)`，按维度 id 查要用 `enabledByDimension(String, WorldFeature)`（首跑 4 处「找不到符号」就是照记忆写出来的）。③ **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用** —— 第一版每条各读一次原文件，后一条覆盖前一条，`b6-wire-lore.py` 因此只落了最后一条，要用 `b6-wire-lore2.py` 补。④ **`node` 不在 bash 的 PATH 里** —— 必须用 `/c/Program Files/nodejs/node.exe`。⑤ **AGENTS.md 有 65536 B 硬预算** —— 加 B6 摘要前它已 63,380 B，先把 W19–W23 五节（20,253 B）压成指针行（省 18 KB），否则新摘要在系统提示里会被静默截断。

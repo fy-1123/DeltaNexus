@@ -42,8 +42,8 @@
 | B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | ✅ 已完成（2026-11-13，待用户验收；刷兵只恢复运行入口 list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒） |
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
 
-| B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + 自有容器界面迁 ModularUI | 🔧 **进行中**（2026-11-16；**配置编辑器已完成待验收**：`config/schema/` 6 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD / 指令树 / 界面迁移按用户 m02243 定的顺序在后） |
-| B8 | 入口改造：主入口终端 GUI（默认键 P）+ 指令树收成 4 顶层（`/dn` / `/dn admin` / `/dn config` / `/dn help`）+ 引导教程（7 步）+ 撤离点 HUD 方向箭头与距离 | ✅ 已完成（2026-11-16，待用户验收；`TerminalScreen` 一屏 14 入口、`attachAdminMirror` 用 redirect 镜像 29 个子指令（不绕过权限，javap 核实）、`TutorialState` + `TutorialScreen`、`S2CExtractionStatesPacket` Entry 5 → 9 字段、`ExtractService.centerOf`、HUD 两个开关、`ExtractServiceTests` 4 例；**自有容器界面迁 ModularUI 仍未做**） |
+| B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + ~~自有容器界面迁 ModularUI~~（**用户 m04866 取消**） | ✅ **已完成**（2026-11-16，待用户验收；配置编辑器提交 `dce6289`：`config/schema/` 8 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD 与指令树改造随 B8 完成；**界面迁移经用户 m04866「那算了不迁了」拍板取消**，决策 D-48） |
+| B8 | 入口改造：主入口终端 GUI（默认键 P）+ 指令树收成 4 顶层（`/dn` / `/dn admin` / `/dn config` / `/dn help`）+ 引导教程（7 步）+ 撤离点 HUD 方向箭头与距离 | ✅ 已完成（2026-11-16，待用户验收；`TerminalScreen` 一屏 14 入口、`attachAdminMirror` 用 redirect 镜像 29 个子指令（不绕过权限，javap 核实）、`TutorialState` + `TutorialScreen`、`S2CExtractionStatesPacket` Entry 5 → 9 字段、`ExtractService.centerOf`、HUD 两个开关、`ExtractServiceTests` 4 例） |
 
 批次内容以 `docs/0.6.0REBUILD-PLAN.md` §8 为准（该表是摘要，冲突时以计划文件为准）。
 
@@ -301,5 +301,5 @@ python build/check-javac.py
 - **一条老测试因设计演进变红，改断言不改代码**：`MatchRegistryTests.w12CommandTreeRaidBombWithoutAdmin` 原本断言 `/dn admin` **不存在**（W12 拆系统时删的），B8 把它加回来了。改成「`admin` 必须存在 + `admin.raid` 的 redirect 目标 **`==`** `/dn raid` 节点对象（证明是 redirect 不是复制）」。
 - **踩坑**：① `build/b8-lang-*.py` 里 `KEY_PAIRS` 每项是**三元素**元组，`[(k, v[idx]) for k, v in ...]` 报 `ValueError: too many values to unpack`，要 `[(item[0], item[idx]) for item in ...]`；② `check-javac.py` 的 stderr 中文在 GBK 控制台是乱码，看末行 ASCII 即可；③ `runGameTestServer` 仍不能只加 `--offline`。
 - **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 449 required tests passed :)`（`run/logs/latest.log:205`，2026-11-16 13:36:46，445 到 449 = `ExtractServiceTests` 4 例）；`python build/lang-check.py` 到 1396/1396 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,271 B / 1534 条目；协议仍 `dn6`，注册项仍 84。
-- **未做**：自有容器界面迁 ModularUI（用户 m02169，B7 剩下的一项）；界面目视手测（无头环境）；DFS 两个验收缺陷仍未修。
+- **未做**：界面目视手测（无头环境）；DFS 两个验收缺陷仍未修。**自有容器界面迁 ModularUI 不再是未做项**——用户 m04866「那算了不迁了」拍板取消（决策 D-48）。
 
