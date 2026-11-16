@@ -103,10 +103,14 @@ public class C2SCfgEditPacket {
         com.google.gson.JsonObject schemaJson = schema == null
                 ? new com.google.gson.JsonObject()
                 : com.deltanexus.system.config.schema.CfgSchemaJson.encode(schema);
+        // B10g：回执必须带「真正读写的那份文件」的 id，不能原样透传客户端传来的空串。
+        // 否则 ClientCfgState.fileId 被写成空串 → 标题丢了 [文件名]、下一次保存又变回「没指定」，
+        // 玩家每次都要重新选文件，观感就是「保存没生效」。
+        String realFileId = CfgSchemaProvider.effectiveFileId(pageId, fileId);
         com.google.gson.JsonObject values = result.json() == null
-                ? CfgSchemaProvider.snapshot(pageId, fileId)
+                ? CfgSchemaProvider.snapshot(pageId, realFileId)
                 : result.json();
-        return new S2CCfgSchemaPacket(pageId, fileId, schemaJson, values,
+        return new S2CCfgSchemaPacket(pageId, realFileId, schemaJson, values,
                 CfgSchemaProvider.listFileIds(pageId), result.errors());
     }
 

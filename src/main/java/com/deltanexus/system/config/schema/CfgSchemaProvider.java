@@ -65,7 +65,7 @@ public final class CfgSchemaProvider {
             return sanitizeForDisplay(pageId, existing);
         }
         // 文件不存在：回落到默认（写盘仍要玩家点保存，不偷偷生成）
-        JsonObject defaults = defaultFor(pageId);
+        JsonObject defaults = defaultFor(pageId, fileId);
         return defaults == null ? new JsonObject() : defaults;
     }
 
@@ -99,10 +99,7 @@ public final class CfgSchemaProvider {
         if (schema == null || !schema.hasFile()) {
             return List.of("");
         }
-        if (!schema.file().endsWith("/")) {
-            return List.of("");
-        }
-        Path dir = resolveDir(schema);
+        Path dir = resolveFileDir(schema);
         if (dir == null || !Files.isDirectory(dir)) {
             return List.of("");
         }
@@ -199,7 +196,7 @@ public final class CfgSchemaProvider {
         }
         JsonObject json = JsonConfigWriter.readJson(path);
         if (json == null) {
-            json = defaultFor(pageId);
+            json = defaultFor(pageId, fileId);
         }
         if (json == null) {
             json = new JsonObject();
@@ -276,7 +273,7 @@ public final class CfgSchemaProvider {
         }
         JsonObject json = JsonConfigWriter.readJson(path);
         if (json == null) {
-            json = defaultFor(pageId);
+            json = defaultFor(pageId, fileId);
         }
         if (json == null) {
             json = new JsonObject();
@@ -338,7 +335,7 @@ public final class CfgSchemaProvider {
         }
         JsonObject json = JsonConfigWriter.readJson(path);
         if (json == null) {
-            json = defaultFor(pageId);
+            json = defaultFor(pageId, fileId);
         }
         if (json == null) {
             json = new JsonObject();
@@ -409,11 +406,75 @@ public final class CfgSchemaProvider {
         if (file.endsWith("/")) {
             String id = sanitize(fileId);
             if (id.isEmpty()) {
+                // B10g：空 fileId 在请求侧（C2SCfgRequestPacket）本来就会被换成第一个文件，
+                // 但保存/增删/回执这几条路径拿到的仍是客户端发来的空串 —— 于是
+                // sanitize("") 为空 → 返回 null → 玩家看到「配置文件路径不合法」，
+                // 改了半天的东西一条都没存进去。语义必须只有一处：空 = 用第一个。
+                id = sanitize(firstFileId(schema));
+            }
+            if (id.isEmpty()) {
                 return null;
             }
-            return base.resolve(id + ".json");
+            // B10g（用户 m07844「游戏内编辑器全是空的，我用网页端填才行」）：
+            // 这里曾经直接 base.resolve(id + ".json")，把 schema.file() 的 "raids/" / "bomb/"
+            // 子目录前缀整个丢掉 —— 于是 raid 页读写的是 match/factory.json（不存在 → 空骨架），
+            // 而真实文件在 match/raids/factory.json。玩家保存后编辑器自己造出一个
+            // 只有 extract_points 的 match/factory.json，界面永远满屏「（未设置）」。
+            // 多文件页的 file() 是「子目录 + 斜杠」，斜杠前的部分必须拼进路径。
+            return base.resolve(file).resolve(id + ".json");
         }
         return base.resolve(file);
+    }
+
+    /**
+     * 供 GameTest 观测「页面 + 文件 → 真实路径」的映射。
+     *
+     * <p>B10g 的事故是路径少拼了一层子目录，而这条链路平时只在界面里体现，
+     * 靠人眼看截图分不出「文件空」和「路径错」。留这个只读探针，让回归测试能直接断言。</p>
+     *
+     * @return 绝对路径；页面/模块/文件 id 不合法时返回 {@code null}
+     */
+    public static Path resolveForTest(String pageId, String fileId) {
+        CfgSchema schema = CfgSchemas.byPage(pageId);
+        if (schema == null || !schema.hasFile()) {
+            return null;
+        }
+        return resolve(schema, fileId);
+    }
+
+    /**
+     * 把「客户端传上来的 fileId」规范成「真正会读写的那个 fileId」。
+     *
+     * <p>B10g：多文件页面允许传空串表示「没指定」，此时按字母序取第一个（与
+     * {@link #listFileIds} 一致）。保存/增删的回执必须带这个<b>真实 id</b>，
+     * 否则客户端把它存成空串，下一次保存又变回「没指定」，界面标题也丢了文件名。</p>
+     *
+     * @param pageId 页面 id
+     * @param fileId 客户端传来的文件 id（可为 null / 空串）
+     * @return 真实文件 id；单文件页或未知页返回原值（可能是空串）
+     */
+    public static String effectiveFileId(String pageId, String fileId) {
+        CfgSchema schema = CfgSchemas.byPage(pageId);
+        if (schema == null || !schema.hasFile() || !schema.file().endsWith("/")) {
+            return fileId == null ? "" : fileId;
+        }
+        String id = sanitize(fileId);
+        return id.isEmpty() ? firstFileId(schema) : id;
+    }
+
+    /**
+     * 多文件页面的第一个文件 id（按字母序），空则返回空串。
+     *
+     * <p>B10g：{@link #resolve} 与 {@code C2SCfgRequestPacket} 都要用同一套「没指定就用第一个」
+     * 的语义，所以抽出来，避免两处各写一遍再走偏。</p>
+     */
+    private static String firstFileId(CfgSchema schema) {
+        Path dir = resolveFileDir(schema);
+        if (dir == null || !Files.isDirectory(dir)) {
+            return "";
+        }
+        List<String> ids = listFileIds(schema.id());
+        return ids.isEmpty() ? "" : ids.get(0);
     }
 
     /** schema 的模块目录。 */
@@ -423,6 +484,25 @@ public final class CfgSchemaProvider {
             return null;
         }
         return ConfigPaths.standard().dir(module);
+    }
+
+    /**
+     * 多文件页面的文件目录（{@code schema.file()} 去掉末尾斜杠）。
+     *
+     * <p>B10g：{@link #listFileIds} 与 {@link #resolve} 必须用<b>同一个</b>目录，否则会出现
+     * 「列出来的是 raids/ 下的 example/factory，读写的却是 match/ 下的同名文件」这种错位。</p>
+     *
+     * @return 目录；单文件页或模块未知返回 {@code null}
+     */
+    private static Path resolveFileDir(CfgSchema schema) {
+        if (schema == null || !schema.hasFile() || !schema.file().endsWith("/")) {
+            return null;
+        }
+        Path base = resolveDir(schema);
+        if (base == null) {
+            return null;
+        }
+        return base.resolve(schema.file());
     }
 
     /** 模块名 → 枚举；未知返回 {@code null}。 */
@@ -865,9 +945,24 @@ public final class CfgSchemaProvider {
     }
 
     /** 页面 id → 该模块的默认 JSON（文件不存在时用）。 */
-    private static JsonObject defaultFor(String pageId) {
+    private static JsonObject defaultFor(String pageId, String fileId) {
         try {
             switch (pageId) {
+                // B10g：raid / bomb 一直落 default 分支返回空对象 —— 文件不存在时编辑器
+                // 连一个字段骨架都没有，玩家看到满屏「（未设置）」。这两个默认 JSON 一直存在
+                // （RaidDefinition.defaultJson / BombDefinition.defaultJson），只是没人接。
+                // id 必须与 resolve() 挑中的那份文件同名，否则会出现「写进 factory.json
+                // 但 id 是 example」这种自相矛盾的骨架，加载时被当成另一份定义。
+                case "raid": {
+                    String id = effectiveFileId(pageId, fileId);
+                    return com.deltanexus.system.match.raid.RaidDefinition
+                            .defaultJson(id.isEmpty() ? "example" : id, false);
+                }
+                case "bomb": {
+                    String id = effectiveFileId(pageId, fileId);
+                    return com.deltanexus.system.match.bomb.BombDefinition
+                            .defaultJson(id.isEmpty() ? "example" : id, false);
+                }
                 case "extract":
                     return com.deltanexus.system.extract.ExtractConfig.defaultJson();
                 case "loot":

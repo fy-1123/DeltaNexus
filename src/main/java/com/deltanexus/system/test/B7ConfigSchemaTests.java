@@ -984,6 +984,87 @@ public class B7ConfigSchemaTests {
         helper.succeed();
     }
 
+    /**
+     * B10g（用户 m07844「游戏内编辑器全是空的，我用网页端填才行」）：多文件页的路径必须走子目录。
+     *
+     * <p>事故现场：{@code CfgSchemaProvider.resolve} 把 {@code schema.file()} 的
+     * {@code "raids/"} / {@code "bomb/"} 当成「这页是不是多文件」的标记，拼路径时却把前缀扔了 ——
+     * 于是 raid 页读写的是 {@code match/factory.json}，而真文件在 {@code match/raids/factory.json}。
+     * 玩家一保存，编辑器就在 {@code match/} 下造出一个只含 {@code extract_points} 的错位文件，
+     * 界面从此永远满屏「（未设置）」。</p>
+     *
+     * <p>这条用例不读磁盘内容，只断言「页面 + 文件 → 路径」的映射本身：路径对了，
+     * 才谈得上内容对不对。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void multiFilePagesResolveIntoSubdirectory(GameTestHelper helper) {
+        java.nio.file.Path raid = CfgSchemaProvider.resolveForTest("raid", "factory");
+        check(helper, "raid 页必须能解析出路径", raid != null);
+        if (raid != null) {
+            String text = raid.toString().replace('\\', '/');
+            check(helper, "raid 页路径必须落在 match/raids/ 下，实际: " + text,
+                    text.contains("/match/raids/"));
+            check(helper, "raid 页路径必须以 factory.json 结尾，实际: " + text,
+                    text.endsWith("factory.json"));
+        }
+
+        java.nio.file.Path bomb = CfgSchemaProvider.resolveForTest("bomb", "example");
+        check(helper, "bomb 页必须能解析出路径", bomb != null);
+        if (bomb != null) {
+            String text = bomb.toString().replace('\\', '/');
+            check(helper, "bomb 页路径必须落在 match/bomb/ 下，实际: " + text,
+                    text.contains("/match/bomb/"));
+        }
+
+        // 单文件页不受影响：file() 就是文件名本身，不该被多拼一层
+        java.nio.file.Path extract = CfgSchemaProvider.resolveForTest("extract", "");
+        check(helper, "extract 页必须能解析出路径", extract != null);
+        if (extract != null) {
+            String text = extract.toString().replace('\\', '/');
+            check(helper, "extract 页路径必须以 extract/points.json 结尾，实际: " + text,
+                    text.endsWith("/extract/points.json"));
+        }
+
+        // 多文件页空 fileId 的语义必须与请求侧一致：没指定 = 用第一个（目录里真有文件时），
+        // 而不是直接判空。目录不存在时返回 null 是合理的，所以这里只断言「有值就必须在 raids/ 内」，
+        // 免得用例依赖测试环境里恰好有几个文件。
+        java.nio.file.Path auto = CfgSchemaProvider.resolveForTest("raid", "");
+        if (auto != null) {
+            String text = auto.toString().replace('\\', '/');
+            check(helper, "空 fileId 回落出的路径也必须在 match/raids/ 内，实际: " + text,
+                    text.contains("/match/raids/"));
+        }
+        // 非法 fileId 要被 sanitize 挡住（路径穿越）。sanitize 会把 "../evil" 变成空串，
+        // 再按「空 = 第一个文件」处理，所以结果要么是 null（目录不存在），要么仍在 raids/ 里 ——
+        // 断言的是「绝不逃出目录」，而不是「一定为 null」，否则用例会依赖测试环境有没有那个目录。
+        java.nio.file.Path bad = CfgSchemaProvider.resolveForTest("raid", "../../evil");
+        if (bad != null) {
+            String text = bad.toString().replace('\\', '/');
+            check(helper, "路径穿越必须被挡住，实际: " + text, !text.contains(".."));
+            check(helper, "路径穿越后仍须留在 match/raids/ 内，实际: " + text,
+                    text.contains("/match/raids/"));
+        }
+
+        // B10g 第二个坑：文件不存在时 defaultFor 曾经落 default 分支返回空对象 ——
+        // 编辑器连一个字段骨架都没有，玩家看到的就是满屏「（未设置）」。
+        // 现在 raid 页必须给出完整的骨架，且 id 与文件名一致。
+        com.google.gson.JsonObject skeleton =
+                CfgSchemaProvider.snapshot("raid", "definitely_not_exist_zzz");
+        check(helper, "raid 页文件不存在时也必须给出骨架，不能是空对象",
+                skeleton.size() > 0);
+        check(helper, "raid 骨架的 id 必须与文件名一致（不是写死 example）",
+                "definitely_not_exist_zzz".equals(
+                        CfgJsonPath.getString(skeleton, "id", "")));
+        check(helper, "raid 骨架必须带 spawns（否则界面出生点是 0 项）",
+                skeleton.has("spawns"));
+        check(helper, "raid 骨架必须带 team 块",
+                skeleton.has("team"));
+        check(helper, "raid 骨架默认不启用（避免示例文件自动开局）",
+                !CfgJsonPath.getBool(skeleton, "enabled", true));
+
+        helper.succeed();
+    }
+
     /** 断言包装：失败时带可读消息（GameTest 的 fail 只接受一个字符串）。 */
     private static void check(GameTestHelper helper, String message, boolean condition) {
         if (!condition) {

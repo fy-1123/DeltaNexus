@@ -559,3 +559,32 @@
 `All 461 required tests passed :)`（`run/logs/latest.log:205-206`，2026-11-16 19:26:04）；
 `mc_gradle build --offline --no-daemon` → jar 4,052,336 B / 1535 条目；`python build/lang-check.py` →
 1413/1413 PASS；协议仍 `dn6`、注册项仍 84（B10f 未新增网络包）。
+
+---
+
+## D-56 配置编辑器路径：多文件页的 `file()` 是「子目录 + 斜杠」，必须拼进路径
+
+**日期**：2026-11-16　**来源**：用户 m07844「你这还是有问题呀,我用网页端填才行」
+
+### 决策
+
+1. **`CfgSchema.file()` 里 `"raids/"` 的斜杠前部分是真实子目录**，`resolve` 必须 `base.resolve(file).resolve(id + ".json")`。之前把它当「是否多文件页」的布尔标记是错的 —— 一个字段承担两个语义，必有一个被丢掉。
+2. **「列目录」与「拼路径」必须共用一个目录**：抽 `resolveFileDir(schema)`，`listFileIds` 与 `resolve` 都调它。两处各写一遍是这次事故的直接成因。
+3. **「空 fileId = 用第一个」的语义只许有一处实现**：`public static effectiveFileId(pageId, fileId)`。原来请求侧 `C2SCfgRequestPacket` 自己替换、保存回执侧 `C2SCfgEditPacket.snapshot` 原样透传 → `ClientCfgState.fileId` 被写成空串 → 标题丢文件名、下次保存又变回「没指定」。
+4. **`defaultFor` 必须为每个可编辑页给出真实骨架**，不能落 `default: return new JsonObject()`。`raid` / `bomb` 的默认 JSON 一直存在（`RaidDefinition.defaultJson` / `BombDefinition.defaultJson`），只是没人接。
+5. **默认骨架的 `id` 取 `effectiveFileId` 而不是写死 `"example"`** —— 否则新建 `factory.json` 会被写成 `id=example`，加载时被当成另一份定义。
+6. **留只读探针 `resolveForTest(pageId, fileId)`**：这条链路平时只在界面里体现，靠人眼看截图分不出「文件空」和「路径错」。
+
+### 踩坑（必记）
+
+- **探针复刻界面逻辑时，必须逐行对照产品代码。** `build/ProbeEditorView.java` 自己实现了 `dir.resolve(schema.file()).resolve(fileId + ".json")` —— 探针是对的、产品代码是错的，两者结论矛盾了整整三轮取证（B10e / B10e2 / B10f 都没抓到）。只复刻「读值」不复刻「拼路径」，等于用一个更正确的实现去证明另一个实现没问题。
+- **「编辑器显示空」有三种完全不同的成因**，不能混为一谈：① 文件里真的没有这个键（B10e2 已用「（未设置）」区分）；② 打开的是另一个文件（B10f 已用选择界面区分）；③ 路径算错、读的是不存在的文件（本轮）。前两轮的修法都正确，但都不是本轮这条。
+- **`git grep` 找「谁读这个路径」时容易只搜 `resolve` 的名字**，而真正的问题是 `resolve` 内部拼错。这类「单点函数内部语义错」只能靠探针断言映射本身，不能靠搜调用点。
+- **测试断言要避开「环境里有没有那个目录」**：`resolveForTest("raid", "")` 在测试环境可能返回 null（目录不存在），所以断言写成「有值就必须在 `match/raids/` 内」，而不是「一定非 null」。
+
+### 验证
+
+`python build/check-javac.py` → `FILES=492 EXIT=0`；`mc_gradle runGameTestServer --console=plain` →
+`All 462 required tests passed :)`（`run/logs/latest.log:203-204`，2026-11-16 20:42:34）；
+`mc_gradle build --offline --no-daemon` → jar 4,054,183 B / 1535 条目；`python build/lang-check.py` →
+1413/1413 PASS；协议仍 `dn6`、注册项仍 84（B10g 未新增网络包）。

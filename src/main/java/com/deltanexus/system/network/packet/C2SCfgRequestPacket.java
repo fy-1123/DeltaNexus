@@ -61,11 +61,10 @@ public class C2SCfgRequestPacket {
                 return;
             }
             List<String> fileIds = CfgSchemaProvider.listFileIds(msg.pageId);
-            String fileId = msg.fileId;
-            // 多文件页面没指定文件时用第一个（通常是唯一的那个示例文件）
-            if (fileId.isBlank() && !fileIds.isEmpty()) {
-                fileId = fileIds.get(0);
-            }
+            // 多文件页面没指定文件时用第一个（通常是唯一的那个示例文件）。
+            // B10g：这段语义收进 CfgSchemaProvider.effectiveFileId，与 resolve() 共用一份，
+            // 避免「请求侧替换了、保存/回执侧没替换」这种两套规则各走一边的事故。
+            String fileId = CfgSchemaProvider.effectiveFileId(msg.pageId, msg.fileId);
             JsonObject schemaJson = CfgSchemaJson.encode(schema);
             JsonObject values = CfgSchemaProvider.snapshot(msg.pageId, fileId);
             PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(

@@ -312,6 +312,15 @@
 - **不变的部分**：背包快照与 `hooks.on_join` 仍在加入那一刻执行——它们描述「这个人进局了」，与「人放在哪」无关。
 - 数字：lang 1402 → **1404**（+2）/ GameTest 454 → **455**（+`b10dTeleportOnlyOnRunning`）/ 网络包 +0，注册项仍 84 / 协议仍 `dn6`。
 
+### B10g — 配置编辑器读错文件：路径少拼了一层子目录（用户 m07844）
+
+- **用户原话**：「你这还是有问题呀,我用网页端填才行」。截图里标题已经是「搜打撤战局 [factory]」（B10f 的选择生效了），但所有标量带「（未设置）」、`出生点 (0 项)`，只有 `可用撤离点 (1 项) [extract_1]` 有值。
+- **根因**：`CfgSchemaProvider.resolve` 把 `schema.file()` 的 `"raids/"` / `"bomb/"` 当成「这页是不是多文件」的布尔标记，拼路径时把前缀扔了 —— `base.resolve(id + ".json")` 而不是 `base.resolve(file).resolve(id + ".json")`。`raid` 页读写 `match/factory.json`，真文件在 `match/raids/factory.json`。
+- **磁盘物证**：用户机器 `config/deltanexus/match/factory.json` 47 字节、内容恰好 `{"extract_points": ["extract_1"]}`（mtime 19:08，正是那次保存）；`match/raids/factory.json` 1571 字节完整配置。截图与那 47 字节逐字吻合 —— **是编辑器自己写错了路径**，不是玩家手滑。
+- **连带症状**：`listFileIds` 也用 `match/` 而不是 `match/raids/`，只列出那一个错位文件 → `needsFileChoice` 为 false → 工具栏连「选文件」按钮都不画（截图里确实没有）。
+- **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
+- **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
+
 ### B10f — 进编辑器之前先选文件：多文件页不许替玩家猜（用户 m07554）
 
 - **「终端里面战局的各项还是空」的真因**：`raid` / `bomb` 是多文件页，终端点进去时传空 `fileId`，服务端取 `listFileIds` 的**字母序第一个**——`example` 永远排在 `factory` 前面，而示例文件天生内容最少（1 个出生点、没有撤离点、hooks 全空）。玩家满屏空值，只会以为编辑器坏了。**编辑器本身读值是对的**（探针：`example` 34 字段 1 空 / `factory` 52 字段 1 空）。
