@@ -227,6 +227,9 @@ public final class ExtractService {
                         point.time().stayMs(), inRegion, requirementOk);
             }
             double[] center = centerOf(point);
+            double[] geometry = geometryOf(point);
+            // B11 第 6 条：usable = 条件是否满足（与玩家位置无关，用户 m09194 定的判据）
+            boolean usable = requirementSatisfied(player, raid, point);
             views.add(new ExtractStateView(
                     point.id(),
                     point.displayNameKey(),
@@ -234,7 +237,11 @@ public final class ExtractService {
                     requirementSummary(player, point),
                     ExtractTimer.secondsLeft(state, now, point.time().warmupMs(), point.time().stayMs()),
                     center[0], center[1], center[2],
-                    point.dimension()));
+                    point.dimension(),
+                    point.shape() == null ? "" : point.shape().id(),
+                    usable,
+                    geometry[0], geometry[1], geometry[2],
+                    geometry[3], geometry[4], geometry[5]));
         }
         return List.copyOf(views);
     }
@@ -261,7 +268,15 @@ public final class ExtractService {
                     view.centerX(),
                     view.centerY(),
                     view.centerZ(),
-                    view.dimension()));
+                    view.dimension(),
+                    view.shape(),
+                    view.usable(),
+                    view.g0(),
+                    view.g1(),
+                    view.g2(),
+                    view.g3(),
+                    view.g4(),
+                    view.g5()));
         }
         Integer previous = LAST_SENT_SIZE.get(player.getUUID());
         if (entries.isEmpty() && previous == null) {
@@ -532,8 +547,18 @@ public final class ExtractService {
     /**
      * 单个撤离点在某玩家客户端上的显示状态（协议 {S2CExtractionStatesPacket.Entry} 的服务端来源）。
      *
-     * <p>B8-4：{@code centerX/Y/Z} + {@code dimension} 供 HUD 算距离与方向箭头。中心点在服务端
-     * 由 {@link #centerOf(ExtractPoint)} 算好——形状（box / cylinder）是配置细节，不下发到客户端。</p>
+     * <p>B8-4：{@code centerX/Y/Z} + {@code dimension} 供 HUD 算距离与方向箭头。</p>
+     *
+     * <p>B11（用户 m08885 第 6 条）：新增 {@code shape} / {@code usable} / {@code g0..g5}，
+     * 让客户端能在世界里画出撤离范围（box 画边框、cylinder 在地面画圆）并按条件满足与否
+     * 着色（绿 = 现在就能撤，白 = 还不能）。几何分量按形状解释：</p>
+     * <ul>
+     *   <li>{@code box} → {@code g0..g5} = minX / minY / minZ / maxX / maxY / maxZ</li>
+     *   <li>{@code cylinder} → {@code g0..g4} = x / y / z / radius / height，{@code g5} = 0</li>
+     * </ul>
+     *
+     * <p>{@code usable} 是<b>条件</b>判定（拉闸是否开、物品是否齐、货币是否够），
+     * 与玩家站在哪里无关——用户 m09194 明确「条件满足 = 绿」。</p>
      */
     public record ExtractStateView(String pointId,
                                    String displayNameKey,
@@ -543,7 +568,15 @@ public final class ExtractService {
                                    double centerX,
                                    double centerY,
                                    double centerZ,
-                                   String dimension) {
+                                   String dimension,
+                                   String shape,
+                                   boolean usable,
+                                   double g0,
+                                   double g1,
+                                   double g2,
+                                   double g3,
+                                   double g4,
+                                   double g5) {
     }
 
     /**
@@ -574,5 +607,31 @@ public final class ExtractService {
                     cylinder.z()};
         }
         return new double[]{0.0D, 0.0D, 0.0D};
+    }
+
+    /**
+     * 撤离点范围的几何分量（B11 第 6 条：客户端画范围用）。
+     *
+     * <p>形状与分量一一对应，见 {@link ExtractStateView} 的 javadoc。形状缺失或几何非法时
+     * 返回六个 0——客户端 {@code hasGeometry()} 会判 false，于是不画（画一个 0 体积的框没有意义）。</p>
+     *
+     * @param point 撤离点（null 返回全 0）
+     * @return {@code {g0, g1, g2, g3, g4, g5}}
+     */
+    public static double[] geometryOf(ExtractPoint point) {
+        if (point == null) {
+            return new double[6];
+        }
+        ExtractPoint.Box box = point.box();
+        if (point.shape() == ExtractShape.BOX && box != null) {
+            return new double[]{box.minX(), box.minY(), box.minZ(),
+                    box.maxX(), box.maxY(), box.maxZ()};
+        }
+        ExtractPoint.Cylinder cylinder = point.cylinder();
+        if (point.shape() == ExtractShape.CYLINDER && cylinder != null) {
+            return new double[]{cylinder.x(), cylinder.y(), cylinder.z(),
+                    cylinder.radius(), cylinder.height(), 0.0D};
+        }
+        return new double[6];
     }
 }

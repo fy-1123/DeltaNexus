@@ -1411,5 +1411,13 @@
   "gui.dn.cfg.empty.extract_points": "§8(no extract points configured — players can never extract, add one below)",
   "gui.dn.cfg.picker.title": "Choose a file to edit",
   "gui.dn.cfg.picker.hint": "This page has several files — pick one before editing.",
-  "gui.dn.cfg.picker.empty": "No files on this page yet."
+  "gui.dn.cfg.picker.empty": "No files on this page yet.",
+  "key.dn.open_extract_list": "Extract Points",
+  "gui.dn.extract.list.title": "Extract Points",
+  "gui.dn.extract.list.hint": "Click a row to mark it; click again to clear. Green = requirement met, white = not met.",
+  "gui.dn.extract.list.empty": "No extract points available right now.",
+  "gui.dn.extract.list.ready": "Ready",
+  "gui.dn.extract.list.blocked": "Locked",
+  "gui.dn.hud.extract_range": "Extract point ranges",
+  "gui.dn.hud.extract_marker": "Marked extract icon"
 }

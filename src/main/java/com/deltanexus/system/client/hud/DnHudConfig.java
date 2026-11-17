@@ -95,6 +95,10 @@ public final class DnHudConfig {
     private boolean extractShowArrow = true;
     /** B8-4：撤离点行是否画水平距离。 */
     private boolean extractShowDistance = true;
+    /** B11：是否在世界里画撤离点范围（box 边框 / cylinder 地面圆）。 */
+    private boolean extractShowRange = true;
+    /** B11：是否在屏幕上画已标记撤离点的图标与距离。 */
+    private boolean extractShowMarker = true;
     private final Map<HudElement, Boolean> elements = new EnumMap<>(HudElement.class);
 
     private DnHudConfig() {
@@ -175,6 +179,8 @@ public final class DnHudConfig {
                 extractPageIntervalSeconds), MIN_PAGE_INTERVAL, MAX_PAGE_INTERVAL);
         extractShowArrow = boolOr(json, "extract_show_arrow", extractShowArrow);
         extractShowDistance = boolOr(json, "extract_show_distance", extractShowDistance);
+        extractShowRange = boolOr(json, "extract_show_range", extractShowRange);
+        extractShowMarker = boolOr(json, "extract_show_marker", extractShowMarker);
         if (json.has("elements") && json.get("elements").isJsonObject()) {
             JsonObject enabled = json.getAsJsonObject("elements");
             for (HudElement element : HudElement.values()) {
@@ -197,6 +203,8 @@ public final class DnHudConfig {
         json.addProperty("extract_page_interval_seconds", extractPageIntervalSeconds);
         json.addProperty("extract_show_arrow", extractShowArrow);
         json.addProperty("extract_show_distance", extractShowDistance);
+        json.addProperty("extract_show_range", extractShowRange);
+        json.addProperty("extract_show_marker", extractShowMarker);
         JsonObject enabled = new JsonObject();
         for (HudElement element : HudElement.values()) {
             enabled.addProperty(element.id(), enabled(element));
@@ -294,6 +302,24 @@ public final class DnHudConfig {
 
     public void setExtractShowDistance(boolean value) {
         this.extractShowDistance = value;
+    }
+
+    /** B11：是否在世界里画撤离点范围。 */
+    public boolean extractShowRange() {
+        return extractShowRange;
+    }
+
+    public void setExtractShowRange(boolean value) {
+        this.extractShowRange = value;
+    }
+
+    /** B11：是否在屏幕上画已标记撤离点的图标与距离。 */
+    public boolean extractShowMarker() {
+        return extractShowMarker;
+    }
+
+    public void setExtractShowMarker(boolean value) {
+        this.extractShowMarker = value;
     }
 
     /** 测试用：丢弃缓存实例。 */

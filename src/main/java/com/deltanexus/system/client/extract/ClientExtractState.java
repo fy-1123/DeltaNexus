@@ -26,7 +26,50 @@ public final class ClientExtractState {
                         double centerX,
                         double centerY,
                         double centerZ,
-                        String dimension) {
+                        String dimension,
+                        String shape,
+                        boolean usable,
+                        double g0,
+                        double g1,
+                        double g2,
+                        double g3,
+                        double g4,
+                        double g5) {
+
+        /**
+         * 旧九参构造（B11 之前的调用点用）。
+         *
+         * <p>几何缺失时 {@code shape} 为空串、{@code usable} 为 false、六个几何分量全 0——
+         * 客户端据此<b>不画范围框</b>（画一个 0 体积的框没有意义，还会在原点闪一个白点）。</p>
+         */
+        public Entry(String pointId, String displayNameKey, int phaseOrdinal,
+                     String requirementSummary, int secondsRemaining,
+                     double centerX, double centerY, double centerZ, String dimension) {
+            this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
+                    centerX, centerY, centerZ, dimension, "", false,
+                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+        }
+
+        /** @return 是否是盒形范围（{@code g0..g5} = minX/minY/minZ/maxX/maxY/maxZ）。 */
+        public boolean boxShape() {
+            return "box".equalsIgnoreCase(shape);
+        }
+
+        /** @return 是否是圆柱范围（{@code g0..g4} = x/y/z/radius/height）。 */
+        public boolean cylinderShape() {
+            return "cylinder".equalsIgnoreCase(shape);
+        }
+
+        /** @return 是否带可渲染的几何（形状已知且体积为正）。 */
+        public boolean hasGeometry() {
+            if (boxShape()) {
+                return g3 > g0 && g4 > g1 && g5 > g2;
+            }
+            if (cylinderShape()) {
+                return g3 > 0.0D;
+            }
+            return false;
+        }
 
         /**
          * 与给定坐标的水平距离（方块数）。
@@ -75,6 +118,8 @@ public final class ClientExtractState {
 
     private static volatile List<Entry> states = List.of();
     private static volatile Result result = null;
+    /** 玩家标记的撤离点 id（B11：屏幕上只画这一个图标；空串 = 没标记）。 */
+    private static volatile String markedPointId = "";
 
     private ClientExtractState() {
     }
@@ -145,9 +190,48 @@ public final class ClientExtractState {
         result = null;
     }
 
+    /**
+     * 标记一个撤离点（B11，用户 m08885 第 6 条）。
+     *
+     * <p>标记只影响客户端渲染：屏幕上只画被标记的那一个图标，列表界面里高亮它。
+     * 传 {@code null} 或空串 = 取消标记。</p>
+     */
+    public static void mark(String pointId) {
+        markedPointId = pointId == null ? "" : pointId;
+    }
+
+    /** @return 已标记的撤离点 id；没标记返回空串。 */
+    public static String markedPointId() {
+        return markedPointId;
+    }
+
+    /** @return 已标记撤离点的状态；没标记或该点位已不存在时返回 null。 */
+    public static Entry marked() {
+        return markedPointId.isEmpty() ? null : entry(markedPointId);
+    }
+
+    /** @return 是否已标记某个撤离点。 */
+    public static boolean hasMark() {
+        return !markedPointId.isEmpty();
+    }
+
+    /**
+     * 某点位是否就是当前标记的那一个。
+     *
+     * <p>用 {@code equals} 而不是 {@code ==}：{@code pointId} 是来自网络包的字符串，
+     * 只有 {@code equals} 才能可靠比较。</p>
+     *
+     * @param pointId 待查的点位 id（可为 null）
+     * @return true = 这个点被标记了
+     */
+    public static boolean isMarked(String pointId) {
+        return pointId != null && !pointId.isEmpty() && pointId.equals(markedPointId);
+    }
+
     /** 离开战局/断线时整体清空。 */
     public static void clear() {
         states = List.of();
         result = null;
+        markedPointId = "";
     }
 }

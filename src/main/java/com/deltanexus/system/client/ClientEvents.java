@@ -60,6 +60,12 @@ public final class ClientEvents {
                 // 这是「不必知道任何指令也能玩」的那扇门，细分键位（仓库/工作台/…）保留为熟练玩家快捷方式。
                 com.deltanexus.system.client.gui.TerminalScreen.open();
             }
+            if (KeyBindings.OPEN_EXTRACT_LIST.consumeClick()) {
+                // B11（用户 m08885 第 6 条，默认 V）：撤离点列表，点一下标记那个点。
+                // 标记后屏幕上画它的图标与距离（ExtractMarkerOverlay），世界里画它的范围框
+                // （ExtractRangeRenderer）。纯客户端界面，不发包。
+                com.deltanexus.system.client.gui.ExtractListScreen.open();
+            }
             if (KeyBindings.CYCLE_BULLET.consumeClick()
                     && com.deltanexus.system.compat.TaczRuntime.taczLoaded()
                     && ClientBulletState.hasLevels()) {

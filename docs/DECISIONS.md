@@ -1,4 +1,6 @@
-# 决策记录（ADR，按时间倒序）
+# 决策记录（ADR）
+
+> 排序说明：**D-16 → D-7 是倒序**（早期归档时留下的），**D-17 之后全部是正序**（新的在下）。编号 D-1～D-6 与 D-39 在早期归档时删除，不再回填。
 
 > 只记「会影响后续维护」的决策，以及**为什么**这么做。计划与进度见 `PLAN-W13.md`，
 > 当前可用性见 `STATUS.md`，架构与使用方法见仓库根 `HANDOVER.md` / `README.md`。
@@ -17,6 +19,8 @@
   - R 键轮盘/换弹请求按「弹种 + 等级」选择，不再只按等级。
 - **兼容**：旧存档只有 `dn.BulletTier`/`dn.MagLevels`，读取时按 `tierByLevel` 语义兜底，
   不因为缺 `dn.BulletAmmo` 而崩；`tierByLevel` 旧 API 保留。
+- **理由**：旧存档与旧配置零迁移成本；新配置可自由组合倍率。
+- **注**：本条原先写了两次（D-16 与 D-17，内容逐字重复），2026-11-16 文档收敛时合并为一条，D-17 编号作废。
 
 ## D-15 刷兵是搜打撤的子系统，`/dn spawner` 指令与 Web 刷兵页下线
 
@@ -57,6 +61,8 @@
 
 ## D-10 旧版弹甲残留文件：启动时一次性清理
 
+> ⚠️ **已作废（2026-11-16 文档收敛时核实）**：`cleanupLegacyFilesOnce` 全仓零命中——W19 已度除该函数，旧文件（`ammo_tiers.json` / `armor_tiers.json` / `rules.json`）**不再被删除也不再被读取**，按「大胆切割」原则直接不管。原文保留仅供追溯。
+
 - **背景**（m00001 #9）：老实例里可能残留 `ammo_tiers.json`/`armor_tiers.json`/`rules.json`。
 - **决策**：`BallisticConfig` 兼容入口挂 `cleanupLegacyFilesOnce`（`AtomicBoolean`，整进程一次），
   只删标准目录下这三个确切文件名，`deleteIfExists` 后回读校验；**不做 `ammo_*` 通配**
@@ -80,15 +86,6 @@
 
 - **决策**（用户 m00001 明确）：`gradle.properties:34 mod_version` 保持 `0.6.0Beta`；
   文档版本历史不新增版本号，只把 W13 变更并入 0.6.0Beta 段落。
-
-## D-17 子弹身份 = (弹药物品 id, 等级)，逐发记录
-
-- **背景**（m00001 #7，用户澄清）：同等级可以有两种不同数值的弹药，只按等级无法区分 R 键装填。
-- **决策**：`BulletConfig.tierFor(itemId, level)` 精确 (物品,等级) → 物品默认等级 → 等级全局表；
-  逐发在 NBT 同时记录 `dn.BulletTier`（等级）与 `dn.BulletAmmo`（物品 id）；
-  弹匣 `dn.MagLevels`/`dn.MagAmmo` 并行列表（读取端按两者最大长度对齐，旧存档缺 id 补空串回落按等级）；
-  保留全部旧按等级 API（`tierByLevel`、`AmmoSlot(int,int,int)`、`planReload(slots,need,level)`）兼容。
-- **理由**：旧存档与旧配置零迁移成本；新配置可自由组合倍率。
 
 ## D-18 新测试类必须两处结构模板 + 在 DeltaNexus 注册
 
@@ -122,6 +119,8 @@
   PuzzleContainer/LoreRule），管理员「重载成功但不生效」。
 - **决策**：新增 `server/DnReloadService.reloadAll(MinecraftServer)`，三处入口全部复用；
   Web 模块重载 `all`/空/未知也走它。返回 `Result(recipes,maxLevel,workbenches,rowsExpanded)` 供回执。
+- **验证**：`build/w14-smoke/run-smoke.py` 169 条指令树断言通过（含 `/dn reload` 权限与 help）。
+- **注**：本条原先写了两次（D-21 与 D-26，同一决策），2026-11-16 文档收敛时合并为一条，D-26 编号作废。
 
 ## D-22 撤离点 display_name 用字面量（A3）
 
@@ -132,12 +131,16 @@
 
 ## D-23 按键默认全部不绑定（除 R）（B3）
 
+> ⚠️ **已被 D-47 取代（B8）**：`KeyBindings` 新增 `OPEN_TERMINAL` **默认 P**（主入口终端），`OPEN_MATCH_LOBBY` 也有默认键。「默认全部不绑定」的前提已不成立；但「避免与其它模组冲键」的理由仍适用（冲键仍会在启动时 WARN）。
+
 - **决策**（用户拍板）：`KeyBindings` 里除 `ROTATE_ITEM`/`BULLET_RELOAD`（均为 R）外全部
   `InputConstants.UNKNOWN`，包括大厅（原 M）与切换子弹（原左 Alt）；所有「按 X 打开」文案同步为
   「默认未绑定，可在按键设置里配置」。
 - **理由**：避免与其它模组冲键，也避免「提示有键但实际没绑」的旧文档错误。
 
 ## D-24 标记棒：保留 9 根 id，创造页分「物品/工具」两页 + 独立 tooltip（B5）
+
+> ⚠️ **「两页」部分已被 D-51 取代（B10c）**：`ModCreativeTabs` 删掉了 `TOOLS` 页，9 根棒并入 `items` 页，合并为单页**「三角联结：辅助工具」**。「9 根 id 不变」与「每根棒有 tooltip」两条仍然成立。
 
 - **决策**（用户选方案 A）：9 根标记棒物品 id 不变；创造模式新增 `deltanexus:tools` 页放 9 根棒，
   原 `deltanexus:items` 页移除标记棒只放其它物品；每根棒 tooltip 显示用途 + 当前状态（全部走语言键）。
@@ -147,12 +150,6 @@
 - **背景**：审计 A03：默认 `0.0.0.0:21003` + `enabled=true`，令牌只存内存、无限速/审计日志。
 - **决策**：`WebConfig.DEFAULT_HOST` 改 `127.0.0.1`；监听非回环地址时启动日志 WARN 提示风险。
   需要局域网/公网访问时由管理员显式改 `host` 并配置令牌。
-
-## D-26 三个重载入口统一到 DnReloadService.reloadAll（A4）
-
-- **背景**：审计 A02：`/dn reload`、Web 顶栏重载、Web 保存模块重载三套实现，Web 少 9 项（GlobalLore/Gear/WorldRule 下发/ItemValue/Extract 缓存/Trade 缓存/PuzzleContainer/Lore 规则），且都不含 BulletConfig/MagazineConfig。
-- **决策**：新增 `server/DnReloadService.reloadAll()` 作为唯一实现，三处入口全部委托；以后新增配置模块只改这一处。
-- **验证**：`build/w14-smoke/run-smoke.py` 169 条指令树断言通过（含 `/dn reload` 权限与 help）。
 
 ## D-27 Web 默认关闭 + 权限配置自愈（A3/权限 P1）
 
@@ -588,3 +585,28 @@
 `All 462 required tests passed :)`（`run/logs/latest.log:203-204`，2026-11-16 20:42:34）；
 `mc_gradle build --offline --no-daemon` → jar 4,054,183 B / 1535 条目；`python build/lang-check.py` →
 1413/1413 PASS；协议仍 `dn6`、注册项仍 84（B10g 未新增网络包）。
+
+## D-57 出生点随机：每局重生成种子 + SplitMix64 打散（B11，2026-11-17）
+
+- **背景**：用户 m08885 第 1 条「出生点随机存在问题：不是真随机，连续 2 次进入对局都是同一个出生点」。
+- **决策**：`RaidMatchInstance` 新增 `private volatile long roundSeedMs`，在构造器 / `onPhaseChanged` 的 `IDLE → QUEUED` 分支 / `reset(long nowMs)` 三处刷新；`spawnSeed()` 返回它。`SpawnAllocator` 新增 `mixSeed(long)`（SplitMix64 / Stafford variant 13），`weightedRandom` 改 `new Random(mixSeed(seed) + playerIndex * GOLDEN)`。
+- **理由一：种子必须每局换，不能复用 `createdAtMs`。** `createdAtMs` 是 `MatchInstance` 的 `final` 字段，而战局实例**是可复用的**——`MatchInstance.leave(UUID)` 在「最后一人离开且非 ENDED」时只 `transition(MatchPhase.IDLE)`，实例仍挂在 `MatchManager` 上，只有 ENDED 分支才 `unregister`。回 IDLE 时 `spawnPoints.clear()` 又让玩家序号归零。所以「同实例 + 同种子 + 同序号」= 每局同一个点，且**只要不走 ENDED 就永远如此**——这不是概率问题，是确定性错误。
+- **理由二：`IDLE → QUEUED` 是「新一局开始」的唯一可靠信号。** 构造器只覆盖第一局；`reset` 覆盖管理端重置；只有 `IDLE → QUEUED` 覆盖「打完一局再来一局」这个最常见路径。
+- **理由三：光换种子还不够，必须打散。** `java.util.Random` 的种子只经过一次 `seed ^ 0x5DEECE66D` 就进 48 位 LCG，相邻毫秒高度相关。探针实测（4 等权点、2 万个基准时刻，理想同点率 25%）：`gap=1ms` → **100.0%**、1 秒 35.7%、60 秒 17.2%、300 秒 20.0%、600 秒 17.2%；`roll(seed)` 一个完整周期只要 **11163 ms**，最小 delta 出现在 `gap=27670ms`（0.000035689）。SplitMix64 是双射、把相邻输入推到雪崩距离外，打散后六档全测 25.0%–25.6%。
+- **为什么选 SplitMix64 而不是 `System.nanoTime()` / `SecureRandom`**：① 不能引入不可复现性——GameTest 与「同一配置重放」都要求确定性；② `SecureRandom` 每局取种有系统调用开销且不可复现；③ SplitMix64 是纯函数、可被单测直接断言（`mixSeed(x) == mixSeed(x)`、`mixSeed(x) != mixSeed(x+1)`），且已被 JDK 的 `SplittableRandom` 验证过。
+- **不改的**：`SpawnStrategy.DEFAULT` 仍是 `RANDOM`（B4 决策，改顺序会让所有既有战局在升级那一刻悄悄换掉出生点分布）；`SpawnAllocator.pick` 三参旧签名仍委托 `(RANDOM, null)`。
+- **验证**：`All 466 required tests passed :)`（含新增 `roundSeedChangesEveryMatch`：复用实例三局种子三次不同 + 同局内恒定 + `mixSeed` 纯函数性 + 1000 个相邻毫秒种子覆盖全部 4 个点）；既有 `raid_spawn_allocator_weighted`（权重 3/1/1 仍 `counts[0] > counts[1]`）与 `randomStaysDeterministicAndSpread`（仍 4 个不同点）均未破。
+
+## D-58 撤离点范围与标记：服务端算 usable、客户端只上色；图标画在 HUD 层（B11，2026-11-17）
+
+- **背景**：用户 m08885 第 6 条「使用绿（可以撤离）、白（不可以，或需要条件）来显示标注撤离点撤离范围，如果是 box 就渲染边框，如果是圆柱体就在地面上渲染一个圆。玩家可以点击右侧的撤离点来标记，标记之后呢，渲染该撤离点在屏幕上为一个图标 fsq.png，该图标可以穿透方块，并在下面显示距离」。三问澄清（m09194）：标记交互 = **按 V 开独立列表界面点**；绿/白判据 = **该撤离点的条件是否已满足，与玩家站在哪里无关**；屏幕图标 = **只显示标记的那一个**。
+- **决策一：`usable` 由服务端算，客户端只上色。** 客户端算不了拉闸状态（那是服务端 `ExtractService.isLeverOpen` 的内存态），也不该为了上色再走一遍物品/货币统计。所以 `S2CExtractionStatesPacket.Entry` 加 `usable` 字段，服务端 `statesFor` 里填 `requirementSatisfied(player, raid, point)`。
+- **决策二：`usable` 故意不乘 `inRegion`。** 用户 m09194 明确「绿=该撤离点的条件当前已满足」，判据是**条件**不是**位置**。乘 `inRegion` 会变成「站进去才变绿」，那就成了「你现在能不能撤」而不是「这个点能不能撤」，与用户要的语义相反。
+- **决策三：范围框画在世界、标记图标画在 HUD 层，两者不共用渲染路径。** 范围框要**被方块和实体遮挡**（否则玩家分不清框在前面还是后面），所以必须在世界渲染阶段用 `RenderType.lines()`；标记图标要**穿透一切**（用户原话），画在 GUI 阶段最省事——那时深度缓冲已清、屏幕上没有任何世界几何，天然穿透，不需要 `disableDepthTest()`（关深度测试反而会和手上物品、粒子抢层级）。
+- **决策四：几何分量用 6 个 double 平铺，不引入多态。** 协议层加 `shape` 字符串 + `g0..g5` 六个 double，而不是两个子类型或 JSON：`box` 用满六个（minX/minY/minZ/maxX/maxY/maxZ），`cylinder` 用前五个（x/y/z/radius/height）、`g5` 恒 0。这样 `Entry` 仍是 record、`encode`/`decode` 仍是平铺读写，客户端 `hasGeometry()` 一个方法就能判「这组数字是不是有效几何」。
+- **决策五：旧九参构造保留。** `Entry` 从 9 字段扩到 17 字段，但保留九参构造委托新构造（`shape=""` / `usable=false` / 六个 0）。既有测试与 `sendTo` 的旧路径不用改，且「没有几何」是合法状态（老配置里的撤离点可能没有 shape）。
+- **★ 踩坑（必记）：`RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS` 在 1.20.1 不会被每帧派发。** 最初按语义选了它，结果范围框「时有时无、空旷处完全不显示」且零报错零日志。javap 逐字节核实：`LevelRenderer.renderLevel` 只调 `ForgeHooksClient.dispatchRenderStage(Stage, ...)` 六处（`AFTER_SKY` 456 / `AFTER_ENTITIES` 1228 / `AFTER_BLOCK_ENTITIES` 1842 / `AFTER_PARTICLES` 2619+2758 / `AFTER_WEATHER` 2936+3015）；`AFTER_SOLID_BLOCKS` / `AFTER_CUTOUT_*` / `AFTER_TRANSLUCENT_BLOCKS` / `AFTER_TRIPWIRE_BLOCKS` 只能通过 `dispatchRenderStage(RenderType, ...)` 触发，而它只在 `renderChunkLayer` 末尾（offset 789）调用，**没有可渲染区块时整条路径不执行**。旁证：全仓 grep `AFTER_TRANSLUCENT_BLOCKS` 只命中 `RenderLevelStageEvent$Stage.class` 自己——没有任何地方 post 它。改用 `AFTER_PARTICLES`。**教训：枚举常量存在 ≠ 会被派发，选 stage 必须 javap 到 `LevelRenderer` 数一遍调用点。**
+- **坐标系核实（同一轮）**：该阶段 `PoseStack` 只含相机旋转、不含平移、也不含投影——`GameRenderer.renderLevel` 把投影矩阵作为**独立参数**传给 `LevelRenderer.renderLevel(...)` 与 `prepareCullFrustum(PoseStack, Vec3, Matrix4f)`，不进 PoseStack。所以画世界坐标前必须 `translate(-cam.x, -cam.y, -cam.z)`；标记图标的投影是 `projection * view * (world - camera)` 再透视除法，`w <= 1e-4` 必须丢弃（相机背后会炸成镜像假图标）。
+- **`PoseStack.clear()` 不是判空方法**：javap 确认 `public boolean clear()` 会把整摞 pose 弹掉重建，拿它做判空等于毁掉原版渲染状态。只取 `last().pose()`。
+- **验证**：`All 466 required tests passed :)`（含 `extract_states_packet_round_trips_geometry` / `extract_geometry_matches_shape` / `extract_mark_state_round_trips` 三例）；`FILES=496 EXIT=0`；jar 4,079,495 B / 1541 条目（纹理 `assets/deltanexus/textures/gui/extract_marker.png` 2452 B 已进包）。
+- **未做**：界面目视手测（无头环境）——**这一条必须下次优先补**，`AFTER_TRANSLUCENT_BLOCKS` 那个坑就是「零报错但永远不显示」，单测抓不到。

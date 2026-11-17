@@ -58,7 +58,7 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     protected void init() {
-        this.panelH = TITLE_H + 6 + ROW_H * 11 + FOOTER_H + PAD;
+        this.panelH = TITLE_H + 6 + ROW_H * 13 + FOOTER_H + PAD;
         this.panelX = (this.width - PANEL_W) / 2;
         this.panelY = (this.height - panelH) / 2;
         rebuildHits();
@@ -137,7 +137,21 @@ public final class HudEditorScreen extends Screen {
         }));
         rowY += ROW_H;
 
-        // 9-11) 三个元素开关
+        // 9) 撤离点范围框开关（B11，用户 m08885 第 6 条）
+        hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
+            config.setExtractShowRange(!config.extractShowRange());
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 10) 标记图标开关（B11）
+        hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
+            config.setExtractShowMarker(!config.extractShowMarker());
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 11-13) 三个元素开关
         for (HudElement element : HudElement.values()) {
             HudElement target = element;
             hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
@@ -207,7 +221,21 @@ public final class HudEditorScreen extends Screen {
                 distOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
         rowY += ROW_H;
 
-        // 9-11) 元素开关（战局/撤离点/子弹等级）
+        // 9-10) 撤离点范围框 / 标记图标开关（B11）
+        boolean rangeOn = config.extractShowRange();
+        drawRow(graphics, x, rowY,
+                Component.translatable("gui.dn.hud.extract_range"),
+                Component.translatable(rangeOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
+                rangeOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+        rowY += ROW_H;
+        boolean markerOn = config.extractShowMarker();
+        drawRow(graphics, x, rowY,
+                Component.translatable("gui.dn.hud.extract_marker"),
+                Component.translatable(markerOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
+                markerOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+        rowY += ROW_H;
+
+        // 11-13) 元素开关（战局/撤离点/子弹等级）
         for (HudElement element : HudElement.values()) {
             boolean on = config.enabled(element);
             drawRow(graphics, x, rowY,

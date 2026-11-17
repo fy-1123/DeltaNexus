@@ -10,7 +10,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `docs/PLAN-W13.md` | 当前轮（0.6.0Beta W13）用户 14 项反馈的逐项方案、分工、验证协议 |
+| `docs/PLAN-W13.md` | W13（0.6.0Beta）用户 14 项反馈的逐项方案、分工、验证协议；**W19 段也在这里**（已归档，非当前主线） |
 | `docs/STATUS.md` | 构建/测试/打包状态表（哪些结论在什么状态下可用） |
 | `docs/DECISIONS.md` | 关键设计决策记录（为什么这样做） |
 | `docs/REVIEW-0.6.0.md` | 0.6.0Beta 全面评审（管理/玩家双视角的优化项与待拍板问题，2026-10-21） |
@@ -20,14 +20,14 @@
 | `docs/PLAN-W16.md` | W16（UI 前置库 ModularUI 接入 + 游戏内世界规则开关页）方案与验证 |
 | `docs/PLAN-W17.md` | W17（游戏内配置页配色统一到仓库色系：`dn` ModularUI 主题）方案与验证 |
 | `docs/PLAN-W18.md` | W18（ModularUI 转必需前置、勾选框配色事故、参考文档库登记、0.6.0 清单归档）方案与验证 |
-| `docs/CHANGELOG-0.6.0.md` | **0.6.0Beta 到底改了什么**：按批次（W1–W18）列的玩家可感知变化总表 + 风险清单 + 用户原话 |
+| `docs/CHANGELOG-0.6.0.md` | **0.6.0Beta 到底改了什么**：按批次（W1–W24、B1–B10g 共 31 段）列的玩家可感知变化总表 + 风险清单 + 用户原话。**历史的唯一总账**（README / HANDOVER / STATUS 都只保留最近几批并指向它） |
 | `docs/GUIDE-RAID-CONFIG.md` | **搜打撤完整配置教程**（面向使用者，1400+ 行）：12 个系统的必配/建议/可选分档、逐系统字段详解、从零建「废弃工厂」的完整实操、30 条自检清单、25 行排错表、字段速查附录。**改搜打撤相关配置前先看它** |
-| `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（当前主线）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）、26 条已拍板决策、B1–B6 实施批次。**开工前必读**，见 §0.6 |
+| `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（需求文档）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）+ §5 已拍板决策表 + **§8 批次表（B1–B10g，全部已完成）**。**开工前必读**，见 §0.6 |
 | `docs/LEAD-PROMPT.md` | **Lead 工作规范**：角色边界与做/派阈值、派活七要素与模板、三层验收、状态表八列、skills 路由、上下文纪律。**派活与验收一律按它执行** |
 | `HANDOVER.md` | 项目架构、模块、配置、指令、测试基线总览 |
 | `README.md` | 面向使用者的功能/指令/配置说明 |
 
-## 0.6 当前主线：0.6.0 重建计划（B1–B10）
+## 0.6 主线：0.6.0 重建计划（B1–B10g，全部完成）
 
 `docs/0.6.0REBUILD-PLAN.md` 是 0.6.0 剩余工作的唯一事实源。它把「原插件有哪些坑、我们现状到哪、还要改什么」逐条对到文件与行号上。
 
@@ -42,9 +42,9 @@
 | B4 | 出生点三策略（顺序 / 随机 / 同队共用一处） | ✅ 已完成（2026-11-10，待用户验收；**未做游戏内配置页**，留 B6 骨架批次） |
 | B5 | 撤离点激活组自带坐标 + 刷兵独立入口 | ✅ 已完成（2026-11-13，待用户验收；刷兵只恢复运行入口 list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒） |
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
-
 | B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + ~~自有容器界面迁 ModularUI~~（**用户 m04866 取消**） | ✅ **已完成**（2026-11-16，待用户验收；配置编辑器提交 `dce6289`：`config/schema/` 8 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD 与指令树改造随 B8 完成；**界面迁移经用户 m04866「那算了不迁了」拍板取消**，决策 D-48） |
 | **B10** | 配置编辑器三缺陷修复（`hooks` 静默丢数据 / `spawner_*` schema 缺失 / `rebasePath` 拼错）+ 搜打撤完整配置教程 | ✅ 已完成（2026-11-16，待用户验收；`CfgSchemas.raid()` 的 5 个 `hooks.*` 改 `commandList`、补 7 个缺失字段、`CfgJsonPath.rebasePath` 抽成纯函数修掉所有标量数组取值失效；`docs/GUIDE-RAID-CONFIG.md` 新建；`B7ConfigSchemaTests` 新增 3 例） |
+| **B11** | 用户 m08885 六条反馈：① 出生点每局重生成种子 + SplitMix64 打散；② 队伍系统；③ 加入对局逻辑（队长开始 / 队员准备）；④ 行前战备；⑤ 联动 deltafoceskills；⑥ 撤离点范围渲染 + 标记图标 | 🔧 **第 1、6 条已完成**（2026-11-17，待用户验收）；**第 2/3/4/5 条未开工** |
 | **B10g** | 配置编辑器「读错文件」根因修复：`resolve` 补子目录前缀 + `resolveFileDir`（列目录与拼路径共用）+ `effectiveFileId` 统一空 fileId 语义 + `defaultFor` 补 raid/bomb 骨架 + `resolveForTest` 只读探针 | ✅ 已完成（2026-11-16，待用户验收；根因是 `CfgSchemaProvider.resolve` 把 `schema.file()` 的 `"raids/"` 当布尔标记、拼路径时丢掉前缀 → raid 页读写 `match/factory.json` 而真文件在 `match/raids/factory.json`，磁盘物证 47 字节错位文件；`B7ConfigSchemaTests` 新增 1 例） |
 | **B10f** | 进编辑器之前先选文件（多文件页不许替玩家猜）：`client/gui/CfgFilePickerScreen` 自绘选择界面 + `CfgSchemaProvider.needsFileChoice` 纯函数 + `ClientConfigCommand.tickEdit` 分叉（排在教程之前） + 编辑器标题栏切文件按钮改弹同一界面 | ✅ 已完成（2026-11-16，待用户验收；根因是 `TerminalScreen.page(...)` 硬编码空 `fileId` → 服务端取 `listFileIds` 字母序第一个 → 永远 `example.json`；`B7ConfigSchemaTests` 新增 1 例） |
 | **B10e2** | 配置编辑器加固：占位符绝不落盘（`applyEdits` / `mutateArray` / `mutateMapKey` 三处入口拦）+ 错误必达（`S2CCfgSchemaPacket.ClientHandler` 改 6 参，不再丢 `errors`）+ 空集合可见（`gui.dn.cfg.empty.*`）+ 历史 `<id>` 坏键清理 + 枚举越界提示 | ✅ 已完成（2026-11-16，待用户验收；`public static hasLiteralPlaceholder`、`normalizeExtractPoints` 开头 `points.keySet().removeIf(isPlaceholderSegment)`、`snapshot` 对 extract 页过 `sanitizeForDisplay`（只清内存不写盘）、`GenericConfigScreen.emptyHint` + `isRaidExtractPoints`、`enumButton` 的 `indexOf == -1` 提示；`B7ConfigSchemaTests` 新增 1 例） |
@@ -230,7 +230,7 @@ python build/check-javac.py
 - **离线覆盖率报告**（新增，可反复用）：`build/CfgCoverageReport.java` + `build/b7-coverage-report.py`（**必须用 Minecraft 自带的 gson 2.10**；跑前必须先 `mc_gradle compileJava`，否则 `build/classes/java/main` 是旧的）。当前 **18 页全 1.00，`TOTAL 463/463`**。
 - **踩坑（必记）**：① **Minecraft 自带 gson 里 `JsonObject` / `JsonArray` 没有 `isEmpty()`** —— `check-javac.py` 的独立 gson 有，`mc_gradle` 真跑报「找不到符号」，一律 `size() == 0`。② **`CfgField.integer(...)` 范围参数是 `Integer`**（`:65`），`decimal(...)` 才是 `Double`（`:77`）。③ **深层嵌套 `List.of(...)` 手数括号必错** —— 本轮在 `extract()` / `loot()` / `trade()` 连翻三次，最终 `extract` 拆 7 个私有方法、`trade` 拆出 `pricePolicy`；改完先跑 `python build/paren.py '<起始行片段>'`。④ **`build/classes/java/main` 会落后于源码**。⑤ **覆盖率报告的路径解析必须与 `CfgSchemaProvider.resolve` 同语义**（`file` 以 `/` 结尾时是子目录前缀）。
 - **验证**：`python build/check-javac.py` 到 `FILES=488 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 445 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 12:29:29，439 到 445 = `B7ConfigSchemaTests` 6 例）；`python build/b7-coverage-report.py` 到 18 页全 1.00；`python build/lang-check.py` 到 1350/1350 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,004,176 B / 1529 条目；协议仍 `dn6`，注册项 80 到 84。
-- **未做**：界面目视手测（无头环境）；自由对象只读展示；多文件页靠点标题循环切文件（无下拉）；撤离点 HUD 增强 / 指令树改造 / 自有容器界面迁 ModularUI 都还在后面（用户 m02243 定的顺序）。
+- **未做**（B7 时点，后续已解决两处）：界面目视手测（无头环境）；自由对象只读展示；多文件页靠点标题循环切文件（无下拉，**B10f 已改成独立选文件界面**，B10g 又修了目录拼错）；撤离点 HUD 增强 / 指令树改造 / 自有容器界面迁 ModularUI 都还在后面（用户 m02243 定的顺序，**B8 已完成前两项、第三项经 m04866 取消**）。
 
 
 ## 25. B8 完成摘要：入口改造 + 引导教程 + 撤离点 HUD 增强（0.6.0Beta，2026-11-16）

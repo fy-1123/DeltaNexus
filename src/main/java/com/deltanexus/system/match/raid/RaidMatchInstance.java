@@ -57,12 +57,27 @@ public class RaidMatchInstance extends MatchInstance {
     private long invulnerableUntilMs;
 
     /**
+     * 本局出生点随机种子（B11，用户 m08885 第 1 条）。
+     *
+     * <p><b>为什么不能直接用 {@link #createdAtMs()}</b>：战局实例是<b>可复用</b>的——玩家撤离/离开后
+     * 最后一人走掉只会把阶段退回 {@code IDLE}（{@code MatchInstance#leave}），实例仍挂在
+     * {@code MatchManager} 上；只有走到 {@code ENDED} 才 {@code unregister}。而 {@code createdAtMs}
+     * 是 final 字段，于是「同一个实例 → 同一个种子 → 玩家序号又从 0 开始 → 每局同一个出生点」，
+     * 100% 确定，不是概率问题。</p>
+     *
+     * <p>所以种子必须是<b>每局</b>重新生成的实例状态：进入 {@code QUEUED}（有人加入、开新一局）与
+     * {@code reset} 时刷新。仍然保留 {@code createdAtMs} 作为基准，便于日志里对上是哪一局。</p>
+     */
+    private volatile long roundSeedMs;
+
+    /**
      * @param definition raid 定义（不可为 null，由 W1 基类校验）
      * @param nowMs      创建时间（毫秒时间戳）
      */
     public RaidMatchInstance(RaidDefinition definition, long nowMs) {
         super(definition, nowMs);
         this.raid = definition;
+        this.roundSeedMs = nowMs;
     }
 
     // ------------------------------------------------------------------ 定义 / 时长的覆写
@@ -118,6 +133,9 @@ public class RaidMatchInstance extends MatchInstance {
     protected void onPhaseChanged(MatchPhase from, MatchPhase to, long nowMs) {
         if (from == MatchPhase.IDLE && to == MatchPhase.QUEUED) {
             // 第一次有人加入：立刻按队伍配置分队。
+            // B11（用户 m08885 第 1 条）：这也是「新一局开始」的唯一可靠信号——实例被复用时
+            // 阶段从 IDLE 重新走一遍，此时必须换种子，否则每局出生点完全相同。
+            roundSeedMs = nowMs;
             assignTeams();
         }
         if (to == MatchPhase.RUNNING) {
@@ -276,9 +294,11 @@ public class RaidMatchInstance extends MatchInstance {
         return Map.copyOf(spawnPoints);
     }
 
-    /** @return 本局出生点随机种子（等于实例创建时间，保证一局内稳定）。 */
+    /**
+     * @return 本局出生点随机种子（B11 起<b>每局</b>重新生成，见 {@link #roundSeedMs}）。
+     */
     public long spawnSeed() {
-        return createdAtMs();
+        return roundSeedMs;
     }
 
     // ------------------------------------------------------------------ 无敌期
@@ -567,6 +587,8 @@ public class RaidMatchInstance extends MatchInstance {
         lastDeathAtMs.clear();
         invulnerable = false;
         invulnerableUntilMs = 0L;
+        // B11：重置也是一局的结束，下一局必须换种子。
+        roundSeedMs = nowMs;
     }
 
     // ------------------------------------------------------------------ 内部工具

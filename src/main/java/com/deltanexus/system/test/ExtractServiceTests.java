@@ -710,6 +710,79 @@ public class ExtractServiceTests {
     }
 
     /**
+     * B11（用户 m08885 第 6 条）：几何分量与可用标志必须完整往返，NaN 同样归一成 0。
+     *
+     * <p>为什么要单独一例：{@code shape} / {@code usable} / {@code g0..g5} 是后加的八个字段，
+     * 编解码任一侧漏一个都会让客户端画不出范围框（几何全 0 时 {@code hasGeometry()} 为 false，
+     * 界面表现是「什么都没发生」，最难查）。这里把三种形态都过一遍：</p>
+     * <ul>
+     *   <li>box：六个分量全部保留，{@code hasGeometry()} 为 true；</li>
+     *   <li>cylinder：半径/高度保留，{@code g5} 恒 0；</li>
+     *   <li>坏几何（NaN 半径）：归一成 0 后 {@code hasGeometry()} 必须为 false，不许画出退化圆。</li>
+     * </ul>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_states_packet_round_trips_geometry(GameTestHelper helper) {
+        List<S2CExtractionStatesPacket.Entry> entries = List.of(
+                new S2CExtractionStatesPacket.Entry("box_pt", "box_pt", 2, "", 10,
+                        5.0D, 64.0D, 5.0D, "minecraft:overworld",
+                        "box", true, 0.0D, 60.0D, 0.0D, 10.0D, 70.0D, 10.0D),
+                new S2CExtractionStatesPacket.Entry("cyl_pt", "cyl_pt", 1, "need lever", -1,
+                        100.0D, 70.0D, 100.0D, "minecraft:overworld",
+                        "cylinder", false, 100.0D, 70.0D, 100.0D, 6.5D, 4.0D, 0.0D),
+                new S2CExtractionStatesPacket.Entry("bad_pt", "bad_pt", 0, "", 0,
+                        0.0D, 0.0D, 0.0D, "", "cylinder", true,
+                        Double.NaN, 0.0D, 0.0D, Double.NaN, 0.0D, 0.0D));
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            S2CExtractionStatesPacket.encode(new S2CExtractionStatesPacket(entries), buf);
+            S2CExtractionStatesPacket decoded = S2CExtractionStatesPacket.decode(buf);
+            if (decoded.entries.size() != 3) {
+                helper.fail("往返后条目数应为 3，实际 " + decoded.entries.size());
+                return;
+            }
+            S2CExtractionStatesPacket.Entry box = decoded.entries.get(0);
+            if (!box.boxShape() || !box.usable() || !box.hasGeometry()) {
+                helper.fail("box 条目的形状/可用/几何标志不对：" + box);
+                return;
+            }
+            if (Math.abs(box.g0()) > 1e-9 || Math.abs(box.g1() - 60.0D) > 1e-9
+                    || Math.abs(box.g3() - 10.0D) > 1e-9 || Math.abs(box.g4() - 70.0D) > 1e-9
+                    || Math.abs(box.g5() - 10.0D) > 1e-9) {
+                helper.fail("box 六个几何分量往返不一致：" + box);
+                return;
+            }
+            S2CExtractionStatesPacket.Entry cyl = decoded.entries.get(1);
+            if (!cyl.cylinderShape() || cyl.usable() || !cyl.hasGeometry()) {
+                helper.fail("cylinder 条目的形状/可用/几何标志不对：" + cyl);
+                return;
+            }
+            if (Math.abs(cyl.g0() - 100.0D) > 1e-9 || Math.abs(cyl.g1() - 70.0D) > 1e-9
+                    || Math.abs(cyl.g2() - 100.0D) > 1e-9 || Math.abs(cyl.g3() - 6.5D) > 1e-9
+                    || Math.abs(cyl.g4() - 4.0D) > 1e-9 || Math.abs(cyl.g5()) > 1e-9) {
+                helper.fail("cylinder 几何分量往返不一致（g5 必须恒 0）：" + cyl);
+                return;
+            }
+            S2CExtractionStatesPacket.Entry bad = decoded.entries.get(2);
+            if (bad.g0() != 0.0D || bad.g3() != 0.0D) {
+                helper.fail("NaN 几何分量应归一成 0，实际 (" + bad.g0() + "," + bad.g3() + ")");
+                return;
+            }
+            if (bad.hasGeometry()) {
+                helper.fail("半径为 0 的圆柱不应被判成有几何（否则会画出一个退化圆）");
+                return;
+            }
+            if (buf.readableBytes() != 0) {
+                helper.fail("解码后不应有剩余字节，剩余 " + buf.readableBytes());
+                return;
+            }
+        } finally {
+            buf.release();
+        }
+        helper.succeed();
+    }
+
+    /**
      * 客户端距离 / 方位角：只算水平距离、维度不符返回哨兵值。
      *
      * <p>方位角约定必须与 Minecraft yaw 一致（0 = 朝 +Z，90 = 朝 -X），否则 HUD 里
@@ -853,6 +926,146 @@ public class ExtractServiceTests {
         requirement.add("items", items);
         json.add("requirement", requirement);
         return ExtractPoint.fromJson("test_item_gate", json);
+    }
+
+    /**
+     * B11（用户 m08885 第 6 条）：{@code geometryOf} 必须按形状给出对应分量，形状缺失给全 0。
+     *
+     * <p>这个函数是客户端画范围框的唯一数据来源。分量顺序错了不会有任何编译错误，
+     * 表现是「框画到了别的地方」或「圆柱画成一根针」，肉眼很难判断——所以这里逐分量钉死。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_geometry_matches_shape(GameTestHelper helper) {
+        // box：min/max 六个分量原样给出
+        ExtractPoint box = boxPoint();
+        double[] boxGeometry = ExtractService.geometryOf(box);
+        if (boxGeometry.length != 6) {
+            helper.fail("geometryOf 必须返回 6 个分量，实际 " + boxGeometry.length);
+            return;
+        }
+        if (Math.abs(boxGeometry[0]) > 1e-9 || Math.abs(boxGeometry[1]) > 1e-9
+                || Math.abs(boxGeometry[2]) > 1e-9) {
+            helper.fail("box 的 min 分量应为 0，实际 ("
+                    + boxGeometry[0] + "," + boxGeometry[1] + "," + boxGeometry[2] + ")");
+            return;
+        }
+        if (Math.abs(boxGeometry[3] - 10.0D) > 1e-9 || Math.abs(boxGeometry[4] - 10.0D) > 1e-9
+                || Math.abs(boxGeometry[5] - 10.0D) > 1e-9) {
+            helper.fail("box 的 max 分量应为 10，实际 ("
+                    + boxGeometry[3] + "," + boxGeometry[4] + "," + boxGeometry[5] + ")");
+            return;
+        }
+
+        // cylinder：x/y/z/radius/height + 末位恒 0
+        ExtractPoint cylinder = cylinderPoint();
+        double[] cylinderGeometry = ExtractService.geometryOf(cylinder);
+        if (Math.abs(cylinderGeometry[0] - 5.0D) > 1e-9
+                || Math.abs(cylinderGeometry[1] - 64.0D) > 1e-9
+                || Math.abs(cylinderGeometry[2] - 5.0D) > 1e-9
+                || Math.abs(cylinderGeometry[3] - 4.0D) > 1e-9
+                || Math.abs(cylinderGeometry[4] - 6.0D) > 1e-9
+                || Math.abs(cylinderGeometry[5]) > 1e-9) {
+            helper.fail("cylinder 分量应为 (5,64,5,4,6,0)，实际 ("
+                    + cylinderGeometry[0] + "," + cylinderGeometry[1] + "," + cylinderGeometry[2] + ","
+                    + cylinderGeometry[3] + "," + cylinderGeometry[4] + "," + cylinderGeometry[5] + ")");
+            return;
+        }
+
+        // null：全 0（客户端 hasGeometry() 会判 false，不画）
+        double[] none = ExtractService.geometryOf(null);
+        for (int i = 0; i < 6; i++) {
+            if (none[i] != 0.0D) {
+                helper.fail("geometryOf(null) 第 " + i + " 位应为 0，实际 " + none[i]);
+                return;
+            }
+        }
+        helper.succeed();
+    }
+
+    /**
+     * B11：客户端标记状态必须能设、能查、能取消，且换点位时旧标记不留残影。
+     *
+     * <p>标记是纯客户端静态状态，一旦漏清就会在下一局里继续画上一个战局的图标——
+     * 而那时 {@code marked()} 会因为点位已不存在返回 null，界面表现是「什么都没发生」，
+     * 但 {@code hasMark()} 仍为 true，很容易在别处误判。所以这里同时断言两者。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void extract_mark_state_round_trips(GameTestHelper helper) {
+        ClientExtractState.clear();
+        if (ClientExtractState.hasMark()) {
+            helper.fail("clear() 之后不应有标记");
+            return;
+        }
+        ClientExtractState.mark("gate_a");
+        if (!ClientExtractState.hasMark() || !"gate_a".equals(ClientExtractState.markedPointId())) {
+            helper.fail("mark(gate_a) 之后 markedPointId 应为 gate_a，实际 "
+                    + ClientExtractState.markedPointId());
+            return;
+        }
+        if (!ClientExtractState.isMarked("gate_a") || ClientExtractState.isMarked("gate_b")) {
+            helper.fail("isMarked 判断错：gate_a 应为 true、gate_b 应为 false");
+            return;
+        }
+        if (ClientExtractState.isMarked(null) || ClientExtractState.isMarked("")) {
+            helper.fail("isMarked(null) / isMarked(\"\") 必须返回 false（否则空点位会被误判成已标记）");
+            return;
+        }
+        // 没有对应状态条目时 marked() 必须返回 null，但 hasMark() 仍为 true
+        if (ClientExtractState.marked() != null) {
+            helper.fail("状态列表里没有 gate_a 时 marked() 应返回 null");
+            return;
+        }
+        // 换成另一个点
+        ClientExtractState.mark("gate_b");
+        if (!ClientExtractState.isMarked("gate_b") || ClientExtractState.isMarked("gate_a")) {
+            helper.fail("换标记后应只剩 gate_b");
+            return;
+        }
+        // 取消标记
+        ClientExtractState.mark("");
+        if (ClientExtractState.hasMark() || ClientExtractState.marked() != null) {
+            helper.fail("mark(\"\") 应取消标记");
+            return;
+        }
+        // clear() 也必须清掉标记
+        ClientExtractState.mark("gate_c");
+        ClientExtractState.clear();
+        if (ClientExtractState.hasMark()) {
+            helper.fail("clear() 必须清掉标记（否则下一局会继续画上一个战局的图标）");
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** 构造一个 box 形状的撤离点（坐标与 {@link #boxPoint()} 一致：0..10 的立方体）。 */
+    private static ExtractPoint boxPoint() {
+        JsonObject json = new JsonObject();
+        json.addProperty("shape", "box");
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", 0.0D);
+        box.addProperty("min_y", 0.0D);
+        box.addProperty("min_z", 0.0D);
+        box.addProperty("max_x", 10.0D);
+        box.addProperty("max_y", 10.0D);
+        box.addProperty("max_z", 10.0D);
+        json.add("box", box);
+        json.addProperty("enabled", true);
+        return ExtractPoint.fromJson("geom_box", json);
+    }
+
+    /** 构造一个 cylinder 形状的撤离点：圆心 (5,64,5)、半径 4、高 6。 */
+    private static ExtractPoint cylinderPoint() {
+        JsonObject json = new JsonObject();
+        json.addProperty("shape", "cylinder");
+        JsonObject cylinder = new JsonObject();
+        cylinder.addProperty("x", 5.0D);
+        cylinder.addProperty("y", 64.0D);
+        cylinder.addProperty("z", 5.0D);
+        cylinder.addProperty("radius", 4.0D);
+        cylinder.addProperty("height", 6.0D);
+        json.add("cylinder", cylinder);
+        json.addProperty("enabled", true);
+        return ExtractPoint.fromJson("geom_cylinder", json);
     }
 
     private static String describe(List<ItemStack> stacks) {

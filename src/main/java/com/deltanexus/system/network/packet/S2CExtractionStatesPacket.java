@@ -34,7 +34,50 @@ public final class S2CExtractionStatesPacket {
                         double centerX,
                         double centerY,
                         double centerZ,
-                        String dimension) {
+                        String dimension,
+                        String shape,
+                        boolean usable,
+                        double g0,
+                        double g1,
+                        double g2,
+                        double g3,
+                        double g4,
+                        double g5) {
+
+        /**
+         * 旧七参构造（B11 之前的调用点用）。
+         *
+         * <p>几何缺失时 {@code shape} 为空串、{@code usable} 为 false、六个几何分量全 0——
+         * 客户端据此<b>不画范围框</b>（画一个 0 体积的框没有意义，还会在原点闪一个白点）。</p>
+         */
+        public Entry(String pointId, String displayNameKey, int phaseOrdinal,
+                     String requirementSummary, int secondsRemaining,
+                     double centerX, double centerY, double centerZ, String dimension) {
+            this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
+                    centerX, centerY, centerZ, dimension, "", false,
+                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+        }
+
+        /** @return 是否是盒形范围（{@code g0..g5} = minX/minY/minZ/maxX/maxY/maxZ）。 */
+        public boolean boxShape() {
+            return "box".equalsIgnoreCase(shape);
+        }
+
+        /** @return 是否是圆柱范围（{@code g0..g4} = x/y/z/radius/height）。 */
+        public boolean cylinderShape() {
+            return "cylinder".equalsIgnoreCase(shape);
+        }
+
+        /** @return 是否带可渲染的几何（形状已知且体积为正）。 */
+        public boolean hasGeometry() {
+            if (boxShape()) {
+                return g3 > g0 && g4 > g1 && g5 > g2;
+            }
+            if (cylinderShape()) {
+                return g3 > 0.0D;
+            }
+            return false;
+        }
     }
 
     /** 列表长度上限（防御异常数据）。 */
@@ -44,6 +87,7 @@ public final class S2CExtractionStatesPacket {
     private static final int MAX_DISPLAY_KEY_LEN = 96;
     private static final int MAX_SUMMARY_LEN = 256;
     private static final int MAX_DIMENSION_LEN = 96;
+    private static final int MAX_SHAPE_LEN = 16;
 
     /** 撤离点状态列表（永不 null）。 */
     public final List<Entry> entries;
@@ -77,7 +121,15 @@ public final class S2CExtractionStatesPacket {
                 safe(entry.centerX()),
                 safe(entry.centerY()),
                 safe(entry.centerZ()),
-                clamp(entry.dimension(), MAX_DIMENSION_LEN));
+                clamp(entry.dimension(), MAX_DIMENSION_LEN),
+                clamp(entry.shape(), MAX_SHAPE_LEN),
+                entry.usable(),
+                safe(entry.g0()),
+                safe(entry.g1()),
+                safe(entry.g2()),
+                safe(entry.g3()),
+                safe(entry.g4()),
+                safe(entry.g5()));
     }
 
     /** NaN / 无穷大统一成 0：写进 buf 的 double 若为 NaN，客户端算距离会得到 NaN 并画出乱码箭头。 */
@@ -105,6 +157,15 @@ public final class S2CExtractionStatesPacket {
             buf.writeDouble(entry.centerY());
             buf.writeDouble(entry.centerZ());
             buf.writeUtf(nullToEmpty(entry.dimension()), MAX_DIMENSION_LEN);
+            // B11：形状 + 可用性 + 六个几何分量（HUD 画范围框；形状是 box 时 g0..g5 = min/max）
+            buf.writeUtf(nullToEmpty(entry.shape()), MAX_SHAPE_LEN);
+            buf.writeBoolean(entry.usable());
+            buf.writeDouble(entry.g0());
+            buf.writeDouble(entry.g1());
+            buf.writeDouble(entry.g2());
+            buf.writeDouble(entry.g3());
+            buf.writeDouble(entry.g4());
+            buf.writeDouble(entry.g5());
         }
     }
 
@@ -125,8 +186,18 @@ public final class S2CExtractionStatesPacket {
             double centerY = buf.readDouble();
             double centerZ = buf.readDouble();
             String dimension = buf.readUtf(MAX_DIMENSION_LEN);
+            // B11：形状 + 可用性 + 六个几何分量
+            String shape = buf.readUtf(MAX_SHAPE_LEN);
+            boolean usable = buf.readBoolean();
+            double g0 = buf.readDouble();
+            double g1 = buf.readDouble();
+            double g2 = buf.readDouble();
+            double g3 = buf.readDouble();
+            double g4 = buf.readDouble();
+            double g5 = buf.readDouble();
             entries.add(new Entry(pointId, displayNameKey, phaseOrdinal, requirementSummary,
-                    secondsRemaining, centerX, centerY, centerZ, dimension));
+                    secondsRemaining, centerX, centerY, centerZ, dimension,
+                    shape, usable, g0, g1, g2, g3, g4, g5));
         }
         return new S2CExtractionStatesPacket(entries);
     }
@@ -156,7 +227,15 @@ public final class S2CExtractionStatesPacket {
                         entry.centerX(),
                         entry.centerY(),
                         entry.centerZ(),
-                        entry.dimension()));
+                        entry.dimension(),
+                        entry.shape(),
+                        entry.usable(),
+                        entry.g0(),
+                        entry.g1(),
+                        entry.g2(),
+                        entry.g3(),
+                        entry.g4(),
+                        entry.g5()));
             }
             com.deltanexus.system.client.extract.ClientExtractState.setStates(mapped);
         }

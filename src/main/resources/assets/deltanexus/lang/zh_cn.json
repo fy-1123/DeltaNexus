@@ -1411,5 +1411,13 @@
   "gui.dn.cfg.empty.extract_points": "§8（这个战局没有挂任何撤离点 —— 进局后无论站哪儿都撤不出去，请点下面的按钮加一个）",
   "gui.dn.cfg.picker.title": "选择要编辑的文件",
   "gui.dn.cfg.picker.hint": "这一页有多个文件，先选一个再进编辑器。",
-  "gui.dn.cfg.picker.empty": "这一页还没有任何文件。"
+  "gui.dn.cfg.picker.empty": "这一页还没有任何文件。",
+  "key.dn.open_extract_list": "撤离点列表",
+  "gui.dn.extract.list.title": "撤离点",
+  "gui.dn.extract.list.hint": "点一行标记它；再点一次取消。绿=条件已满足，白=条件未满足。",
+  "gui.dn.extract.list.empty": "当前没有可用的撤离点。",
+  "gui.dn.extract.list.ready": "可撤离",
+  "gui.dn.extract.list.blocked": "条件未满足",
+  "gui.dn.hud.extract_range": "撤离点范围框",
+  "gui.dn.hud.extract_marker": "撤离点标记图标"
 }

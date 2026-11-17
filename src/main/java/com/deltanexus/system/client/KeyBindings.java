@@ -98,6 +98,19 @@ public final class KeyBindings {
     public static final KeyMapping OPEN_TERMINAL = new KeyMapping(
             "key.dn.open_terminal", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_P, CATEGORY);
 
+    /**
+     * 撤离点列表与标记（B11，用户 m08885 第 6 条，默认 <b>V</b>）。
+     *
+     * <p>打开一个独立列表界面，列出当前战局里该玩家队伍可用的撤离点，点击即标记；
+     * 标记之后屏幕上会出现那一个点的图标（可穿透方块）与距离。交互形态由用户 m09194 拍板
+     * （在「按住释放鼠标点世界里的框」与「独立列表界面」之间选了后者）。</p>
+     *
+     * <p>选 V 的理由：紧挨 WASD 左手区（TAB 视野内可直接够到），原版只被「聊天历史」这类
+     * 非战斗场景占用，与模组自己的 P（终端）/ M（大厅）/ R（换弹）都不冲突。</p>
+     */
+    public static final KeyMapping OPEN_EXTRACT_LIST = new KeyMapping(
+            "key.dn.open_extract_list", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, CATEGORY);
+
     private KeyBindings() {
     }
 
@@ -115,6 +128,8 @@ public final class KeyBindings {
         event.register(BULLET_RELOAD);
         // B8：主入口终端（P）
         event.register(OPEN_TERMINAL);
+        // B11：撤离点列表与标记（V）
+        event.register(OPEN_EXTRACT_LIST);
     }
 
     /**
@@ -126,7 +141,7 @@ public final class KeyBindings {
             Minecraft mc = Minecraft.getInstance();
             for (KeyMapping ours : new KeyMapping[]{OPEN_WAREHOUSE, OPEN_WORKBENCH,
                     OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY,
-                    OPEN_TERMINAL}) {
+                    OPEN_TERMINAL, OPEN_EXTRACT_LIST}) {
                 InputConstants.Key ourKey = ours.getKey();
                 // 未绑定的键位不参与冲突判定：两边都未绑定时 getKey() 都是 UNKNOWN(-1)，
                 // 旧的等值比较会把「都没绑定」误报成冲突刷满日志。

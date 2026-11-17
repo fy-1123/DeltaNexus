@@ -1,6 +1,8 @@
 package com.deltanexus.system.test;
 
+import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.RaidMatchInstance;
 import com.deltanexus.system.match.raid.SpawnAllocator;
 import com.deltanexus.system.match.raid.SpawnStrategy;
 import com.google.gson.JsonObject;
@@ -237,6 +239,91 @@ public final class SpawnStrategyTests {
         check(helper, fallback != null && fallback.spawnStrategy() == SpawnStrategy.RANDOM,
                 "未知策略值应回落 random 且定义仍可用，实际 "
                         + (fallback == null ? "null" : fallback.spawnStrategy()));
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // 五、跨局换种子（B11，用户 m08885 第 1 条）
+    // ------------------------------------------------------------------
+
+    /**
+     * 跨局必须换出生点：同一实例复用（撤离→IDLE→再加入）时种子要重新生成。
+     *
+     * <p><b>用户原话（m08885 第 1 条）</b>：「出生点随机存在问题：不是真随机，连续 2 次进入对局
+     * 都是同一个出生点。」</p>
+     *
+     * <p><b>根因</b>：{@code spawnSeed()} 原来返回 {@code createdAtMs()}——那是 {@code final}
+     * 字段。战局实例在玩家全部离开后只退回 {@code IDLE}、仍挂在 {@code MatchManager} 上（只有
+     * 走到 {@code ENDED} 才 unregister），于是「同一实例 → 同一种子 → 玩家序号又从 0 开始 →
+     * 每局同一个点」，100% 确定。</p>
+     *
+     * <p>本用例锁三件事：① 复用实例再开一局，种子必须变；② 同一局内同玩家恒定（重连可复现）；
+     * ③ {@link SpawnAllocator#mixSeed} 把相邻毫秒种子打散成统计独立的种子。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void roundSeedChangesEveryMatch(GameTestHelper helper) {
+        RaidDefinition def = RaidDefinition.fromJson(RaidDefinition.defaultJson("b11seed", true), "b11seed");
+        check(helper, def != null, "defaultJson 应能解析");
+        if (def == null) {
+            return;
+        }
+
+        long t0 = 1_700_000_000_000L;
+        RaidMatchInstance match = new RaidMatchInstance(def, t0);
+        java.util.UUID p1 = java.util.UUID.randomUUID();
+
+        // 第一局：加入 → 分队/取种子。
+        check(helper, match.join(p1, t0), "第 1 局加入应成功");
+        long seedFirst = match.spawnSeed();
+        RaidDefinition.SpawnPoint first = match.spawnFor(p1);
+        check(helper, first != null, "第 1 局应分配到出生点");
+
+        // 同局内同玩家必须恒定（重连/回放可复现）。
+        check(helper, match.spawnFor(p1) == first, "同一局内同一玩家两次取点必须相同");
+        check(helper, match.spawnSeed() == seedFirst, "同一局内种子必须稳定");
+
+        // 玩家离开 → 实例退回 IDLE（实例本身仍被复用，模拟撤离后重开）。
+        check(helper, match.leave(p1), "离开应成功");
+        check(helper, match.phase() == MatchPhase.IDLE, "最后一人离开应退回 IDLE，实际 " + match.phase());
+
+        // 第二局：隔 5 秒再开。种子必须变（这是本次修复的核心）。
+        long t1 = t0 + 5_000L;
+        check(helper, match.join(p1, t1), "第 2 局加入应成功");
+        long seedSecond = match.spawnSeed();
+        check(helper, seedSecond != seedFirst,
+                "复用实例再开一局，出生点种子必须重新生成（旧：" + seedFirst + " 新：" + seedSecond + "）");
+
+        // 第三局：再隔 5 秒。三局的点不能全都一样。
+        RaidDefinition.SpawnPoint second = match.spawnFor(p1);
+        check(helper, second != null, "第 2 局应分配到出生点");
+        check(helper, match.leave(p1), "第 2 次离开应成功");
+        long t2 = t1 + 5_000L;
+        check(helper, match.join(p1, t2), "第 3 局加入应成功");
+        RaidDefinition.SpawnPoint third = match.spawnFor(p1);
+        check(helper, third != null, "第 3 局应分配到出生点");
+        // factory 默认只有一个出生点，所以这里不断言"三点必须互不相同"（点数不足时必然相同），
+        // 只断言种子三次都不同——种子不同就保证了「有多个点时不会永远选同一个」。
+        check(helper, match.spawnSeed() != seedSecond, "第 3 局的种子也必须与第 2 局不同");
+
+        // ---- mixSeed：相邻毫秒种子必须被打散 ----
+        long base = 1_700_000_000_000L;
+        check(helper, SpawnAllocator.mixSeed(base) == SpawnAllocator.mixSeed(base),
+                "mixSeed 必须是纯函数：同输入同输出");
+        check(helper, SpawnAllocator.mixSeed(base) != SpawnAllocator.mixSeed(base + 1L),
+                "相差 1ms 的种子打散后必须不同");
+        // 统计断言：4 个等权点、1000 个相邻毫秒种子，必须用到全部 4 个点。
+        // （修复前用相邻种子会 100% 落到同一个桶，这条会直接红。）
+        java.util.Set<Integer> buckets = new java.util.HashSet<>();
+        java.util.List<RaidDefinition.SpawnPoint> four = java.util.List.of(
+                point(1.0D, 0.0D, 0.0D), point(2.0D, 0.0D, 0.0D),
+                point(3.0D, 0.0D, 0.0D), point(4.0D, 0.0D, 0.0D));
+        for (int i = 0; i < 1000; i++) {
+            RaidDefinition.SpawnPoint picked =
+                    SpawnAllocator.pick(four, 0, base + i, SpawnStrategy.RANDOM, null);
+            buckets.add(four.indexOf(picked));
+        }
+        check(helper, buckets.size() == 4,
+                "1000 个相邻毫秒种子应覆盖全部 4 个出生点，实际只用到 " + buckets.size() + " 个");
         helper.succeed();
     }
 

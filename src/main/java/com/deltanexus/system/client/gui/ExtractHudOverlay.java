@@ -95,6 +95,28 @@ public final class ExtractHudOverlay {
     /** 最近一次结算结果开始展示的时间戳（毫秒）。 */
     private static long shownResultAt;
 
+    /**
+     * 上一帧画出来的可点击行（B11，用户 m08885 第 6 条「玩家可以点击右侧的撤离点来标记」）。
+     *
+     * <p>GUI 覆盖层不是 {@code Screen}，收不到 {@code mouseClicked}，所以渲染时把每行的
+     * 屏幕矩形记下来，由 {@link ExtractHudClickHandler} 在鼠标按下时反查。只保存上一帧的
+     * 结果：面板隐藏或换页时旧矩形立刻失效，不会点到已经不在屏幕上的行。</p>
+     */
+    private static final List<HitRow> LAST_ROWS = new ArrayList<>();
+
+    /** 一行撤离点在屏幕上的矩形（左上角 + 宽高）与它对应的点位 id。 */
+    record HitRow(int x, int y, int w, int h, String pointId) {
+    }
+
+    /**
+     * 返回上一帧画出的行矩形快照（供点击处理使用）。
+     *
+     * @return 不可变副本；面板没画时为**空表**（不是 null，调用方不必判空）
+     */
+    static List<HitRow> lastRows() {
+        return List.copyOf(LAST_ROWS);
+    }
+
     private ExtractHudOverlay() {
     }
 
@@ -105,6 +127,9 @@ public final class ExtractHudOverlay {
     }
 
     private static void render(GuiGraphics graphics, int screenWidth, int screenHeight) {
+        // B11：每帧重建可点击行快照。任何早退（面板隐藏 / 不在战局 / 没有点位）都会让它保持空表，
+        // 这样点击处理永远不会命中一个已经不在屏幕上的旧矩形。
+        LAST_ROWS.clear();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.options.hideGui) {
             return;
@@ -175,6 +200,10 @@ public final class ExtractHudOverlay {
 
         int textY = y + HEADER_H;
         for (ClientExtractState.Entry entry : shown) {
+            // B11：把这一行登记成可点击区域（整行宽，高度取行高 LINE_H）。
+            // 玩家点它就是「标记这个点」，再点一次取消——交互形态由用户 m09194 拍板
+            // （在「按住释放鼠标点世界里的框」与「列表里点」之间选了后者）。
+            LAST_ROWS.add(new HitRow(x + 2, textY - 1, panelWidth - 4, LINE_H + 2, entry.pointId()));
             // 1) 方向箭头（以玩家朝向为上方）
             if (showArrow) {
                 String arrow = arrowFor(entry, dimensionId, player, playerYaw);
@@ -183,14 +212,17 @@ public final class ExtractHudOverlay {
                             x + PAD, textY, statusColor(entry));
                 }
             }
-            // 2) 点位名
+            // 2) 点位名（B11：被标记的那一个加 ★ 前缀并换成高亮色，和屏幕图标对应得上）
             String status = statusText(entry).getString();
             String distance = showDistance ? distanceText(entry, dimensionId, player) : "";
             int nameRoom = panelWidth - 2 * PAD - arrowColumn - 6 - font.width(status)
                     - font.width(distance) - (showDistance ? 10 : 6);
-            String name = DnUiTheme.truncatePx(font, displayName(entry), Math.max(1, nameRoom));
+            boolean marked = ClientExtractState.isMarked(entry.pointId());
+            String rawName = marked ? "★ " + displayName(entry) : displayName(entry);
+            String name = DnUiTheme.truncatePx(font, rawName, Math.max(1, nameRoom));
             DnUiTheme.drawStringWithShadow(graphics, font, name,
-                    x + PAD + arrowColumn, textY, DnUiTheme.TEXT_PRIMARY);
+                    x + PAD + arrowColumn, textY,
+                    marked ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
             // 3) 距离（右对齐，紧贴状态左边）
             int statusX = x + panelWidth - PAD - font.width(status);
             if (!distance.isEmpty()) {
