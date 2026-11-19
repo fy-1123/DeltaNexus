@@ -208,73 +208,29 @@ python build/check-javac.py
 - **B4 出生点三策略**（2026-11-10，D-43）：`SpawnStrategy`（`sequential`/`random`/`team`，`DEFAULT = RANDOM`）+ `SpawnAllocator.pick` 五参主入口（**旧三参保留并委托 `(RANDOM, null)`**）。**`DEFAULT` 必须是 `RANDOM`**：改成顺序会让所有既有战局在升级那一刻悄悄换掉出生点分布。**踩坑（必记）：GameTest 用例方法跑完必须显式 `helper.succeed()`** —— 只 `check(...)` 而正常返回时框架不上报，用例会挂到 `timeoutTicks` 报 `Didn't succeed or fail within 1200 ticks`（B4 首跑 4 例全红就是这原因，与业务逻辑无关）。
 - **B5 撤离点自带坐标 + 刷兵独立入口**（2026-11-13，D-44）：`LeverPoint` + `Levers.hasOwnPoints()` + `ExtractLeverService` 改「自带坐标优先，没配才回落点位组」（**并删掉 `pointGroup.isBlank()` 早退**，否则自带坐标配好也被跳过）+ `ExtractCommand.leverNode()` 六个子命令 + 新建 `SpawnerCommand`（**只恢复运行入口，不含 `new/setup/set/point/group` 编辑子命令**——用户决策）。**三个坑**：① `JsonArray` 在 Gson 2.10 **没有 `clear()`** → 倒序 `remove(i)`；② lambda 里引用被重新赋值的局部变量报「必须 final」→ 提前提成 `final`；③ `Levers` 没有 `toJson()`（只有 `ExtractRequirement.toJson()`）→ 从 `point.requirement().toJson()` 取子对象。
 
-## 23. B6 完成摘要：世界规则第 17 位 + 十一处接线 + 工具棒分组 + Web 门禁页（0.6.0Beta，2026-11-16）
+## 23–27. B6–B10c 完成摘要（已归档，详见台账）
 
-- **来源**：用户 m11649「提供，开B6，还有优化调不需要的文本：压暗的格子..；游戏内的UI标签页，当前的是金色的，非当前是灰色，反了，；然后给我出一份完整详细的0.6.0验收指南包括，验什么，怎么验，他的预期效果是什么」；需求 `docs/0.6.0REBUILD-PLAN.md` §5 决策 19/21/26 + 决策 6-5/6-6 + §8 B6 行；决策 `docs/DECISIONS.md` D-45。
-- **`WorldFeature.MANUFACTURE`（第 17 位）**：加在 `CONTAINER` 之后（前 16 位是位图契约，`1L << 16 = 65536` 不溢出）；`toJson` 自动写 17 项，老配置缺键回落 `true`（无需迁移）。
-- **`DnGate` 四层判定**：`Feature` 每项双参 `(matchIndex, worldFeature)` 共 7 项；`check` 顺序 = `canUseFeatures`（`msg.dn.feature.disabled`）→ `worldAllows`（`msg.dn.world.feature.disabled`）→ `canOpen`（`denyKey`）→ `inMatchAllowed`（`msg.dn.perm.match_denied`）。**`MANUFACTURE.matchIndex()` 借 `WORKBENCH`**（底层同一界面），`worldFeature()` 独立——这是 B6 的核心诉求。三个 `worldAllows` 重载（`Feature+ServerPlayer` / `WorldFeature+ServerPlayer` / `WorldFeature+Level`）对 null 一律放行。`allowsSilent` 也加了世界规则层，但**仍不含 `inMatchAllowed`**。
-- **五个从未接线的位落地**：`LORE` → `LoreRuleService.buildFor(player, priceEnabled)`（`sendToAll` 改逐玩家按维度构建，不再共用快照）；`GRID` → `GridRegistry.isGridContainer` 开头维度级早退（**背包也回原版**，用 `Level` 重载）；`RAID` → `C2SMatchJoinPacket` 权限之后插判定 + 新增 `S2CMatchJoinResultPacket.REASON_WORLD`；`BOMB` → 三个 C2S 包（plant/defuse/buy）在 `canUseFeatures` 后静默返回；`EXTRACT` → `ExtractService.interact` + `ExtractLeverService.handle` 各早退（**拉闸也要拦**，否则是半个后门）。
-- **工具棒分四组**：新建 `tool/ToolGroup`（`raid`/`loot`/`bomb`/`world` + `DISPLAY_ORDER` + `langKey()` = `gui.dn.tool.group.<id>`）；`ToolStickItem.Mode` 九项改双参 `(id, group)`，**枚举顺序与 item id 一个没动**（存档契约）；`appendHoverText` 第一行加分组行（`DARK_AQUA`）；`ModCreativeTabs` 创造页按组排序。
-- **Web「门禁」页**：`doors.json` 在 `saves/<世界>/deltanexus/` 而**不在 `config/deltanexus/`**，所以后端加 `worldDoorDir()`（`currentServer.getWorldPath(LevelResource.ROOT).resolve("deltanexus")`）+ `isKnownConfigModule` 区分两种错误文案；`configValidateDoor` 逐字段校验；前端 nav/section/`DN_TIPS`/`DN_HELP`/`TABS`/`CFG_META`（**prefix 必须 `Door`**）/`cfgOnTab`/`cfgReopen`/`cfgRefresh`/`cfgSchemaFor` 十处 + `doorDefaultDoc`/`cfgSchemaDoor`/`doorLoad`/`doorWithDefaults`。
-- **两处 UI 优化**（同一条反馈）：① 删 `DnContainerScreen.drawSearchOverlay` 末尾的提示行与 lang 键 `gui.dn.loot.hint`；② 页签配色反转——`DnModularTheme.tabBackground(boolean active)` + 两处 `tabRow` 显式 `PageButton.background(active, ...)`，**不动主题**（`ToggleButton` 是回归断言点）。
-- **`/dn config` 收尾**：`ClientConfigCommand` 的 javadoc 与 `list` 补四入口引导（`msg.dn.config.hint`）；`tick()` 说明三个 `pendingXxxDeadline` 各自独立。
-- **踩坑（必记）**：① **`runGameTestServer` 不能只靠 `--offline`**（缺 `net.minecraftforge:srgutils:0.4.11`）；② **`WorldRuleService.enabled(String, WorldFeature)` 不存在**，按维度 id 查要用 `enabledByDimension(String, WorldFeature)`；③ **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用**（第一版每条各读一次原文件，后一条覆盖前一条）；④ **`node` 不在 bash PATH**（用 `/c/Program Files/nodejs/node.exe`）；⑤ **AGENTS.md 65536 B 硬预算**——加摘要前先量字节，历史轮次摘要要尽早改指针行。
-- **验证**：`python build/check-javac.py` → `FILES=473 EXIT=0`；`mc_gradle runGameTestServer --console=plain` → `All 439 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 10:46:55，批次求和 100+100+100+100+39 = 439）；`python build/lang-check.py` → 1095/1095 PASS；`mc_gradle build --offline --no-daemon` → jar **3,907,058 B / 1502 条目**（21s）。版本号仍 `0.6.0Beta`，协议仍 `dn6`，注册项仍 80（B6 未新增网络包）。
-- **补漏（2026-11-16 11:01）**：第 17 位最初挂在 `ManufacturingService#openManufacture` 上，但**那个方法全仓没有调用者**（真实入口 `startTask` 只判 `canUseFeatures`）→ 「单独关制造」并未生效。已改在 `startTask` 拦 `DnGate.Feature.MANUFACTURE`（语义 = 不许生产、允许浏览）。**教训：接线不能只看「有没有加判定」，要 grep 那个方法在不在调用链上，零调用 = 死代码。**
-- **未做**：战局 / 撤离点 / 弹甲的游戏内配置页仍在 Web（B6 只补了四入口引导）；界面目视手测（无头环境）；DFS 两个验收缺陷仍未修；`docs/0.6.0` 完整验收指南待写（用户 m11649 第 4 条）。
+- 这五轮的完整摘要（来源用户原话、逐项改动、验证数字、未做项）已归档到 `docs/STATUS.md` §3m–§3r、`docs/DECISIONS.md` D-45–D-51、`docs/CHANGELOG-0.6.0.md` 对应批次段，**本文件只留指针与最易踩的坑**。
+- **B6**（世界规则第 17 位 `manufacture` + 十一位接线 + 工具棒四组 + Web 门禁页）：`docs/STATUS.md` §3m / D-45。
+- **B7**（游戏内通用配置编辑器：`config/schema/` 8 类 + 4 个 Cfg 包 + `GenericConfigScreen`，18 页覆盖率 100%）：`docs/STATUS.md` §3n / D-46。**自有容器界面迁 ModularUI 经 m04866 取消**（D-48）。
+- **B8**（入口改造：终端 GUI 默认 P + 指令树 4 顶层 + 7 步教程 + 撤离点 HUD 箭头距离）：`docs/STATUS.md` §3o / D-47。
+- **B10b**（`hooks` 静默丢数据 / `spawner_*` schema 缺失 / `rebasePath` 拼错 + 教程 `docs/GUIDE-RAID-CONFIG.md`）：`docs/STATUS.md` §3q / D-50。
+- **B10c**（「加入」死锁修复 + 创造页合并为单页）：`docs/STATUS.md` §3r / D-51。
 
-## 24. B7 完成摘要：游戏内通用配置编辑器（0.6.0Beta，2026-11-16）
+### 跨批踩坑总表（B6–B10c，不在 §3 里、但会反复踩到）
 
-- **来源**：用户 m02161「实现游戏内可视化UI配置，要求：覆盖95%以上的配置，同时，从实际使用的角度出发，去改造现有指令树，排版UI，也可以加比如说撤离点配置等相关的工具，甚至是添加撤离点显示HUD系统等等」+ m02169「还有迁移游戏原版UI到modularui」；两问澄清：界面迁移**只迁自有容器界面**（不接管原版背包/箱子/熔炉）、顺序 = **配置UI → 撤离点工具+HUD → 指令树 → 界面迁移**；决策 `docs/DECISIONS.md` D-46。
-- **新建 `config/schema/` 6 个类**：`CfgFieldType`（8 种类型，未知回落 STRING 不崩页）/ `CfgField`（record + 工厂，路径约定「相对根的点路径，数组 `[n]`」）/ `CfgJsonPath`（按路径读写 + clamp，越界不扩容、`null` 删键）/ `CfgSchema`（页面定义 record + `fieldCount()`）/ `CfgSchemaJson`（schema ↔ JSON，**短键名省带宽**）/ `CfgSchemas`（**18 页全部字段定义**，600+ 行）/ `CfgSchemaDiff`（diff + 覆盖率）/ `CfgSchemaProvider`（服务端读写 + 往返校验 + 热重载桥）。
-- **四个 Cfg 网络包**：`C2SCfgRequestPacket` / `S2CCfgSchemaPacket`（schema + values + fileIds + errors）/ `C2SCfgEditPacket`（`List<Edit>`，`value == null` = 删键）/ `C2SCfgArrayPacket`（`key` 空 → 数组增删，非空 → 字典键增删）。**权限不足也必须回包（回空快照）**，否则界面永远打不开。
-- **客户端两件**：`client/config/ClientCfgState`（`received` + `version` + `matches(page,file)` 防快速切页时旧回执盖新页）+ `client/modularui/GenericConfigScreen`（约 620 行通用渲染器：BOOL → ToggleButton / INT·DOUBLE → 带 pattern 的 TextField / STRING → TextField / ENUM → 点击循环的 ButtonWidget / OBJECT → `§6` 分组标题 + 递归 / LIST → `#n` 行 + `§c✕` 删 + `§a+ 新增一项` / MAP → 键名 + 删 + `§a+ 新增键`）。
-- **入口**：`/dn config edit <页> [文件]`（18 个页 id 的 Tab 补全；`list()` 打一行说明 + 18 个 id）。沿用「先请求后开界面」：发 `C2SCfgRequestPacket` → 2 秒内等 `ClientCfgState.matches` 命中再开界面。
-- **两个真 bug（顺带修）**：① `trade` 页 module 写的是 `TRADE`（→ `config/deltanexus/trade/`），真实文件在**根下** `trade.json`（`TradeConfig.java:134`），改 `ROOT`；**`ConfigPaths.Module.TRADE` 枚举不动**。② `worldrules` 页按 `WorldSystem` 分组时，`BOTH.includes(owner)` 对任何功能都返回 true（`WorldSystem.java:59-65`）→ BOTH 位同时进三组、判据永不成立 → **一个开关都不显示**；改平铺 17 位。
-- **覆盖率算法重写**：两侧都归一到键路径（schema 侧 `[0]`→`[]`、`<id>`→`*`、自由对象→`path.**`；实际侧数组写 `[]`、`_` 开头注释键不计入分母），**glob 按段递归匹配**。第一版拼正则有两个系统性错：`**` 吞不掉 `loot_list[]` 这种带方括号的段、空数组比 schema 短一截 → 实测（`build/b7-glob-sim3.py` 9 条用例）后改分段比较。
-- **字段标签两级回退**：完整键 → `cfg.field.<字段名>`（**216 条**通用标签，`build/b7-lang-cfg-fields.py` 内含「schema 里每个字段名都必须在表里」的断言）→ 原始键名。**以后新字段只要名字见过一次就自动有中文名**。
-- **离线覆盖率报告**（新增，可反复用）：`build/CfgCoverageReport.java` + `build/b7-coverage-report.py`（**必须用 Minecraft 自带的 gson 2.10**；跑前必须先 `mc_gradle compileJava`，否则 `build/classes/java/main` 是旧的）。当前 **18 页全 1.00，`TOTAL 463/463`**。
-- **踩坑（必记）**：① **Minecraft 自带 gson 里 `JsonObject` / `JsonArray` 没有 `isEmpty()`** —— `check-javac.py` 的独立 gson 有，`mc_gradle` 真跑报「找不到符号」，一律 `size() == 0`。② **`CfgField.integer(...)` 范围参数是 `Integer`**（`:65`），`decimal(...)` 才是 `Double`（`:77`）。③ **深层嵌套 `List.of(...)` 手数括号必错** —— 本轮在 `extract()` / `loot()` / `trade()` 连翻三次，最终 `extract` 拆 7 个私有方法、`trade` 拆出 `pricePolicy`；改完先跑 `python build/paren.py '<起始行片段>'`。④ **`build/classes/java/main` 会落后于源码**。⑤ **覆盖率报告的路径解析必须与 `CfgSchemaProvider.resolve` 同语义**（`file` 以 `/` 结尾时是子目录前缀）。
-- **验证**：`python build/check-javac.py` 到 `FILES=488 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 445 required tests passed :)`（`run/logs/latest.log:198`，2026-11-16 12:29:29，439 到 445 = `B7ConfigSchemaTests` 6 例）；`python build/b7-coverage-report.py` 到 18 页全 1.00；`python build/lang-check.py` 到 1350/1350 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,004,176 B / 1529 条目；协议仍 `dn6`，注册项 80 到 84。
-- **未做**（B7 时点，后续已解决两处）：界面目视手测（无头环境）；自由对象只读展示；多文件页靠点标题循环切文件（无下拉，**B10f 已改成独立选文件界面**，B10g 又修了目录拼错）；撤离点 HUD 增强 / 指令树改造 / 自有容器界面迁 ModularUI 都还在后面（用户 m02243 定的顺序，**B8 已完成前两项、第三项经 m04866 取消**）。
-
-
-## 25. B8 完成摘要：入口改造 + 引导教程 + 撤离点 HUD 增强（0.6.0Beta，2026-11-16）
-
-- **来源**：用户 m03783「我不是让你改指令树吗，dn下有多少个子指令了；都改成游戏内UI了，怎么人口还是要指令」（「人口」= 入口）+ m03784「还有添加引导教程，以及HUD辅助/增强系统等」。三问澄清：① 指令树力度 = **收成 4 顶层 + 旧路径保留但隐藏**；② 主入口键 = **P**；③ 教程形态 = **首次打开可视化配置编辑器时分步引导，可跳过 + 可重来 + 覆盖广**。决策 `docs/DECISIONS.md` D-47。
-- **根因**：`/dn` 下已堆 30 个顶层、598 个节点、339 个可执行叶子，而 10 个 `KeyMapping` 里只有 3 个有默认键（`ROTATE_ITEM` R / `BULLET_RELOAD` R / `OPEN_MATCH_LOBBY` M）——**功能做齐了但入口不在玩家手边**。
-- **新建三件**：`client/gui/TerminalScreen`（一屏三段 14 入口，`buttonAt` 与 `actionAt` 共用扁平下标，命中后**先 `onClose()` 再 `action.run()`**）、`client/config/TutorialState`（`seen` / `replayRequested` / `step` 三个静态字段，**不写盘**）、`client/gui/TutorialScreen`（7 步，**独立 Screen 而非编辑器浮层**——编辑器收到快照会重建整张表单，浮层容易错位；且没装 ModularUI 时也能讲清「你得装库」；`Esc` 等同跳过）。
-- **改七处**：`KeyBindings`（`OPEN_TERMINAL` = P，`checkConflicts` 8 项）、`ClientEvents`（P 键分支）、`DnClientCommands`（`/dn` 裸指令开终端，靠 `CommandNode.addChild` 同名节点只覆盖 `command` 字段压过服务端 `executes(help)`）、`ClientConfigCommand`（7 个无 source 公开入口 + `tickEdit` 里的教程首播分支）、`server/CommandDN`（`attachAdminMirror` 用 `redirect` 镜像 29 个子指令）、`S2CExtractionStatesPacket`（Entry 5 → 9 字段 + `safe(double)` 拦 NaN）、`ExtractService`（`centerOf` 算中心点）、`ClientExtractState`（`horizontalDistanceTo` / `bearingFrom`）、`ExtractHudOverlay`（箭头 + 距离列）、`DnHudConfig` + `HudEditorScreen`（两个开关）。
-- **`redirect` 不绕过权限（javap 已确证）**：`CommandDispatcher.parseNodes` 进入每个子节点前先调 `CommandNode.canUse(source)`，跳转后走目标节点自己的 requirement。
-- **旧路径摘不掉**：`CommandNode.children` 是 private final `Map` 无 remove API，`LiteralCommandBuilder.build()` 硬编码 `new LiteralCommandNode(...)`，`getCompletionSuggestions` 遍历父节点所有 children——纯 Brigadier 层做不到「补全里不出现」。用户选的方案就是保留可敲、不进 help。
-- **一条老测试因设计演进变红，改断言不改代码**：`MatchRegistryTests.w12CommandTreeRaidBombWithoutAdmin` 原本断言 `/dn admin` **不存在**（W12 拆系统时删的），B8 把它加回来了。改成「`admin` 必须存在 + `admin.raid` 的 redirect 目标 **`==`** `/dn raid` 节点对象（证明是 redirect 不是复制）」。
-- **踩坑**：① `build/b8-lang-*.py` 里 `KEY_PAIRS` 每项是**三元素**元组，`[(k, v[idx]) for k, v in ...]` 报 `ValueError: too many values to unpack`，要 `[(item[0], item[idx]) for item in ...]`；② `check-javac.py` 的 stderr 中文在 GBK 控制台是乱码，看末行 ASCII 即可；③ `runGameTestServer` 仍不能只加 `--offline`。
-- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 449 required tests passed :)`（`run/logs/latest.log:205`，2026-11-16 13:36:46，445 到 449 = `ExtractServiceTests` 4 例）；`python build/lang-check.py` 到 1396/1396 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,029,271 B / 1534 条目；协议仍 `dn6`，注册项仍 84。
-- **未做**：界面目视手测（无头环境）；DFS 两个验收缺陷仍未修。**自有容器界面迁 ModularUI 不再是未做项**——用户 m04866「那算了不迁了」拍板取消（决策 D-48）。
-
-
-
-## 26. B10b 完成摘要：配置编辑器三缺陷修复 + 搜打撤完整教程（0.6.0Beta，2026-11-16）
-
-- **来源**：用户 m05318「你把搜打撤在一个大类完整的一个配置教程给我……不是那一种大致讲几句就没有的空话，而是真正有用的教程」。写教程的过程中自查代码，发现三处真实缺陷，一并修掉。
-- **缺陷 1（最严重，静默丢数据）：`hooks.*` 在 schema 里声明成 `text`，真实数据是字符串数组。** 编辑器把数组渲染成紧凑 JSON 字符串 `["say hi"]`，用户一改就把**整个 JsonArray 替换成字符串**；`RaidDefinition.stringList` 只认 `isJsonArray()`，类型不符返回空表 → **所有钩子命令消失，且 `roundTripProblem` 查不出来**（`fromJson` 对错误类型静默容忍）。修法：改用已存在的 `commandList` helper（与 `bomb()` 页一致）。**教训：schema 的类型必须与 `fromJson` 实际接受的一致，「能写进去」不等于「读得出来」。**
-- **缺陷 2：`spawner_*` 六个扁平字段 + `team_extract_points` 完全不在 raid schema 里** → 游戏内编辑器改不了刷兵（Web 能改）。覆盖率测试没红是因为 `CfgSchemaDiff.coverage` 的**分母来自 schema**，schema 漏字段不会拉低比例——**这是覆盖率指标的结构性盲区**，已加 `raidSchemaCoversEveryWrittenKey` 用 `defaultJson` 的实际键集反向校验。
-- **缺陷 3：`GenericConfigScreen.rebased` 对所有标量数组/字典值把路径拼错一层。** 旧实现无条件取「最后一个 `.` 之后的叶子名」再拼到父路径——对 `spawns[0].x` 是对的，对 `extract_points[0]` 这种「容器路径 + 占位符」会拼成 `extract_points[0].extract_points[0]`，**读永远 null、写会新建幽灵键**。所有标量数组（`extract_points` / `spawner_groups` / `by_id` / `by_tag` / `ammo_ids` / `tags` / `lore` / `items` / `required_items`）的取值都因此失效。
-- **修法：抽成纯函数 `CfgJsonPath.rebasePath(declaredPath, parent)`。** 理由写进 javadoc：界面类带 `brachy.*` 依赖，专用服务端跑不了，只有纯函数才能被 GameTest 直接断言。空父路径时**必须保留元素自身路径**，绝不能返回空串——`CfgJsonPath.set(root, "", value)` 会把空串当成「原地替换根」，一次误写就抹掉整份配置。**这条是测试抓出来的**（首跑 `空父路径时应保留元素自身路径` 红）。
-- **附带**：`GenericConfigScreen.appendMap` 补第三分支，支持「字典的值是数组/字典」（`team_extract_points` 的值就是数组，原来画不出来）。
-- **教程 `docs/GUIDE-RAID-CONFIG.md`**（1404 行 / 56,520 B）：§0 三种入口 + **编辑器能力边界表** + 生效规则；§1 12 个系统必配/建议/可选分档；§2 最小可玩闭环 7 步；§3 逐系统详解（含「人数是算出来的」`minPlayers = min_teams × min_size`、`queue_min_wait_seconds` 实际是 PREPARING 时长最低 3 秒、撤离结算七步固定顺序、`probability` 是 0–100 且 `roll_for_each=false` 时当权重、价值查表五级优先级）；§4 完整实战「废弃工厂」（含 §4.4.1 队伍专属撤离点）；§5 30 条自检清单；§6 25 行排错表；§7 字段速查。
-- **教程里写错并已改的三处**：`/dn raid edit <id> extract_points <点id>` **不存在这个能力**（数组一律改不了，只有编辑器/Web/改 JSON 三条路）；`/dn raid info` 打的是 `extract_points` 的**个数**不是 id 列表；刷兵五行 `/dn raid edit ... spawner_*` 同样改不了。
-- **踩坑**：① 写「配置教程」这类文档必须先**跑一遍真实配置**再动笔——本轮三处错误全是凭 `edit` 的字段名列表推出来的，实际 `applyEdit` 的 switch 根本不认数组；② **切 Java 方法体用花括号深度，别用正则匹配缩进闭合括号**（方法内部有同缩进的嵌套块）；③ 复现 bug 用**只读探针**（`build/ProbeHooksBug.java` / `ProbeRebase.java`）比改代码试错快得多，且能留下证据。
-- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 453 required tests passed :)`（`run/logs/latest.log:200`，2026-11-16 15:22:10，450 到 453）；`python build/lang-check.py` 到 1403/1403 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,032,550 B / 1534 条目；协议仍 `dn6`，注册项仍 84。
-
-## 27. B10c 完成摘要：「加入」死锁修复 + 创造页合并（0.6.0Beta，2026-11-16）
-
-- **来源**：用户 m06735 截图（搜打撤大厅 `factory`「未开始 / 0/16 / --」，点「加入」无反应）+ m06737「无法进入；我不是把创造标签页物品和标记棒合并吗」+ m06802「合成一个页,叫：”三角联结：辅助工具“」。决策 `docs/DECISIONS.md` D-51。
-- **死锁根因（语义搞反）**：`MatchStatus.joinWindowOpen()` 只认 `RUNNING` → IDLE/QUEUED/PREPARING 一律不可加入（客户端按钮置灰 + 服务端也拒）；而进 `RUNNING` 的前提是 `players.size() >= max(1,minPlayers()) && allReady()` → **单人永远凑不齐**。**「还没开局」被当成「不许进」，实际应该是「进来准备」。**
-- **第二层缺陷**：`MatchLobbyService.entries()` 遍历的是**定义**（`MatchRegistry.all()`）而非实例，所以从没 `/dn raid start` 过的定义也会出现在大厅，点加入时 `MatchManager.byId` 返回 empty → `REASON_NOT_FOUND`。截图里「未开始 + 0/16 + --」三个值同时出现就是这个状态。
-- **修法**：① `joinWindowOpen()` = `NOT_STARTED || RUNNING`；② `joinable` = `!instanceIsFull(instance) && status.joinWindowOpen() && (status != RUNNING || inMidJoinWindow(...))`；③ `C2SMatchJoinPacket` 新增 `autoStart()`，无实例且定义 `enabled` 时自动开局再重查。
-- **`enabled` 守卫不能放进 `MatchRegistry.start`**：`start` 的三道闸（定义存在 / 无重复实例 / 多开未超限 / 世界可准备）**故意不含 `enabled`**，因为管理指令 `/dn raid start` 要保留「手动强开禁用战局」的能力。契约拆两层：**定义可见性**（大厅过滤）与 **自动开局门槛**（`autoStart`）。**这条是测试首跑红之后才想清楚的——测试原本断言「`enabled=false` 开不起来」，那会误伤管理指令。**
-- **创造页合并**：`ModCreativeTabs` 删 `TOOLS_REGISTRY_ID` / `TOOLS_TITLE_KEY` / `TOOLS`；`ITEMS` 页 = 绑定器 → 搜打撤 3 → 战利品 2 → 爆破 2 → 世界 2；标题 `itemGroup.deltanexus.items` 改「三角联结：辅助工具」/「DeltaNexus: Utility Tools」，删 `itemGroup.deltanexus.tools`。**注册名 `items` 不变**——`REGISTRY_ID` 是注册表键（存档/数据包引用），改它没有玩家可见收益。顺带修 `tool/ToolItems.java` 过时 javadoc（原文写「四种标记棒…都进创造页」）。
-- **测试同步四处 + 新增一例**：`MatchCoreTests:912-919`（`expected = status != ENDED`）、`w12_lobby_entry_rules`（`notStarted()` 是零值构造器 joinable 恒 false，只断言 `status != NOT_STARTED`）、`MatchRegistryTests.w12LobbyListsAllEnabledDefinitions`（`joinable()` 取反）、新增 `b10cNotStartedDefinitionIsJoinable`（无实例 NOT_STARTED 且 joinable / start 后仍 joinable / `ghost` 不进大厅但 `definition()` 仍取得到且 `enabled()==false`）。
-- **踩坑**：① **`RaidDefinition` 在 `com.deltanexus.system.match.raid`，不在 `match.core`** —— 猜错包名报「找不到符号」，但 `check-javac` 是 `ERRORS=0` + `EXIT=1`，**必须看 EXIT**；② `build/check-javac.log` 是 GBK 且中文已成 `锟斤拷`，`decode('gbk', errors='replace')` 救不回来，只能读 ASCII；③ **测试红了先问「代码错还是断言错」**——本轮首跑红是断言在测 `start` 本该允许的行为。
-- **验证**：`python build/check-javac.py` 到 `FILES=491 EXIT=0`；`mc_gradle runGameTestServer --console=plain` 到 `All 454 required tests passed :)`（`run/logs/latest.log:199-200`，2026-11-16 16:02:59，453 到 454）；`python build/lang-check.py` 到 1402/1402 PASS；`mc_gradle build --offline --no-daemon` 出 jar 4,033,869 B / 1534 条目；协议仍 `dn6`，注册项仍 84。
+- **`check-javac` 的 `ERRORS=0` 是统计口径问题，必须看 `EXIT`。** 报「找不到符号」时 `ERRORS` 仍可能是 0。`build/check-javac.log` 是 GBK 且中文已成 `锟斤拷`（`decode('gbk', errors='replace')` 救不回来），只能靠 `'.java:' in line` 抓行号、读 ASCII 末行。
+- **`RaidDefinition` 在 `com.deltanexus.system.match.raid`，不在 `match.core`。**
+- **`WorldRuleService.enabled(String, WorldFeature)` 不存在**——按维度 id 查要用 `enabledByDimension(String, WorldFeature)`。
+- **Minecraft 自带 gson 里 `JsonObject` / `JsonArray` 没有 `isEmpty()`**（`check-javac.py` 的独立 gson 有，`mc_gradle` 真跑报「找不到符号」）→ 一律 `size() == 0`。
+- **`CfgField.integer(...)` 的范围参数是 `Integer`**，`decimal(...)` 才是 `Double`。
+- **`build/classes/java/main` 会落后于源码**——覆盖率报告这类读 class 的脚本，跑前必须先 `mc_gradle compileJava`。
+- **深层嵌套 `List.of(...)` 手数括号必错**（B7 在 `extract()` / `loot()` / `trade()` 连翻三次）→ 拆成私有方法，改完先跑 `python build/paren.py '<起始行片段>'`。
+- **接线不能只看「有没有加判定」，要 grep 那个方法在不在调用链上——零调用 = 死代码。**（B6 第 17 位最初挂在 `ManufacturingService#openManufacture` 上，而它全仓无调用者；真实入口是 `startTask`。）
+- **测试红了先问「代码错还是断言错」**：B10c 首跑红是断言在测 `start` 本该允许的行为，B10b 首跑红是测试抓出了真 bug。两种情况修法完全相反。
+- **写「配置教程」这类文档必须先跑一遍真实配置再动笔**：B10b 凭 `edit` 的字段名列表推出的三处说法全是错的（`applyEdit` 的 switch 根本不认数组）。
+- **切 Java 方法体用花括号深度，别用正则匹配缩进闭合括号**（方法内部有同缩进的嵌套块）。
+- **复现 bug 用只读探针**（`build/ProbeHooksBug.java` / `ProbeRebase.java`）比改代码试错快得多，且能留下证据。
+- **`runGameTestServer` 不能只靠 `--offline`**（缺 `net.minecraftforge:srgutils:0.4.11`）。
+- **`build/patch_src.py` 的 `patch_many` 必须按文件累积应用**（第一版每条各读一次原文件，后一条覆盖前一条）。
+- **`node` 不在 bash PATH**（用 `/c/Program Files/nodejs/node.exe`）。
