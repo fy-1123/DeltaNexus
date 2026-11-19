@@ -54,6 +54,10 @@ import com.deltanexus.system.network.packet.S2CWorldRulesPacket;
 import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
 import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
 import com.deltanexus.system.network.packet.C2SLoadoutOpenPacket;
+import com.deltanexus.system.network.packet.C2SLoadoutSavePacket;
+import com.deltanexus.system.network.packet.C2SLoadoutApplyPacket;
+import com.deltanexus.system.network.packet.C2SLoadoutBuyPacket;
+import com.deltanexus.system.network.packet.S2CLoadoutStatePacket;
 import com.deltanexus.system.network.packet.C2SPartyActionPacket;
 import com.deltanexus.system.network.packet.C2SPartyListQueryPacket;
 import com.deltanexus.system.network.packet.S2CPartyListPacket;
@@ -215,6 +219,15 @@ public final class PacketHandler {
         c2s(C2SLoadoutOpenPacket.class,
                 C2SLoadoutOpenPacket::encode, C2SLoadoutOpenPacket::decode,
                 C2SLoadoutOpenPacket::handle);
+        c2s(C2SLoadoutSavePacket.class,
+                C2SLoadoutSavePacket::encode, C2SLoadoutSavePacket::decode,
+                C2SLoadoutSavePacket::handle);
+        c2s(C2SLoadoutApplyPacket.class,
+                C2SLoadoutApplyPacket::encode, C2SLoadoutApplyPacket::decode,
+                C2SLoadoutApplyPacket::handle);
+        c2s(C2SLoadoutBuyPacket.class,
+                C2SLoadoutBuyPacket::encode, C2SLoadoutBuyPacket::decode,
+                C2SLoadoutBuyPacket::handle);
         // 0.6.0Beta（W21）：容器搜刮改为服务端权威的「开箱逐格揭开」，
         // 旧的 C2SSearchStartPacket / C2SSearchCancelPacket 已删除（客户端不再发包）。
         // 0.6.0Beta（W5-C）：解谜容器（提交答案）
@@ -293,6 +306,9 @@ public final class PacketHandler {
         // 0.6.0Beta（B11a）：小队状态快照与列表
         s2c(S2CPartyStatePacket.class,
                 S2CPartyStatePacket::encode, S2CPartyStatePacket::decode, S2CPartyStatePacket::handle);
+        // 0.6.0Beta（B11c）：行前战备状态回执
+        s2c(S2CLoadoutStatePacket.class,
+                S2CLoadoutStatePacket::encode, S2CLoadoutStatePacket::decode, S2CLoadoutStatePacket::handle);
         s2c(S2CPartyListPacket.class,
                 S2CPartyListPacket::encode, S2CPartyListPacket::decode, S2CPartyListPacket::handle);
         // 0.6.0Beta（W3-B）：撤离结果回执 / 撤离点状态列表

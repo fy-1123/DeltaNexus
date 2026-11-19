@@ -22,12 +22,12 @@
 | `docs/PLAN-W18.md` | W18（ModularUI 转必需前置、勾选框配色事故、参考文档库登记、0.6.0 清单归档）方案与验证 |
 | `docs/CHANGELOG-0.6.0.md` | **0.6.0Beta 到底改了什么**：按批次（W1–W24、B1–B10g 共 31 段）列的玩家可感知变化总表 + 风险清单 + 用户原话。**历史的唯一总账**（README / HANDOVER / STATUS 都只保留最近几批并指向它） |
 | `docs/GUIDE-RAID-CONFIG.md` | **搜打撤完整配置教程**（面向使用者，1400+ 行）：12 个系统的必配/建议/可选分档、逐系统字段详解、从零建「废弃工厂」的完整实操、30 条自检清单、25 行排错表、字段速查附录。**改搜打撤相关配置前先看它** |
-| `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（需求文档）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）+ §5 已拍板决策表 + **§8 批次表（B1–B10g 全部已完成；B11 / B11a / B11b 已完成，B11c 未开工）**。**开工前必读**，见 §0.6 |
+| `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（需求文档）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）+ §5 已拍板决策表 + **§8 批次表（B1–B10g 全部已完成；B11 第 1、6 条 + B11a + B11b + B11c 已完成，B11 第 2/3/4/5 条的队伍与战备部分已全部落地，第 5 条 DFS 联动未开工）**。**开工前必读**，见 §0.6 |
 | `docs/LEAD-PROMPT.md` | **Lead 工作规范**：角色边界与做/派阈值、派活七要素与模板、三层验收、状态表八列、skills 路由、上下文纪律。**派活与验收一律按它执行** |
 | `HANDOVER.md` | 项目架构、模块、配置、指令、测试基线总览 |
 | `README.md` | 面向使用者的功能/指令/配置说明 |
 
-## 0.6 主线：0.6.0 重建计划（B1–B10g 全部完成；B11 进行中：第 1、6 条 + B11a + B11b 已完成）
+## 0.6 主线：0.6.0 重建计划（B1–B10g 全部完成；B11 进行中：第 1、6 条 + B11a + B11b + B11c 已完成）
 
 `docs/0.6.0REBUILD-PLAN.md` 是 0.6.0 剩余工作的唯一事实源。它把「原插件有哪些坑、我们现状到哪、还要改什么」逐条对到文件与行号上。
 
@@ -44,6 +44,7 @@
 | B6 | 世界规则第 17 位（`manufacture`）+ 11 个没接线的位接线 + 配置 GUI 骨架三件套 + 工具棒按场景重组 + Web 门禁页 | ✅ 已完成（2026-11-16，待用户验收；`MANUFACTURE` 索引 16 + `DnGate` 四层判定 + LORE/GRID/RAID/BOMB/EXTRACT 五位接线 + `ToolGroup` 四组 + Web「门禁」页 + `B6WorldWiringTests` 7 例；顺带删「压暗的格子」提示、反转页签配色） |
 | B7 | 游戏内通用配置编辑器（schema 驱动，18 页覆盖率 100%）+ 撤离点配置工具与 HUD 增强 + 指令树按使用场景改造 + ~~自有容器界面迁 ModularUI~~（**用户 m04866 取消**） | ✅ **已完成**（2026-11-16，待用户验收；配置编辑器提交 `dce6289`：`config/schema/` 8 类 + 4 个 Cfg 网络包 + `GenericConfigScreen` + `/dn config edit` + `B7ConfigSchemaTests` 6 例，覆盖率 463/463；撤离点工具+HUD 与指令树改造随 B8 完成；**界面迁移经用户 m04866「那算了不迁了」拍板取消**，决策 D-48） |
 | **B10** | 配置编辑器三缺陷修复（`hooks` 静默丢数据 / `spawner_*` schema 缺失 / `rebasePath` 拼错）+ 搜打撤完整配置教程 | ✅ 已完成（2026-11-16，待用户验收；`CfgSchemas.raid()` 的 5 个 `hooks.*` 改 `commandList`、补 7 个缺失字段、`CfgJsonPath.rebasePath` 抽成纯函数修掉所有标量数组取值失效；`docs/GUIDE-RAID-CONFIG.md` 新建；`B7ConfigSchemaTests` 新增 3 例） |
+| **B11c** | 行前战备（用户 m08885 第 4 条）：`menu/LoadoutMenu`（真 `AbstractContainerMenu`，胸挂 4×3 + 背包 6×4 + 口袋 5 + 快捷栏 9 + 主背包 27）+ `server/LoadoutService`（`open` / `saveCurrent` / `applyLast` / `buyAndEquip` + `Result`）+ `client/gui/LoadoutScreen`（左装备区 / 右交易面板 / 购买确认浮层 / 底部三按钮）+ 4 个战备包 + `PlayerDataImpl.last_loadout` 持久化 + `test/LoadoutTests` 6 例 | ✅ **已完成**（2026-11-19，待用户验收；`FILES=516` / `All 497 required tests passed :)` / jar 4,175,079 B / 语言键 1489-1489 / 注册项 87 → 91）；B11 第 5 条（DFS 联动）未开工 |
 | **B11b** | 加入逻辑改造（用户 m08885 第 3 条）：`PartyGate` 纯逻辑门槛（队长 / 全员准备 / 队太小 / 队太大 / 装不装得下）+ `C2SMatchJoinPacket.joinParty` 整队加入（全成功或全回滚）+ `MatchPlayerView.preferredTeamId` 与 `assignTeams()` 偏好段（★ 必须能把人从旧队搬出来）+ `MatchLobbyService.blockReason` 只填全图级原因 + 大厅 5 → 6 按钮与六列行 + `C2SLoadoutOpenPacket` 占位 | ✅ **已完成**（2026-11-19，待用户验收；`FILES=507` / `All 491 required tests passed :)` / jar 4,138,852 B / 语言键 1465-1465 / 注册项 86 → 87）；B11c 未开工 |
 | **B11a** | 队伍系统骨架（用户 m08885 第 2 条第一批）：`match/party/Party` + `PartyManager`（会话级、不写盘、与 `MatchManager` 同构）+ 4 个队伍网络包（`C2SPartyActionPacket` / `C2SPartyListQueryPacket` / `S2CPartyStatePacket` / `S2CPartyListPacket`）+ `client/gui/PartyScreen`（按 **G** 打开）+ `ClientPartyState` + `match/global.json` 新增 `party` 组（`max_size` 默认 8 夹 1–64 / `auto_assign_on_join`）+ `MatchLobbyEntry` 11 → 14 字段（`blockReason` / `teamSize` / `teamMaxSize`）+ `PartyTests` 15 例 | ✅ **已完成**（2026-11-19，待用户验收；★ 测试抓出真 bug：队长转让时没把离队的原队长摘掉 → 转让后人数 2；注册项 82 → 86） |
 | **B11** | 用户 m08885 六条反馈：① 出生点每局重生成种子 + SplitMix64 打散；② 队伍系统；③ 加入对局逻辑（队长开始 / 队员准备）；④ 行前战备；⑤ 联动 deltafoceskills；⑥ 撤离点范围渲染 + 标记图标 | 🔧 **第 1、6 条已完成**（2026-11-17，待用户验收）；**第 2/3/4/5 条未开工** |
@@ -111,7 +112,7 @@ python build/check-javac.py
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码三个 jar（`libs/tacz-1.20.1-1.1.8-hotfix.jar`、`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/modularui-mc1.20.1-3.3.1-dev.jar`）——新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 491 用例**（`run/logs/latest.log:203-204`，2026-11-19 12:45:37，B11b 加入逻辑改造后；481 + `PartyTests` 新增 10 例）。历史：481（2026-11-19 09:16:12，B11a 队伍系统骨架后；466 + `PartyTests` 15 例）；466（2026-11-17 14:23:33，B11 第 1+6 条后）；462（2026-11-16 20:42:34，B10g 后）。**读 GameTest 失败原因必须用 `python build/gt-grep.py <关键字>`**——`run/logs/latest.log` 是 GBK，`grep` 直接跑中文会假阴性，`exit value 2/3` 也常常只是「用例红了」而不是「启动崩了」，失败名单在被截断的中间段（`required tests failed` 之后逐条列）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 497 用例**（`run/logs/latest.log:211-212`，2026-11-19 14:03:19，B11c 行前战备后；491 + `LoadoutTests` 新增 6 例）。历史：491（2026-11-19 12:45:37，B11b 后）；481（2026-11-19 09:16:12，B11a 队伍系统骨架后；466 + `PartyTests` 15 例）；466（2026-11-17 14:23:33，B11 第 1+6 条后）；462（2026-11-16 20:42:34，B10g 后）。**读 GameTest 失败原因必须用 `python build/gt-grep.py <关键字>`**——`run/logs/latest.log` 是 GBK，`grep` 直接跑中文会假阴性，`exit value 2/3` 也常常只是「用例红了」而不是「启动崩了」，失败名单在被截断的中间段（`required tests failed` 之后逐条列）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -168,7 +169,7 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 491）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 497）。
 - [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。

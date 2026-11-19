@@ -646,3 +646,27 @@
 - **验证**：`python build/check-javac.py` → `FILES=507 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 491 required tests passed :)`（`run/logs/latest.log:203-204`，2026-11-19 12:45:37；481 → 491 = `PartyTests` 新增 10 例）；`mc_gradle build --offline --no-daemon` → jar 4,138,852 B / 1561 条目；`python build/lang-check.py` → 1465/1465 PASS；注册项 86 → 87。
 - **未做**：大厅六按钮与六列行**没有目视手测**（无头环境）；`/dn raid edit` 的 `field` 段仍无 Tab 补全；队伍持久化、队伍聊天、改名/图标/等级都没做（`docs/PLAN-B11-234.md` §7 明确不做）。
 
+
+## D-61 行前战备：「上次起装」是尝试不是还原 + 战备界面必须是真容器菜单（B11c，2026-11-19）
+
+**来源**：用户 m08885 第 4 条「行前战备：配装备/携带物品、点装备显示交易行对应物品=快捷购买、『上次起装』、涉及购买要弹窗」；拍板 m09717 第 3 项「新开独立全屏界面（推荐）」、m09787「A 案：战备与开始/准备是两个相邻按钮」；方案 `docs/PLAN-B11-234.md` §4.6。
+
+**决策与理由**：
+
+- **「上次起装」的语义是「尝试」，不是「还原」。** `LoadoutService.applyLast` 逐件去**仓库**里找 `ItemStack.isSameItemSameTags` 的匹配，找得到就搬、找不到就记一条缺失名，最后汇总一行提示。**绝不凭空造物品**——如果无条件还原，玩家就能靠「保存一次全装 → 反复点击还原」绕过仓库与货币，那是复制漏洞。用户原话里的「**尝试**使用上次进入对局的装备」正好就是这个语义，不是我加的限制。
+- **已穿在身上的不覆盖，也不算缺。** 那是玩家的当前状态，不是仓库缺货。同理 `restoreInto` 遇到背包格已有物品也跳过——覆盖会吞掉玩家手上的东西。
+- **`Result` 的 `failed()` 与 `anyMissing()` 是两个独立信号。** `failed()` = `hadSnapshot && restored == 0`：**「从没保存过」不算失败**（否则新玩家点一下就看到红字），但「存过却一件没搬回」必须算失败（仓库里真没东西，静默通过等于骗人）。`anyMissing()` 单独表达「有缺失」，`apply.partial` 走的正是「不算失败但要报缺」。
+- **快捷购买先买进仓库再搬到目标格，且不回滚购买。** `LoadoutService.buyAndEquip` 走 `TradeService.buyInternal`（无权限闸、不弹提示、返回实际成交数），库存 / 价格 / 货币扣除全在服务端算，随后 `moveFromWarehouse` 立刻搬。搬不下就留在仓库并提示——**钱已经花在真货上了，回滚购买会让玩家白亏一次**。客户端连价格都不参与决策，改包也只能买真货。
+- **槽位用三个负数哨兵。** `SLOT_AUTO = -1` / `SLOT_RIG = -2` / `SLOT_BACKPACK = -3`，0..13 是真实背包槽位（口袋 9..13 + 快捷栏 0..8）。哨兵必须全在背包区间外面，否则 `targetSlot = -1` 会被当成「第 -1 格」而不是「自动」。这条有测试 `loadoutSlotSentinelsDoNotCollide` 钉死。
+- **战备界面必须是真的 `AbstractContainerMenu`，不能走 `OpenScreenPacket`。** 那个包只 `setScreen`，槽位同步不了；必须服务端 `player.openMenu(new SimpleMenuProvider(...))` 下发 `ClientboundOpenScreenPacket`。`LoadoutMenu` 里左右两个 `StoreContainer`（胸挂 4×3 / 背包 6×4）走 `GearSlot` 的网格占用语义，口袋 5 + 快捷栏 9 + 主背包 27 走 `GridAwareSlot`。
+- **`MenuType` 工厂必须调 `LoadoutMenu.client(...)` 而不是构造器引用。** `MenuType` 的工厂在客户端也会被调用，而客户端只能拿到 `GearClientState` 里的只读影子容器；走服务端分支会在客户端建一个空 `GridStore` 并在 `removed()` 时把装备内容写空。
+- **`LoadoutMenu.stillValid` 与 `GearMenu` 相反。** `GearMenu` 要求「该件装备还在」，而战备界面就是用来换装的，所以只要**任意一件**还在就保持打开（两件都卸了才关）。
+- **`open()` 里先 `sendAllSync` 再 `openMenu`。** 顺序不能反，否则客户端先按空影子画一屏空格子再跳一下。
+- **快照存档键 `last_loadout` 用 `CompoundTag` 而不是强类型字段。** 让「行前战备存什么」完全由 `LoadoutService` 决定，改快照格式不用动存档层。**空 tag 不落盘**——否则「没存过」与「存过但空」在存档里混在一起，界面就无法判断按钮该不该灰。`getLastLoadout` / `setLastLoadout` 都走 `.copy()`，否则界面读一下就改坏了存档（有测试 `lastLoadoutIsEmptyAndDefensive` 钉死）。
+- **保存前必须 `GridService.cleanSlaves(...)`。** `buildTag()` 开头对仓库与安全箱做了这步，`saveCurrent` 对装备也做了同样的清理——占位物（slave）不能进快照，否则读回来是脏数据。
+- **购买必须弹窗**（用户原话「涉及购买要弹窗」）。`LoadoutScreen.renderConfirm` 是压暗全屏的 220×104 浮层：商品名 / 单价 / 数量（受 `buyLimit` 限）/ 总价 / 确认·取消。数量上限 `MAX_QTY = 64` 在包的构造器里夹死，服务端不信任客户端数量。
+- **只测纯逻辑，容器链路只能手测。** `LoadoutTests` 6 例覆盖「快照存档往返 / 空快照与副本语义 / 两个包的字节往返 / `Result` 语义 / 槽位哨兵」，而 `saveCurrent` / `applyLast` / `buyAndEquip` 的完整链路要 `ServerPlayer` 的 capability、真实仓库与真实装备，GameTest 的假玩家没有连接对象。**这类链路只能在真实客户端里手测，不能靠「编译过了」当验收**——已写进 `docs/STATUS.md` §5 待办首条。
+
+**验证**：`python build/check-javac.py` → `FILES=516 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 497 required tests passed :)`（`run/logs/latest.log:211-212`，2026-11-19 14:03:19；491 → 497 = `LoadoutTests` 新增 6 例）；`mc_gradle build --offline --no-daemon` → jar 4,175,079 B / 1574 条目；`python build/lang-check.py` → 1489/1489 PASS；注册项 87 → 91。
+
+**未做**：`LoadoutScreen` 的界面布局与槽位对齐**没有目视手测**（无头环境）——它是本项目第一个「自绘内容 + 真实容器槽位混排」的界面，槽位坐标与面板几何错位不会有任何报错；交易面板的「按选中槽位过滤商品」没做（现在只按分类过滤，`canPlaceItem` 过滤留待用户看过界面后再定）；快照不支持多套（只有一套「上次起装」）；B11 第 5 条（DFS 联动）未开工。

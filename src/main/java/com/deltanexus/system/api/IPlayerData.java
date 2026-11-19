@@ -124,4 +124,37 @@ public interface IPlayerData extends ICapabilitySerializable<CompoundTag> {
     /** 标记数据已变化（任务状态等直接字段修改后调用，确保存档）。 */
     default void markTasksDirty() {
     }
+
+    // ------------------------------------------------------------------
+    // 上次起装（B11c）：行前战备的「上次起装」快照
+    // ------------------------------------------------------------------
+
+    /**
+     * 上一次保存的起装快照（B11c 行前战备的「上次起装」）。
+     *
+     * <p>结构由 {@code LoadoutService} 定义，目前是：</p>
+     * <ul>
+     *   <li>{@code rig} / {@code backpack} —— 装备本体的完整 {@link ItemStack} NBT（含 {@code gear} 网格段）；</li>
+     *   <li>{@code pockets} —— {@link net.minecraft.nbt.ListTag}，5 个口袋槽位；</li>
+     *   <li>{@code hotbar} —— {@link net.minecraft.nbt.ListTag}，9 个快捷栏槽位。</li>
+     * </ul>
+     *
+     * <p><b>返回空 tag 表示「还没有保存过」</b>，调用方必须区分「没存过」与「存过但是空的」：
+     * 前者应该提示「先保存一次起装」，后者应该如实说「上次起装是空的」。</p>
+     *
+     * <p>默认实现返回空 tag——这样任何 {@link IPlayerData} 的其他实现（测试桩、未来的替代实现）
+     * 都不用改就能编译，代价只是没有「上次起装」功能。</p>
+     */
+    default CompoundTag getLastLoadout() {
+        return new CompoundTag();
+    }
+
+    /**
+     * 写入起装快照（传空 tag 等价于清空）。
+     *
+     * <p>实现方负责把内容序列化进存档；调用方不保证传入的 tag 之后不再被修改，
+     * 因此实现方应当<b>复制一份</b>再存。</p>
+     */
+    default void setLastLoadout(CompoundTag loadout) {
+    }
 }

@@ -46,6 +46,9 @@ public final class ClientSetup {
         KeyBindings.checkConflicts();
         MenuScreens.register(ModMenus.WAREHOUSE.get(), WarehouseScreen::new);
         MenuScreens.register(ModMenus.GEAR.get(), com.deltanexus.system.client.gui.GearScreen::new);
+        // 0.6.0Beta（B11c）：行前战备界面（左装备区 / 右交易行快捷购买）
+        MenuScreens.register(ModMenus.LOADOUT.get(),
+                com.deltanexus.system.client.gui.LoadoutScreen::new);
         // 战利品容器菜单——W7 起这两个方块是战利品方块，界面直接复用 DnContainerScreen
         // （三列布局 + 逐格搜刮覆盖层），不再注册解谜专用界面。
         // DnContainerScreen 以 AbstractContainerMenu 为泛型基类，故这里按原始 MenuType 注册。

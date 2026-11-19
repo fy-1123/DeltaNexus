@@ -49,6 +49,14 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
     private int nextTaskId = 1;
     /** 装备槽（0.5.0Beta）：下标 = {@link com.deltanexus.system.grid.GearKind#ordinal()}（胸挂 / 背包）。 */
     private final ItemStack[] equipped = {ItemStack.EMPTY, ItemStack.EMPTY};
+    /**
+     * 上次起装快照（B11c）：行前战备里「保存当前起装」存下的那一套。
+     *
+     * <p>结构见 {@link IPlayerData#getLastLoadout()}。空 tag = 还没保存过。
+     * 用 {@link CompoundTag} 而不是强类型字段，是为了让「行前战备存什么」这件事完全由
+     * {@code LoadoutService} 决定，改快照格式不用动存档层。</p>
+     */
+    private CompoundTag lastLoadout = new CompoundTag();
 
     public PlayerDataImpl() {
         // 容量 = 行数 x 9（每行 9 格）；配置未加载时（如客户端实体构造）回退默认 6 行 = 54
@@ -294,6 +302,18 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
         return true;
     }
 
+    @Override
+    public CompoundTag getLastLoadout() {
+        // 返回副本：调用方（LoadoutService / 界面）会拿去遍历甚至改数量，
+        // 直接给内部引用会让「读取」意外变成「修改存档里的快照」。
+        return lastLoadout.copy();
+    }
+
+    @Override
+    public void setLastLoadout(CompoundTag loadout) {
+        lastLoadout = loadout == null ? new CompoundTag() : loadout.copy();
+    }
+
     private static final String KEY_WAREHOUSE = "warehouse";
     private static final String KEY_LEVEL = "level";
     private static final String KEY_UNLOCKED = "unlocked";
@@ -304,6 +324,8 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
     private static final String KEY_SAFE_LEVEL = "safe_level";
     /** 装备槽（0.5.0Beta）：{@code { <kind>: <ItemStack NBT> }}，空槽不写。 */
     private static final String KEY_EQUIPMENT = "equipment";
+    /** 上次起装（B11c）：行前战备「保存当前起装」存下的快照，空则不写。 */
+    private static final String KEY_LAST_LOADOUT = "last_loadout";
 
     /**
      * 任务 NBT 键清单（写入与读取共用，杜绝读写键名漂移）。
@@ -370,6 +392,13 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
         }
         root.put(KEY_EQUIPMENT, gearTag);
 
+        // 上次起装（B11c）：行前战备的快照。空则整段不写，旧存档无此段 = 「还没存过」。
+        // 注意快照里可能含装备本体的 gear 网格段，占位物同样不能落盘——这里在 LoadoutService
+        // 保存时已经 cleanSlaves 过，写入路径不再重复清理（清理需要重建物品栈，会改到快照本体）。
+        if (!lastLoadout.isEmpty()) {
+            root.put(KEY_LAST_LOADOUT, lastLoadout.copy());
+        }
+
         CompoundTag tasksTag = new CompoundTag();
         for (Map.Entry<String, Deque<Task>> e : tasks.entrySet()) {
             ListTag list = new ListTag();
@@ -432,6 +461,12 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
                 if (gearTag.contains(kind.id(), Tag.TAG_COMPOUND)) {
                     equipped[kind.ordinal()] = ItemStack.of(gearTag.getCompound(kind.id()));
                 }
+            }
+            // 上次起装（B11c；旧存档无此段则保持「还没存过」）
+            if (tag.contains(KEY_LAST_LOADOUT, Tag.TAG_COMPOUND)) {
+                lastLoadout = tag.getCompound(KEY_LAST_LOADOUT).copy();
+            } else {
+                lastLoadout = new CompoundTag();
             }
             CompoundTag tasksTag = tag.getCompound(KEY_TASKS);
             for (WorkbenchRegistry.Workbench wb : WorkbenchRegistry.get().all()) {
