@@ -610,3 +610,24 @@
 - **`PoseStack.clear()` 不是判空方法**：javap 确认 `public boolean clear()` 会把整摞 pose 弹掉重建，拿它做判空等于毁掉原版渲染状态。只取 `last().pose()`。
 - **验证**：`All 466 required tests passed :)`（含 `extract_states_packet_round_trips_geometry` / `extract_geometry_matches_shape` / `extract_mark_state_round_trips` 三例）；`FILES=496 EXIT=0`；jar 4,079,495 B / 1541 条目（纹理 `assets/deltanexus/textures/gui/extract_marker.png` 2452 B 已进包）。
 - **未做**：界面目视手测（无头环境）——**这一条必须下次优先补**，`AFTER_TRANSLUCENT_BLOCKS` 那个坑就是「零报错但永远不显示」，单测抓不到。
+
+## D-59 队伍系统：会话级小队 + 两道人数闸 + 队长转让靠重建对象（B11a，2026-11-19）
+
+- **背景**：用户 m08885 第 2 条要「申请加入别人的队伍 / 离开队伍 / 默认上限 8 人可改 / 人数不符战局要求就无法选地图」；m09717 四项拍板（队伍性质 = 固定小队 + 进局后自动分队**再加一个开关**；队长开始 = **整队一起进局**；战备界面 = **新开独立全屏**；队伍上限 = **服务端全局配置默认 8**）。
+- **决策 1：队伍是会话级的，不写盘。** `PartyManager` 与 `MatchManager` 同构（`BY_PLAYER` / `BY_ID` + `ConcurrentHashMap`），服务端重启全部解散。
+  - **理由**：持久化要处理三件麻烦事——「队长 30 天没上线，队还占着位置怎么办」「`party.max_size` 从 8 改成 4，超员的队怎么办」「离线成员的 ready 状态算不算」——而收益只有「重启后还记得你和谁组过队」。**代价是重启后要重建队，这与「战局实例重启也清空」一致，不会出现「队还在但战局没了」的半吊子状态。**
+- **决策 2：`Party` 与 `MatchTeam` 是两套东西，不许合并。** `MatchTeam` 是局内阵营（服务端自动分配、玩家看不到也改不了、跟实例走），`Party` 是局前社交小队（玩家自建、跨战局存在）。进局时由 `Party.autoAssign()` 决定要不要整队塞进同一个 `MatchTeam`。
+  - **理由**：合并会让「玩家想跟朋友一起排但进局后打乱分队」这个需求无法表达——而用户 m09717 明确要的就是「两者都要 + 一个开关自选」。**`PartyManager` 因此不碰 `MatchInstance`**：整队加入在 `C2SMatchJoinPacket`（B11b），同阵营偏好在 `MatchPlayerView.preferredTeamId`。
+- **决策 3：队伍上限进全局配置，与战局人数门槛是两道独立的闸。** `match/global.json` 新增 `party` 组（`max_size` 默认 8，夹 1–64；`auto_assign_on_join` 默认 true）；战局仍用已有的 `RaidDefinition.team()`（`min_size` / `max_size`）。
+  - **理由**：前者是「社交小队能有多大」，后者是「这道图每队能进几个人」，语义不同。**夹 1–64 而非 0–∞**：0 或负数会让第一人就满、队伍永远建不起来；超 64 与战局 `team.max_size` 的上限对不上，等于配了一个永远进不去的队。
+  - **后果**：8 人队遇到 4 人上限的图 → 进不去，`blockReason = "party_too_large"`（填充在 B11b，本批只把 `teamSize` / `teamMaxSize` 送到大厅）。
+- **决策 4：队长转让靠「重建对象」，不靠可变 owner 字段。** `Party.owner` 是 `final`，`PartyManager.transfer` / `transferOrDisband` 走 `rebuildWithOwner(old, next)`——保留队 id、成员、pending、`autoAssign`，用新队长 `new Party(...)` 再逐个 `BY_PLAYER.put`。
+  - **理由**：`owner` 参与 `isOwner()` 判定与 `orderedMembers()` 首位语义，做成可变字段会让「谁在什么时候改了队长」变成隐式状态；重建对象把「转让」变成一次原子替换，旧对象自然失效。**队 id 保持不变**，客户端缓存的 id 不会失效。
+  - **★ 踩坑（测试抓出来的真 bug）**：`transferOrDisband` 转让时**没把离队的原队长从成员集里摘掉**，`rebuildWithOwner` 又遍历旧队成员把他加回去 → 转让后 `size()` 是 2 而不是 1，队伍里留着一个已经走掉的人（`ownerLeaveTransfersToNextMember` 与 `quitEqualsLeave` 两例同时红）。**修法**：`party.remove(owner)` 一行，并在 `rebuildWithOwner` 的 javadoc 写死契约「**调用前必须已经把不该留在队里的人摘掉**——`transfer`（转让，原队长留在队里）不摘，`transferOrDisband`（离队，原队长要走）摘」。**教训：final 字段 + 重建对象这种写法，最容易漏的就是「旧对象里的状态该不该带过去」。**
+- **决策 5：客户端不做本地乐观更新。** `ClientPartyState` 只存服务端推来的状态，所有动作只 `sendToServer` 不等回执；服务端动作后主动 `syncParty` 推全队 + `S2CPartyListPacket.broadcast`。
+  - **理由**：权限全在服务端（队长才能批 / 踢 / 解散），本地先改再被驳回会让按钮闪一下再跳回去；队伍状态变化频率极低（人手点一下），等一次往返没有感知成本。
+- **决策 6：权限不足也必须回包。** `C2SPartyListQueryPacket` 在 `canUseFeatures` 不过时回空列表 + `S2CPartyStatePacket.none()`。
+  - **理由**：不回包 → 界面永远停在「加载中」。这是 W19 踩过的坑（`C2SCfgRequestPacket` 当初就是靠这条修好的）。
+- **决策 7：队伍界面键位用 G。** 与 V（撤离点列表）相邻；G 在原版只被「丢弃物品」占用且是长按语义，冲突风险低于空键位；`KeyBindings.checkConflicts()` 已加进扫描数组。
+- **验证**：`FILES=505 EXIT=0 ERRORS=0 WARNINGS=0`；`All 481 required tests passed :)`（`run/logs/latest.log:202-203`，2026-11-19 09:16:12，466 → 481 = `PartyTests` 15 例）；jar 4,124,254 B / 1559 条目；语言键 1450-1450 PASS；注册项 82 → **86**（`c2s(` 51 + `s2c(` 35），运行日志逐字写「已注册 86 个包」。
+- **未做**：B11b（整队加入 / 队长开始 / 准备门槛 / 大厅 6 按钮 / `blockReason` 真正填充）、B11c（行前战备）、B11 第 5 条（DFS 联动）；队伍界面目视手测（无头环境）。

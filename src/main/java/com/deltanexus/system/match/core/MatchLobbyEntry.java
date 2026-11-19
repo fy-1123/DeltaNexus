@@ -22,10 +22,14 @@ package com.deltanexus.system.match.core;
  * @param joinable    大厅是否允许点「加入」（未开始且未满 / 进行中 + 中途加入窗口内且未满）
  * @param minValue    准入价值下限（0 = 不限）
  * @param maxValue    准入价值上限（{@link Long#MAX_VALUE} = 不限）
+ * @param blockReason 不能加入的原因键（空串 = 没有额外原因；B11b 新增）
+ * @param teamSize    本图每队人数下限（{@code team.min_size}；0 = 未配置，B11b 新增）
+ * @param teamMaxSize 本图每队人数上限（{@code team.max_size}；0 = 未配置，B11b 新增）
  */
 public record MatchLobbyEntry(String id, MatchType type, String displayName, MatchStatus status,
                               MatchPhase phase, int players, int maxPlayers, int secondsLeft,
-                              boolean joinable, long minValue, long maxValue) {
+                              boolean joinable, long minValue, long maxValue,
+                              String blockReason, int teamSize, int teamMaxSize) {
 
     public MatchLobbyEntry {
         id = id == null ? "" : id.trim();
@@ -38,6 +42,22 @@ public record MatchLobbyEntry(String id, MatchType type, String displayName, Mat
         secondsLeft = Math.max(0, secondsLeft);
         minValue = Math.max(0L, minValue);
         maxValue = Math.max(0L, maxValue);
+        blockReason = blockReason == null ? "" : blockReason.trim();
+        teamSize = Math.max(0, teamSize);
+        teamMaxSize = Math.max(0, teamMaxSize);
+    }
+
+    /**
+     * 旧 11 参构造（B11b 之前的调用点与测试用）。
+     *
+     * <p>保留是为了让「队伍」这件事对没配队伍的战局完全透明：{@code blockReason} 空、
+     * 两个队伍人数都是 0，界面按「没有队伍门槛」画。</p>
+     */
+    public MatchLobbyEntry(String id, MatchType type, String displayName, MatchStatus status,
+                           MatchPhase phase, int players, int maxPlayers, int secondsLeft,
+                           boolean joinable, long minValue, long maxValue) {
+        this(id, type, displayName, status, phase, players, maxPlayers, secondsLeft,
+                joinable, minValue, maxValue, "", 0, 0);
     }
 
     /**
@@ -49,7 +69,7 @@ public record MatchLobbyEntry(String id, MatchType type, String displayName, Mat
      */
     public static MatchLobbyEntry notStarted(String id, MatchType type) {
         return new MatchLobbyEntry(id, type, id, MatchStatus.NOT_STARTED, MatchPhase.IDLE,
-                0, 0, 0, false, 0L, 0L);
+                0, 0, 0, false, 0L, 0L, "", 0, 0);
     }
 
     /**
@@ -71,5 +91,19 @@ public record MatchLobbyEntry(String id, MatchType type, String displayName, Mat
      */
     public String playersText() {
         return players + "/" + maxPlayers;
+    }
+
+    /**
+     * @return 是否因为队伍原因被挡住（而非满员/阶段/价值/世界规则）
+     */
+    public boolean blockedByParty() {
+        return blockReason.startsWith("party_");
+    }
+
+    /**
+     * @return 本图是否配了队伍人数门槛
+     */
+    public boolean hasTeamLimits() {
+        return teamSize > 0 || teamMaxSize > 0;
     }
 }

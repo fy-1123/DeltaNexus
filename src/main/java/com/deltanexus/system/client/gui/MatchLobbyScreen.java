@@ -340,7 +340,13 @@ public class MatchLobbyScreen extends Screen {
         DnUiTheme.drawStringWithShadow(gg, font, statusLabel(entry.status()).getString(),
                 rowX + LIST_W - 168, textY, statusColor(entry.status()));
 
-        DnUiTheme.drawStringWithShadow(gg, font, entry.playersText(),
+        // B11a：本图每队人数门槛（配了才显示）。玩家看到「3/8 · 队 4~8」就知道自己
+        // 那支 8 人队进这道 4 人上限的图会被拒。
+        String playersText = entry.playersText();
+        if (entry.hasTeamLimits()) {
+            playersText = playersText + "  ·  " + entry.teamSize() + "~" + entry.teamMaxSize();
+        }
+        DnUiTheme.drawStringWithShadow(gg, font, playersText,
                 rowX + LIST_W - 92, textY, DnUiTheme.TEXT_MUTED);
 
         String countdown = countdownText(entry.secondsLeft());

@@ -66,6 +66,14 @@ public final class ClientEvents {
                 // （ExtractRangeRenderer）。纯客户端界面，不发包。
                 com.deltanexus.system.client.gui.ExtractListScreen.open();
             }
+            if (KeyBindings.OPEN_PARTY.consumeClick()) {
+                // B11a（用户 m08885 第 2 条，默认 G）：队伍界面。
+                // 打开即发一次列表查询——界面要同时显示「有哪些队」和「我在哪支队」，
+                // 两样都由服务端权威决定，客户端不猜。
+                com.deltanexus.system.network.PacketHandler.sendToServer(
+                        new com.deltanexus.system.network.packet.C2SPartyListQueryPacket());
+                com.deltanexus.system.client.gui.PartyScreen.open();
+            }
             if (KeyBindings.CYCLE_BULLET.consumeClick()
                     && com.deltanexus.system.compat.TaczRuntime.taczLoaded()
                     && ClientBulletState.hasLevels()) {

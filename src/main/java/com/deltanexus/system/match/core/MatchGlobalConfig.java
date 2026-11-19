@@ -34,6 +34,7 @@ public final class MatchGlobalConfig {
     private static final DeathBox DEFAULT_DEATH_BOX =
             new DeathBox(true, "minecraft:chest", "all", false, 0, 0, true, "drop");
     private static final World DEFAULT_WORLD = new World(true, "deltanexus:match_", true);
+    private static final Party DEFAULT_PARTY = new Party(8, true);
     private static final MatchPermissions.Global DEFAULT_PERMISSIONS = MatchPermissions.Global.defaults();
 
     private static volatile MatchGlobalConfig instance;
@@ -42,15 +43,17 @@ public final class MatchGlobalConfig {
     private final Bomb bomb;
     private final DeathBox deathBox;
     private final World world;
+    private final Party party;
     private final MatchPermissions.Global permissions;
     private final Path source;
 
-    private MatchGlobalConfig(Raid raid, Bomb bomb, DeathBox deathBox, World world,
+    private MatchGlobalConfig(Raid raid, Bomb bomb, DeathBox deathBox, World world, Party party,
                               MatchPermissions.Global permissions, Path source) {
         this.raid = raid == null ? DEFAULT_RAID : raid;
         this.bomb = bomb == null ? DEFAULT_BOMB : bomb;
         this.deathBox = deathBox == null ? DEFAULT_DEATH_BOX : deathBox;
         this.world = world == null ? DEFAULT_WORLD : world;
+        this.party = party == null ? DEFAULT_PARTY : party;
         this.permissions = permissions == null ? DEFAULT_PERMISSIONS : permissions;
         this.source = source;
     }
@@ -117,6 +120,27 @@ public final class MatchGlobalConfig {
                         boolean releaseOnMatchEnd) {
     }
 
+    /**
+     * 小队规则（0.6.0Beta B11a，用户 m08885 第 2 条「队伍人数默认上限 8 人，可更改」）。
+     *
+     * <p>两个字段的分工：</p>
+     * <ul>
+     *   <li>{@code maxSize} 是<b>硬上限</b>——一个队最多几个人，第 9 个人申请直接被拒；</li>
+     *   <li>{@code autoAssignOnJoin} 是<b>新建队伍的默认值</b>——队伍建好后队长仍可单独改
+     *       （{@code Party.autoAssign()}），这里只是「玩家没表态时按什么算」。</li>
+     * </ul>
+     *
+     * <p>注意这跟 {@code RaidDefinition.team()} 是两套东西：{@code team.min_size} /
+     * {@code team.max_size} 说的是「这张图收多大的队」，全局这里说的是「队本身能有多大」。
+     * 一道 4 人上限的地图遇到 8 人队 → 进不去，原因写在
+     * {@code MatchLobbyEntry.blockReason() = "party_too_large"}。</p>
+     *
+     * @param maxSize            队伍人数硬上限（1–64，默认 8）
+     * @param autoAssignOnJoin   新建队伍是否默认「进局后整队同阵营」
+     */
+    public record Party(int maxSize, boolean autoAssignOnJoin) {
+    }
+
     // ------------------------------------------------------------------
     // 单例入口
     // ------------------------------------------------------------------
@@ -167,6 +191,13 @@ public final class MatchGlobalConfig {
     }
 
     /**
+     * @return 当前生效的小队规则（人数硬上限 + 新建队伍默认自动分队开关，不可变）
+     */
+    public Party party() {
+        return party;
+    }
+
+    /**
      * @return 战局内禁用权限的全局默认（不可变，九类；战局定义可逐位覆盖）
      */
     public MatchPermissions.Global permissions() {
@@ -175,7 +206,7 @@ public final class MatchGlobalConfig {
 
     /** @return 全部默认值（不读盘，供测试/管理命令展示）。 */
     public static MatchGlobalConfig defaults() {
-        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                 DEFAULT_PERMISSIONS, standardPath());
     }
 
@@ -201,7 +232,7 @@ public final class MatchGlobalConfig {
             }
             Files.createDirectories(target.getParent());
             JsonConfigWriter.writeJsonNow(target,
-                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                             DEFAULT_PERMISSIONS, target).toJson());
         } catch (IOException | RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 无法写出摸金全局规则默认文件 {}：{}", target, e.toString());
@@ -241,13 +272,13 @@ public final class MatchGlobalConfig {
             }
             JsonObject json = JsonConfigWriter.readJson(file);
             if (json == null) {
-                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                         DEFAULT_PERMISSIONS, file);
             }
             return fromJson(json, file);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金全局规则读取失败，使用默认值：{}", e.toString());
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                         DEFAULT_PERMISSIONS, file);
         }
     }
@@ -265,7 +296,7 @@ public final class MatchGlobalConfig {
      */
     public static MatchGlobalConfig fromJson(JsonObject json, Path source) {
         if (json == null) {
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD,
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                     DEFAULT_PERMISSIONS, source);
         }
         JsonObject raidJson = objOrNull(json, "raid");
@@ -297,7 +328,7 @@ public final class MatchGlobalConfig {
                 boolOr(deathBoxJson, "marker_glow", DEFAULT_DEATH_BOX.markerGlow()),
                 fallback);
 
-        return new MatchGlobalConfig(raid, bomb, deathBox, parseWorld(json),
+        return new MatchGlobalConfig(raid, bomb, deathBox, parseWorld(json), parseParty(json),
                 MatchPermissions.globalFromJson(objOrNull(json, MatchPermissions.JSON_KEY)), source);
     }
 
@@ -309,6 +340,19 @@ public final class MatchGlobalConfig {
                 boolOr(worldJson, "dynamic_dimensions", DEFAULT_WORLD.dynamicDimensions()),
                 prefix,
                 boolOr(worldJson, "release_on_match_end", DEFAULT_WORLD.releaseOnMatchEnd()));
+    }
+
+    /**
+     * 解析 {@code party} 子对象（缺失/类型不符取默认值）。
+     *
+     * <p>{@code max_size} 夹到 1–64：0 或负数会让队伍永远建不起来（第一人就满），
+     * 超过 64 则跟 {@code RaidDefinition.team().max_size()} 的上限对不上，进局必然被拒。</p>
+     */
+    private static Party parseParty(JsonObject json) {
+        JsonObject partyJson = objOrNull(json, "party");
+        return new Party(
+                clampInt(intOr(partyJson, "max_size", DEFAULT_PARTY.maxSize()), 1, 64),
+                boolOr(partyJson, "auto_assign_on_join", DEFAULT_PARTY.autoAssignOnJoin()));
     }
 
     /** @return §2.4 形状的完整 JSON（写回 / 测试往返断言用）。 */
@@ -342,6 +386,12 @@ public final class MatchGlobalConfig {
         worldJson.addProperty("dynamic_dimension_prefix", world.dynamicDimensionPrefix());
         worldJson.addProperty("release_on_match_end", world.releaseOnMatchEnd());
         json.add("world", worldJson);
+
+        // B11a（用户 m08885 第 2 条）：小队规则
+        JsonObject partyJson = new JsonObject();
+        partyJson.addProperty("max_size", party.maxSize());
+        partyJson.addProperty("auto_assign_on_join", party.autoAssignOnJoin());
+        json.add("party", partyJson);
 
         // B3（§5 第 6 条）：战局内禁用权限的全局默认，九键全写便于管理员逐位改
         json.add(MatchPermissions.JSON_KEY, MatchPermissions.globalToJson(permissions));

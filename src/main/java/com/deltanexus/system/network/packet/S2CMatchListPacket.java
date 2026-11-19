@@ -48,6 +48,8 @@ public class S2CMatchListPacket {
     public static final int MAX_NAME_LEN = 128;
     /** 类型 id 最大长度。 */
     public static final int MAX_TYPE_LEN = 32;
+    /** 不能加入的原因键最大长度（B11b）。 */
+    public static final int MAX_REASON_LEN = 32;
 
     /** 本包属于哪个系统（raid / bomb）。 */
     public final MatchType type;
@@ -102,6 +104,10 @@ public class S2CMatchListPacket {
             buf.writeBoolean(entry.joinable());
             buf.writeVarLong(entry.minValue());
             buf.writeVarLong(entry.maxValue());
+            // B11b（用户 m08885 第 2 条）：队伍门槛与不能加入的原因
+            buf.writeUtf(entry.blockReason(), MAX_REASON_LEN);
+            buf.writeVarInt(entry.teamSize());
+            buf.writeVarInt(entry.teamMaxSize());
         }
     }
 
@@ -127,8 +133,12 @@ public class S2CMatchListPacket {
             boolean joinable = buf.readBoolean();
             long minValue = buf.readVarLong();
             long maxValue = buf.readVarLong();
+            String blockReason = buf.readUtf(MAX_REASON_LEN);
+            int teamSize = buf.readVarInt();
+            int teamMaxSize = buf.readVarInt();
             entries.add(new MatchLobbyEntry(id, type, displayName, status, phase,
-                    players, maxPlayers, secondsLeft, joinable, minValue, maxValue));
+                    players, maxPlayers, secondsLeft, joinable, minValue, maxValue,
+                    blockReason, teamSize, teamMaxSize));
         }
         return new S2CMatchListPacket(type, entries);
     }

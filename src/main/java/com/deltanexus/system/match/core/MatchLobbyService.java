@@ -161,8 +161,17 @@ public final class MatchLobbyService {
             minValue = instance.minValue();
             maxValue = instance.maxValue();
         }
+        // B11a（用户 m08885 第 2 条）：把「本图每队人数门槛」带出去，大厅行才能提示
+        // 「你这支队太大了 / 太小了」。真正的拦截在 C2SMatchJoinPacket（B11b）。
+        int teamSize = 0;
+        int teamMaxSize = 0;
+        if (definition instanceof RaidDefinition raid) {
+            teamSize = raid.team().minSize();
+            teamMaxSize = raid.team().maxSize();
+        }
         return new MatchLobbyEntry(id, type, MatchNames.displayName(definition.displayNameKey(), id),
-                status, phase, players, maxPlayers, secondsLeft, joinable, minValue, maxValue);
+                status, phase, players, maxPlayers, secondsLeft, joinable, minValue, maxValue,
+                "", teamSize, teamMaxSize);
     }
 
     /**

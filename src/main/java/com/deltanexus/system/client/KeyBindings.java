@@ -111,6 +111,16 @@ public final class KeyBindings {
     public static final KeyMapping OPEN_EXTRACT_LIST = new KeyMapping(
             "key.dn.open_extract_list", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, CATEGORY);
 
+    /**
+     * 队伍界面（0.6.0Beta B11a，用户 m08885 第 2 条）。
+     *
+     * <p>选 G 的理由：与 V（撤离点列表）相邻、同属「对局外的社交/情报」这一类；
+     * G 在原版只被「丢弃物品」占用（{@code key.drop}），而那个键是长按语义、
+     * 只在手持物品时有意义，冲突风险低于 F/H/J 这些空键位（空键位反而容易被其它模组先占）。</p>
+     */
+    public static final KeyMapping OPEN_PARTY = new KeyMapping(
+            "key.dn.open_party", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, CATEGORY);
+
     private KeyBindings() {
     }
 
@@ -130,6 +140,8 @@ public final class KeyBindings {
         event.register(OPEN_TERMINAL);
         // B11：撤离点列表与标记（V）
         event.register(OPEN_EXTRACT_LIST);
+        // B11a：队伍界面（G）
+        event.register(OPEN_PARTY);
     }
 
     /**
@@ -141,7 +153,7 @@ public final class KeyBindings {
             Minecraft mc = Minecraft.getInstance();
             for (KeyMapping ours : new KeyMapping[]{OPEN_WAREHOUSE, OPEN_WORKBENCH,
                     OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY,
-                    OPEN_TERMINAL, OPEN_EXTRACT_LIST}) {
+                    OPEN_TERMINAL, OPEN_EXTRACT_LIST, OPEN_PARTY}) {
                 InputConstants.Key ourKey = ours.getKey();
                 // 未绑定的键位不参与冲突判定：两边都未绑定时 getKey() 都是 UNKNOWN(-1)，
                 // 旧的等值比较会把「都没绑定」误报成冲突刷满日志。

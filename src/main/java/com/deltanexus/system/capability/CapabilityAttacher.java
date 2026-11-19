@@ -153,6 +153,8 @@ public final class CapabilityAttacher {
             com.deltanexus.system.match.core.MatchEvents.onPlayerLoggedOut(sp);
             // 0.6.0Beta（W5-B）：登出清理进行中的搜索会话
             com.deltanexus.system.loot.LootSearchService.clearPlayer(sp.getUUID());
+            // 0.6.0Beta（B11a，用户 m08885 第 2 条）：登出等同离队（队长会转让或解散）
+            com.deltanexus.system.match.party.PartyManager.onPlayerQuit(sp.getUUID());
         }
     }
 

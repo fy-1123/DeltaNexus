@@ -126,6 +126,7 @@ public class DeltaNexus {
         com.deltanexus.system.test.SpawnStrategyTests.register();
         // 0.6.0 重建计划 B5：撤离点自带拉闸坐标（JSON 往返 / 匹配语义 / 需求摘要）
         com.deltanexus.system.test.ExtractLeverTests.register();
+        com.deltanexus.system.test.PartyTests.register();
         // 0.6.0 重建计划 B6：世界规则第 17 位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
         com.deltanexus.system.test.B6WorldWiringTests.register();
         // 0.6.0Beta（B7）：游戏内通用配置编辑器（18 页 schema / 覆盖率 / JSON 往返 / diff / 路径）

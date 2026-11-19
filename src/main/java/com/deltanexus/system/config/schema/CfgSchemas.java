@@ -363,6 +363,14 @@ public final class CfgSchemas {
                 CfgField.bool("marker_glow", "death_box.marker_glow", "cfg.matchglobal.death_box.marker_glow"),
                 CfgField.text("fallback", "death_box.fallback", "cfg.matchglobal.death_box.fallback"))));
 
+        // B11a（用户 m08885 第 2 条）：小队规则
+        fields.add(CfgField.object("party", "party", "cfg.matchglobal.party",
+                "cfg.matchglobal.party.hint", List.of(
+                        CfgField.integer("max_size", "party.max_size",
+                                "cfg.matchglobal.party.max_size", "", 1, 64),
+                        CfgField.bool("auto_assign_on_join", "party.auto_assign_on_join",
+                                "cfg.matchglobal.party.auto_assign_on_join"))));
+
         // 九类战局内禁用权限：三态（跟随全局 / 允许 / 禁止），用 ENUM 表达
         List<CfgField> perms = new ArrayList<>();
         for (String key : com.deltanexus.system.match.core.MatchPermissions.KEYS) {

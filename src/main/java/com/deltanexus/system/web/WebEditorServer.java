@@ -3164,6 +3164,7 @@ public final class WebEditorServer {
         JsonElement permsElement = json.get(MatchPermissions.JSON_KEY);
         if (permsElement == null) {
             // 允许缺省：服务端按出厂默认逐位补齐（禁仓库/工作台/交易行/卡包编辑）
+            configValidateMatchGlobalParty(json, errors);
             return;
         }
         if (!permsElement.isJsonObject()) {
@@ -3185,6 +3186,48 @@ public final class WebEditorServer {
             if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
                 errors.add(MatchPermissions.JSON_KEY + "." + key + " 必须是 true / false");
             }
+        }
+        configValidateMatchGlobalParty(json, errors);
+    }
+
+    /**
+     * {@code global.json} 的 {@code party} 组校验（B11a，用户 m08885 第 2 条）。
+     *
+     * <p>允许整组缺省（老配置没有这一段，服务端按 {@code DEFAULT_PARTY = (8, true)} 补齐）。
+     * 存在时逐字段校验类型与范围——{@code max_size} 越界会被 {@code parseParty} 静默夹取，
+     * 但静默夹取对使用者是隐形的，所以这里显式报出来。</p>
+     */
+    private static void configValidateMatchGlobalParty(JsonObject json, List<String> errors) {
+        JsonElement partyElement = json.get("party");
+        if (partyElement == null) {
+            return;
+        }
+        if (!partyElement.isJsonObject()) {
+            errors.add("party 必须是对象（键 = max_size / auto_assign_on_join）");
+            return;
+        }
+        JsonObject party = partyElement.getAsJsonObject();
+        for (String key : party.keySet()) {
+            if (!"max_size".equals(key) && !"auto_assign_on_join".equals(key)) {
+                errors.add("party 含未知字段 " + key + "（可用：max_size / auto_assign_on_join）");
+            }
+        }
+        JsonElement maxSize = party.get("max_size");
+        if (maxSize != null) {
+            if (!maxSize.isJsonPrimitive() || !maxSize.getAsJsonPrimitive().isNumber()) {
+                errors.add("party.max_size 必须是数字");
+            } else {
+                int value = maxSize.getAsInt();
+                if (value < 1 || value > 64) {
+                    errors.add("party.max_size 必须在 1~64 之间（当前 " + value
+                            + "；0 或负数会让队伍永远建不起来，超过 64 与战局 team.max_size 上限对不上）");
+                }
+            }
+        }
+        JsonElement autoAssign = party.get("auto_assign_on_join");
+        if (autoAssign != null
+                && (!autoAssign.isJsonPrimitive() || !autoAssign.getAsJsonPrimitive().isBoolean())) {
+            errors.add("party.auto_assign_on_join 必须是 true / false");
         }
     }
 

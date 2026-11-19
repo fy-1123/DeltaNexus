@@ -58,6 +58,7 @@
 | 0.6.0Beta（W20：战利品容器三问） | m04977 |
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
+| 0.6.0Beta（B11a：队伍系统——建队 / 申请 / 审批 / 转让 / 解散，会话级不写盘） | m08885 |
 | 0.6.0Beta（B11 第 1+6 条：出生点真随机 / 撤离点范围与标记） | m08885 |
 | 0.6.0Beta（B10g：配置编辑器读错文件——路径少拼一层子目录） | m07844 |
 | 0.6.0Beta（B10f：进编辑器之前先选文件——多文件页不许替玩家猜） | m07554 |
@@ -940,7 +941,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（0.6.0Beta，B11 第 1+6 条后，2026-11-17）：**466 个 GameTest 全绿**（`run/logs/latest.log` → `All 466 required tests passed :)`，2026-11-17 14:23:33）；zh/en 语言键各 **1421**。
+当前基线（0.6.0Beta，B11 第 1+6 条后，2026-11-17）：**481 个 GameTest 全绿**（`run/logs/latest.log:202-203` → `All 481 required tests passed :)`，2026-11-19 09:16:12，B11a 后；466 + `PartyTests` 15 例）；zh/en 语言键各 **1450**。
 
 > 逐批的用例增减（哪一批加了哪几个用例、删了哪几个）在 **`docs/CHANGELOG-0.6.0.md`** 各批次段；每个批次的当时基线与验证快照在 `docs/STATUS.md` §3a–§3w。本行不再追写考古链，避免与总账各写一份、且新批次接上时只改开头、尾巴越拖越长。
 
