@@ -1,11 +1,13 @@
 package com.deltanexus.system.network.packet;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.compat.dfs.DfsLinkConfig;
 import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchEvents;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchPlayerView;
+import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.core.MatchSummary;
 import com.deltanexus.system.match.party.Party;
 import com.deltanexus.system.match.party.PartyGate;
@@ -86,6 +88,14 @@ public class C2SMatchJoinPacket {
             // B6（§5 第 21 条）：世界规则 RAID 关掉的维度不许入局。
             // 放在权限之后：没权限的人看到的仍应是「被禁」，而不是「这个维度关了」。
             if (!DnGate.worldAllows(WorldFeature.RAID, player)) {
+                reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_WORLD, carried, 0L, 0L);
+                return;
+            }
+            // B11 第 5 条（用户 m11267/m11269）：DFS 联动页签里的「搜打撤战局」总开关。
+            // 大厅那一行已经变灰，但服务端必须再拦一次——客户端置灰只是提示，
+            // 伪造包 / 陈旧界面都可能把请求发上来。判定放在「世界规则」之后、「找实例」之前：
+            // 开关关着的时候连自动开局都不该发生。
+            if (!DfsLinkConfig.raidEnabled() && isRaidMatch(msg.matchId)) {
                 reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_WORLD, carried, 0L, 0L);
                 return;
             }
@@ -295,6 +305,20 @@ public class C2SMatchJoinPacket {
      * @param nowMs   当前时间戳
      * @return 是否成功开出实例
      */
+    /**
+     * 这个 id 是不是一个<b>搜打撤</b>战局（B11 第 5 条）。
+     *
+     * <p>用来判断 DFS 联动页签的「搜打撤战局」总开关要不要管这一条：
+     * 爆破（bomb）不属于搜打撤，开关关掉时爆破照常可玩。</p>
+     *
+     * <p>判定用「搜打撤定义表里有没有它」：两个系统的定义各在自己那张表里，
+     * id 命名空间共用但定义表分开。定义查不到时按「不是搜打撤」处理，
+     * 交给后面的 {@code REASON_NOT_FOUND} 报错——那种情况本来也进不去。</p>
+     */
+    private static boolean isRaidMatch(String matchId) {
+        return MatchRegistry.definition(matchId) != null;
+    }
+
     private static boolean autoStart(String matchId, ServerPlayer player, long nowMs) {
         // 只自动开「enabled 的定义」：enabled=false 是管理员明确关掉的，玩家不该能靠点加入绕过去。
         // （MatchRegistry.start 本身不拦 enabled —— 管理指令 /dn raid start 保留「手动强开」的能力。）

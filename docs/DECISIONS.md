@@ -670,3 +670,51 @@
 **验证**：`python build/check-javac.py` → `FILES=516 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 497 required tests passed :)`（`run/logs/latest.log:211-212`，2026-11-19 14:03:19；491 → 497 = `LoadoutTests` 新增 6 例）；`mc_gradle build --offline --no-daemon` → jar 4,175,079 B / 1574 条目；`python build/lang-check.py` → 1489/1489 PASS；注册项 87 → 91。
 
 **未做**：`LoadoutScreen` 的界面布局与槽位对齐**没有目视手测**（无头环境）——它是本项目第一个「自绘内容 + 真实容器槽位混排」的界面，槽位坐标与面板几何错位不会有任何报错；交易面板的「按选中槽位过滤商品」没做（现在只按分类过滤，`canPlaceItem` 过滤留待用户看过界面后再定）；快照不支持多套（只有一套「上次起装」）；B11 第 5 条（DFS 联动）未开工。
+
+## D-62 DFS 联动：走官方配置 SPI 而不是 Mixin，按钮接管用 INVOKE 后置注入（B11 第 5 条，2026-11-19）
+
+**背景**：用户 m08885 第 5 条要求「联动 deltafoceskills（图1 的开关替换成『搜打撤战局』默认开、背景不透明；行前战备接入图2）」。m11526 三项拍板：① 图1 = 可进入地区（`HomeScreen`）；② 开关走 DFS 官方 SPI 挂一个「三角联结」页签；③「背景不透明」先不动、等看过界面再说。
+
+### 1. 用 DFS 的官方配置 SPI，不 Mixin 它的设置界面
+
+`mccfk.DeltaForce.java.DeltaForce` 提供 `registerConfigurableMod(String)` / `registerConfigProvider(String, IConfigProvider)` / `getConfigWhitelist()`，而 `SettingsScreen.init` 会遍历 `getConfigWhitelist()` 给每个「已安装 + 已注册」的 mod 建一个页签。**这是 DFS 自己留的扩展点，不是我们逆向出来的。**
+
+**为什么不用 Mixin 改它现有的开关**：① Mixin 一个 87 KB 的 `SettingsScreen` 需要精确到 offset 的注入点，DFS 每次更新都可能移位，而 `require = 0` 的注入失败是**静默**的——用户会看到「开关没变」但日志里什么都没有；② 官方 SPI 只依赖四个公开方法的签名，DFS 内部怎么改都无所谓；③ 走 SPI 时我们的配置项天然出现在 DFS 自己的配置界面里，与它自己的条目用同一套渲染、同一套保存流程，不需要我们维护界面。
+
+**为什么用 `Proxy.newProxyInstance` 而不是写一个 `implements IConfigProvider` 的类**：`IConfigProvider` 在 `mccfk.*` 包里，编译期 import 它就等于把 DFS 变成硬依赖（DFS 没装时类加载失败）。`Proxy` 在运行期按接口反射生成实现，**我们自己的类里一个 `mccfk.*` 类型都不出现**。
+
+**只实现 5 个方法就够**：`getConfigEntries` / `getValue` / `setValue` / `save` / `cancel` / `isDirty` 是 abstract，`getCategories` / `getSubCategories` / `getEntries` / `validate` / `isBusy` / `status` / `isClientLocal` / `canEdit` 都是 default 且前三个由 `getConfigEntries()` 派生。所以 `Handler.invoke` 里只需按方法名分派，default 方法甚至可以不管（但显式给出返回值更稳，避免 `Proxy` 的 default 调用路径在不同 JDK 上有差异）。
+
+**`ConfigEntry` 必须用 8 参构造器**：5 参构造器把 `kind` 钉死成 `ConfigValueKind.STRING`、`category` / `subCategory` 为空串、`nestLevel = 0`、`parentPath = null`、`wip = false`。用 5 参会得到一个输入框而不是开关，而「开关」正是用户要的形态。8 参才能显式传 `BOOLEAN` + 分类。
+
+**语言键必须按 DFS 的规则写**：页签名 `mod.<modId>`（`Component.translatable("mod." + modId)`）；条目名 `config.<modId>.leaf.<path>`；分类 `config.<modId>.category.<seg>`；子分类三级兜底 `leaf` → `subcategory` → `category`。**`localizeLeaf` 里只有 `modId.equals("dealt_force_skills")` 才走 DFS 自己的 `ConfigLabelHelper`，别的 mod 一律走上面这套**——所以 `mod.deltanexus` / `config.deltanexus.leaf.raid_enabled` 这些键必须真的存在，否则界面上是裸键。
+
+### 2. 「行前战备」按钮接管用 `INVOKE ... shift = AFTER`
+
+DFS 开始游戏页那个绿色按钮是 `StartGameScreen` 自己画的（`BTN_PRE_BATTLE_REP`，496×57 贴图缩到 198×22），点击判定在 `public static boolean isPreBattleRepClicked(int, int, int, int)`。**这个方法全 jar 零外部调用者**——`DFGUI_MAIN.m_6375_` 拿到 `true` 只 `return true` 把点击吞掉。也就是说 DFS 画了按钮、留了钩子、但什么都不做，**这就是给外部模组接的空插槽**。
+
+**为什么注入点选 `INVOKE` 之后而不是 `HEAD`**：`m_6375_` 里先把屏幕像素坐标换算成画布坐标（`localX = (int)((mouseX - offsetX) / uiScale)`），`offsetX` / `offsetY` / `uiScale` / `refW` / `refH` 全是 `DFGUI_MAIN` 的**私有字段**。字符串 `targets` 形式下不能 `@Shadow` 字段（AGENTS.md §18–22 已记过这条），只能反射读——在点击路径上每帧反射五个字段又慢又脆。`INVOKE ... shift = AFTER` 拿到的是 `isPreBattleRepClicked` 已经算好的布尔值，**我们连坐标都不用碰**。
+
+**注入体整体 try-catch**：注入点抛异常会直接把 DFS 开始游戏页打崩。任何 `Throwable` 一律吞掉（不接管，等于按钮没反应），这是软依赖 Mixin 的通用契约（与 `DfsWorkbenchCompat` 的「所有方法都不许抛」同源）。
+
+**`require = 0` 的代价要写进文档**：DFS 更新导致注入点失效时，**玩家点按钮会毫无反应且日志无报错**。这条已写进 `docs/STATUS.md` §5 待办首条与 `docs/CHANGELOG-0.6.0.md` 的风险段——不能让它成为「没人知道为什么不生效」的坑。
+
+### 3. `raid_enabled` 是「总开关」，不是「默认值」
+
+用户原话是「图1 的开关替换成『搜打撤战局』默认开」。落地时这个开关成了我们自己的功能总开关，关掉时三处同时生效：
+
+1. `DfsStartGameMixin` 直接放行（不接管「行前战备」按钮）；
+2. `MatchLobbyService.entry` 把搜打撤条目置为不可加入，`blockReason` 填 `REASON_WORLD`（**第一优先**——开关关着怎么点都进不去，它盖过「满了 / 阶段不对」）；
+3. `C2SMatchJoinPacket.handle` 在 `DnGate.worldAllows` 之后早退并回 `REASON_WORLD`。
+
+**为什么服务端也要拦**：只改客户端会出现「按钮亮着但进不去」，或者更糟——改包绕过。**客户端置灰只是提示，不是权限**（与 B11b 的 `PartyGate` 同一条原则）。
+
+**爆破不在此列**：`isRaidMatch(matchId)` 用 `MatchRegistry.definition(matchId) != null` 判定，爆破定义在 `BombCatalog` 里查不到 → 开关关掉时爆破照常可玩。定义查不到时按「不是搜打撤」处理，交给后面的 `REASON_NOT_FOUND`，不要在开关这一层制造假原因。
+
+### 4. 配置放在 `compat/dfs` 而不是 `match/`
+
+`DfsLinkConfig` 落在 `com.deltanexus.system.compat.dfs`，文件是 `config/deltanexus/dfs/dfs_link.json`（与 `dfs_workbench.json` 同一个 `ConfigPaths.Module.DFS` 目录）。理由：它是**联动**配置而不是战局自己的配置，改它等于改「与 DFS 的耦合方式」；放在 `match/` 会让人误以为它属于战局定义。读写范式与 `DfsWorkbenchConfig` 完全一致（`JsonConfigWriter` + `JsonReads.boolOr` + `writeDefaultIfMissing` + `reload` + `overrideForTests` / `resetForTests`），这样两个配置的测试写法也能共用。
+
+**验证**：`python build/check-javac.py` → `FILES=521 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 502 required tests passed :)`（`run/logs/latest.log:206-207`，2026-11-19 18:55:26；497 → 502 = `DfsLinkTests` 新增 5 例）；`mc_gradle build --offline --no-daemon` → jar 4,190,896 B / 1582 条目；`python build/lang-check.py` → 1500/1500 PASS；注册项仍 91（本批没有新增网络包，复用 `C2SLoadoutOpenPacket`）。
+
+**未做**：① 「三角联结」页签是否真的出现在 DFS 设置界面里、`BOOLEAN` 条目是否真的渲染成开关——**没有目视验证**（无头环境），只有「`register()` 返回 true」这一个自动断言；② 「行前战备」按钮点击后是否真的打开战备界面——同样只能目视，且 `require = 0` 让失败静默；③ 「背景不透明」按要求暂不处理（用户 m11526「先不动，等我看过界面再说」）；④ 可进入地区（`HomeScreen`）本身没有任何改动——用户选了 SPI 方案之后，那个界面的开关替换需求实际由「三角联结」页签承担。

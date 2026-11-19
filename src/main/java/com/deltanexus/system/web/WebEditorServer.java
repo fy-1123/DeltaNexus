@@ -2522,7 +2522,11 @@ public final class WebEditorServer {
                     BulletConfig.writeDefaultIfMissing();
                     MagazineConfig.writeDefaultIfMissing();
                 }
-                case "dfs" -> com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
+                case "dfs" -> {
+                    com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
+                    // B11 第 5 条：同目录下还有联动开关 dfs_link.json
+                    com.deltanexus.system.compat.dfs.DfsLinkConfig.writeDefaultIfMissing();
+                }
                 case "door" -> {
                     // B6：首次访问时写三种示例卡（红钥匙 / 蓝卡一次性 / 黄钥匙耐久 5）
                     com.deltanexus.system.door.DoorWorldStore store =
@@ -3119,6 +3123,11 @@ public final class WebEditorServer {
      */
     private static void configValidateDfsWorkbench(String file, JsonObject json, List<String> errors) {
         String name = configFileId(file);
+        if ("dfs_link".equals(name)) {
+            // B11 第 5 条：dfs_link.json 与改枪台规则同目录、不同文件，走各自的校验。
+            configValidateDfsLink(json, errors);
+            return;
+        }
         if (!"dfs_workbench".equals(name)) {
             errors.add("未知 DFS 配置文件: " + file);
             return;
@@ -3135,6 +3144,24 @@ public final class WebEditorServer {
             if (value < -2.0D || value > 1000.0D) {
                 errors.add(key + " 必须在 -2 ~ 1000 之间（-1 = 不限制，-2 = 原版），当前 " + value);
             }
+        }
+    }
+
+    /**
+     * {@code dfs/dfs_link.json}（三角联结 ↔ DFS 联动开关，B11 第 5 条）校验。
+     *
+     * <p>只有一个布尔字段，所以只判两件事：{@code version} 必须是 1、
+     * {@code raid_enabled} 必须是布尔。缺字段是合法的（运行期回落默认 {@code true}）。</p>
+     */
+    private static void configValidateDfsLink(JsonObject json, List<String> errors) {
+        if (json.has("version") && JsonReads.intOr(json, "version", 1) != 1) {
+            errors.add("version 必须为 1");
+        }
+        if (json.has("raid_enabled") && !json.get("raid_enabled").isJsonPrimitive()) {
+            errors.add("raid_enabled 必须是布尔值");
+        } else if (json.has("raid_enabled")
+                && !json.get("raid_enabled").getAsJsonPrimitive().isBoolean()) {
+            errors.add("raid_enabled 必须是 true / false，当前不是布尔值");
         }
     }
 

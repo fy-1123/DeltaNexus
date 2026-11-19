@@ -12,7 +12,8 @@
     "dfs.DfsWorkbenchStatMixin"
   ],
   "client": [
-    "GuiAccessor"
+    "GuiAccessor",
+    "dfs.DfsStartGameMixin"
   ],
   "server": [],
   "injectors": {

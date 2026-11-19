@@ -321,6 +321,16 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B11 第 5 条 — DFS 联动：设置界面挂「三角联结」页签 + 接管「行前战备」按钮（用户 m08885 第 5 条，2026-11-19）
+
+- **DFS 的设置界面里多了一个「三角联结」页签**，里面是「搜打撤战局」开关，默认开。这是走 DFS 官方的配置扩展 SPI（`DeltaForce.registerConfigurableMod` + `registerConfigProvider`）挂进去的，**没有改 DFS 的任何一行代码、也没有 Mixin 它的设置界面**。DFS 没装时这段逻辑整体跳过，一个 `mccfk.*` 类型都不会被加载。
+- **关掉「搜打撤战局」会发生什么**：大厅里搜打撤的条目一律不可加入（悬停显示「已关闭」），服务端 `C2SMatchJoinPacket` 也会拒绝——**不是只改客户端**，所以不会出现「按钮亮着但进不去」。爆破不属于搜打撤，开关关掉时照常可玩。
+- **DFS 开始游戏页那个绿色的「行前战备」按钮现在有反应了**。那个按钮一直是 DFS 自己画的，但点击钩子 `isPreBattleRepClicked(...)` 全 jar 零外部调用者——DFS 拿到 `true` 只 `return true` 把点击吞掉，等于留了个空插槽。现在点它会打开 B11c 的行前战备界面（配装 / 快捷购买 / 上次起装）。
+- **`/dn dfs link` 可以查和改这个开关**：`/dn dfs link` 打印当前状态与配置文件路径，`/dn dfs link raid true|false` 直接改。
+- **配置文件 `config/deltanexus/dfs/dfs_link.json`**，只有 `version` 与 `raid_enabled` 两个键；Web 编辑器里能校验（`version` 必须为 1、`raid_enabled` 必须是布尔）。
+- **风险 / 已知限制**：① 「三角联结」页签是否真的出现在 DFS 设置界面里、开关是否真的渲染成开关（而不是输入框）**没有目视验证**——只有「`register()` 返回 true」这一个自动断言；② `DfsStartGameMixin` 用的是 `require = 0`，**注入失败时静默不生效**，玩家点「行前战备」会毫无反应且日志无报错；③ 「背景不透明」这条经用户 m11526 拍板**先不动，等看过界面再说**。
+- 用户原话（m08885 第 5 条）：「联动 deltafoceskills（图1 的开关替换成「搜打撤战局」默认开、背景不透明；行前战备接入图2）」；拍板 m11526：图1 = 可进入地区（`HomeScreen`）、开关走 DFS SPI 挂「三角联结」页签、背景不透明先不动。
+
 ### B11c — 行前战备：配装 / 快捷购买 / 上次起装 / 购买弹窗（用户 m08885 第 4 条，2026-11-19）
 
 - **能在一屏里配装和买装了**：大厅点「战备」打开独立全屏界面——左边胸挂（4×3）与背包（6×4）两个网格 + 口袋 + 快捷栏 + 主背包，右边交易行商品列表（可按分类翻）。槽位是真的容器槽位，能拖能放，网格占用语义与平时的装备界面完全一致。

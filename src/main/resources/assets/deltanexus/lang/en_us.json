@@ -1487,5 +1487,16 @@
   "msg.dn.loadout.apply.partial": "§eRestored %s items, %s kinds missing",
   "msg.dn.loadout.apply.ok": "§aLast loadout restored (%s items)",
   "msg.dn.loadout.buy.fail": "§cPurchase failed (not bought, or no room)",
-  "msg.dn.loadout.buy.ok": "§aBought and equipped %s items"
+  "msg.dn.loadout.buy.ok": "§aBought and equipped %s items",
+  "mod.deltanexus": "DeltaNexus",
+  "config.deltanexus.category.raid": "Extraction",
+  "config.deltanexus.subcategory.raid": "Matches",
+  "config.deltanexus.leaf.raid_enabled": "Extraction raids",
+  "cfg.dfs.raid_enabled": "Extraction raids",
+  "cfg.dfs.raid_enabled.hint": "When off: the \"Loadout\" button on the DFS start screen is no longer handled by this mod, and every extraction match in the lobby becomes unjoinable (bomb mode is unaffected).",
+  "msg.dn.dfs.link.title": "DeltaNexus · DFS link",
+  "msg.dn.dfs.link.raid": "Extraction raids: %s",
+  "msg.dn.dfs.link.file": "Config file: %s",
+  "msg.dn.dfs.link.hint": "When off: the DFS start-screen loadout button is no longer handled here, and extraction matches become unjoinable (bomb mode unaffected).",
+  "msg.dn.dfs.link.set": "Extraction raids set to %s"
 }

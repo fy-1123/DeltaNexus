@@ -71,10 +71,13 @@ public final class DfsWorkbenchCommand {
     }
 
     /**
-     * @return {@code dfs} 指令节点（{@code /dn dfs workbench ...}）
+     * @return {@code dfs} 指令节点（{@code /dn dfs workbench ...} / {@code /dn dfs link ...}）
      */
     public static LiteralArgumentBuilder<CommandSourceStack> dfsNode() {
-        return Commands.literal("dfs").then(workbenchNode());
+        return Commands.literal("dfs")
+                .then(workbenchNode())
+                // B11 第 5 条：三角联结 ↔ DFS 联动开关（DFS 设置界面里那个「搜打撤战局」的服务端入口）
+                .then(DfsLinkCommand.linkNode());
     }
 
     // ------------------------------------------------------------------ 子指令

@@ -1487,5 +1487,16 @@
   "msg.dn.loadout.apply.partial": "§e已装回 %s 件，缺 %s 种",
   "msg.dn.loadout.apply.ok": "§a已装回上次起装（%s 件）",
   "msg.dn.loadout.buy.fail": "§c购买失败（没买成或放不下）",
-  "msg.dn.loadout.buy.ok": "§a已买入并装备 %s 件"
+  "msg.dn.loadout.buy.ok": "§a已买入并装备 %s 件",
+  "mod.deltanexus": "三角联结",
+  "config.deltanexus.category.raid": "搜打撤",
+  "config.deltanexus.subcategory.raid": "战局",
+  "config.deltanexus.leaf.raid_enabled": "搜打撤战局",
+  "cfg.dfs.raid_enabled": "搜打撤战局",
+  "cfg.dfs.raid_enabled.hint": "关掉后：DFS 开始页的「行前战备」按钮不再由本模组接管，大厅里的搜打撤战局也一律不可加入（爆破不受影响）。",
+  "msg.dn.dfs.link.title": "三角联结 · DFS 联动",
+  "msg.dn.dfs.link.raid": "搜打撤战局：%s",
+  "msg.dn.dfs.link.file": "配置文件：%s",
+  "msg.dn.dfs.link.hint": "关掉后：DFS 开始页的「行前战备」不再由本模组接管，大厅搜打撤战局也不可加入（爆破不受影响）。",
+  "msg.dn.dfs.link.set": "搜打撤战局已设为 %s"
 }

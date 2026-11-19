@@ -65,6 +65,9 @@ public final class ClientSetup {
         // 0.6.0Beta（B2）：门禁钥匙包界面（9 格一行）
         MenuScreens.register(com.deltanexus.system.door.DoorMenus.KEY_PACK_MENU.get(),
                 com.deltanexus.system.client.gui.KeyPackScreen::new);
+        // 0.6.0Beta（B11 第 5 条）：把「搜打撤战局」开关挂进 DFS 自己的设置界面。
+        // DFS 未安装时 register() 内部直接返回 false，不类加载任何 mccfk.* 类型。
+        com.deltanexus.system.compat.dfs.DfsLinkBridge.register();
     }
 
     @SubscribeEvent

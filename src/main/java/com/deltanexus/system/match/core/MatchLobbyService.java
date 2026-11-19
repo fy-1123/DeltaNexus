@@ -1,5 +1,6 @@
 package com.deltanexus.system.match.core;
 
+import com.deltanexus.system.compat.dfs.DfsLinkConfig;
 import com.deltanexus.system.match.bomb.BombCatalog;
 import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.party.PartyGate;
@@ -156,6 +157,13 @@ public final class MatchLobbyService {
         boolean joinable = !instanceIsFull(instance)
                 && status.joinWindowOpen()
                 && (status != MatchStatus.RUNNING || inMidJoinWindow(instance, nowMs));
+        // B11 第 5 条（用户 m11267/m11269）：DFS 联动页签里的「搜打撤战局」总开关关掉时，
+        // 搜打撤条目一律不可加入。服务端 C2SMatchJoinPacket 有同样的早退，
+        // 这里只是让大厅行当场变灰，不用等玩家点下去才收到回执。
+        boolean raidSwitchedOff = type == MatchType.RAID && !DfsLinkConfig.raidEnabled();
+        if (raidSwitchedOff) {
+            joinable = false;
+        }
         long minValue = definitionMinValue(definition);
         long maxValue = definitionMaxValue(definition);
         if (instance != null) {
@@ -171,7 +179,7 @@ public final class MatchLobbyService {
             teamMaxSize = raid.team().maxSize();
         }
         // B11b：不能加入时给出一个原因，让大厅行能直接说清「为什么灰」。
-        String blockReason = blockReason(definition, instance, status, joinable, nowMs);
+        String blockReason = blockReason(definition, instance, status, joinable, raidSwitchedOff, nowMs);
         return new MatchLobbyEntry(id, type, MatchNames.displayName(definition.displayNameKey(), id),
                 status, phase, players, maxPlayers, secondsLeft, joinable, minValue, maxValue,
                 blockReason, teamSize, teamMaxSize);
@@ -194,13 +202,20 @@ public final class MatchLobbyService {
      * @param instance   活实例（可空）
      * @param status     展示状态
      * @param joinable   已经算好的「能不能加入」
+     * @param raidSwitchedOff 是否被 DFS 联动页签的「搜打撤战局」总开关关掉（B11 第 5 条）
      * @param nowMs      当前时间戳
-     * @return 原因 id（{@code phase} / {@code full} / 空串）
+     * @return 原因 id（{@code world} / {@code phase} / {@code full} / 空串）
      */
     private static String blockReason(MatchDefinition definition, MatchInstance instance,
-                                      MatchStatus status, boolean joinable, long nowMs) {
+                                      MatchStatus status, boolean joinable, boolean raidSwitchedOff,
+                                      long nowMs) {
         if (joinable) {
             return "";
+        }
+        // B11 第 5 条：总开关关掉是最高优先级的原因——它盖过「满了 / 阶段不对」，
+        // 因为那些原因在开关打开后可能不再成立，而开关关着怎么点都进不去。
+        if (raidSwitchedOff) {
+            return PartyGate.REASON_WORLD;
         }
         if (instanceIsFull(instance)) {
             return PartyGate.REASON_FULL;
