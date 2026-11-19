@@ -8,6 +8,7 @@ import com.deltanexus.system.config.schema.CfgSchemaDiff;
 import com.deltanexus.system.config.schema.CfgSchemaJson;
 import com.deltanexus.system.config.schema.CfgSchemaProvider;
 import com.deltanexus.system.config.schema.CfgSchemas;
+import com.deltanexus.system.config.schema.CfgSuggests;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.core.MatchEvents;
 import com.deltanexus.system.match.core.MatchInstance;
@@ -1063,6 +1064,129 @@ public class B7ConfigSchemaTests {
                 !CfgJsonPath.getBool(skeleton, "enabled", true));
 
         helper.succeed();
+    }
+
+    // ---------------------------------------------------------------- 9. B11 补全候选
+
+    /**
+     * B11（用户 m12193「像这种可以有确定的内容能不能有补全」）：候选值必须能过网络往返。
+     *
+     * <p>守三件事：① {@link CfgField#suggest()} 编成短名 {@code "s"} 再解回来不丢；
+     * ② 没有候选的字段<b>不写这个键</b>（省带宽，也避免老客户端看到一堆空数组）；
+     * ③ 旧十参构造器仍能编译、默认候选为空（13 处调用点靠它不用改）。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void suggestSurvivesJsonRoundTrip(GameTestHelper helper) {
+        CfgField withSuggest = CfgField.text("dimension", "dimension", "cfg.raid.dimension")
+                .withSuggest(List.of("minecraft:overworld", "minecraft:the_nether"));
+        JsonObject encoded = CfgSchemaJson.encodeField(withSuggest);
+        check(helper, "有候选时必须写 s 键", encoded.has("s"));
+        CfgField decoded = CfgSchemaJson.decodeField(encoded);
+        check(helper, "候选值往返后条数一致", decoded.suggest().size() == 2);
+        check(helper, "候选值往返后内容一致",
+                decoded.suggest().equals(List.of("minecraft:overworld", "minecraft:the_nether")));
+        check(helper, "hasSuggest 往返后仍为 true", decoded.hasSuggest());
+
+        CfgField plain = CfgField.text("display_name", "display_name", "");
+        JsonObject plainJson = CfgSchemaJson.encodeField(plain);
+        check(helper, "没有候选时不写 s 键", !plainJson.has("s"));
+        check(helper, "解码后候选为空表", CfgSchemaJson.decodeField(plainJson).suggest().isEmpty());
+
+        // withSuggest(null) / 空表都要归一成「没有候选」，而不是「有候选但列表是空的」
+        check(helper, "withSuggest(null) 归一成无候选", !plain.withSuggest(null).hasSuggest());
+        check(helper, "withSuggest(空表) 归一成无候选", !plain.withSuggest(List.of()).hasSuggest());
+        // 清空候选时应该返回自身（不必要地新建对象会让下游的 identity 判断失效）
+        check(helper, "本来就没有候选时 withSuggest(空) 返回自身",
+                plain.withSuggest(List.of()) == plain);
+
+        helper.succeed();
+    }
+
+    /**
+     * B11：重挂路径必须<b>保住候选值</b>。
+     *
+     * <p>数组 / 字典元素在渲染前要重算路径（{@code extract_points[0]} → {@code extract_points[1]}），
+     * 旧代码用十参构造器重建字段，候选值会被静默丢掉 —— 表现是「第 0 项有下拉、第 1 项变回输入框」，
+     * 而玩家只会觉得「补全时灵时不灵」。{@link CfgField#withPath} 就是为此存在的。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void rebaseKeepsSuggest(GameTestHelper helper) {
+        CfgField element = CfgField.text(null, "extract_points[0]", "")
+                .withSuggest(List.of("test1", "test2"));
+
+        CfgField rebased = element.withPath("extract_points[3]");
+        check(helper, "重挂后路径变了", "extract_points[3]".equals(rebased.path()));
+        check(helper, "重挂后候选值还在", rebased.suggest().size() == 2);
+        check(helper, "重挂后 hasSuggest 仍为 true", rebased.hasSuggest());
+
+        // descend（对象下钻）与 rebasePath（数组/字典重挂）两条路都要保住
+        CfgField descended = CfgJsonPath.descend(element, "points.<id>");
+        check(helper, "descend 后候选值还在", descended.hasSuggest());
+        check(helper, "descend 后路径已重算", !descended.path().equals("extract_points[0]"));
+
+        // 候选挂在字段上，两个副本之间互不影响（record 的不可变性）
+        CfgField cleared = rebased.withSuggest(null);
+        check(helper, "清掉副本的候选不影响原件", rebased.hasSuggest());
+        check(helper, "副本本身已无候选", !cleared.hasSuggest());
+
+        helper.succeed();
+    }
+
+    /**
+     * B11：{@link CfgSuggests#apply} 必须<b>不改动传入的 schema</b>。
+     *
+     * <p>{@code CfgSchemas} 返回的是静态单例，就地改会让「玩家 A 的请求改到玩家 B 看到的候选」，
+     * 而且候选是现算的、每次可能不同，改一次就永久污染。所以 apply 一律返回新对象。</p>
+     *
+     * <p>这里只断言「不可变」与「候选落到对的字段上」，不断言具体候选内容——
+     * 那些依赖服务端状态（维度列表、撤离点配置），GameTest 环境里是空的。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void suggestsDoNotMutateStaticSchema(GameTestHelper helper) {
+        CfgSchema raid = CfgSchemas.byPage("raid");
+        check(helper, "raid 页必须存在", raid != null);
+        if (raid == null) {
+            return;
+        }
+        CfgField before = findLeaf(raid.fields(), "dimension");
+        check(helper, "raid 页必须有 dimension 字段", before != null);
+        if (before == null) {
+            return;
+        }
+        boolean hadSuggestBefore = before.hasSuggest();
+
+        CfgSchema applied = CfgSuggests.apply(raid, "raid", null);
+        check(helper, "apply 必须返回新对象", applied != raid);
+
+        CfgField after = findLeaf(raid.fields(), "dimension");
+        check(helper, "原 schema 的字段对象未被替换", after == before);
+        check(helper, "原 schema 的候选状态未被改动",
+                after.hasSuggest() == hadSuggestBefore);
+
+        // server == null（测试环境）时维度候选为空，但仍应是一份结构完整的 schema
+        CfgField appliedDimension = findLeaf(applied.fields(), "dimension");
+        check(helper, "apply 后仍能找到 dimension", appliedDimension != null);
+        check(helper, "server 为 null 时维度候选为空（不猜）",
+                appliedDimension != null && appliedDimension.suggest().isEmpty());
+
+        // 空 schema / null 的兜底
+        check(helper, "apply(null) 返回 null", CfgSuggests.apply(null, "raid", null) == null);
+
+        helper.succeed();
+    }
+
+    /** 在字段树里按 key 找第一个叶子（递归）。 */
+    private static CfgField findLeaf(List<CfgField> fields, String key) {
+        for (CfgField field : fields) {
+            if (key.equals(field.key())) {
+                return field;
+            }
+            CfgField nested = findLeaf(field.children(), key);
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     /** 断言包装：失败时带可读消息（GameTest 的 fail 只接受一个字符串）。 */

@@ -718,3 +718,69 @@ DFS 开始游戏页那个绿色按钮是 `StartGameScreen` 自己画的（`BTN_P
 **验证**：`python build/check-javac.py` → `FILES=521 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 502 required tests passed :)`（`run/logs/latest.log:206-207`，2026-11-19 18:55:26；497 → 502 = `DfsLinkTests` 新增 5 例）；`mc_gradle build --offline --no-daemon` → jar 4,190,896 B / 1582 条目；`python build/lang-check.py` → 1500/1500 PASS；注册项仍 91（本批没有新增网络包，复用 `C2SLoadoutOpenPacket`）。
 
 **未做**：① 「三角联结」页签是否真的出现在 DFS 设置界面里、`BOOLEAN` 条目是否真的渲染成开关——**没有目视验证**（无头环境），只有「`register()` 返回 true」这一个自动断言；② 「行前战备」按钮点击后是否真的打开战备界面——同样只能目视，且 `require = 0` 让失败静默；③ 「背景不透明」按要求暂不处理（用户 m11526「先不动，等我看过界面再说」）；④ 可进入地区（`HomeScreen`）本身没有任何改动——用户选了 SPI 方案之后，那个界面的开关替换需求实际由「三角联结」页签承担。
+
+## D-63 注入点选 AFTER 就不能读 `cir.getReturnValue()` + 候选值不进静态 schema（B11-5b，2026-11-19）
+
+**背景**：用户 m12193 提了五条反馈，其中两条是真 bug（战备闪退、`extract_points[1]`），一条是我上一轮（B11-5）写错导致的「行前战备点不了」，一条是新需求（配置补全），一条是新功能（禁用图一）。
+
+### 一、★ 注入点选 `shift = AFTER` 就不能读 `cir.getReturnValue()`
+
+B11-5 的 `DfsStartGameMixin` 这样写：
+
+```java
+@Inject(method = "m_6375_",
+        at = @At(value = "INVOKE",
+                target = "...StartGameScreen;isPreBattleRepClicked(IIII)Z",
+                shift = At.Shift.AFTER),
+        cancellable = true, require = 0)
+private void dn$openLoadout(..., CallbackInfoReturnable<Boolean> cir) {
+    if (!Boolean.TRUE.equals(cir.getReturnValue())) { return; }   // 恒 true，恒 return
+    ...
+}
+```
+
+**`shift = AFTER` 的语义是「目标调用执行完毕」，不是「方法即将返回」。** 此刻 `m_6375_` 还在方法体中间，`CallbackInfoReturnable` 里的返回值字段仍是构造时的初始值 `null` → `Boolean.TRUE.equals(null)` 恒 false → 每次点击都提前放行 → 按钮永远点不开。
+
+**这个错误特别难发现，因为所有日志都是绿的**：`debug.log:3356` 有 `Mixing dfs.DfsStartGameMixin ... into DFGUI_MAIN`（注入成功），`latest.log:356` 有 `[DN][DFS兼容] 已在 DFS 设置界面注册「三角联结」页签`（SPI 成功）。「注入成功 + 页签出现 + 按钮点不开」这三个事实同时成立时，唯一解释就是注入的代码走到了但判据恒假。
+
+**修法**：不读返回值，自己复算命中区。反射读 `DFGUI_MAIN` 的 `uiScale` / `offsetX` / `offsetY` / `refW` / `refH`，把屏幕坐标换算成局部坐标，再按 `StartGameScreen.isPreBattleRepClicked` 的原始公式（`y4 = refH - 20; x5 = refW - refW*2/100 - 198; y6 = y4 - 10; y7 = y6 - 22`）判 `localX ∈ [x5, x5+198) && localY ∈ [y7, y7+22)`。
+
+**为什么仍然挂 AFTER 不挂 HEAD**：HEAD 会抢在 `hasOpenOverlay` / `handleTabClick` / `subScreen.m_6375_` / `handleBottomButtonClick` 之前，可能吃掉本该给它们的点击。AFTER 时那些分支都已判完，只剩三个互不重叠的角落按钮（行前战备 / 无目标 / 设置图标），此时抢是安全的。
+
+**教训**：Mixin 的 `@At` 语义必须逐字对照文档，「调用之后」和「方法返回之后」是两件事。判据写在 `CallbackInfoReturnable` 上时，只有 `HEAD` / `RETURN` 处才有真实返回值。
+
+### 二、候选值不进静态 schema，改由服务端每次现算
+
+配置编辑器的「补全」需求（用户 m12193「像这种可以有确定的内容能不能有补全」）有两种做法：
+
+1. 在 `CfgSchemas` 里给字段写死候选（`CfgField.enums(...)`）。
+2. schema 只声明「值域受控」的意图，候选由服务端在每次 `C2SCfgRequestPacket` 时现算，挂到字段**副本**上下发。
+
+**选 2**，因为候选全是运行期才确定的：维度 id 随整合包变、撤离点 id 随 `extract/points.json` 增删、战局 id 随 `match/raids/` 变。写死在 600+ 行的字面量单例里，加一个撤离点就要重启才看得见，而且必然过期。
+
+**为什么用下拉而不是输入框自动完成**：ModularUI 的 `TextFieldWidget` **没有自动完成**（`C:\CodeSpace\Java\modularUIdocspipi-index.tsv` 里 `suggest` / `autocomplet` 零命中）。要做就得自己拦键盘、算前缀、浮一层控件——而 `dimension` / `extract_points` 这些字段的值域本来就是有限集合，下拉才是它们的形状。
+
+**三条必须照做的细节**：
+- `DropdownWidget.onInit()` 第一句就是 `setValue(this.value.getValue(), false)`，源码**没有空值保护** → `.value(...)` 必须在初始化之前调用，否则 NPE。
+- 选项是**构建时快照**，表单不重建就不会更新（所以 `C2SCfgEditPacket` / `C2SCfgArrayPacket` 的保存回执也必须带候选值，否则刚出现的下拉会变回输入框）。
+- 同级 `panelName` 必须唯一（用路径把 `. [ ] < > *` 全替换成 `_`），否则两个下拉会抢同一个弹出面板。
+
+**关键约束：候选值挂在字段上，所以任何「重挂路径」都不能用十参构造器重建字段。** 三处（`CfgJsonPath.descend` / `CfgSchemaDiff.rebased` / `GenericConfigScreen.rebased`）统一改成 `child.withPath(path)`，它保留 `suggest`。用旧构造器重建会把候选静默丢掉，表现为「第 0 项有下拉、第 1 项变回输入框」。
+
+**当前值不在候选里时不擅自改成候选第一项**：静默改值比显示一个「不认识的值」危险得多——玩家会以为自己的配置被改了。
+
+### 三、`pathMatches` 放开下标段
+
+`extract_points[1]` 报「未知配置项」的根因是 `CfgSchemaProvider.pathMatches` 要求逐段逐字相等，而 schema 只声明了 `extract_points[0]` 这一条模板。旧 javadoc 写着「`[n]` 下标段按原样比较（数组不走占位符）」——这是当初的有意设计，但和「数组元素共用同一套字段定义」的实际需求冲突。
+
+修法：`[n]` 段按「方括号之前的部分」比较（`extract_points[0]` ↔ `extract_points[1]` 匹配）。**为什么放开是安全的**：段数仍必须相等、下标之外仍逐字相等，`extract_points[0]` 依旧不匹配 `team_extract_points[0]` 或 `extract_points[0].shape`。`isPlaceholderSegment` **没改**（仍只认 `*` 与 `<...>`），因为 `hasLiteralPlaceholder` 靠它拦占位符落盘，放开 `[n]` 会让正常数组路径被误判成占位符。
+
+### 四、`LoadoutMenu.stillValid` 恒真，不照抄 `GearMenu`
+
+原版 `ServerPlayer.tick()` 每 tick 判 `containerMenu.stillValid(player)`，false 立刻 `closeContainer()`。旧实现要求「胸挂或背包至少有一件」→ 没装备的新玩家点开战备，同一 tick 被关掉 → 用户看到的「闪了一下」。
+
+`GearMenu` 的「该件还在」语义**不能照抄到战备**：GearMenu 编辑某一件，那件卸下确实该关；战备是换装台，同时持有两个视图，缺一件是常态。两个视图的 flusher 已各自重新取当前装备并判空，所以装备中途被换掉也只会安静不写，不需要靠 `stillValid` 兜底。
+
+**验证**：`python build/check-javac.py` → `FILES=523 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 506 required tests passed :)`（`run/logs/latest.log:293-294`，2026-11-19 20:28:10；503 → 506 = `B7ConfigSchemaTests` 新增 3 例）；`mc_gradle build --offline --no-daemon` → jar 4,203,913 B / 1584 条目；`python build/lang-check.py` → 1506/1506 PASS；注册项仍 91。
+
+**未做**：① 「禁用可进入地区」的三处注入点都挂 `require = 0`，DFS 版本对不上时静默不生效——只能真机验证；② 下拉框是否真的渲染成下拉、候选是否正确——只能目视；③ 界面目视手测整体未做（无头环境）；④ `docs/ACCEPTANCE-0.6.0.md` 的数据仍是 W1–B6 时期的（439 用例 / 1095 语言键 / 80 注册项），已严重过时。

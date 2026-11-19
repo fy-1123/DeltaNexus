@@ -3,6 +3,7 @@ package com.deltanexus.system.network.packet;
 import com.deltanexus.system.config.schema.CfgSchemaJson;
 import com.deltanexus.system.config.schema.CfgSchemaProvider;
 import com.deltanexus.system.config.schema.CfgSchemas;
+import com.deltanexus.system.config.schema.CfgSuggests;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.server.PermissionManager;
 import com.google.gson.JsonObject;
@@ -65,7 +66,10 @@ public class C2SCfgRequestPacket {
             // B10g：这段语义收进 CfgSchemaProvider.effectiveFileId，与 resolve() 共用一份，
             // 避免「请求侧替换了、保存/回执侧没替换」这种两套规则各走一边的事故。
             String fileId = CfgSchemaProvider.effectiveFileId(msg.pageId, msg.fileId);
-            JsonObject schemaJson = CfgSchemaJson.encode(schema);
+            // B11 补全：候选值（维度 id / 撤离点 id / 战局 id）是运行期才确定的，
+            // 静态 schema 里写不了，所以每次请求现算一份挂上去。
+            JsonObject schemaJson = CfgSchemaJson.encode(
+                    CfgSuggests.apply(schema, msg.pageId, player.getServer()));
             JsonObject values = CfgSchemaProvider.snapshot(msg.pageId, fileId);
             PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(
                     msg.pageId, fileId, schemaJson, values, fileIds));

@@ -89,7 +89,7 @@ public class C2SCfgEditPacket {
             if (result.ok()) {
                 player.sendSystemMessage(Component.translatable("msg.dn.config.saved"));
             }
-            PacketHandler.sendToPlayer(player, snapshot(msg.pageId, msg.fileId, result));
+            PacketHandler.sendToPlayer(player, snapshot(msg.pageId, msg.fileId, result, player.getServer()));
         });
     }
 
@@ -99,10 +99,22 @@ public class C2SCfgEditPacket {
      * <p>成功时用**回读的文件内容**而不是提交上来的值：文件可能被 clamp 过，回读才是真值。</p>
      */
     static S2CCfgSchemaPacket snapshot(String pageId, String fileId, CfgSchemaProvider.Result result) {
+        return snapshot(pageId, fileId, result, null);
+    }
+
+    /**
+     * 组一份回执快照，带服务端用于现算补全候选（B11）。
+     *
+     * <p>保存后的回执也必须带候选值：客户端拿到它会把整张表单重建一次，
+     * 没有候选的 schema 会让刚出现的下拉又变回输入框。</p>
+     */
+    static S2CCfgSchemaPacket snapshot(String pageId, String fileId, CfgSchemaProvider.Result result,
+                                       net.minecraft.server.MinecraftServer server) {
         var schema = com.deltanexus.system.config.schema.CfgSchemas.byPage(pageId);
         com.google.gson.JsonObject schemaJson = schema == null
                 ? new com.google.gson.JsonObject()
-                : com.deltanexus.system.config.schema.CfgSchemaJson.encode(schema);
+                : com.deltanexus.system.config.schema.CfgSchemaJson.encode(
+                        com.deltanexus.system.config.schema.CfgSuggests.apply(schema, pageId, server));
         // B10g：回执必须带「真正读写的那份文件」的 id，不能原样透传客户端传来的空串。
         // 否则 ClientCfgState.fileId 被写成空串 → 标题丢了 [文件名]、下一次保存又变回「没指定」，
         // 玩家每次都要重新选文件，观感就是「保存没生效」。

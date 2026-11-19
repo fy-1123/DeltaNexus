@@ -29,6 +29,21 @@ import java.nio.file.Path;
  * 是为了与 {@link DfsWorkbenchConfig} 同一目录、同一套读写范式。DFS 未安装时本配置
  * 照常工作（{@link #get()} 永远给默认值 {@code raidEnabled = true}），只是没人来改它。</p>
  *
+ * <p><b>第二个开关：禁用「可进入地区」（用户 m12193 / m12387）</b>。
+ * 用户把 DFS 的两张图分了号：<b>图1 = 可进入地区（{@code HomeScreen}）、
+ * 图2 = 开始游戏页（{@code DFGUI_MAIN}）</b>，并要求「图2 的这个应该做成服务器端的管理员
+ * 全局开关，添加服务器端全局功能：禁用图一」。所以
+ * {@link Rules#homeDisabled()} 是一个<b>管理员级、服务器端权威</b>的开关：为真时
+ * DFS 的「可进入地区」界面整个<b>用不了</b>——入口被拦住，万一已经停在那个界面上，
+ * 它会被改成一块纯色底（不画标题、不画地区卡片、不画按钮），点击一律吞掉。
+ * 与 {@code raidEnabled} 的区别是：那个是我们自己的功能总开关（客户端与服务端都能读），
+ * 这个禁的是<b>别人的界面</b>，所以判定必须在服务端做权威、客户端只负责不让人点。</p>
+ *
+ * <p><b>两个开关都关时显示纯色背景</b>（用户 m12193 原话「如果即禁用了图一搜打撤战局开关
+ * 又是关的，那么就显示纯色背景」）：这一条由 {@code DfsHomeMixin} 实现——
+ * {@code homeDisabled} 为真时它本来就把界面画成纯色底，{@code raidEnabled} 为假时
+ * 再把底部那行提示文字也省掉，于是屏幕上只剩一块纯色。</p>
+ *
  * <p>读写范式与 {@link DfsWorkbenchConfig} 完全一致：内存里一个 {@code volatile} 快照，
  * 写盘走 {@link JsonConfigWriter} 的防反跳，读盘失败回落默认值。</p>
  */
@@ -43,6 +58,9 @@ public final class DfsLinkConfig {
     /** 出厂默认：搜打撤战局开关为<b>开</b>（用户原话「默认开」）。 */
     public static final boolean DEFAULT_RAID_ENABLED = true;
 
+    /** 出厂默认：「可进入地区」<b>不禁用</b>（禁用是管理员显式动作，默认不能替玩家关掉别人的界面）。 */
+    public static final boolean DEFAULT_HOME_DISABLED = false;
+
     /** 配置路径（首次访问时求值，与其它 Config 一致）。 */
     private static final Path PATH = ConfigPaths.standard().resolve(ConfigPaths.Module.DFS, FILE_NAME);
 
@@ -55,16 +73,17 @@ public final class DfsLinkConfig {
     /**
      * 生效中的联动规则快照。
      *
-     * @param raidEnabled 搜打撤战局开关；{@code false} 时行前战备按钮不接管、大厅搜打撤条目不可加入
+     * @param raidEnabled  搜打撤战局开关；{@code false} 时行前战备按钮不接管、大厅搜打撤条目不可加入
+     * @param homeDisabled 「可进入地区」（图1）是否被管理员禁用；{@code true} 时那个界面用不了
      */
-    public record Rules(boolean raidEnabled) {
+    public record Rules(boolean raidEnabled, boolean homeDisabled) {
 
-        /** 出厂默认（开）。 */
-        public static final Rules DEFAULT = new Rules(DEFAULT_RAID_ENABLED);
+        /** 出厂默认（战局开、家园不禁用）。 */
+        public static final Rules DEFAULT = new Rules(DEFAULT_RAID_ENABLED, DEFAULT_HOME_DISABLED);
 
         /** 构造时归一，避免 {@code null} 语义混进调用点。 */
         public Rules {
-            // 只有一个布尔字段，无需夹取；保留紧凑构造器以便将来加字段时有统一入口。
+            // 两个布尔字段，无需夹取；保留紧凑构造器以便将来加字段时有统一入口。
         }
     }
 
@@ -78,6 +97,11 @@ public final class DfsLinkConfig {
     /** 搜打撤战局是否开启（最常用的单值读取）。 */
     public static boolean raidEnabled() {
         return rules.raidEnabled();
+    }
+
+    /** 「可进入地区」（图1）是否被管理员禁用。 */
+    public static boolean homeDisabled() {
+        return rules.homeDisabled();
     }
 
     /** 配置路径（诊断与 Web 用）。 */
@@ -108,9 +132,14 @@ public final class DfsLinkConfig {
         save(rules);
     }
 
-    /** 只改搜打撤战局开关并写盘。 */
+    /** 只改搜打撤战局开关并写盘（另一个开关保持不变）。 */
     public static synchronized void setRaidEnabled(boolean enabled) {
-        save(new Rules(enabled));
+        save(new Rules(enabled, rules.homeDisabled()));
+    }
+
+    /** 只改「禁用可进入地区」并写盘（另一个开关保持不变）。 */
+    public static synchronized void setHomeDisabled(boolean disabled) {
+        save(new Rules(rules.raidEnabled(), disabled));
     }
 
     /** 文件不存在时写一份默认配置，返回是否真的写了。 */
@@ -138,6 +167,7 @@ public final class DfsLinkConfig {
         JsonObject out = new JsonObject();
         out.addProperty("version", VERSION);
         out.addProperty("raid_enabled", safe.raidEnabled());
+        out.addProperty("home_disabled", safe.homeDisabled());
         return out;
     }
 
@@ -146,6 +176,8 @@ public final class DfsLinkConfig {
         if (json == null) {
             return Rules.DEFAULT;
         }
-        return new Rules(JsonReads.boolOr(json, "raid_enabled", DEFAULT_RAID_ENABLED));
+        return new Rules(
+                JsonReads.boolOr(json, "raid_enabled", DEFAULT_RAID_ENABLED),
+                JsonReads.boolOr(json, "home_disabled", DEFAULT_HOME_DISABLED));
     }
 }

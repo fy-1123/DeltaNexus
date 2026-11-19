@@ -43,7 +43,13 @@ public final class ExtractMarkerOverlay {
     /** 覆盖层 id（全局唯一，重复注册会抛 IllegalArgumentException）。 */
     private static final String OVERLAY_ID = "extract_marker";
 
-    /** 图标绘制尺寸（源图 40×40，这里画 24×24——比准星略大，不挡视线）。 */
+    /**
+     * 图标绘制尺寸（源图 48×48，这里画 24×24——比准星略大，不挡视线）。
+     *
+     * <p>{@code blit} 的 {@code textureWidth} / {@code textureHeight} 传的就是 {@code ICON_SIZE}，
+     * 即 UV 0..1 映射整张图，所以源图换成 48×48 不需要改这里（换图时只改资源文件）。
+     * 用户 m12193 指定的图是「常规撤离点」——绿色奔跑小人，取代原来那张红圈辐射警示。</p>
+     */
     private static final int ICON_SIZE = 24;
 
     /** 距离文字与图标底边的间距。 */

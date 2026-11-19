@@ -3150,18 +3150,29 @@ public final class WebEditorServer {
     /**
      * {@code dfs/dfs_link.json}（三角联结 ↔ DFS 联动开关，B11 第 5 条）校验。
      *
-     * <p>只有一个布尔字段，所以只判两件事：{@code version} 必须是 1、
-     * {@code raid_enabled} 必须是布尔。缺字段是合法的（运行期回落默认 {@code true}）。</p>
+     * <p>两个布尔字段，所以判三件事：{@code version} 必须是 1、
+     * {@code raid_enabled} 必须是布尔、{@code home_disabled} 必须是布尔。
+     * 缺字段是合法的（运行期回落默认 {@code true} / {@code false}）。</p>
      */
     private static void configValidateDfsLink(JsonObject json, List<String> errors) {
         if (json.has("version") && JsonReads.intOr(json, "version", 1) != 1) {
             errors.add("version 必须为 1");
         }
-        if (json.has("raid_enabled") && !json.get("raid_enabled").isJsonPrimitive()) {
-            errors.add("raid_enabled 必须是布尔值");
-        } else if (json.has("raid_enabled")
-                && !json.get("raid_enabled").getAsJsonPrimitive().isBoolean()) {
-            errors.add("raid_enabled 必须是 true / false，当前不是布尔值");
+        validateBooleanField(json, "raid_enabled", errors);
+        validateBooleanField(json, "home_disabled", errors);
+    }
+
+    /** 可选布尔字段：缺省合法，存在则必须是 JSON 布尔。 */
+    private static void validateBooleanField(JsonObject json, String key, List<String> errors) {
+        if (!json.has(key)) {
+            return;
+        }
+        if (!json.get(key).isJsonPrimitive()) {
+            errors.add(key + " 必须是布尔值");
+            return;
+        }
+        if (!json.get(key).getAsJsonPrimitive().isBoolean()) {
+            errors.add(key + " 必须是 true / false，当前不是布尔值");
         }
     }
 

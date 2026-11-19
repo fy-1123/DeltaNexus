@@ -14,6 +14,7 @@ import brachy.modularui.widgets.TextWidget;
 import brachy.modularui.widgets.ToggleButton;
 import brachy.modularui.utils.Alignment;
 import brachy.modularui.widgets.layout.Flow;
+import brachy.modularui.widgets.menu.DropdownWidget;
 import brachy.modularui.widgets.textfield.TextFieldWidget;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.client.config.ClientCfgState;
@@ -464,7 +465,7 @@ public class GenericConfigScreen extends CustomModularScreen {
                             }));
             case INT, DOUBLE -> numberField(field);
             case ENUM -> enumButton(field);
-            case STRING -> textField(field);
+            case STRING -> field.hasSuggest() ? suggestField(field) : textField(field);
             default -> new TextWidget<>(() -> Component.literal("§7?"))
                     .color(DnUiTheme.TEXT_MUTED);
         };
@@ -511,6 +512,54 @@ public class GenericConfigScreen extends CustomModularScreen {
             widget.tooltip(t -> t.add(Component.translatable(field.hintKey())));
         }
         return widget;
+    }
+
+    /**
+     * 带候选值的字符串字段 → 下拉框（B11，用户 m12193「像这种可以有确定的内容能不能有补全」）。
+     *
+     * <p><b>为什么不干脆把 STRING 都换成输入框 + 补全提示</b>：ModularUI 的
+     * {@link TextFieldWidget} 没有自动完成（{@code api-index.tsv} 里 {@code suggest} /
+     * {@code autocomplet} 零命中），要做就得自己拦键盘事件、算前缀、浮一层控件——比下拉复杂得多，
+     * 而且这几个字段的值域本来就是<b>有限集合</b>（维度 id、撤离点 id），下拉才是它们的形状。</p>
+     *
+     * <p><b>三个必须照做的细节</b>（都来自 ModularUI 源码，见
+     * {@code docs/04-控件-插槽文本菜单布局.md} §4.5 与「易错点」第 8/9 条）：</p>
+     * <ol>
+     *   <li>{@code DropdownWidget.onInit} 第一句就是 {@code this.value.getValue()}，
+     *       <b>源码没有空值保护</b>——必须先 {@code value(...)} 再让它初始化，否则空指针；</li>
+     *   <li>选项是<b>构建时的快照</b>，菜单建好后再加选项不会反映（这里每行都是新建控件，
+     *       不存在这个问题，但改代码时要知道）；</li>
+     *   <li>{@code panelName} 在同级里必须唯一，否则两个下拉会抢同一个弹出面板
+     *       （「点 A 弹出 B 的列表」）——所以用字段路径做名字。</li>
+     * </ol>
+     *
+     * <p>当前值不在候选里时（手改过配置 / 候选是按现存对象算的而那个对象已被删），
+     * 按钮上仍显示原值、不擅自改成候选的第一项——静默改值比显示一个「不认识的值」危险得多。</p>
+     */
+    private static IWidget suggestField(CfgField field) {
+        List<String> options = field.suggest();
+        // panelName 用路径保证唯一：同一页里可能有多个带候选的字段（dimension + extract_points）。
+        String panelName = "cfg_suggest_" + (field.path().isEmpty() ? field.key() : field.path())
+                .replace('.', '_').replace('[', '_').replace(']', '_').replace('<', '_')
+                .replace('>', '_').replace('*', '_');
+        DropdownWidget<String, ?> dropdown = new DropdownWidget<>(panelName, String.class)
+                .width(FIELD_WIDTH)
+                .height(FIELD_HEIGHT)
+                // 顺序不能反：value(...) 必须在控件初始化之前
+                .value(new StringValue.Dynamic(
+                        () -> CfgSchemaDiff.textOf(CfgJsonPath.get(draft, field.path())),
+                        text -> {
+                            setValue(field, text == null ? "" : text);
+                            statusText = "§7已改：" + label(field) + " = " + text;
+                        }))
+                .options(options)
+                .maxVerticalMenuSize(120)
+                .optionToWidget((option, forSelectedDisplay) -> new TextWidget<>(
+                        () -> Component.literal("§b" + option)));
+        if (field.hasHint()) {
+            dropdown.tooltip(t -> t.add(Component.translatable(field.hintKey())));
+        }
+        return dropdown;
     }
 
     /** 枚举按钮：点一下循环到下一个选项。 */
@@ -781,8 +830,9 @@ public class GenericConfigScreen extends CustomModularScreen {
      */
     private static CfgField rebased(CfgField child, String parent) {
         String path = CfgJsonPath.rebasePath(child.path(), parent);
-        return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
-                child.options(), child.children(), child.min(), child.max(), child.multiline());
+        // 用 withPath 而不是十参构造器：候选值（suggest）挂在字段上，重建时丢掉会让
+        // 「数组第 0 项有下拉、第 1 项变回输入框」。
+        return child.withPath(path);
     }
 
     /** 表单容器（钉死两个类型参数，便于在静态方法里原地增删行）。 */

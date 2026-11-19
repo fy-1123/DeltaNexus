@@ -13,14 +13,22 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * {@code /dn dfs link ...}：三角联结 ↔ DFS 联动开关（B11 第 5 条）。
  *
- * <p>开关的<b>主要</b>入口是 DFS 自己的设置界面（「三角联结」页签里的「搜打撤战局」），
+ * <p>两个开关：{@code raid}（搜打撤战局，我们自己的功能总开关）与
+ * {@code home}（禁用可进入地区，即「图1」，管理员级）。</p>
+ *
+ * <p>开关的<b>主要</b>入口是 DFS 自己的设置界面（「三角联结」页签里的两条），
  * 由 {@link DfsLinkBridge} 通过 DFS 的配置 SPI 挂进去。但配置页签只在客户端存在，
- * 专用服务器 / 无客户端环境 / 排查问题时需要一个服务端权威入口——这就是本指令。</p>
+ * 专用服务器 / 无客户端环境 / 排查问题时需要一个服务端权威入口——这就是本指令。
+ * 用户 m12193 要求「图2 的这个应该做成服务器端的管理员全局开关」，所以
+ * {@code home} 子命令带 {@code requires(s -> s.hasPermission(2))}，普通玩家改不了。</p>
  *
  * <p>与改枪台那套（{@code DfsWorkbenchCommand}）完全同构：只做「读配置 → 改一项 → 写回 →
  * 回一条提示」，判定与副作用全在 {@link DfsLinkConfig} 与服务端拦截里。</p>
  */
 public final class DfsLinkCommand {
+
+    /** 管理子命令所需权限等级（与其它 {@code /dn admin} 级指令一致）。 */
+    private static final int ADMIN_LEVEL = 2;
 
     private DfsLinkCommand() {
     }
@@ -33,13 +41,20 @@ public final class DfsLinkCommand {
                 .then(Commands.literal("raid")
                         .executes(ctx -> info(ctx.getSource()))
                         .then(Commands.argument("enabled", BoolArgumentType.bool())
-                                .executes(DfsLinkCommand::setRaidEnabled)));
+                                .executes(DfsLinkCommand::setRaidEnabled)))
+                .then(Commands.literal("home")
+                        .requires(source -> source.hasPermission(ADMIN_LEVEL))
+                        .executes(ctx -> info(ctx.getSource()))
+                        .then(Commands.argument("disabled", BoolArgumentType.bool())
+                                .executes(DfsLinkCommand::setHomeDisabled)));
     }
 
     private static int info(CommandSourceStack source) {
         source.sendSuccess(() -> header("msg.dn.dfs.link.title"), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.raid",
                 Component.literal(onOff(DfsLinkConfig.raidEnabled()))), false);
+        source.sendSuccess(() -> line("msg.dn.dfs.link.home",
+                Component.literal(onOff(DfsLinkConfig.homeDisabled()))), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.file",
                 Component.literal(DfsLinkConfig.path().toString())), false);
         source.sendSuccess(() -> hint("msg.dn.dfs.link.hint"), false);
@@ -49,14 +64,29 @@ public final class DfsLinkCommand {
     private static int setRaidEnabled(CommandContext<CommandSourceStack> ctx) {
         boolean value = BoolArgumentType.getBool(ctx, "enabled");
         DfsLinkConfig.setRaidEnabled(value);
+        return report(ctx.getSource(), "msg.dn.dfs.link.set", value);
+    }
+
+    /**
+     * {@code /dn dfs link home <disabled>}：禁用 / 恢复 DFS 的「可进入地区」界面。
+     *
+     * <p>参数名用 {@code disabled} 而不是 {@code enabled}，因为语义是「禁用」——
+     * {@code home true} 读起来就是「图1 禁用 = 是」，不会和另外那条 {@code raid} 搞混。</p>
+     */
+    private static int setHomeDisabled(CommandContext<CommandSourceStack> ctx) {
+        boolean disabled = BoolArgumentType.getBool(ctx, "disabled");
+        DfsLinkConfig.setHomeDisabled(disabled);
+        return report(ctx.getSource(), "msg.dn.dfs.link.home_set", disabled);
+    }
+
+    private static int report(CommandSourceStack source, String key, boolean value) {
         Component state = Component.literal(onOff(value));
-        CommandSourceStack source = ctx.getSource();
         ServerPlayer player = source.getPlayer();
         if (player != null) {
             // 复用统一的 actionbar 反馈通道，与其它管理指令手感一致。
-            ServerFeedback.hotbar(player, "msg.dn.dfs.link.set", state);
+            ServerFeedback.hotbar(player, key, state);
         }
-        source.sendSuccess(() -> Component.translatable("msg.dn.dfs.link.set", state)
+        source.sendSuccess(() -> Component.translatable(key, state)
                 .withStyle(ChatFormatting.GREEN), true);
         return 1;
     }

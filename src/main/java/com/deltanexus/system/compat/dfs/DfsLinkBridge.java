@@ -53,6 +53,9 @@ public final class DfsLinkBridge {
     /** 开关在 DFS 页签里的路径（同时是语言键 {@code config.deltanexus.leaf.<path>} 的后缀）。 */
     public static final String PATH_RAID_ENABLED = "raid_enabled";
 
+    /** 第二个开关：禁用「可进入地区」（图1）。 */
+    public static final String PATH_HOME_DISABLED = "home_disabled";
+
     /** 开关所属分类（DFS 页签左侧的分类栏）。 */
     public static final String CATEGORY = "raid";
 
@@ -128,8 +131,8 @@ public final class DfsLinkBridge {
     /**
      * {@code IConfigProvider} 的反射实现。
      *
-     * <p>只有一个开关，所以 {@code getConfigEntries()} 永远返回一条；
-     * {@code getValue} / {@code setValue} 只认 {@link #PATH_RAID_ENABLED}，
+     * <p>两条开关：{@link #PATH_RAID_ENABLED}（搜打撤战局）与 {@link #PATH_HOME_DISABLED}
+     * （禁用可进入地区）。{@code getValue} / {@code setValue} 只认这两个路径，
      * 其他路径一律「读不到 / 改不了」，绝不抛异常。</p>
      */
     private static final class Handler implements InvocationHandler {
@@ -146,15 +149,15 @@ public final class DfsLinkBridge {
             try {
                 switch (name) {
                     case "getConfigEntries":
-                        return List.of(entry());
+                        return entries();
                     case "getCategories":
                         return List.of(CATEGORY);
                     case "getSubCategories":
                         return List.of(SUBCATEGORY);
                     case "getEntries":
-                        return List.of(entry());
+                        return entries();
                     case "getValue":
-                        return Boolean.toString(DfsLinkConfig.raidEnabled());
+                        return getValue(args);
                     case "setValue":
                         return setValue(args);
                     case "save":
@@ -190,8 +193,32 @@ public final class DfsLinkBridge {
             }
         }
 
+        /** 两条开关，顺序即页签里的显示顺序。 */
+        private List<Object> entries() throws Exception {
+            return List.of(
+                    entry(PATH_RAID_ENABLED, DfsLinkConfig.raidEnabled(),
+                            DfsLinkConfig.DEFAULT_RAID_ENABLED),
+                    entry(PATH_HOME_DISABLED, DfsLinkConfig.homeDisabled(),
+                            DfsLinkConfig.DEFAULT_HOME_DISABLED));
+        }
+
+        /** {@code getValue(path)}：只认两条已知路径，其他返回 {@code null}（DFS 会当作「没有值」）。 */
+        private Object getValue(Object[] args) {
+            if (args == null || args.length < 1) {
+                return null;
+            }
+            String path = args[0] instanceof String s ? s : "";
+            if (PATH_RAID_ENABLED.equals(path)) {
+                return Boolean.toString(DfsLinkConfig.raidEnabled());
+            }
+            if (PATH_HOME_DISABLED.equals(path)) {
+                return Boolean.toString(DfsLinkConfig.homeDisabled());
+            }
+            return null;
+        }
+
         /**
-         * {@code setValue(path, value)}：只认 {@link #PATH_RAID_ENABLED}。
+         * {@code setValue(path, value)}：只认两条已知路径。
          *
          * <p>DFS 的布尔开关点一下会传 {@code "true"} / {@code "false"}（字节码里就是
          * {@code String.equalsIgnoreCase("true")} 判当前值再取反），所以这里只做
@@ -203,15 +230,20 @@ public final class DfsLinkBridge {
             }
             String path = args[0] instanceof String s ? s : "";
             String value = args[1] instanceof String s ? s : "";
-            if (!PATH_RAID_ENABLED.equals(path)) {
-                return false;
+            boolean parsed = Boolean.parseBoolean(value.trim());
+            if (PATH_RAID_ENABLED.equals(path)) {
+                DfsLinkConfig.setRaidEnabled(parsed);
+                return true;
             }
-            DfsLinkConfig.setRaidEnabled(Boolean.parseBoolean(value.trim()));
-            return true;
+            if (PATH_HOME_DISABLED.equals(path)) {
+                DfsLinkConfig.setHomeDisabled(parsed);
+                return true;
+            }
+            return false;
         }
 
         /** 造一条 {@code ConfigEntry}（BOOLEAN，category / subCategory 都指向 {@link #CATEGORY}）。 */
-        private Object entry() throws Exception {
+        private Object entry(String path, boolean current, boolean fallback) throws Exception {
             Constructor<?> ctor = entryCtor;
             Object kind = kindBoolean;
             if (ctor == null || kind == null) {
@@ -224,9 +256,9 @@ public final class DfsLinkBridge {
                 entryCtor = ctor;
                 kindBoolean = kind;
             }
-            return ctor.newInstance(PATH_RAID_ENABLED, PATH_RAID_ENABLED,
-                    Boolean.toString(DfsLinkConfig.raidEnabled()),
-                    Boolean.toString(DfsLinkConfig.DEFAULT_RAID_ENABLED),
+            return ctor.newInstance(path, path,
+                    Boolean.toString(current),
+                    Boolean.toString(fallback),
                     "", kind, CATEGORY, SUBCATEGORY);
         }
 

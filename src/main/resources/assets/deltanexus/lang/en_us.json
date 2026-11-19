@@ -1498,5 +1498,11 @@
   "msg.dn.dfs.link.raid": "Extraction raids: %s",
   "msg.dn.dfs.link.file": "Config file: %s",
   "msg.dn.dfs.link.hint": "When off: the DFS start-screen loadout button is no longer handled here, and extraction matches become unjoinable (bomb mode unaffected).",
-  "msg.dn.dfs.link.set": "Extraction raids set to %s"
+  "msg.dn.dfs.link.set": "Extraction raids set to %s",
+  "cfg.dfs.home_disabled": "Disable the Home screen (fig 1)",
+  "cfg.dfs.home_disabled.hint": "When on, DFS's Home screen becomes unusable: its entry button stops working, and an already-open Home screen is replaced by a solid background. Admin switch; takes effect for everyone immediately.",
+  "msg.dn.dfs.link.home": "Home screen disabled: %s",
+  "msg.dn.dfs.link.home_set": "Home screen disabled set to %s",
+  "gui.dn.dfs.home_disabled.title": "Home screen disabled",
+  "gui.dn.dfs.home_disabled.line": "A server administrator turned this screen off."
 }

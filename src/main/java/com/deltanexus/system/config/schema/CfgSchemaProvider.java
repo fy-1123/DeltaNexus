@@ -568,7 +568,19 @@ public final class CfgSchemaProvider {
      * 路径匹配：{@code <...>} 与 {@code *} 段可匹配任意真实段，其余必须逐段相等。
      *
      * <p>段数不同直接不匹配——{@code points.<id>.shape}（3 段）不该匹配 {@code points.example}（2 段），
-     * 否则会拿「子字段」去写「父对象」。{@code [n]} 下标段按原样比较（数组不走占位符）。</p>
+     * 否则会拿「子字段」去写「父对象」。</p>
+     *
+     * <p><b>数组下标段按「同一数组」匹配</b>（B11 修，用户 m12193「添加可用撤离点表项保存时：
+     * 未知配置项 extract_points[1]」）：schema 里数组只声明<b>一条模板</b>（{@code extract_points[0]}、
+     * {@code spawns[0].x}），而客户端渲染的是<b>真实下标</b>（{@code extract_points[1]}、
+     * {@code spawns[3].x}）。旧实现要求下标逐字相等，于是「数组里加第二项」必然保存失败——
+     * 而且失败得很吓人：整批编辑一起被拒，玩家看到的是「点了保存什么都没发生」。
+     * 现在 {@code [n]} 只比<b>方括号之前的部分</b>，下标本身不参与比较。</p>
+     *
+     * <p><b>为什么放开下标是安全的</b>：段数仍然必须相等，下标之外的部分仍然逐字相等，
+     * 所以 {@code extract_points[0]} 依旧不会匹配 {@code team_extract_points[0]}
+     * 或 {@code extract_points[0].shape}。数组元素本来就共用同一个 schema 模板，
+     * 放开下标只是让模板对它真正管辖的所有元素生效。</p>
      *
      * <p><b>为什么是 public</b>：这是纯字符串函数，GameTest 在另一个包里，直接断言它比
      * 走一遍完整保存链路（要写盘）快得多，也更容易定位失败原因。</p>
@@ -579,7 +591,7 @@ public final class CfgSchemaProvider {
         if (left.equals(right)) {
             return true;
         }
-        if (left.indexOf('<') < 0 && left.indexOf('*') < 0) {
+        if (left.indexOf('<') < 0 && left.indexOf('*') < 0 && left.indexOf('[') < 0) {
             return false;
         }
         String[] a = left.split("\\.", -1);
@@ -594,11 +606,31 @@ public final class CfgSchemaProvider {
                 }
                 continue;
             }
-            if (!a[i].equals(b[i])) {
+            if (a[i].equals(b[i])) {
+                continue;
+            }
+            // 下标段：extract_points[0] ↔ extract_points[1]，只比方括号之前的部分。
+            String baseA = indexBaseOf(a[i]);
+            String baseB = indexBaseOf(b[i]);
+            if (baseA == null || baseB == null || !baseA.equals(baseB)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * 取一个路径段里第一个 {@code [} 之前的部分；没有方括号返回 {@code null}。
+     *
+     * <p>{@code extract_points[0]} → {@code "extract_points"}；{@code team_extract_points[][]} →
+     * {@code "team_extract_points"}；{@code shape} → {@code null}（不是下标段）。</p>
+     */
+    private static String indexBaseOf(String segment) {
+        if (segment == null) {
+            return null;
+        }
+        int bracket = segment.indexOf('[');
+        return bracket < 0 ? null : segment.substring(0, bracket);
     }
 
     /** 这一段是不是纯占位符（{@code <id>} / {@code *}）。 */

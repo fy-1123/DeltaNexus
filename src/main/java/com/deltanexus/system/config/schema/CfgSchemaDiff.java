@@ -124,8 +124,8 @@ public final class CfgSchemaDiff {
      */
     private static CfgField rebased(CfgField child, String parent) {
         String path = CfgJsonPath.rebasePath(child.path(), parent);
-        return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
-                child.options(), child.children(), child.min(), child.max(), child.multiline());
+        // 与 CfgJsonPath.descend 一致：必须保留 suggest，否则数组/字典元素的下拉会消失。
+        return child.withPath(path);
     }
 
     /** 比对一个叶子值，不同就加进清单。 */

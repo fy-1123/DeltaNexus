@@ -534,8 +534,9 @@ public final class CfgJsonPath {
             return child;
         }
         String path = rebasePath(child.path(), safeParent);
-        return new CfgField(child.key(), path, child.type(), child.labelKey(), child.hintKey(),
-                child.options(), child.children(), child.min(), child.max(), child.multiline());
+        // 用 withPath 而不是十参构造器：候选值（suggest）挂在字段上，重建时丢掉会让
+        // 「数组第 0 项有下拉、第 1 项变回输入框」。
+        return child.withPath(path);
     }
 
     /** 按 {@link CfgField#min()} / {@link CfgField#max()} 夹取数值；非数字原样返回。 */

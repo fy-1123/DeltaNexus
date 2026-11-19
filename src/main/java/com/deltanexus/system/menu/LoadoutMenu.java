@@ -218,18 +218,24 @@ public class LoadoutMenu extends AbstractContainerMenu {
     }
 
     /**
-     * 界面是否还能用：装备被卸下后旧菜单必须关掉。
+     * 界面是否还能用：<b>永远能</b>。
      *
-     * <p>与 {@link GearMenu} 不同，这里<b>只要有一件还在</b>就允许继续——
-     * 行前战备的意义就是「换装」，两件装备轮流穿脱是常态，卡死在打开那一刻的状态会让界面变成死界面。</p>
+     * <p><b>这一条踩过坑，不要改回「装备还在才有效」</b>（用户 m12193「战备打不开（闪了一下）」）：
+     * 原版 {@code ServerPlayer.tick()} 每 tick 都会判 {@code containerMenu.stillValid(player)}，
+     * 一旦为 false 就立刻 {@code closeContainer()}。旧实现要求「胸挂或背包至少有一件」，
+     * 于是<b>身上一件装备都没有的新玩家点开战备，界面在同一 tick 里被服务端关掉</b>，
+     * 客户端看到的就是「闪了一下」——而这恰恰是最需要这个界面的时刻（就是来配装的）。</p>
+     *
+     * <p>与 {@link GearMenu} 的语义差别是本质的：{@code GearMenu} 编辑的是<b>某一件</b>装备，
+     * 那件被卸下后旧菜单确实该关（否则回调会往一个已经不在身上的物品里写 NBT）；
+     * 而行前战备是<b>换装台</b>，它同时持有胸挂和背包两个视图，缺一件是常态，不是失效理由。
+     * 两个视图的落盘回调（{@code serverView} 里的 flusher）已经各自重新取当前装备并判空，
+     * 所以即使装备中途被换掉，也只会安静地不写，不会写坏东西。</p>
      */
     @Override
     public boolean stillValid(Player player) {
-        if (player.level().isClientSide()) {
-            return true;
-        }
-        return !GearService.equipped(player, GearKind.RIG).isEmpty()
-                || !GearService.equipped(player, GearKind.BACKPACK).isEmpty();
+        // 玩家对象存在就有效：战备是随身界面，不依附方块、不依附某件装备。
+        return player != null;
     }
 
     /**

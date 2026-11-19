@@ -1498,5 +1498,11 @@
   "msg.dn.dfs.link.raid": "搜打撤战局：%s",
   "msg.dn.dfs.link.file": "配置文件：%s",
   "msg.dn.dfs.link.hint": "关掉后：DFS 开始页的「行前战备」不再由本模组接管，大厅搜打撤战局也不可加入（爆破不受影响）。",
-  "msg.dn.dfs.link.set": "搜打撤战局已设为 %s"
+  "msg.dn.dfs.link.set": "搜打撤战局已设为 %s",
+  "cfg.dfs.home_disabled": "禁用可进入地区（图1）",
+  "cfg.dfs.home_disabled.hint": "打开后：DFS 的「可进入地区」界面用不了——入口点不进去，已经停在那里也会被替换成一块纯色底。这是管理员开关，改完立即对所有人生效。",
+  "msg.dn.dfs.link.home": "禁用可进入地区：%s",
+  "msg.dn.dfs.link.home_set": "禁用可进入地区已设为 %s",
+  "gui.dn.dfs.home_disabled.title": "可进入地区已被禁用",
+  "gui.dn.dfs.home_disabled.line": "服务器管理员关闭了这个界面。"
 }

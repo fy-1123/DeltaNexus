@@ -13,7 +13,8 @@
   ],
   "client": [
     "GuiAccessor",
-    "dfs.DfsStartGameMixin"
+    "dfs.DfsStartGameMixin",
+    "dfs.DfsHomeMixin"
   ],
   "server": [],
   "injectors": {

@@ -86,7 +86,7 @@ public class C2SCfgArrayPacket {
                 player.sendSystemMessage(Component.translatable("msg.dn.config.saved"));
             }
             PacketHandler.sendToPlayer(player,
-                    C2SCfgEditPacket.snapshot(msg.pageId, msg.fileId, result));
+                    C2SCfgEditPacket.snapshot(msg.pageId, msg.fileId, result, player.getServer()));
         });
     }
 

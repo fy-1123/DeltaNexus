@@ -98,6 +98,15 @@ public final class CfgSchemaJson {
         if (!field.children().isEmpty()) {
             out.add("c", encodeFields(field.children()));
         }
+        // B11 补全：候选值走短名 "s"。schema 本体是静态的，候选值由服务端在
+        // C2SCfgRequestPacket 里现算后挂到字段副本上（撤离点 id 会增删，写死会过期）。
+        if (field.hasSuggest()) {
+            JsonArray suggest = new JsonArray();
+            for (String option : field.suggest()) {
+                suggest.add(option);
+            }
+            out.add("s", suggest);
+        }
         if (field.min() != null) {
             out.addProperty("min", field.min());
         }
@@ -139,7 +148,8 @@ public final class CfgSchemaJson {
                 decodeFields(json.get("c")),
                 num(json, "min"),
                 num(json, "max"),
-                bool(json, "ml", false));
+                bool(json, "ml", false),
+                strList(json.get("s")));
     }
 
     // ---------------------------------------------------------------- 小工具

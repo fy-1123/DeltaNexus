@@ -75,20 +75,30 @@ public class DfsLinkTests {
     // JSON 往返
     // ------------------------------------------------------------------
 
-    /** 序列化必须写出 version + raid_enabled 两个键，且反序列化能读回来。 */
+    /** 序列化必须写出 version + raid_enabled + home_disabled 三个键，且反序列化能读回来。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void configRoundTripsThroughJson(GameTestHelper helper) {
-        JsonObject off = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(false));
+        JsonObject off = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(false, false));
         check(helper, off.has("version"), "JSON 应含 version");
         check(helper, off.get("version").getAsInt() == DfsLinkConfig.VERSION, "version 应等于常量");
         check(helper, off.has("raid_enabled"), "JSON 应含 raid_enabled");
         check(helper, !off.get("raid_enabled").getAsBoolean(), "写出的值应为 false");
+        check(helper, off.has("home_disabled"), "JSON 应含 home_disabled");
 
         DfsLinkConfig.Rules back = DfsLinkConfig.fromJson(off);
-        check(helper, !back.raidEnabled(), "往返后应为 false");
+        check(helper, !back.raidEnabled(), "往返后 raidEnabled 应为 false");
+        check(helper, !back.homeDisabled(), "往返后 homeDisabled 应为 false");
 
-        JsonObject on = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true));
-        check(helper, DfsLinkConfig.fromJson(on).raidEnabled(), "往返后应为 true");
+        JsonObject on = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, true));
+        DfsLinkConfig.Rules backOn = DfsLinkConfig.fromJson(on);
+        check(helper, backOn.raidEnabled(), "往返后 raidEnabled 应为 true");
+        check(helper, backOn.homeDisabled(), "往返后 homeDisabled 应为 true");
+
+        // 两个开关互不影响：一条开一条关也必须原样回来。
+        JsonObject mixed = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, false));
+        DfsLinkConfig.Rules backMixed = DfsLinkConfig.fromJson(mixed);
+        check(helper, backMixed.raidEnabled(), "混合态：raidEnabled 应为 true");
+        check(helper, !backMixed.homeDisabled(), "混合态：homeDisabled 应为 false");
 
         helper.succeed();
     }
@@ -100,16 +110,53 @@ public class DfsLinkTests {
         check(helper, fromNull != null, "fromJson(null) 不得返回 null");
         check(helper, fromNull.raidEnabled() == DfsLinkConfig.DEFAULT_RAID_ENABLED,
                 "fromJson(null) 应回落默认值");
+        check(helper, fromNull.homeDisabled() == DfsLinkConfig.DEFAULT_HOME_DISABLED,
+                "fromJson(null) 的 homeDisabled 应回落默认值");
 
         DfsLinkConfig.Rules fromEmpty = DfsLinkConfig.fromJson(new JsonObject());
         check(helper, fromEmpty.raidEnabled() == DfsLinkConfig.DEFAULT_RAID_ENABLED,
                 "缺 raid_enabled 时应回落默认值");
+        check(helper, fromEmpty.homeDisabled() == DfsLinkConfig.DEFAULT_HOME_DISABLED,
+                "缺 home_disabled 时应回落默认值");
 
         // toJson(null) 同样归一
         JsonObject safe = DfsLinkConfig.toJson(null);
         check(helper, safe.has("raid_enabled"), "toJson(null) 也应写出 raid_enabled");
         check(helper, safe.get("raid_enabled").getAsBoolean(), "toJson(null) 应写默认的 true");
+        check(helper, safe.has("home_disabled"), "toJson(null) 也应写出 home_disabled");
+        check(helper, !safe.get("home_disabled").getAsBoolean(),
+                "toJson(null) 的 home_disabled 应写默认的 false（默认不替玩家关掉别人的界面）");
 
+        helper.succeed();
+    }
+
+    /**
+     * 两个开关必须<b>各自独立</b>：改一个不能把另一个重置回默认值。
+     *
+     * <p>这条来自一个很容易犯的错——{@code setRaidEnabled} 曾经写成
+     * {@code save(new Rules(enabled))}，多一个字段之后那样写会把 {@code homeDisabled}
+     * 悄悄清成 {@code false}。用户点了「禁用可进入地区」，随后在 DFS 页签里动了一下
+     * 「搜打撤战局」，禁用就自己解除了，且没有任何提示。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void switchesAreIndependent(GameTestHelper helper) {
+        try {
+            DfsLinkConfig.overrideForTests(new DfsLinkConfig.Rules(true, false));
+
+            DfsLinkConfig.setHomeDisabled(true);
+            check(helper, DfsLinkConfig.homeDisabled(), "setHomeDisabled(true) 后应为 true");
+            check(helper, DfsLinkConfig.raidEnabled(), "改 home 不应动到 raid");
+
+            DfsLinkConfig.setRaidEnabled(false);
+            check(helper, !DfsLinkConfig.raidEnabled(), "setRaidEnabled(false) 后应为 false");
+            check(helper, DfsLinkConfig.homeDisabled(), "改 raid 不应把 home 重置回默认值");
+
+            DfsLinkConfig.setHomeDisabled(false);
+            check(helper, !DfsLinkConfig.homeDisabled(), "setHomeDisabled(false) 后应为 false");
+            check(helper, !DfsLinkConfig.raidEnabled(), "改 home 不应把 raid 重置回默认值");
+        } finally {
+            DfsLinkConfig.resetForTests();
+        }
         helper.succeed();
     }
 
