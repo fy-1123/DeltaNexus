@@ -2,6 +2,7 @@ package com.deltanexus.system.match.core;
 
 import com.deltanexus.system.match.bomb.BombCatalog;
 import com.deltanexus.system.match.bomb.BombDefinition;
+import com.deltanexus.system.match.party.PartyGate;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
 
@@ -169,9 +170,47 @@ public final class MatchLobbyService {
             teamSize = raid.team().minSize();
             teamMaxSize = raid.team().maxSize();
         }
+        // B11b：不能加入时给出一个原因，让大厅行能直接说清「为什么灰」。
+        String blockReason = blockReason(definition, instance, status, joinable, nowMs);
         return new MatchLobbyEntry(id, type, MatchNames.displayName(definition.displayNameKey(), id),
                 status, phase, players, maxPlayers, secondsLeft, joinable, minValue, maxValue,
-                "", teamSize, teamMaxSize);
+                blockReason, teamSize, teamMaxSize);
+    }
+
+    /**
+     * 算一行大厅「为什么不能加入」（B11b）。
+     *
+     * <p>只在 {@code joinable == false} 时才有意义，否则返回空串。判定顺序与
+     * {@code C2SMatchJoinPacket} 的服务端拦截顺序一致（阶段 → 满员 → 中途窗口），
+     * 玩家看到的提示才和点下去收到的回执是同一条。</p>
+     *
+     * <p><b>这里只放「对所有人都一样」的原因。</b>大厅一行是<b>广播</b>给所有人的：
+     * 同一个战局对不同玩家有不同答案（「你是队长吗」「你的队够不够人」「你携带价值够不够」），
+     * 塞不进一个字符串。队伍人数门槛与队长/准备状态因此<b>不在这里</b>——
+     * 客户端拿到 {@code teamSize}/{@code teamMaxSize} 后用自己的 {@code ClientPartyState}
+     * 本地置灰并给文案，服务端在 {@code C2SMatchJoinPacket} 里做最终拦截。</p>
+     *
+     * @param definition 战局定义
+     * @param instance   活实例（可空）
+     * @param status     展示状态
+     * @param joinable   已经算好的「能不能加入」
+     * @param nowMs      当前时间戳
+     * @return 原因 id（{@code phase} / {@code full} / 空串）
+     */
+    private static String blockReason(MatchDefinition definition, MatchInstance instance,
+                                      MatchStatus status, boolean joinable, long nowMs) {
+        if (joinable) {
+            return "";
+        }
+        if (instanceIsFull(instance)) {
+            return PartyGate.REASON_FULL;
+        }
+        // 已结束、或进行中但中途加入窗口已关 —— 都是「阶段不允许」。
+        if (status == MatchStatus.ENDED
+                || (status == MatchStatus.RUNNING && !inMidJoinWindow(instance, nowMs))) {
+            return PartyGate.REASON_PHASE;
+        }
+        return "";
     }
 
     /**

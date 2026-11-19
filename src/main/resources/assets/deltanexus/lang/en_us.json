@@ -1448,5 +1448,20 @@
   "gui.dn.extract.list.ready": "Ready",
   "gui.dn.extract.list.blocked": "Locked",
   "gui.dn.hud.extract_range": "Extract point ranges",
-  "gui.dn.hud.extract_marker": "Marked extract icon"
+  "gui.dn.hud.extract_marker": "Marked extract icon",
+  "gui.dn.match.loadout": "Loadout",
+  "gui.dn.match.start": "Start",
+  "gui.dn.match.row_party": "Party %s",
+  "gui.dn.match.block.full": "Full",
+  "gui.dn.match.block.phase": "Closed",
+  "gui.dn.match.block.value": "Value",
+  "gui.dn.match.block.world": "Off",
+  "gui.dn.match.block.party_too_small": "Party small",
+  "gui.dn.match.block.party_too_large": "Party big",
+  "msg.dn.match.fail.party_not_leader": "Only the party leader can bring the party in.",
+  "msg.dn.match.fail.party_not_ready": "Some party members are not ready.",
+  "msg.dn.match.fail.party_too_small": "Your party is smaller than this map requires per team.",
+  "msg.dn.match.fail.party_too_large": "Your party is larger than this map allows per team.",
+  "msg.dn.match.fail.party_offline": "Some party members are offline; the whole party must be online.",
+  "msg.dn.match.loadout.soon": "Loadout is not available yet; coming in the next build."
 }

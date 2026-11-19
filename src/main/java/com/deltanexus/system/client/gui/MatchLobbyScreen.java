@@ -2,12 +2,14 @@ package com.deltanexus.system.client.gui;
 
 import com.deltanexus.system.client.match.ClientMatchState;
 import com.deltanexus.system.client.match.ClientValueState;
+import com.deltanexus.system.client.party.ClientPartyState;
 import com.deltanexus.system.match.core.MatchLobbyEntry;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchStatus;
 import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
+import com.deltanexus.system.network.packet.C2SLoadoutOpenPacket;
 import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
 import com.deltanexus.system.network.packet.C2SMatchListQueryPacket;
 import com.deltanexus.system.network.packet.C2SMatchReadyPacket;
@@ -66,13 +68,14 @@ public class MatchLobbyScreen extends Screen {
     private static final int BTN_H = 20;
     /** 按钮间距。 */
     private static final int BTN_GAP = 6;
-    /** 底部按钮个数：刷新 / 加入 / 准备 / 离开 / 关闭。 */
-    private static final int BUTTON_COUNT = 5;
+    /** 底部按钮个数：刷新 / 战备 / 加入（队长时是「开始」）/ 准备 / 离开 / 关闭。 */
+    private static final int BUTTON_COUNT = 6;
     private static final int BTN_REFRESH = 0;
-    private static final int BTN_JOIN = 1;
-    private static final int BTN_READY = 2;
-    private static final int BTN_LEAVE = 3;
-    private static final int BTN_CLOSE = 4;
+    private static final int BTN_LOADOUT = 1;
+    private static final int BTN_JOIN = 2;
+    private static final int BTN_READY = 3;
+    private static final int BTN_LEAVE = 4;
+    private static final int BTN_CLOSE = 5;
 
     // ---------------- 版面（init 时计算） ----------------
     private int panelX, panelY;
@@ -225,10 +228,16 @@ public class MatchLobbyScreen extends Screen {
         renderButtons(gg, entries, mouseX, mouseY);
 
         // 行的准入价值区间提示（minValue / maxValue；不限时显示翻译占位）。
+        // B11b：不能加入时，提示里先说清原因（那是玩家最想知道的一句），再补价值区间。
         if (hoveredRow >= 0 && hoveredRow < entries.size()) {
             MatchLobbyEntry entry = entries.get(hoveredRow);
-            gg.renderTooltip(font, Component.translatable("gui.dn.match.tip.value",
-                    valueText(entry.minValue()), valueText(entry.maxValue())), mouseX, mouseY);
+            String blockKey = blockReasonKey(entry);
+            if (!blockKey.isEmpty()) {
+                gg.renderTooltip(font, Component.translatable(blockKey), mouseX, mouseY);
+            } else {
+                gg.renderTooltip(font, Component.translatable("gui.dn.match.tip.value",
+                        valueText(entry.minValue()), valueText(entry.maxValue())), mouseX, mouseY);
+            }
         }
 
         super.render(gg, mouseX, mouseY, partialTick);
@@ -307,8 +316,12 @@ public class MatchLobbyScreen extends Screen {
     /**
      * 画一行战局。
      *
-     * <p>列：战局名称（配置字面量）/ 状态（未开始 / 进行中 / 已结束）/ 人数 {@code 3/8} /
-     * 倒计时（右对齐）。选中行用标题条底色 + 金框，自己所在行用槽位底色与金色名称区分。</p>
+     * <p>列（从左到右）：战局名称 / 队伍徽标或阻塞原因 / 自己的准备状态 / 状态 /
+     * 人数与每队人数门槛 / 倒计时。选中行用标题条底色 + 金框，自己所在行用槽位底色与金色名称区分。</p>
+     *
+     * <p><b>B11b</b>：名称右侧那一格是「队伍徽标」与「阻塞原因」共用——同一时刻只画一个。
+     * 原因优先，因为它解释了为什么这行点不动；而队伍人数不符时，原因本身说的就是队伍的事，
+     * 再画一个「队 3/8」只是重复。没有原因且有队伍时才画徽标。</p>
      */
     private void renderRow(GuiGraphics gg, MatchLobbyEntry entry, int index, int rowX, int rowY) {
         boolean selected = index == selectedIndex;
@@ -325,35 +338,78 @@ public class MatchLobbyScreen extends Screen {
         int textY = rowY + (ROW_H - 8) / 2;
 
         // 名称：服务端已把旧翻译键（match.* / *.name）回退成 id，这里直接画字面量。
-        String name = DnUiTheme.truncatePx(font, entry.displayName(), LIST_W - 250);
+        String name = DnUiTheme.truncatePx(font, entry.displayName(), 118);
         DnUiTheme.drawStringWithShadow(gg, font, name, rowX + 6, textY,
                 self ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+
+        // 队伍徽标 / 阻塞原因（二选一）。
+        String blockKey = blockReasonKey(entry);
+        if (!blockKey.isEmpty()) {
+            // 这一格只有 58px 宽（128→186），文案必须截断，否则会压到后面的准备状态列。
+            String text = DnUiTheme.truncatePx(font,
+                    Component.translatable(blockKey).getString(), 56);
+            DnUiTheme.drawStringWithShadow(gg, font, text,
+                    rowX + 128, textY, DnUiTheme.TEXT_WARNING);
+        } else if (ClientPartyState.hasParty()) {
+            int partySize = ClientPartyState.members().size();
+            boolean fits = entry.teamSize() <= 0 || partySize >= entry.teamSize();
+            boolean tooBig = entry.teamMaxSize() > 0 && partySize > entry.teamMaxSize();
+            DnUiTheme.drawStringWithShadow(gg, font,
+                    Component.translatable("gui.dn.match.row_party", partySize).getString(),
+                    rowX + 128, textY,
+                    fits && !tooBig ? DnUiTheme.TEXT_MUTED : DnUiTheme.TEXT_WARNING);
+        }
 
         if (self) {
             boolean isReady = ClientMatchState.ready();
             DnUiTheme.drawStringWithShadow(gg, font,
                     Component.translatable(isReady ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off"),
-                    rowX + LIST_W - 232, textY,
+                    rowX + 186, textY,
                     isReady ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
         }
 
         DnUiTheme.drawStringWithShadow(gg, font, statusLabel(entry.status()).getString(),
-                rowX + LIST_W - 168, textY, statusColor(entry.status()));
+                rowX + 248, textY, statusColor(entry.status()));
 
         // B11a：本图每队人数门槛（配了才显示）。玩家看到「3/8 · 队 4~8」就知道自己
         // 那支 8 人队进这道 4 人上限的图会被拒。
         String playersText = entry.playersText();
         if (entry.hasTeamLimits()) {
-            playersText = playersText + "  ·  " + entry.teamSize() + "~" + entry.teamMaxSize();
+            playersText = playersText + " · " + entry.teamSize() + "~" + entry.teamMaxSize();
         }
         DnUiTheme.drawStringWithShadow(gg, font, playersText,
-                rowX + LIST_W - 92, textY, DnUiTheme.TEXT_MUTED);
+                rowX + 320, textY, DnUiTheme.TEXT_MUTED);
 
         String countdown = countdownText(entry.secondsLeft());
         int countdownColor = entry.secondsLeft() > 0 && entry.secondsLeft() <= 10
                 ? DnUiTheme.TEXT_WARNING : DnUiTheme.TEXT_MUTED;
         DnUiTheme.drawStringWithShadow(gg, font, countdown,
-                rowX + LIST_W - 8 - font.width(countdown), textY, countdownColor);
+                rowX + LIST_W - 6 - font.width(countdown), textY, countdownColor);
+    }
+
+    /**
+     * 一行为什么点不动（B11b）：先看「只跟我有关」的队伍问题，再看服务端给的「对所有人都一样」的原因。
+     *
+     * @param entry 大厅行
+     * @return 短文案语言键；空串 = 没有阻塞（或阻塞原因这一列不需要显示）
+     */
+    private static String blockReasonKey(MatchLobbyEntry entry) {
+        // 队伍侧：人数不在本图门槛内。这一条服务端算不了（它不知道是「你」在点），
+        // 所以由客户端按自己收到的 teamSize / teamMaxSize 判。
+        if (ClientPartyState.hasParty() && !ClientMatchState.hasSelf()) {
+            int partySize = ClientPartyState.members().size();
+            if (entry.teamSize() > 1 && partySize < entry.teamSize()) {
+                return "gui.dn.match.block.party_too_small";
+            }
+            if (entry.teamMaxSize() > 0 && partySize > entry.teamMaxSize()) {
+                return "gui.dn.match.block.party_too_large";
+            }
+        }
+        String reason = entry.blockReason();
+        if (reason == null || reason.isEmpty()) {
+            return "";
+        }
+        return com.deltanexus.system.match.party.PartyGate.shortKey(reason);
     }
 
     /** 失败原因行（按钮行上方，警告色）；没有错误时不占位。 */
@@ -399,16 +455,25 @@ public class MatchLobbyScreen extends Screen {
                 listX + LIST_W - font.width(range), btnY - 11, color);
     }
 
-    /** 底部按钮行：刷新 / 加入 / 准备（已准备时为取消准备）/ 离开 / 关闭。 */
+    /** 底部按钮行：刷新 / 战备 / 加入或开始 / 准备 / 离开 / 关闭。 */
     private void renderButtons(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
         boolean hasSelf = ClientMatchState.hasSelf();
         MatchLobbyEntry selected = selected(entries);
+        boolean inParty = ClientPartyState.hasParty();
+        boolean leader = inParty
+                && ClientPartyState.isOwner(Minecraft.getInstance().player == null
+                        ? null : Minecraft.getInstance().player.getUUID());
         // 「能不能加入」由服务端算：未开始 / 已结束 / 中途加入窗口已关 / 已满 都是 false。
-        boolean canJoin = selected != null && !hasSelf && selected.joinable();
+        // B11b：整队加入只能由队长发起，且必须全员已准备——两条都在客户端镜像一份用于置灰，
+        // 服务端仍会独立复核（不信任客户端）。
+        boolean partyReady = !inParty || !leader || ClientPartyState.allOthersReady();
+        boolean canJoin = selected != null && !hasSelf && selected.joinable() && partyReady;
         boolean canReady = hasSelf && canReadyPhase(ClientMatchState.selfPhaseOrdinal());
 
         drawButton(gg, BTN_REFRESH, Component.translatable("gui.dn.match.refresh"), true, mouseX, mouseY);
-        drawButton(gg, BTN_JOIN, Component.translatable("gui.dn.match.join"), canJoin, mouseX, mouseY);
+        drawButton(gg, BTN_LOADOUT, Component.translatable("gui.dn.match.loadout"), true, mouseX, mouseY);
+        drawButton(gg, BTN_JOIN, Component.translatable(leader
+                ? "gui.dn.match.start" : "gui.dn.match.join"), canJoin, mouseX, mouseY);
         drawButton(gg, BTN_READY, Component.translatable(ClientMatchState.ready()
                 ? "gui.dn.match.unready" : "gui.dn.match.ready"), canReady, mouseX, mouseY);
         drawButton(gg, BTN_LEAVE, Component.translatable("gui.dn.match.leave"), hasSelf, mouseX, mouseY);
@@ -477,9 +542,17 @@ public class MatchLobbyScreen extends Screen {
     private void pressButton(int index, List<MatchLobbyEntry> entries) {
         switch (index) {
             case BTN_REFRESH -> sendListQuery(type);
+            case BTN_LOADOUT -> {
+                // B11b：按钮先接上，界面本体在 B11c 落地。服务端还没处理这个包时
+                // 会走默认分支静默忽略，不会报错也不会误开别的界面。
+                if (Minecraft.getInstance().player != null) {
+                    PacketHandler.sendToServer(new C2SLoadoutOpenPacket());
+                }
+            }
             case BTN_JOIN -> {
                 MatchLobbyEntry selected = selected(entries);
-                if (selected != null && !ClientMatchState.hasSelf() && selected.joinable()) {
+                if (selected != null && !ClientMatchState.hasSelf() && selected.joinable()
+                        && canStartFromParty()) {
                     // 不乐观置位：服务端回执（失败原因 / 准入价值）与状态包才是唯一事实。
                     ClientMatchState.clearJoinResult();
                     ClientMatchState.setReady(false);
@@ -504,6 +577,24 @@ public class MatchLobbyScreen extends Screen {
             default -> {
             }
         }
+    }
+
+    /**
+     * 「开始 / 加入」按钮的队伍侧条件（B11b，与服务端 {@code PartyGate} 同语义）。
+     *
+     * <p>不在队里 → 一律放行（单人开单人局）。在队里但不是队长 → 不许发起
+     * （整队进局只能由队长点，否则一个队员能把全队拖进去）。是队长 → 必须除自己外
+     * 全员已准备。服务端仍会独立复核一遍，这里只负责别让玩家点了才被拒。</p>
+     */
+    private static boolean canStartFromParty() {
+        if (!ClientPartyState.hasParty()) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (!ClientPartyState.isOwner(mc.player == null ? null : mc.player.getUUID())) {
+            return false;
+        }
+        return ClientPartyState.allOthersReady();
     }
 
     /** 发一次列表查询（未进世界时 service 通道还没建好，直接跳过）。 */

@@ -2,7 +2,10 @@ package com.deltanexus.system.test;
 
 import com.deltanexus.system.match.core.MatchGlobalConfig;
 import com.deltanexus.system.match.party.Party;
+import com.deltanexus.system.match.party.PartyGate;
 import com.deltanexus.system.match.party.PartyManager;
+import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.RaidMatchInstance;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
@@ -426,6 +429,292 @@ public class PartyTests {
     // ------------------------------------------------------------------
     // 工具
     // ------------------------------------------------------------------
+
+    // ==================================================================
+    // B11b：入局门槛（整队加入 / 队长开始 / 准备门槛 / 人数闸）
+    // ==================================================================
+
+    /**
+     * 人数闸：队伍人数对着本图的 {@code team.min_size} / {@code team.max_size} 判。
+     *
+     * <p>这一条就是用户 m08885 第 2 条「如果队伍人数不符合战局要求就无法选择地图」的
+     * 全部规则——8 人队遇到「每队最多 4 人」的图必须被拒，1 人单干遇到「每队至少 3 人」的图
+     * 也必须被拒。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void partySizeAgainstRaidTeamSettings(GameTestHelper helper) {
+        // 5 人队 vs 每队 2~4 人 → 太大
+        check(helper, PartyGate.REASON_TOO_LARGE.equals(PartyGate.checkSize(5, 2, 4)),
+                "5 人队对 2~4 人的图应报 too_large");
+        // 2 人队 vs 每队 3~8 人 → 太小
+        check(helper, PartyGate.REASON_TOO_SMALL.equals(PartyGate.checkSize(2, 3, 8)),
+                "2 人队对 3~8 人的图应报 too_small");
+        // 4 人队 vs 每队 2~4 人 → 正好
+        check(helper, PartyGate.REASON_OK.equals(PartyGate.checkSize(4, 2, 4)),
+                "4 人队对 2~4 人的图应通过");
+        // 单人不受人数闸约束（「你一个人不够」是废话，组队提示属于文案层）
+        check(helper, PartyGate.REASON_OK.equals(PartyGate.checkSize(1, 3, 8)),
+                "单人不应被 min_size 拦住");
+        // 0 = 不限
+        check(helper, PartyGate.REASON_OK.equals(PartyGate.checkSize(9, 0, 0)),
+                "上下限都为 0 时应一律放行");
+        helper.succeed();
+    }
+
+    /** 队长闸：只有队长能代表全队发起，队员点了必须被拒。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void partyGateRejectsNonLeader(GameTestHelper helper) {
+        PartyManager.clearForTests();
+        UUID owner = UUID.randomUUID();
+        UUID member = UUID.randomUUID();
+
+        Party party = PartyManager.create(owner);
+        check(helper, PartyManager.apply(member, party.id()), "申请应成功");
+        check(helper, PartyManager.approve(owner, member), "批准应成功");
+
+        check(helper, PartyGate.REASON_NOT_LEADER.equals(PartyGate.check(party, member, 1, 8)),
+                "队员发起整队入局应报 not_leader");
+        // 队长但队员没准备 → not_ready
+        check(helper, PartyGate.REASON_NOT_READY.equals(PartyGate.check(party, owner, 1, 8)),
+                "队员未准备时应报 not_ready");
+        check(helper, PartyManager.setReady(member, true), "队员准备应成功");
+        check(helper, PartyGate.REASON_OK.equals(PartyGate.check(party, owner, 1, 8)),
+                "全员准备后队长应能发起");
+
+        PartyManager.clearForTests();
+        helper.succeed();
+    }
+
+    /** 只剩队长时 {@code allOthersReady} 必须为 true——一个人也能开，不能永远开不了。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void soloLeaderIsReadyToStart(GameTestHelper helper) {
+        PartyManager.clearForTests();
+        UUID owner = UUID.randomUUID();
+        Party party = PartyManager.create(owner);
+
+        check(helper, party.allOthersReady(), "只有队长时 allOthersReady 应为 true");
+        check(helper, PartyGate.REASON_OK.equals(PartyGate.check(party, owner, 1, 8)),
+                "单人队长应能直接开始");
+
+        PartyManager.clearForTests();
+        helper.succeed();
+    }
+
+    /** 坑位闸：整队要一次占够位置，塞不下就整队拒绝（不许进一半）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void partyFitsWholeGroup(GameTestHelper helper) {
+        check(helper, PartyGate.fits(0, 8, 4), "空局 8 坑塞 4 人应成功");
+        check(helper, PartyGate.fits(5, 8, 3), "5/8 塞 3 人正好");
+        check(helper, !PartyGate.fits(5, 8, 4), "5/8 塞 4 人应失败");
+        check(helper, PartyGate.fits(7, 8, 1), "7/8 塞 1 人应成功");
+        // 上限非法（0/负数）时按 1 处理，不能变成「谁都进不来」或「无限进」
+        check(helper, PartyGate.fits(0, 0, 1), "maxPlayers=0 应按 1 处理");
+        check(helper, !PartyGate.fits(1, 0, 1), "maxPlayers=0 时第二个人应进不来");
+        helper.succeed();
+    }
+
+    /** 原因 → 语言键的两套映射都必须完整（漏一条界面就会渲染空串）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void partyGateMapsEveryReason(GameTestHelper helper) {
+        String[] all = {
+                PartyGate.REASON_NOT_LEADER, PartyGate.REASON_NOT_READY,
+                PartyGate.REASON_TOO_SMALL, PartyGate.REASON_TOO_LARGE,
+                PartyGate.REASON_OFFLINE, PartyGate.REASON_FULL,
+                PartyGate.REASON_PHASE, PartyGate.REASON_VALUE, PartyGate.REASON_WORLD,
+        };
+        for (String reason : all) {
+            check(helper, !PartyGate.langKey(reason).isEmpty(), "langKey 缺映射：" + reason);
+        }
+        // 短文案只覆盖「大厅一行说得清」的六种；not_leader / not_ready / offline 是每人不同的，
+        // 不进广播列表，所以 shortKey 返回空串是正确行为。
+        String[] shorted = {
+                PartyGate.REASON_FULL, PartyGate.REASON_PHASE, PartyGate.REASON_VALUE,
+                PartyGate.REASON_WORLD, PartyGate.REASON_TOO_SMALL, PartyGate.REASON_TOO_LARGE,
+        };
+        for (String reason : shorted) {
+            check(helper, !PartyGate.shortKey(reason).isEmpty(), "shortKey 缺映射：" + reason);
+        }
+        check(helper, PartyGate.langKey(PartyGate.REASON_OK).isEmpty(), "OK 不应有语言键");
+        check(helper, PartyGate.shortKey(PartyGate.REASON_NOT_LEADER).isEmpty(),
+                "not_leader 不该进广播短文案");
+        helper.succeed();
+    }
+
+    // ==================================================================
+    // B11b：进局后整队同阵营（preferredTeamId → MatchTeam）
+    // ==================================================================
+
+    /**
+     * 同偏好的玩家必须落进同一个 {@code MatchTeam}（auto_assign 打开的语义）。
+     *
+     * <p>这是用户 m08885 第 2 条「进局后自动分队」的开关打开时的效果：小队整组进同一个阵营。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void preferredGroupStaysTogether(GameTestHelper helper) {
+        RaidMatchInstance match = newMatch("b11bgroup", 4, 4);
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        long t = 1_700_000_000_000L;
+
+        check(helper, match.join(a, t), "a 加入应成功");
+        check(helper, match.join(b, t), "b 加入应成功");
+        match.player(a).setPreferredTeamId("party-x");
+        match.player(b).setPreferredTeamId("party-x");
+        match.assignTeams();
+
+        String ta = match.teamIdOf(a);
+        String tb = match.teamIdOf(b);
+        check(helper, ta != null, "a 应被分队");
+        check(helper, ta.equals(tb), "同偏好的两人必须在同一队，实际 " + ta + " / " + tb);
+        check(helper, match.teams().get(ta).size() == 2, "该队应有 2 人");
+        helper.succeed();
+    }
+
+    /**
+     * 组人数超过本图单队上限 → 整组放弃偏好，回落到自动分配（宁可拆散也不许半组进队）。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void preferredGroupTooLargeFallsBack(GameTestHelper helper) {
+        RaidMatchInstance match = newMatch("b11btoobig", 4, 2);
+        long t = 1_700_000_000_000L;
+        UUID[] players = new UUID[3];
+        for (int i = 0; i < players.length; i++) {
+            players[i] = UUID.randomUUID();
+            check(helper, match.join(players[i], t), "第 " + i + " 人加入应成功");
+            match.player(players[i]).setPreferredTeamId("party-big");
+        }
+        match.assignTeams();
+
+        for (UUID p : players) {
+            check(helper, match.player(p).preferredTeamId() == null,
+                    "组超限后偏好必须被清掉（否则每 tick 重试刷屏）");
+            check(helper, match.teamIdOf(p) != null, "仍应被自动分配到某个队");
+        }
+        // 单队上限 2，3 个人至少占两队
+        long distinct = java.util.Arrays.stream(players)
+                .map(match::teamIdOf).distinct().count();
+        check(helper, distinct >= 2, "3 人单队上限 2 时应至少分到 2 个队，实际 " + distinct);
+        helper.succeed();
+    }
+
+    /** 没有偏好时走原自动分配路径，行为与 B11b 之前一致。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void noPreferenceUsesNormalAllocation(GameTestHelper helper) {
+        RaidMatchInstance match = newMatch("b11bauto", 4, 1);
+        long t = 1_700_000_000_000L;
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        check(helper, match.join(a, t), "a 加入应成功");
+        check(helper, match.join(b, t), "b 加入应成功");
+        match.assignTeams();
+
+        check(helper, match.teamIdOf(a) != null, "a 应被自动分队");
+        check(helper, match.teamIdOf(b) != null, "b 应被自动分队");
+        check(helper, !match.teamIdOf(a).equals(match.teamIdOf(b)),
+                "单队上限 1 时两人必须分到不同的队");
+        helper.succeed();
+    }
+
+    /**
+     * 偏好只在「同一局」内有效：玩家离局再回来，旧的 teamId 会被清理，
+     * 但偏好本身是进局那一刻由 {@code C2SMatchJoinPacket} 重新设的，所以这里只断言
+     * 「清理失效成员」这条不会把队里还有效的人误删。
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void preferredGroupSurvivesRepeatedAssign(GameTestHelper helper) {
+        RaidMatchInstance match = newMatch("b11bidem", 4, 4);
+        long t = 1_700_000_000_000L;
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        match.join(a, t);
+        match.join(b, t);
+        match.player(a).setPreferredTeamId("party-y");
+        match.player(b).setPreferredTeamId("party-y");
+        match.assignTeams();
+        String first = match.teamIdOf(a);
+        check(helper, first != null && first.equals(match.teamIdOf(b)), "首次分配应同队");
+
+        // 再调两次（模拟每 tick 都调）——已入队的人不许被踢出来重排。
+        match.assignTeams();
+        match.assignTeams();
+        check(helper, first.equals(match.teamIdOf(a)), "重复 assignTeams 不应改变已分配的队");
+        check(helper, first.equals(match.teamIdOf(b)), "重复 assignTeams 不应改变 b 的队");
+        check(helper, match.teams().get(first).size() == 2, "重复分配后该队仍应 2 人");
+        helper.succeed();
+    }
+
+    /**
+     * 造一个指定队伍上限的战局实例。
+     *
+     * @param id         战局 id
+     * @param maxTeams   队伍数上限
+     * @param maxSize    单队人数上限
+     * @return 实例（未开局）
+     */
+    private static RaidMatchInstance newMatch(String id, int maxTeams, int maxSize) {
+        com.google.gson.JsonObject json = RaidDefinition.defaultJson(id, true);
+        com.google.gson.JsonObject team = new com.google.gson.JsonObject();
+        team.addProperty("min_teams", 1);
+        team.addProperty("max_teams", maxTeams);
+        team.addProperty("min_size", 1);
+        team.addProperty("max_size", maxSize);
+        team.addProperty("queue_min_wait_seconds", 0);
+        json.add("team", team);
+        RaidDefinition def = RaidDefinition.fromJson(json, id);
+        return new RaidMatchInstance(def, 1_700_000_000_000L);
+    }
+
+    /**
+     * 大厅列表包必须把 {@code blockReason} 与每队人数门槛原样带过去（B11b）。
+     *
+     * <p>这三条是 B11a 加进 {@code MatchLobbyEntry} 的尾巴字段，协议里靠
+     * {@code writeUtf(blockReason, 32)} + 两个 {@code writeVarInt} 传。漏一条，
+     * 客户端就会把「为什么不能进」渲染成空白，玩家只能看到一个灰按钮。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void lobbyEntryEncodesBlockReason(GameTestHelper helper) {
+        java.util.List<com.deltanexus.system.match.core.MatchLobbyEntry> entries = List.of(
+                new com.deltanexus.system.match.core.MatchLobbyEntry(
+                        "big", com.deltanexus.system.match.core.MatchType.RAID, "大队图",
+                        com.deltanexus.system.match.core.MatchStatus.NOT_STARTED,
+                        com.deltanexus.system.match.core.MatchPhase.IDLE,
+                        0, 16, 0, false, 0L, 0L,
+                        PartyGate.REASON_TOO_LARGE, 1, 4),
+                new com.deltanexus.system.match.core.MatchLobbyEntry(
+                        "ok", com.deltanexus.system.match.core.MatchType.RAID, "普通图",
+                        com.deltanexus.system.match.core.MatchStatus.NOT_STARTED,
+                        com.deltanexus.system.match.core.MatchPhase.IDLE,
+                        0, 8, 0, true, 0L, 0L,
+                        "", 1, 8));
+
+        net.minecraft.network.FriendlyByteBuf buf =
+                new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            com.deltanexus.system.network.packet.S2CMatchListPacket.encode(
+                    new com.deltanexus.system.network.packet.S2CMatchListPacket(
+                            com.deltanexus.system.match.core.MatchType.RAID, entries), buf);
+            com.deltanexus.system.network.packet.S2CMatchListPacket decoded =
+                    com.deltanexus.system.network.packet.S2CMatchListPacket.decode(buf);
+
+            check(helper, decoded.entries.size() == 2, "应有 2 条");
+            com.deltanexus.system.match.core.MatchLobbyEntry first = decoded.entries.get(0);
+            check(helper, PartyGate.REASON_TOO_LARGE.equals(first.blockReason()),
+                    "blockReason 往返丢失：" + first.blockReason());
+            check(helper, first.teamSize() == 1 && first.teamMaxSize() == 4,
+                    "每队人数门槛往返错误：" + first.teamSize() + "~" + first.teamMaxSize());
+            check(helper, first.blockedByParty(), "too_large 应被判为队伍原因");
+
+            com.deltanexus.system.match.core.MatchLobbyEntry second = decoded.entries.get(1);
+            check(helper, second.blockReason().isEmpty(), "无阻塞时 blockReason 应为空串");
+            check(helper, !second.blockedByParty(), "空原因不应被判为队伍原因");
+            check(helper, second.hasTeamLimits(), "teamMaxSize=8 应算作有门槛");
+            check(helper, buf.readableBytes() == 0,
+                    "列表包应恰好读完，剩余 " + buf.readableBytes());
+        } finally {
+            buf.release();
+        }
+        helper.succeed();
+    }
 
     private static void check(GameTestHelper helper, boolean condition, String message) {
         if (!condition) {

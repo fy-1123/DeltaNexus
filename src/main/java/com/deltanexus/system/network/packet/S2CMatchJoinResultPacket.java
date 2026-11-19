@@ -42,6 +42,16 @@ public class S2CMatchJoinResultPacket {
     public static final String REASON_VALUE = "msg.dn.match.fail.value";
     /** 该维度的世界规则把「搜打撤」关了（B6，§5 第 21 条）。 */
     public static final String REASON_WORLD = "msg.dn.match.fail.world";
+    /** 不是队长却想代表全队入局（B11b）。 */
+    public static final String REASON_PARTY_NOT_LEADER = "msg.dn.match.fail.party_not_leader";
+    /** 队里还有人没点准备（B11b）。 */
+    public static final String REASON_PARTY_NOT_READY = "msg.dn.match.fail.party_not_ready";
+    /** 队伍人数少于本图 {@code team.min_size}（B11b）。 */
+    public static final String REASON_PARTY_TOO_SMALL = "msg.dn.match.fail.party_too_small";
+    /** 队伍人数多于本图 {@code team.max_size}（B11b）。 */
+    public static final String REASON_PARTY_TOO_LARGE = "msg.dn.match.fail.party_too_large";
+    /** 有队员不在线（B11b）。 */
+    public static final String REASON_PARTY_OFFLINE = "msg.dn.match.fail.party_offline";
     /** 成功时的空原因键。 */
     public static final String REASON_NONE = "";
 

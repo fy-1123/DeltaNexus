@@ -19,6 +19,7 @@ public final class MatchPlayerView {
     private final String matchId;
     private final long joinedAtMs;
     private String teamId;
+    private String preferredTeamId;
     private boolean ready;
     private int deathCount;
 
@@ -58,6 +59,27 @@ public final class MatchPlayerView {
         this.teamId = teamId;
     }
 
+    /**
+     * @return 「进局后想跟谁一队」的偏好 id（B11b，用户 m08885 第 2 条）。
+     *         整队加入时由服务端写成小队 id；null = 无偏好（走 {@code TeamAllocator} 自动分配）。
+     */
+    public synchronized String preferredTeamId() {
+        return preferredTeamId;
+    }
+
+    /**
+     * 设置同阵营偏好；传 null 清除。
+     *
+     * <p><b>这只是「偏好」不是「结果」</b>：{@code RaidMatchInstance.assignTeams()} 会先尝试
+     * 把同偏好的玩家整组塞进同一个 {@code team-&lt;n&gt;}，塞不下（超 {@code team.max_size}
+     * 或超过 {@code team.max_teams}）时放弃该组偏好并回落到自动分配。所以
+     * {@link #teamId()} 与它不保证一致。</p>
+     */
+    public synchronized void setPreferredTeamId(String preferredTeamId) {
+        this.preferredTeamId = preferredTeamId == null || preferredTeamId.isBlank()
+                ? null : preferredTeamId.trim();
+    }
+
     /** @return 是否已准备。 */
     public synchronized boolean ready() {
         return ready;
@@ -86,6 +108,7 @@ public final class MatchPlayerView {
     /** @return 供日志/调试使用的一行摘要（不参与业务判断）。 */
     public synchronized String statusLine() {
         return uuid + "[" + (teamId == null ? "未分队" : teamId) + "," + (ready ? "已准备" : "未准备")
-                + ",death=" + deathCount + "]";
+                + ",death=" + deathCount
+                + (preferredTeamId == null ? "" : ",want=" + preferredTeamId) + "]";
     }
 }

@@ -53,6 +53,7 @@ import com.deltanexus.system.network.packet.SyncWorkbenchDataPacket;
 import com.deltanexus.system.network.packet.S2CWorldRulesPacket;
 import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
 import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
+import com.deltanexus.system.network.packet.C2SLoadoutOpenPacket;
 import com.deltanexus.system.network.packet.C2SPartyActionPacket;
 import com.deltanexus.system.network.packet.C2SPartyListQueryPacket;
 import com.deltanexus.system.network.packet.S2CPartyListPacket;
@@ -210,6 +211,10 @@ public final class PacketHandler {
         c2s(C2SPartyListQueryPacket.class,
                 C2SPartyListQueryPacket::encode, C2SPartyListQueryPacket::decode,
                 C2SPartyListQueryPacket::handle);
+        // 0.6.0Beta（B11b，用户 m08885 第 4 条）：行前战备入口——先只接按钮，界面本体在 B11c
+        c2s(C2SLoadoutOpenPacket.class,
+                C2SLoadoutOpenPacket::encode, C2SLoadoutOpenPacket::decode,
+                C2SLoadoutOpenPacket::handle);
         // 0.6.0Beta（W21）：容器搜刮改为服务端权威的「开箱逐格揭开」，
         // 旧的 C2SSearchStartPacket / C2SSearchCancelPacket 已删除（客户端不再发包）。
         // 0.6.0Beta（W5-C）：解谜容器（提交答案）

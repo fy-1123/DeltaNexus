@@ -183,10 +183,20 @@ public class RaidMatchInstance extends MatchInstance {
 
     /**
      * 同步队伍：先把"已离局/已换队"的成员从 {@link MatchTeam} 里清掉，再给还没队伍的在局玩家
-     * 按 {@link TeamAllocator} 规则分配队伍。IDLE→QUEUED 与每次 tick 自动调用，也可由接线方
-     * 在 join/leave 后主动调用。
+     * 分配队伍。IDLE→QUEUED 与每次 tick 自动调用，也可由接线方在 join/leave 后主动调用。
      *
      * <p>ENDED 之后不再分队（结算已清空队伍）。</p>
+     *
+     * <p><b>B11b 起分两段</b>（用户 m08885 第 2 条「队伍进局后自动分队」）：</p>
+     * <ol>
+     *   <li><b>偏好段</b>：同一 {@link MatchPlayerView#preferredTeamId()} 的玩家整组塞进
+     *       <b>同一个</b> {@code team-&lt;n&gt;}。整组放不下（组人数超 {@code team.max_size}、
+     *       或已到 {@code team.max_teams} 上限、或组里有人在别的队里）就<b>放弃整组偏好</b>
+     *       并打一行日志，让这些人回落到自动分配——<b>宁可拆散也不许半组进队</b>，
+     *       否则会出现「说好一起走结果一半人分了另一队」。</li>
+     *   <li><b>自动段</b>：剩余没有有效队伍的玩家走原来的 {@link TeamAllocator#assign}，
+     *       行为与 B11b 之前完全一致。</li>
+     * </ol>
      */
     public synchronized void assignTeams() {
         if (phase() == MatchPhase.ENDED) {
@@ -206,7 +216,10 @@ public class RaidMatchInstance extends MatchInstance {
             }
         }
 
-        // 2) 给没有有效队伍的玩家分配队伍。
+        // 2) 偏好段（B11b）：把同偏好的玩家整组塞进同一个 team-<n>。
+        assignPreferredGroups(maxTeamSize, maxTeams);
+
+        // 3) 自动段：剩余玩家按「未满且人数最少」规则分配（与 B11b 之前一致）。
         for (MatchPlayerView view : playersView().values()) {
             String current = view.teamId();
             if (current != null) {
@@ -224,6 +237,152 @@ public class RaidMatchInstance extends MatchInstance {
             team.add(view.uuid());
             view.setTeamId(team.id());
         }
+    }
+
+    /**
+     * 按 {@link MatchPlayerView#preferredTeamId()} 把玩家整组塞进同一个队伍（B11b）。
+     *
+     * <p>整组一起进、一起退：任何一条不满足（组人数超限 / 队伍数已满 / 目标队装不下）
+     * 就<b>整组</b>放弃偏好，交给调用方后续的自动分配。这样「小队」语义是硬的——
+     * 不会出现半组进队、半组被分到别处的中间态。</p>
+     *
+     * <p><b>必须能把人从旧队里搬出来</b>（B11b 修，2026-11-19）：{@code join()} 在
+     * {@code IDLE → QUEUED} 时会先触发一次 {@code assignTeams()}，那次调用发生在
+     * 「整队加入」写偏好之前，所以成员往往已经被自动段分进了各自的 {@code team-<n>}。
+     * 早先的实现只看「还没进队的人」（{@code fresh}），于是这些人在后续调用里
+     * 全部被当成「已就位」跳过，偏好永远生效不了——单测
+     * {@code preferredGroupStaysTogether} 就是因此红的（两人分别留在 team-1 / team-2）。</p>
+     *
+     * <p>现在的做法：先定目标队（组里已占用的队里 id 最小的那个；一个都没占用就新开一个），
+     * 再把全组从所有旧队里摘出来统一塞进目标队。目标队里<b>不属于本组</b>的既有成员
+     * 也计入容量，装不下就整组放弃——绝不为了塞进小队而挤走别人。</p>
+     *
+     * @param maxTeamSize 单队人数上限（{@code team.max_size}）
+     * @param maxTeams    队伍数量上限（{@code team.max_teams}）
+     */
+    private void assignPreferredGroups(int maxTeamSize, int maxTeams) {
+        // 按偏好 id 分组；无偏好的人不参与（它们走自动段）。
+        java.util.Map<String, java.util.List<MatchPlayerView>> groups = new java.util.LinkedHashMap<>();
+        for (MatchPlayerView view : playersView().values()) {
+            String preferred = view.preferredTeamId();
+            if (preferred == null) {
+                continue;
+            }
+            groups.computeIfAbsent(preferred, key -> new java.util.ArrayList<>()).add(view);
+        }
+        for (java.util.Map.Entry<String, java.util.List<MatchPlayerView>> entry : groups.entrySet()) {
+            java.util.List<MatchPlayerView> group = entry.getValue();
+            if (group.size() > maxTeamSize) {
+                giveUpPreference(entry.getKey(), group,
+                        "组人数 " + group.size() + " 超过单队上限 " + maxTeamSize);
+                continue;
+            }
+            // 组里已经在有效队里的那些队（TreeSet 保证「选哪个队」是确定性的）。
+            java.util.TreeSet<String> occupied = new java.util.TreeSet<>();
+            for (MatchPlayerView view : group) {
+                String current = view.teamId();
+                MatchTeam existing = current == null ? null : teams.get(current);
+                if (existing != null && existing.contains(view.uuid())) {
+                    occupied.add(current);
+                }
+            }
+            String target;
+            if (!occupied.isEmpty()) {
+                target = occupied.first();
+            } else {
+                if (teams.size() >= maxTeams) {
+                    giveUpPreference(entry.getKey(), group, "队伍数已达上限 " + maxTeams);
+                    continue;
+                }
+                target = freeTeamId(maxTeams);
+                if (target == null) {
+                    giveUpPreference(entry.getKey(), group, "没有可用的队伍编号");
+                    continue;
+                }
+            }
+            // 目标队里不属于本组的既有成员也占名额。
+            int outsiders = 0;
+            MatchTeam targetTeam = teams.get(target);
+            if (targetTeam != null) {
+                for (UUID member : targetTeam.members()) {
+                    if (!containsPlayer(group, member)) {
+                        outsiders++;
+                    }
+                }
+            }
+            if (outsiders + group.size() > maxTeamSize) {
+                giveUpPreference(entry.getKey(), group,
+                        "目标队 " + target + " 已有 " + outsiders + " 人，装不下整组 " + group.size() + " 人");
+                continue;
+            }
+            // 全组先从所有旧队里摘出来（含目标队自身），避免同一人同时出现在两个队。
+            for (MatchPlayerView view : group) {
+                String current = view.teamId();
+                if (current != null) {
+                    MatchTeam old = teams.get(current);
+                    if (old != null) {
+                        old.remove(view.uuid());
+                    }
+                }
+                view.setTeamId(null);
+            }
+            purgeEmptyTeams();
+            MatchTeam team = teams.computeIfAbsent(target, id -> new MatchTeam(id, id));
+            for (MatchPlayerView view : group) {
+                team.add(view.uuid());
+                view.setTeamId(team.id());
+            }
+        }
+    }
+
+    /** @return {@code group} 里是否有这个玩家。 */
+    private static boolean containsPlayer(java.util.List<MatchPlayerView> group, UUID player) {
+        for (MatchPlayerView view : group) {
+            if (view.uuid().equals(player)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 移除空队伍。
+     *
+     * <p>偏好段会把人从旧队搬走，旧队可能因此变空；空队伍留在表里会白占
+     * {@code team.max_teams} 的名额，也会让 {@code teamCount()} 报虚数。</p>
+     */
+    private void purgeEmptyTeams() {
+        teams.entrySet().removeIf(e -> e.getValue() == null || e.getValue().isEmpty());
+    }
+
+    /**
+     * 整组放弃偏好：清掉这些人的 {@code preferredTeamId} 并打一行日志。
+     *
+     * <p>清掉是必须的——否则每次 tick 都会重新尝试、每次都失败、日志刷屏。</p>
+     */
+    private void giveUpPreference(String preferred, java.util.List<MatchPlayerView> members, String why) {
+        for (MatchPlayerView view : members) {
+            view.setPreferredTeamId(null);
+        }
+        com.deltanexus.system.DeltaNexus.LOGGER.warn(
+                "[DN] 战局 {}：小队 {} 的 {} 人无法整队分配（{}），已回落到自动分队",
+                id(), preferred, members.size(), why);
+    }
+
+    /**
+     * 找一个还没被占用的 {@code team-<n>} 编号。
+     *
+     * @param maxTeams 队伍数量上限（{@code team.max_teams}，已保证 ≥ 1）
+     * @return 可用队伍 id；已无空位返回 null
+     */
+    private String freeTeamId(int maxTeams) {
+        for (int n = 1; n <= maxTeams; n++) {
+            String candidate = TeamAllocator.TEAM_ID_PREFIX + n;
+            if (!teams.containsKey(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /** @return 当前队伍快照（不可变；键为归一化队伍 id）。 */

@@ -156,6 +156,35 @@ public final class ClientPartyState {
         return n;
     }
 
+    /** @return 除队长外的成员数（队里只有队长时是 0）。 */
+    public static int otherCount() {
+        int n = 0;
+        for (S2CPartyStatePacket.Member m : members) {
+            if (!isOwner(m.uuid())) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * @return 除队长外是否全员已准备（B11b，用户 m08885 第 3 条）。
+     *
+     * <p>队里只剩队长时返回 true——一个人也能开，不能因为「没人需要准备」就永远开不了。
+     * 服务端 {@code Party#allOthersReady()} 用的是同一条语义，这里只是镜像一份给按钮置灰用。</p>
+     */
+    public static boolean allOthersReady() {
+        for (S2CPartyStatePacket.Member m : members) {
+            if (isOwner(m.uuid())) {
+                continue;
+            }
+            if (!m.ready()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** 清空全部缓存（登出/断线时调用）。 */
     public static void clear() {
         selfPartyId = "";

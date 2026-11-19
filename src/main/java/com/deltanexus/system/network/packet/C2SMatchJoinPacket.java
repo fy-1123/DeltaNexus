@@ -5,7 +5,12 @@ import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchEvents;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
+import com.deltanexus.system.match.core.MatchPlayerView;
 import com.deltanexus.system.match.core.MatchSummary;
+import com.deltanexus.system.match.party.Party;
+import com.deltanexus.system.match.party.PartyGate;
+import com.deltanexus.system.match.party.PartyManager;
+import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.network.PacketHandler;
@@ -13,10 +18,14 @@ import com.deltanexus.system.server.DnGate;
 import com.deltanexus.system.server.PermissionManager;
 import com.deltanexus.system.value.ItemValueService;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -118,6 +127,14 @@ public class C2SMatchJoinPacket {
                 reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_VALUE, carried, minValue, maxValue);
                 return;
             }
+            // B11b（用户 m08885 第 2/3 条）：整队加入。队伍成员由队长一人代表，
+            // 全成功或全回滚——不允许「队长进去了、队员被挡在外面」。
+            Optional<Party> partyOpt = PartyManager.byPlayer(player.getUUID());
+            if (partyOpt.isPresent()) {
+                joinParty(player, msg.matchId, instance, phase, partyOpt.get(), now,
+                        carried, minValue, maxValue);
+                return;
+            }
             boolean joined = (phase == MatchPhase.IDLE || phase == MatchPhase.QUEUED)
                     ? instance.join(player.getUUID(), now)
                     : ((RaidMatchInstance) instance).midJoin(player.getUUID(), now);
@@ -126,18 +143,140 @@ public class C2SMatchJoinPacket {
                 return;
             }
 
-            PacketHandler.sendToPlayer(player,
-                    S2CMatchJoinResultPacket.success(instance.id(), carried, minValue, maxValue));
-            PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));
-            // 0.6.0Beta（W2-E）：入局成功后的世界侧动作——按阶段决定是否传送 + 执行 hooks.on_join
-            MatchEvents.afterJoin(player, instance);
-            // B10d（用户 m06261「人数还是 0/16」）：人数变了要主动推给所有看大厅的人，
-            // 否则界面上的 0/16 会一直停在打开那一刻的快照。
-            S2CMatchListPacket.broadcast(player.getServer(), instance.type());
-            DeltaNexus.LOGGER.info("[DN] 玩家 {} 加入战局 {}（当前 {} 人，携带价值 {}，准入 {}~{}）",
-                    player.getGameProfile().getName(), instance.id(), instance.playerCount(),
-                    carried, minValue, maxValue);
+            afterJoinSuccess(player, instance, now, carried, minValue, maxValue);
         });
+    }
+
+    /**
+     * 整队加入（B11b，用户 m08885 第 2/3 条）。
+     *
+     * <p>流程：</p>
+     * <ol>
+     *   <li>{@link PartyGate#check} 过门槛（队长身份 / 队员准备 / 本图人数区间）；</li>
+     *   <li>算坑位：整队人数一次占满，塞不下就是 {@code full}；</li>
+     *   <li>逐成员 {@code join}/{@code midJoin}，<b>任何一个失败就把已进的全部踢出</b>
+     *       ——不允许「队长进去了、队员被挡在外面」；</li>
+     *   <li>成功时按 {@code party.autoAssign()} 决定是否写
+     *       {@link com.deltanexus.system.match.core.MatchPlayerView#setPreferredTeamId 同阵营偏好}，
+     *       再逐成员走与单人完全一样的成功回执（状态包 / 传送 / 列表广播）。</li>
+     * </ol>
+     *
+     * @param leader    队长（发起请求的玩家）
+     * @param matchId   战局 id
+     * @param instance  目标实例
+     * @param phase     目标实例当前阶段（调用方已算好）
+     * @param party     队长的队伍
+     * @param now       当前时间戳
+     * @param carried   队长携带价值（失败回执用）
+     * @param minValue  准入下限
+     * @param maxValue  准入上限
+     */
+    private static void joinParty(ServerPlayer leader, String matchId, MatchInstance instance,
+                                  MatchPhase phase, Party party, long now,
+                                  long carried, long minValue, long maxValue) {
+        RaidDefinition.TeamSettings settings = instance instanceof RaidMatchInstance raid
+                ? raid.raid().team()
+                : null;
+        int teamMinSize = settings == null ? 0 : settings.minSize();
+        int teamMaxSize = settings == null ? 0 : settings.maxSize();
+
+        String reason = PartyGate.check(party, leader.getUUID(), teamMinSize, teamMaxSize);
+        if (!PartyGate.REASON_OK.equals(reason)) {
+            rejectParty(leader, matchId, reason, carried, minValue, maxValue);
+            return;
+        }
+        // 全员在线才叫「整队一起进」：离线成员没法被传送，硬塞进去等于给他留个空位。
+        MinecraftServer server = leader.getServer();
+        List<ServerPlayer> online = new ArrayList<>();
+        for (UUID member : party.orderedMembers()) {
+            ServerPlayer onlineMember = server == null ? null : server.getPlayerList().getPlayer(member);
+            if (onlineMember == null) {
+                rejectParty(leader, matchId, PartyGate.REASON_OFFLINE, carried, minValue, maxValue);
+                return;
+            }
+            online.add(onlineMember);
+        }
+        if (!PartyGate.fits(instance.playerCount(), instance.maxPlayers(), online.size())) {
+            reject(leader, matchId, S2CMatchJoinResultPacket.REASON_FULL, carried, minValue, maxValue);
+            return;
+        }
+        // 全部先试一遍再落地？不行——join 会改状态。这里逐人进、失败则逐个回滚。
+        List<UUID> joined = new ArrayList<>();
+        boolean midJoin = phase != MatchPhase.IDLE && phase != MatchPhase.QUEUED;
+        for (ServerPlayer member : online) {
+            boolean ok = midJoin
+                    ? ((RaidMatchInstance) instance).midJoin(member.getUUID(), now)
+                    : instance.join(member.getUUID(), now);
+            if (!ok) {
+                for (UUID back : joined) {
+                    instance.leave(back);
+                }
+                rejectParty(leader, matchId, PartyGate.REASON_NOT_READY, carried, minValue, maxValue);
+                return;
+            }
+            joined.add(member.getUUID());
+        }
+        // 同阵营偏好：autoAssign 关掉时留 null，让 TeamAllocator 随机分（玩家显式要求「进局后拆开」）。
+        if (party.autoAssign()) {
+            for (UUID member : joined) {
+                MatchPlayerView view = instance.player(member);
+                if (view != null) {
+                    view.setPreferredTeamId(party.id());
+                }
+            }
+        }
+        party.clearReady();
+        DeltaNexus.LOGGER.info("[DN] 小队 {}（{} 人）整队加入战局 {}（autoAssign={}）",
+                party.id(), joined.size(), instance.id(), party.autoAssign());
+        for (ServerPlayer member : online) {
+            afterJoinSuccess(member, instance, now,
+                    member == leader ? carried : ItemValueService.carriedValue(member),
+                    minValue, maxValue);
+        }
+        // 队伍的准备状态被清空了，推一次让界面上的「已准备」归零。
+        C2SPartyActionPacket.syncParty(server, party);
+    }
+
+    /**
+     * 入局成功后的统一回执（单人 / 整队共用）。
+     *
+     * @param player   该玩家
+     * @param instance 战局实例
+     * @param now      当前时间戳
+     * @param carried  该玩家携带价值
+     * @param minValue 准入下限
+     * @param maxValue 准入上限
+     */
+    private static void afterJoinSuccess(ServerPlayer player, MatchInstance instance, long now,
+                                         long carried, long minValue, long maxValue) {
+        PacketHandler.sendToPlayer(player,
+                S2CMatchJoinResultPacket.success(instance.id(), carried, minValue, maxValue));
+        PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));
+        // 0.6.0Beta（W2-E）：入局成功后的世界侧动作——按阶段决定是否传送 + 执行 hooks.on_join
+        MatchEvents.afterJoin(player, instance);
+        // B10d（用户 m06261「人数还是 0/16」）：人数变了要主动推给所有看大厅的人，
+        // 否则界面上的 0/16 会一直停在打开那一刻的快照。
+        S2CMatchListPacket.broadcast(player.getServer(), instance.type());
+        DeltaNexus.LOGGER.info("[DN] 玩家 {} 加入战局 {}（当前 {} 人，携带价值 {}，准入 {}~{}）",
+                player.getGameProfile().getName(), instance.id(), instance.playerCount(),
+                carried, minValue, maxValue);
+    }
+
+    /**
+     * 队伍门槛失败的回执：把 {@link PartyGate} 的原因转成语言键后走统一 {@link #reject}。
+     *
+     * @param player   队长
+     * @param matchId  战局 id
+     * @param reason   {@link PartyGate} 的原因
+     * @param carried  携带价值
+     * @param minValue 准入下限
+     * @param maxValue 准入上限
+     */
+    private static void rejectParty(ServerPlayer player, String matchId, String reason,
+                                    long carried, long minValue, long maxValue) {
+        String key = PartyGate.langKey(reason);
+        reject(player, matchId, key.isEmpty() ? S2CMatchJoinResultPacket.REASON_PHASE : key,
+                carried, minValue, maxValue);
     }
 
     /**

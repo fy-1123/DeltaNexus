@@ -1448,5 +1448,20 @@
   "gui.dn.extract.list.ready": "可撤离",
   "gui.dn.extract.list.blocked": "条件未满足",
   "gui.dn.hud.extract_range": "撤离点范围框",
-  "gui.dn.hud.extract_marker": "撤离点标记图标"
+  "gui.dn.hud.extract_marker": "撤离点标记图标",
+  "gui.dn.match.loadout": "战备",
+  "gui.dn.match.start": "开始",
+  "gui.dn.match.row_party": "队 %s 人",
+  "gui.dn.match.block.full": "已满",
+  "gui.dn.match.block.phase": "不可进",
+  "gui.dn.match.block.value": "价值不符",
+  "gui.dn.match.block.world": "已关闭",
+  "gui.dn.match.block.party_too_small": "队太小",
+  "gui.dn.match.block.party_too_large": "队太大",
+  "msg.dn.match.fail.party_not_leader": "只有队长能带整队进局。",
+  "msg.dn.match.fail.party_not_ready": "还有队员没有准备。",
+  "msg.dn.match.fail.party_too_small": "队伍人数少于这张图要求的每队人数。",
+  "msg.dn.match.fail.party_too_large": "队伍人数多于这张图允许的每队人数。",
+  "msg.dn.match.fail.party_offline": "有队员不在线，整队进局需要全员在线。",
+  "msg.dn.match.loadout.soon": "行前战备还没开放，下个版本就能用了。"
 }

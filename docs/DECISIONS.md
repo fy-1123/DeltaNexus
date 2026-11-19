@@ -631,3 +631,18 @@
 - **决策 7：队伍界面键位用 G。** 与 V（撤离点列表）相邻；G 在原版只被「丢弃物品」占用且是长按语义，冲突风险低于空键位；`KeyBindings.checkConflicts()` 已加进扫描数组。
 - **验证**：`FILES=505 EXIT=0 ERRORS=0 WARNINGS=0`；`All 481 required tests passed :)`（`run/logs/latest.log:202-203`，2026-11-19 09:16:12，466 → 481 = `PartyTests` 15 例）；jar 4,124,254 B / 1559 条目；语言键 1450-1450 PASS；注册项 82 → **86**（`c2s(` 51 + `s2c(` 35），运行日志逐字写「已注册 86 个包」。
 - **未做**：B11b（整队加入 / 队长开始 / 准备门槛 / 大厅 6 按钮 / `blockReason` 真正填充）、B11c（行前战备）、B11 第 5 条（DFS 联动）；队伍界面目视手测（无头环境）。
+
+## D-60 加入逻辑改造：整队加入全成功或全回滚 + 偏好分队必须能搬人（B11b，2026-11-19）
+
+- **决策**：`C2SMatchJoinPacket` 在「价值判定之后、真正 join 之前」插一段队伍分支——有队就走 `joinParty`，无队保留原单人路径。`joinParty` 的判定顺序是 `PartyGate.check`（队长 / 全员准备 / 队太小 / 队太大）→ 全员在线 → `PartyGate.fits`（整队装不装得下）→ 逐成员 `join`/`midJoin`。
+- **理由（为什么全成功或全回滚）**：队伍是一个整体，半进半不进会让队长看到「我进了、队友没进」而按钮还是亮的，玩家没有任何手段自救（他不能替队友重进）。回滚的代价只是「再点一次」，不回滚的代价是「这局废了」。回滚用 `instance.leave(...)` 逐人退，最后一人退掉时 `MatchInstance.leave` 会自己把实例转回 `IDLE`，不需要额外清理。
+- **决策（为什么 `PartyGate` 单独成类且零 MC 依赖）**：门槛判定有五个分支（队长 / 准备 / 太小 / 太大 / 装不下），塞进网络包会让它变成一个既做 IO 又做规则的类，GameTest 也就必须造战局实例才能测。抽成纯逻辑后 `PartyTests` 直接 `PartyGate.checkSize(5, 2, 4)` 就能钉死每条边界，且 `langKey` / `shortKey` 两张映射表也能被断言。
+- **决策（为什么 `blockReason` 只填全图级原因）**：`MatchLobbyEntry` 是**一行广播给所有玩家**的，而「你的队太大」「你队里有人没准备」对不同玩家答案不同——把它塞进广播字段就只能按某一个人的视角填，别人看到的会是错的原因。所以服务端只填 `full` / `phase`（对所有人都一样），队伍侧原因由客户端拿 `teamSize` / `teamMaxSize` 本地算。**两层都要有**：只做客户端能被改包绕过，只做服务端则大厅看不出为什么灰。
+- **★ 决策（偏好分队必须能把人从旧队里搬出来）**：`MatchInstance.join` 在 `phase == IDLE` 时会 `transition(QUEUED, ...)`，而 `RaidMatchInstance.onPhaseChanged` 的 `IDLE → QUEUED` 分支里已经调过一次 `assignTeams()` —— 那次调用发生在「整队加入」写 `preferredTeamId` **之前**，成员往往已被自动段分进各自的 `team-<n>`。早先实现只看「还没进队的人」（`fresh`），于是这些人后续全被当成「已就位」跳过，偏好永远不生效。现在的做法：先定目标队（组里已占用的队里 id 最小的那个；一个都没占用就新开一个），再把**全组**从所有旧队里摘出来统一塞进去；目标队里不属于本组的既有成员也计入容量，装不下就整组放弃。**这条是本轮唯一真 bug 的根因**，三例测试同时红才逼出来。
+- **理由（为什么「目标队」优先选组里已占用的那个而不是永远新开）**：每 tick 都会调 `assignTeams()`，如果每次都新开队，已经分好的组会被反复搬来搬去（`preferredGroupSurvivesRepeatedAssign` 守的就是这个）。选「已占用的队里 id 最小的」既保证幂等，又保证结果确定（不依赖 `HashMap` 迭代顺序）。
+- **理由（为什么放弃偏好时必须清掉 `preferredTeamId`）**：`assignTeams()` 每 tick 都跑，留着无效偏好会每次都重试、每次都失败、每次都 warn 一行——日志会被刷满，而且玩家永远看不到任何提示。清掉 + 一行 warn 是「一次说清楚」。
+- **理由（为什么搬空后要 `purgeEmptyTeams()`）**：空队伍会白占 `team.max_teams` 的名额（后面的人分不进去），也会让 `teamCount()` 报虚数。搬人这一步是 B11b 才引入的，之前不会有空队，所以这个清理也是新增的。
+- **理由（为什么 `C2SLoadoutOpenPacket` 现在只回一条提示）**：B11b 要先把大厅的 6 按钮布局与协议入口占住，否则 B11c 落地时又要改一次按钮下标（`BTN_JOIN` 从 1 变 2 会连带改所有按下标的判定）。先发一个只回提示的包，比留一个点了没反应的按钮好。
+- **验证**：`python build/check-javac.py` → `FILES=507 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 491 required tests passed :)`（`run/logs/latest.log:203-204`，2026-11-19 12:45:37；481 → 491 = `PartyTests` 新增 10 例）；`mc_gradle build --offline --no-daemon` → jar 4,138,852 B / 1561 条目；`python build/lang-check.py` → 1465/1465 PASS；注册项 86 → 87。
+- **未做**：大厅六按钮与六列行**没有目视手测**（无头环境）；`/dn raid edit` 的 `field` 段仍无 Tab 补全；队伍持久化、队伍聊天、改名/图标/等级都没做（`docs/PLAN-B11-234.md` §7 明确不做）。
+
