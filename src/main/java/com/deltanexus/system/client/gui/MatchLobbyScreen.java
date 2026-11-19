@@ -543,8 +543,9 @@ public class MatchLobbyScreen extends Screen {
         switch (index) {
             case BTN_REFRESH -> sendListQuery(type);
             case BTN_LOADOUT -> {
-                // B11b：按钮先接上，界面本体在 B11c 落地。服务端还没处理这个包时
-                // 会走默认分支静默忽略，不会报错也不会误开别的界面。
+                // B11c 起真的开界面：C2SLoadoutOpenPacket → LoadoutService.open → 服务端
+                // openMenu 下发真正的 LoadoutMenu（不是 OpenScreenPacket，战备要槽位通道）。
+                // 服务端还会再过一遍 DnGate.Feature.GEAR，权限不足时静默不开。
                 if (Minecraft.getInstance().player != null) {
                     PacketHandler.sendToServer(new C2SLoadoutOpenPacket());
                 }
