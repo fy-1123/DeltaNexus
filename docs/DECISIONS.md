@@ -984,3 +984,151 @@ private void dn$stripWidgets(CallbackInfo ci) {
 **验证**：`python build/check-javac.py` → `FILES=526 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 507 required tests passed :)`（`run/logs/latest.log:205-206`，2026-11-20 19:14:47）；jar 4,216,521 B / 1590 条目；`python build/lang-check.py` → 1511/1511 PASS；注册项仍 91。jar 已 `cp` 到 `C:\MC\.minecraft\versions\DeltaNexusTest\mods\deltanexus-0.6.0Beta.jar`。
 
 **未做**：① Mixin 的 APPLY 阶段没有自动化测试覆盖（只能靠「客户端能起来」验证）；② `build` 聚合任务卡住时改用 `compileJava` + `jar` 两步绕过，没有去查根因（怀疑是守护进程 fork 与沙箱的交互）；③ 界面目视手测（纯色底 / 禁用提示两行字）仍只有用户能看到。
+
+## D-66 可进入地区从「禁用」改成「接管」+ 回 DFS 必须自己写页签索引（B11-5e，2026-11-21）
+
+**背景**：用户 m13853 原话「然后我不是让你把这个改成我们的对局吗,点击保存起装之后应该返回dfs开始游戏界面，」。两条要求，一条推翻了 m12387 的拍板。
+
+### ① ★ 推翻 m12387：从「禁用 = 用不了」改成「接管成我们的对局」
+
+m12193 五条反馈里第 5 条，当时（m12387）拍的是「图1 = `HomeScreen`，禁用 = 用不了，纯色底不画内容」。B11-5b 就按这个做了 `DfsLinkConfig.homeDisabled()` + `DfsHomeMixin` 三个注入点（纯色底 / 清控件 / 跳过 tick）+ `DfsStartGameMixin` 吞掉入口。
+
+**用户现在说这不是他要的**：「把这个改成我们的对局」。所以：
+
+| 维度 | 旧（m12387，已作废） | 新（m13853） |
+| --- | --- | --- |
+| 字段名 | `home_disabled` | **`home_takeover`** |
+| 默认值 | `false` | **`true`** |
+| 语义 | 禁用 = 用不了 | **接管 = 换成我们的战局大厅** |
+| 界面表现 | 纯色底 + 两行提示文字 | 直接打开 `MatchLobbyScreen`（RAID） |
+| 入口表现 | 吞掉点击，连 `new HomeScreen` 都不执行 | 先开大厅，再吞点击 |
+
+**字段名直接改、不做迁移**：0.6.0 未发布，按项目「大胆切割」原则（同 W19 处理旧配置文件的先例）。旧文件里的 `home_disabled` 被忽略、回落新默认值 `true`。代价是「升级后默认就会接管」——写进 CHANGELOG 的风险清单里。
+
+### ② 接管必须看 `raidEnabled`：`homeTakeoverActive() = homeTakeover() && raidEnabled()`
+
+这是本轮唯一一个我自己加的、用户没明说的约束。理由：`MatchLobbyScreen` 在 `raid_enabled = false` 时每一个战局行都是灰按钮（`blockReason` 填 `phase` / `full`），把玩家从 DFS 的界面劫持到一个**什么都点不了**的大厅，比不接管更糟。所以接管只在「战局功能开着」时生效。
+
+单独关掉任一个开关都不影响另一个（`setRaidEnabled` 写 `save(new Rules(enabled, rules.homeTakeover()))`，`setHomeTakeover` 写 `save(new Rules(rules.raidEnabled(), takeover))`）——`switchesAreIndependent` 那条用例守的就是这个，`homeTakeoverGatesOnRaid` 守的是合取判据。
+
+### ③ `DfsStartGameMixin` 里「先开大厅、再 `setReturnValue(true)`」的顺序不能反
+
+```java
+            if (button != 0) { return; }
+            if (!DfsLinkConfig.homeTakeoverActive()) { return; }
+            if (!hitNoTarget(this, mouseX, mouseY)) { return; }
+            if (Minecraft.getInstance() == null || Minecraft.getInstance().player == null) { return; }
+            MatchLobbyScreen.open(MatchType.RAID);   // ← 先
+            cir.setReturnValue(true);                // ← 后
+```
+
+`MatchLobbyScreen.open` 内部是 `mc.execute(() -> mc.setScreen(new MatchLobbyScreen(type)))`——排到下一 tick。`cir.setReturnValue(true)` 让 DFS 的 `m_6375_` 提前返回，`new HomeScreen(this)` 不会执行。下一帧玩家看到的就是战局大厅。
+
+顺序反过来（先吞再开）会在 `mc.execute` 生效前留下一帧「DFS 家园界面已经构造出来」的空隙——虽然下一 tick 就被替换，但玩家能看见一次闪烁。
+
+### ④ ★★ `DFGUI_MAIN` 的两个 public static 入口都不是「开始游戏页」
+
+这是本轮最大的坑。DFS 给外部留了两个看起来正好能复用的入口：
+
+```
+openToOperator()   : iconst_2 → putstatic lastSelectedTab → closeOverlayPanels() → new DFGUI_MAIN → setScreen
+openToLogistics()  : iconst_5 → putstatic lastSelectedTab → closeOverlayPanels() → clearPendingGtiAccess()
+                     → new DFGUI_MAIN → setScreen → 再向服务端发一个物流页请求包
+```
+
+`DFGUI_MAIN.static {}` 里 `TAB_LANG_KEYS` 的顺序（javap 实测逐条）是：
+
+```
+[0] tab.deltaforce.start_game    ← 开始游戏页（用户要的就是这一页）
+[1] tab.deltaforce.warehouse
+[2] tab.deltaforce.operator      ← openToOperator 选中的
+[3] tab.deltaforce.department
+[4] tab.deltaforce.exchange
+[5] tab.deltaforce.logistics     ← openToLogistics 选中的
+[6] tab.deltaforce.gunsmith
+```
+
+**两个都不是开始游戏页。** 所以新建 `com.deltanexus.system.compat.dfs.DfsScreens`：
+
+```java
+            Method close = closeOverlayPanels;
+            if (close != null) { try { close.invoke(null); } catch (Throwable ignored) { } }
+            Field tab = lastSelectedTab;
+            if (tab != null) { tab.setInt(null, TAB_START_GAME); }   // TAB_START_GAME = 0
+            Screen screen = (Screen) ctor.newInstance();
+            minecraft.setScreen(screen);
+```
+
+**教训**：一个库「留了 public static 入口」不等于「那个入口做的是你要的事」。字节码里那两条 `iconst_N; putstatic` 是唯一能确认选中哪一页的证据——只看方法名（`openToOperator` / `openToLogistics`）会以为一个是「干员页」一个是「后勤页」，而「开始游戏页」压根没有对应的入口方法。
+
+顺带也省掉了 `openToLogistics` 那个多余的网络包（玩家只是从战备界面退回来，没必要替他切页、也没必要多发包）。
+
+### ⑤ 为什么顺带调 `closeOverlayPanels()`
+
+两个官方入口都调了它，说明 `StartGameScreen` 里有一组「覆盖层面板」的静态状态需要复位（玩家可能正是在某个面板开着的时候进的战备界面）。不调的话回到开始页可能看到上次的面板还浮着。
+
+它是 `public static void`，反射调用即可；**拿不到也不影响回到开始页**，所以单独 try、失败静默。
+
+### ⑥ 回 DFS 的动作挂在服务端回执上，不挂在点击那一刻
+
+保存要落仓库、要算件数（`LoadoutService.saveCurrent` 返回 `int saved`），服务端还没回话就关界面，玩家会先看到一帧空世界。
+
+所以 `LoadoutScreen` 点保存只做两件事：
+
+```java
+            pendingReturnToDfs = true;
+            saveRevision = ClientLoadoutState.revision();
+            statusLine = Component.translatable("gui.dn.loadout.hint.saving").getString();
+```
+
+然后在 `containerTick()` 里每帧比一次 `int`：
+
+```java
+        if (!pendingReturnToDfs || ClientLoadoutState.revision() == saveRevision) { return; }
+        pendingReturnToDfs = false;
+        onClose();
+        DfsScreens.openStartGameScreen();
+```
+
+**为什么给 `ClientLoadoutState` 加 `revision()`**：`hasSnapshot` 在「存第二次」前后都是 `true`，只看它分不清「回执到了」和「本来就有快照」。`set(...)` 与 `clear()` 都自增，`int` 比较比注册监听器轻得多。
+
+**为什么先 `onClose()` 再开 DFS 页**：`onClose()` 会发 `ServerboundContainerClosePacket` 并把 `minecraft.screen` 置回 null；不先关就 `setScreen` 会让服务端认为容器还开着。
+
+### ⑦ ★ `AbstractContainerScreen.tick()` 是 `public final`，只能覆写 `containerTick()`
+
+javap 实测：
+
+```
+:67 public final void tick();
+:68 protected void containerTick();
+```
+
+覆写 `tick()` 直接编译失败：
+
+```
+LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 AbstractContainerScreen 中的 tick()；被覆盖的方法为 final
+```
+
+这个坑不常踩是因为大多数界面只需要 `init` / `render`，一旦要在容器界面里做「每帧检查」就会撞上。
+
+### ⑧ 战备界面的三处视觉修正（用户 m13850「还是有轻微错位」）
+
+| 现象 | 根因 | 修法 |
+| --- | --- | --- |
+| 面板全透明，能看见樱花树 | `DnUiTheme.PANEL_BACKGROUND` 的 alpha 只有 `0x65`，本来是给「面板下还有更暗遮罩」设计的，而战备界面是全屏自绘 + `uiScale`、遮罩只有 `0x50` | 先铺不透明近黑底 `PANEL_SOLID = 0xF00E1017` 再叠主题色；装备区底同样两层（`SLOT_BACKGROUND` 也半透明） |
+| 底部三按钮跑到面板外、挤成一片 | 宽度按 `leftW`（左侧内容区）算，却从 `leftPos + RIG_X` 起画，跨过左右分栏线顶到交易面板底下 | 抽 `bottomButtonX(index)` / `bottomButtonW()` / `bottomButtonY()`，**绘制与命中共用同一份算式**（原来两处各写一遍） |
+| 「行前战备」与「头盔」标签贴在一起 | 主标题条占 `y+4..y+18`，槽位标签在 `slot.y - 11` 且 `drawSectionLabel` 条带高 18；`EQUIP_TOP = 30` 时标签条带 `19..37`，与标题条只差 1px | `EQUIP_TOP` 30 → 38（标签条带变成 `23..41`，留 5px 呼吸） |
+| 面板底部大片空白 | `panelHeight() = mainTop() + 3*CELL + 8`，状态行算在 `panelH - BTN_H - PAD*2 - 10` 会压到主背包底边 | `+ 8` → `+ 20`（内容底 = `mainTop+54`，状态行在 +10，按钮再往下 `PAD`） |
+
+**「绘制与命中必须同源」是本轮第二次踩**（B11-5c 是坐标系，这次是宽度）：两处各写一遍算式，改一处忘另一处就是「看得见点不着」。
+
+### 验证
+
+`FILES=527 EXIT=0` / `All 508 required tests passed :)`（`run/logs/latest.log:207-208`，2026-11-21 07:38）/ jar 4,219,980 B / 1591 条目 / 语言键 1510-1510 / 注册项仍 91。
+
+### 未做
+
+1. **接管入口与战备界面的视觉改动都没有一帧真实画面被看过**：Mixin 的 APPLY 阶段与反射打开界面都只在真客户端发生，GameTest 覆盖不到。`homeTakeoverGatesOnRaid` 只守住配置层的合取判据。
+2. **`home_disabled` → `home_takeover` 不做迁移**：旧配置里的键被忽略、回落 `true`。若某台机器上不想接管，要手动关。
+3. `docs/ACCEPTANCE-0.6.0.md` 的数据仍停在 439 用例 / 3,907,058 B / 1095 语言键 / 80 注册项。
+4. `run/config/deltanexus/grid/gear.json` 仍是空对象 `{}`，点胸挂槽过滤必然筛出空表。

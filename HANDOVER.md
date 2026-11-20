@@ -59,6 +59,7 @@
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
 | 0.6.0Beta（B11 第 5 条：DFS 联动——运行期 `Proxy` 实现 `IConfigProvider` 挂「三角联结」页签 / Mixin 接管「行前战备」按钮 / `raid_enabled` 总开关） | m08885 |
+| 0.6.0Beta（B11-5e：接管可进入地区——DFS 的「无目标」入口改成打开我们的战局大厅，推翻「禁用 + 纯色底」旧拍板；`home_disabled` 改名 `home_takeover` 且默认 `true`；保存起装后反射回 DFS 开始游戏页（`lastSelectedTab = 0`，不是 `openToOperator` 的 2 / `openToLogistics` 的 5）；战备界面不透明底 + 底部按钮几何修正 + 装备区下移） | m13853 |
 | 0.6.0Beta（B11-5d：崩服修复——`DfsHomeMixin` 把 `m_6050_`（滚轮）当成 `mouseClicked`，回调描述符 `(DDI...)` 与实际 `(DDD...)` 不匹配导致 APPLY 阶段致命异常；改成 `init` RETURN 后清空控件列表） | m13281 |
 | 0.6.0Beta（B11-5c：战备界面改造——UI 错位修复 / 四个装备槽（头盔·护甲走原版装备位，胸挂·背包走 `GearKind`）/ 中间玩家模型 / 交易行按选中槽位过滤 / 买装直接落到盔甲位） | m12796 |
 | 0.6.0Beta（B11-5b：战备闪退修复 / 撤离点图标换常规撤离点 / 配置编辑器 extract_points 下标与下拉补全 / 行前战备注入判据真根因 / 管理员开关禁用可进入地区） | m12193 |
@@ -947,7 +948,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（0.6.0Beta，B11-5d 后，2026-11-20）：**507 个 GameTest 全绿**（`run/logs/latest.log:205-206` → `All 507 required tests passed :)`，2026-11-20 19:14:47；用例数与 B11-5c 相同，B11-5d 只改了 `DfsHomeMixin` 的注入方式，未新增用例）；zh/en 语言键各 **1511**。
+当前基线（0.6.0Beta，B11-5e 后，2026-11-21）：**508 个 GameTest 全绿**（`run/logs/latest.log:207-208` → `All 508 required tests passed :)`，2026-11-21 07:38；507 + `DfsLinkTests` 新增 1 例 `homeTakeoverGatesOnRaid`）；zh/en 语言键各 **1510**。
 
 > 逐批的用例增减（哪一批加了哪几个用例、删了哪几个）在 **`docs/CHANGELOG-0.6.0.md`** 各批次段；每个批次的当时基线与验证快照在 `docs/STATUS.md` §3a–§3w。本行不再追写考古链，避免与总账各写一份、且新批次接上时只改开头、尾巴越拖越长。
 

@@ -75,7 +75,7 @@ public class DfsLinkTests {
     // JSON 往返
     // ------------------------------------------------------------------
 
-    /** 序列化必须写出 version + raid_enabled + home_disabled 三个键，且反序列化能读回来。 */
+    /** 序列化必须写出 version + raid_enabled + home_takeover 三个键，且反序列化能读回来。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void configRoundTripsThroughJson(GameTestHelper helper) {
         JsonObject off = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(false, false));
@@ -83,22 +83,22 @@ public class DfsLinkTests {
         check(helper, off.get("version").getAsInt() == DfsLinkConfig.VERSION, "version 应等于常量");
         check(helper, off.has("raid_enabled"), "JSON 应含 raid_enabled");
         check(helper, !off.get("raid_enabled").getAsBoolean(), "写出的值应为 false");
-        check(helper, off.has("home_disabled"), "JSON 应含 home_disabled");
+        check(helper, off.has("home_takeover"), "JSON 应含 home_takeover");
 
         DfsLinkConfig.Rules back = DfsLinkConfig.fromJson(off);
         check(helper, !back.raidEnabled(), "往返后 raidEnabled 应为 false");
-        check(helper, !back.homeDisabled(), "往返后 homeDisabled 应为 false");
+        check(helper, !back.homeTakeover(), "往返后 homeTakeover 应为 false");
 
         JsonObject on = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, true));
         DfsLinkConfig.Rules backOn = DfsLinkConfig.fromJson(on);
         check(helper, backOn.raidEnabled(), "往返后 raidEnabled 应为 true");
-        check(helper, backOn.homeDisabled(), "往返后 homeDisabled 应为 true");
+        check(helper, backOn.homeTakeover(), "往返后 homeTakeover 应为 true");
 
         // 两个开关互不影响：一条开一条关也必须原样回来。
         JsonObject mixed = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, false));
         DfsLinkConfig.Rules backMixed = DfsLinkConfig.fromJson(mixed);
         check(helper, backMixed.raidEnabled(), "混合态：raidEnabled 应为 true");
-        check(helper, !backMixed.homeDisabled(), "混合态：homeDisabled 应为 false");
+        check(helper, !backMixed.homeTakeover(), "混合态：homeTakeover 应为 false");
 
         helper.succeed();
     }
@@ -110,22 +110,22 @@ public class DfsLinkTests {
         check(helper, fromNull != null, "fromJson(null) 不得返回 null");
         check(helper, fromNull.raidEnabled() == DfsLinkConfig.DEFAULT_RAID_ENABLED,
                 "fromJson(null) 应回落默认值");
-        check(helper, fromNull.homeDisabled() == DfsLinkConfig.DEFAULT_HOME_DISABLED,
-                "fromJson(null) 的 homeDisabled 应回落默认值");
+        check(helper, fromNull.homeTakeover() == DfsLinkConfig.DEFAULT_HOME_TAKEOVER,
+                "fromJson(null) 的 homeTakeover 应回落默认值");
 
         DfsLinkConfig.Rules fromEmpty = DfsLinkConfig.fromJson(new JsonObject());
         check(helper, fromEmpty.raidEnabled() == DfsLinkConfig.DEFAULT_RAID_ENABLED,
                 "缺 raid_enabled 时应回落默认值");
-        check(helper, fromEmpty.homeDisabled() == DfsLinkConfig.DEFAULT_HOME_DISABLED,
-                "缺 home_disabled 时应回落默认值");
+        check(helper, fromEmpty.homeTakeover() == DfsLinkConfig.DEFAULT_HOME_TAKEOVER,
+                "缺 home_takeover 时应回落默认值");
 
         // toJson(null) 同样归一
         JsonObject safe = DfsLinkConfig.toJson(null);
         check(helper, safe.has("raid_enabled"), "toJson(null) 也应写出 raid_enabled");
         check(helper, safe.get("raid_enabled").getAsBoolean(), "toJson(null) 应写默认的 true");
-        check(helper, safe.has("home_disabled"), "toJson(null) 也应写出 home_disabled");
-        check(helper, !safe.get("home_disabled").getAsBoolean(),
-                "toJson(null) 的 home_disabled 应写默认的 false（默认不替玩家关掉别人的界面）");
+        check(helper, safe.has("home_takeover"), "toJson(null) 也应写出 home_takeover");
+        check(helper, safe.get("home_takeover").getAsBoolean(),
+                "toJson(null) 的 home_takeover 应写默认的 true（装上就接管 DFS 家园入口）");
 
         helper.succeed();
     }
@@ -134,26 +134,62 @@ public class DfsLinkTests {
      * 两个开关必须<b>各自独立</b>：改一个不能把另一个重置回默认值。
      *
      * <p>这条来自一个很容易犯的错——{@code setRaidEnabled} 曾经写成
-     * {@code save(new Rules(enabled))}，多一个字段之后那样写会把 {@code homeDisabled}
-     * 悄悄清成 {@code false}。用户点了「禁用可进入地区」，随后在 DFS 页签里动了一下
-     * 「搜打撤战局」，禁用就自己解除了，且没有任何提示。</p>
+     * {@code save(new Rules(enabled))}，多一个字段之后那样写会把 {@code homeTakeover}
+     * 悄悄清成 {@code false}。用户关掉了「接管可进入地区」，随后在 DFS 页签里动了一下
+     * 「搜打撤战局」，接管就自己又打开了，且没有任何提示。</p>
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void switchesAreIndependent(GameTestHelper helper) {
         try {
             DfsLinkConfig.overrideForTests(new DfsLinkConfig.Rules(true, false));
 
-            DfsLinkConfig.setHomeDisabled(true);
-            check(helper, DfsLinkConfig.homeDisabled(), "setHomeDisabled(true) 后应为 true");
+            DfsLinkConfig.setHomeTakeover(true);
+            check(helper, DfsLinkConfig.homeTakeover(), "setHomeTakeover(true) 后应为 true");
             check(helper, DfsLinkConfig.raidEnabled(), "改 home 不应动到 raid");
 
             DfsLinkConfig.setRaidEnabled(false);
             check(helper, !DfsLinkConfig.raidEnabled(), "setRaidEnabled(false) 后应为 false");
-            check(helper, DfsLinkConfig.homeDisabled(), "改 raid 不应把 home 重置回默认值");
+            check(helper, DfsLinkConfig.homeTakeover(), "改 raid 不应把 home 重置回默认值");
 
-            DfsLinkConfig.setHomeDisabled(false);
-            check(helper, !DfsLinkConfig.homeDisabled(), "setHomeDisabled(false) 后应为 false");
+            DfsLinkConfig.setHomeTakeover(false);
+            check(helper, !DfsLinkConfig.homeTakeover(), "setHomeTakeover(false) 后应为 false");
             check(helper, !DfsLinkConfig.raidEnabled(), "改 home 不应把 raid 重置回默认值");
+        } finally {
+            DfsLinkConfig.resetForTests();
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 「接管可进入地区」的生效判据是<b>两个开关的合取</b>（B11-5e，用户 m13853）。
+     *
+     * <p>{@link DfsLinkConfig#homeTakeoverActive()} = {@code homeTakeover() && raidEnabled()}。
+     * 为什么不是只看 {@code homeTakeover()}：战局总开关关着时，战局大厅里每一个战局都是灰按钮，
+     * 把玩家从 DFS 的界面劫持到一个什么都点不了的大厅，比不接管更糟。</p>
+     *
+     * <p>这条用例守住三件事：① 出厂默认就是「接管 + 战局开」；② 单独关掉战局 → 接管随之失效；
+     * ③ 单独关掉接管 → 战局开关不受影响（两个开关仍各自独立，别写成互相写回）。</p>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void homeTakeoverGatesOnRaid(GameTestHelper helper) {
+        DfsLinkConfig.resetForTests();
+        try {
+            check(helper, DfsLinkConfig.DEFAULT_HOME_TAKEOVER, "出厂默认必须是「接管可进入地区」");
+            check(helper, DfsLinkConfig.homeTakeover(), "默认状态下 homeTakeover() 应为 true");
+            check(helper, DfsLinkConfig.homeTakeoverActive(), "战局也开着时接管必须生效");
+
+            // ② 关掉战局 → 接管失效（但 home 自己的开关没被改）
+            DfsLinkConfig.setRaidEnabled(false);
+            check(helper, !DfsLinkConfig.homeTakeoverActive(),
+                    "战局总开关关着时不许接管（大厅里全是灰按钮）");
+            check(helper, DfsLinkConfig.homeTakeover(),
+                    "关战局不能顺手把 home_takeover 也改掉");
+
+            // ③ 恢复战局、单独关接管 → 战局开关不受影响
+            DfsLinkConfig.setRaidEnabled(true);
+            DfsLinkConfig.setHomeTakeover(false);
+            check(helper, !DfsLinkConfig.homeTakeoverActive(), "接管关掉后必须失效");
+            check(helper, DfsLinkConfig.raidEnabled(), "关接管不能顺手把 raid_enabled 也改掉");
         } finally {
             DfsLinkConfig.resetForTests();
         }
@@ -183,6 +219,10 @@ public class DfsLinkTests {
         check(helper, DfsLinkBridge.MOD_ID.equals("deltanexus"), "注册用的 modId 必须是 deltanexus");
         check(helper, DfsLinkBridge.PATH_RAID_ENABLED.equals("raid_enabled"),
                 "开关路径必须是 raid_enabled（DFS 页签语言键的后缀）");
+        check(helper, DfsLinkBridge.PATH_HOME_TAKEOVER.equals("home_takeover"),
+                "第二个开关路径必须是 home_takeover（B11-5e 把 home_disabled 改名了）");
+        check(helper, !DfsLinkBridge.PATH_HOME_TAKEOVER.equals("home_disabled"),
+                "旧键名 home_disabled 已作废，别写回去");
 
         DfsLinkBridge.clearCacheForTests();
         helper.succeed();

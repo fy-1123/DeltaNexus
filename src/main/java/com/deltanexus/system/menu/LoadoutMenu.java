@@ -47,8 +47,16 @@ public class LoadoutMenu extends AbstractContainerMenu {
 
     // ---- 装备区（B11-5c：中间玩家模型 + 四周四个装备槽，用户 m12796 参照图2）----
 
-    /** 装备区顶部（相对面板）。主标题条占到 y+18，槽位上方还要留一行标签，所以留到 30。 */
-    public static final int EQUIP_TOP = 30;
+    /**
+     * 装备区顶部（相对面板）。
+     *
+     * <p><b>为什么是 38 而不是 30</b>（用户 m13850「还是有轻微错位」）：主标题条占
+     * {@code y+4 .. y+18}，而槽位标签画在 {@code slot.y - 11} 处、{@code drawSectionLabel}
+     * 的条带又从基线往上 4px 往下 14px（高 18）。{@code EQUIP_TOP = 30} 时标签条带是
+     * 19..37，与标题条只差 1px，视觉上「行前战备」和「头盔 / 胸挂」挤在同一带。
+     * 抬到 38 之后标签条带是 23..41，与标题条之间留出 5px 呼吸。</p>
+     */
+    public static final int EQUIP_TOP = 38;
     /** 装备槽边长（与原版盔甲槽一致，18px）。 */
     public static final int EQUIP_CELL = 18;
     /** 左侧槽与模型、模型与右侧槽之间的水平间隙。 */
@@ -291,9 +299,17 @@ public class LoadoutMenu extends AbstractContainerMenu {
         return Math.max(gearRight, equipRight);
     }
 
-    /** 面板建议高度（主背包最后一行 + 内边距）。 */
+    /**
+     * 面板高度（相对坐标）。
+     *
+     * <p><b>底部为什么留 20 而不是 8</b>（用户 m13850「还是有轻微错位」）：主背包最后一行
+     * 的下边缘就在 {@code mainTop() + 3 * CELL}，而 {@link com.deltanexus.system.client.gui.LoadoutScreen}
+     * 还要在这下面画一行状态提示（{@code statusLine}）和三个按钮。原来只留 8px，
+     * 状态行被算到 {@code panelH - BTN_H - PAD*2 - 10} 时正好压在背包最后一行的底边上。
+     * 留 20 之后：内容底 = {@code mainTop+54}，状态行在 +10 处，按钮再往下 {@code PAD}。</p>
+     */
     public int panelHeight() {
-        return mainTop() + 3 * CELL + 8;
+        return mainTop() + 3 * CELL + 20;
     }
 
     /** 指定槽位是否属于装备网格（界面据此区分「交易面板能往里放什么」）。 */

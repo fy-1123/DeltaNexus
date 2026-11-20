@@ -14,13 +14,17 @@ import net.minecraft.server.level.ServerPlayer;
  * {@code /dn dfs link ...}：三角联结 ↔ DFS 联动开关（B11 第 5 条）。
  *
  * <p>两个开关：{@code raid}（搜打撤战局，我们自己的功能总开关）与
- * {@code home}（禁用可进入地区，即「图1」，管理员级）。</p>
+ * {@code home}（把「可进入地区」即「图1」接管成我们的战局大厅，管理员级）。</p>
  *
  * <p>开关的<b>主要</b>入口是 DFS 自己的设置界面（「三角联结」页签里的两条），
  * 由 {@link DfsLinkBridge} 通过 DFS 的配置 SPI 挂进去。但配置页签只在客户端存在，
  * 专用服务器 / 无客户端环境 / 排查问题时需要一个服务端权威入口——这就是本指令。
  * 用户 m12193 要求「图2 的这个应该做成服务器端的管理员全局开关」，所以
  * {@code home} 子命令带 {@code requires(s -> s.hasPermission(2))}，普通玩家改不了。</p>
+ *
+ * <p><b>语义变更（用户 m13853）</b>：{@code home} 原来叫「禁用可进入地区」
+ * （{@code home_disabled}），现在改成「接管可进入地区」（{@code home_takeover}）——
+ * 为真时玩家点图2 的「无目标」直接进我们的战局大厅，而不是被挡在一个纯色底上。</p>
  *
  * <p>与改枪台那套（{@code DfsWorkbenchCommand}）完全同构：只做「读配置 → 改一项 → 写回 →
  * 回一条提示」，判定与副作用全在 {@link DfsLinkConfig} 与服务端拦截里。</p>
@@ -45,8 +49,8 @@ public final class DfsLinkCommand {
                 .then(Commands.literal("home")
                         .requires(source -> source.hasPermission(ADMIN_LEVEL))
                         .executes(ctx -> info(ctx.getSource()))
-                        .then(Commands.argument("disabled", BoolArgumentType.bool())
-                                .executes(DfsLinkCommand::setHomeDisabled)));
+                        .then(Commands.argument("takeover", BoolArgumentType.bool())
+                                .executes(DfsLinkCommand::setHomeTakeover)));
     }
 
     private static int info(CommandSourceStack source) {
@@ -54,7 +58,7 @@ public final class DfsLinkCommand {
         source.sendSuccess(() -> line("msg.dn.dfs.link.raid",
                 Component.literal(onOff(DfsLinkConfig.raidEnabled()))), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.home",
-                Component.literal(onOff(DfsLinkConfig.homeDisabled()))), false);
+                Component.literal(onOff(DfsLinkConfig.homeTakeover()))), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.file",
                 Component.literal(DfsLinkConfig.path().toString())), false);
         source.sendSuccess(() -> hint("msg.dn.dfs.link.hint"), false);
@@ -68,15 +72,15 @@ public final class DfsLinkCommand {
     }
 
     /**
-     * {@code /dn dfs link home <disabled>}：禁用 / 恢复 DFS 的「可进入地区」界面。
+     * {@code /dn dfs link home <takeover>}：是否把 DFS 的「可进入地区」接管成我们的战局大厅。
      *
-     * <p>参数名用 {@code disabled} 而不是 {@code enabled}，因为语义是「禁用」——
-     * {@code home true} 读起来就是「图1 禁用 = 是」，不会和另外那条 {@code raid} 搞混。</p>
+     * <p>参数名 {@code takeover}（用户 m13853 改义）：为真时玩家点「无目标」直接进
+     * {@code MatchLobbyScreen}，而不是被挡在一个纯色底上。</p>
      */
-    private static int setHomeDisabled(CommandContext<CommandSourceStack> ctx) {
-        boolean disabled = BoolArgumentType.getBool(ctx, "disabled");
-        DfsLinkConfig.setHomeDisabled(disabled);
-        return report(ctx.getSource(), "msg.dn.dfs.link.home_set", disabled);
+    private static int setHomeTakeover(CommandContext<CommandSourceStack> ctx) {
+        boolean takeover = BoolArgumentType.getBool(ctx, "takeover");
+        DfsLinkConfig.setHomeTakeover(takeover);
+        return report(ctx.getSource(), "msg.dn.dfs.link.home_set", takeover);
     }
 
     private static int report(CommandSourceStack source, String key, boolean value) {

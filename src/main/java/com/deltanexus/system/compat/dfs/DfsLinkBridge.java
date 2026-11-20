@@ -53,8 +53,8 @@ public final class DfsLinkBridge {
     /** 开关在 DFS 页签里的路径（同时是语言键 {@code config.deltanexus.leaf.<path>} 的后缀）。 */
     public static final String PATH_RAID_ENABLED = "raid_enabled";
 
-    /** 第二个开关：禁用「可进入地区」（图1）。 */
-    public static final String PATH_HOME_DISABLED = "home_disabled";
+    /** 第二个开关：把「可进入地区」（图1）接管成我们的战局大厅（用户 m13853）。 */
+    public static final String PATH_HOME_TAKEOVER = "home_takeover";
 
     /** 开关所属分类（DFS 页签左侧的分类栏）。 */
     public static final String CATEGORY = "raid";
@@ -131,9 +131,9 @@ public final class DfsLinkBridge {
     /**
      * {@code IConfigProvider} 的反射实现。
      *
-     * <p>两条开关：{@link #PATH_RAID_ENABLED}（搜打撤战局）与 {@link #PATH_HOME_DISABLED}
-     * （禁用可进入地区）。{@code getValue} / {@code setValue} 只认这两个路径，
-     * 其他路径一律「读不到 / 改不了」，绝不抛异常。</p>
+     * <p>两条开关：{@link #PATH_RAID_ENABLED}（搜打撤战局）与 {@link #PATH_HOME_TAKEOVER}
+     * （把「可进入地区」接管成我们的战局大厅）。{@code getValue} / {@code setValue}
+     * 只认这两个路径，其他路径一律「读不到 / 改不了」，绝不抛异常。</p>
      */
     private static final class Handler implements InvocationHandler {
 
@@ -198,8 +198,8 @@ public final class DfsLinkBridge {
             return List.of(
                     entry(PATH_RAID_ENABLED, DfsLinkConfig.raidEnabled(),
                             DfsLinkConfig.DEFAULT_RAID_ENABLED),
-                    entry(PATH_HOME_DISABLED, DfsLinkConfig.homeDisabled(),
-                            DfsLinkConfig.DEFAULT_HOME_DISABLED));
+                    entry(PATH_HOME_TAKEOVER, DfsLinkConfig.homeTakeover(),
+                            DfsLinkConfig.DEFAULT_HOME_TAKEOVER));
         }
 
         /** {@code getValue(path)}：只认两条已知路径，其他返回 {@code null}（DFS 会当作「没有值」）。 */
@@ -211,8 +211,8 @@ public final class DfsLinkBridge {
             if (PATH_RAID_ENABLED.equals(path)) {
                 return Boolean.toString(DfsLinkConfig.raidEnabled());
             }
-            if (PATH_HOME_DISABLED.equals(path)) {
-                return Boolean.toString(DfsLinkConfig.homeDisabled());
+            if (PATH_HOME_TAKEOVER.equals(path)) {
+                return Boolean.toString(DfsLinkConfig.homeTakeover());
             }
             return null;
         }
@@ -235,8 +235,8 @@ public final class DfsLinkBridge {
                 DfsLinkConfig.setRaidEnabled(parsed);
                 return true;
             }
-            if (PATH_HOME_DISABLED.equals(path)) {
-                DfsLinkConfig.setHomeDisabled(parsed);
+            if (PATH_HOME_TAKEOVER.equals(path)) {
+                DfsLinkConfig.setHomeTakeover(parsed);
                 return true;
             }
             return false;

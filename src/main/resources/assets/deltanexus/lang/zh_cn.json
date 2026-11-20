@@ -1499,15 +1499,14 @@
   "msg.dn.dfs.link.file": "配置文件：%s",
   "msg.dn.dfs.link.hint": "关掉后：DFS 开始页的「行前战备」不再由本模组接管，大厅搜打撤战局也不可加入（爆破不受影响）。",
   "msg.dn.dfs.link.set": "搜打撤战局已设为 %s",
-  "cfg.dfs.home_disabled": "禁用可进入地区（图1）",
-  "cfg.dfs.home_disabled.hint": "打开后：DFS 的「可进入地区」界面用不了——入口点不进去，已经停在那里也会被替换成一块纯色底。这是管理员开关，改完立即对所有人生效。",
-  "msg.dn.dfs.link.home": "禁用可进入地区：%s",
-  "msg.dn.dfs.link.home_set": "禁用可进入地区已设为 %s",
-  "gui.dn.dfs.home_disabled.title": "可进入地区已被禁用",
-  "gui.dn.dfs.home_disabled.line": "服务器管理员关闭了这个界面。",
+  "msg.dn.dfs.link.home": "接管可进入地区：%s",
+  "msg.dn.dfs.link.home_set": "接管可进入地区已设为 %s",
   "gui.dn.loadout.equip.head": "头盔",
   "gui.dn.loadout.equip.chest": "护甲",
   "gui.dn.loadout.filter.all": "全部商品",
   "gui.dn.loadout.filter.only": "只看：%s",
-  "gui.dn.loadout.trade.no_goods_slot": "这个槽位没有可买的商品"
+  "gui.dn.loadout.trade.no_goods_slot": "这个槽位没有可买的商品",
+  "cfg.dfs.home_takeover": "接管可进入地区（图1）",
+  "cfg.dfs.home_takeover.hint": "打开后：DFS 的「可进入地区」入口会被换成三角联结的战局大厅——玩家点「无目标」直接进大厅，不再看到 DFS 的家园界面。需要「搜打撤战局」也开着才生效（战局关掉时大厅里全是灰按钮，接管过去反而更糟）。",
+  "gui.dn.loadout.hint.saving": "保存中…"
 }

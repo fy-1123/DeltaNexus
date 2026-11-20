@@ -4,6 +4,7 @@ import com.deltanexus.system.client.TradeClientState;
 import com.deltanexus.system.client.loadout.ClientLoadoutState;
 import com.deltanexus.system.common.FormatUtil;
 import com.deltanexus.system.common.NbtMatcher;
+import com.deltanexus.system.compat.dfs.DfsScreens;
 import com.deltanexus.system.menu.LoadoutEquipSlot;
 import com.deltanexus.system.menu.LoadoutMenu;
 import com.deltanexus.system.menu.LoadoutSlot;
@@ -92,6 +93,16 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private static final int MAX_QTY = 64;
     /** 玩家模型的绘制缩放（与原版背包界面同量级）。 */
     private static final int MODEL_SCALE = 48;
+    /**
+     * 面板实心底色。
+     *
+     * <p><b>为什么要在主题底之下再铺一层</b>（用户 m13850「还是有轻微错位」）：主题的
+     * {@code DnUiTheme.PANEL_BACKGROUND} 是 {@code 0x65} 透明度的半透明底——它本来是为
+     * 「面板下面还有一层更暗的世界遮罩」设计的。战备界面是全屏自绘 + {@code uiScale} 缩放，
+     * 遮罩只有 {@code 0x50}，于是樱花树、草地、天空全都透上来，看起来像「界面没画完」。
+     * 先铺一层不透明的近黑底、再叠主题色，就能保住家族配色又不透光。</p>
+     */
+    private static final int PANEL_SOLID = 0xF00E1017;
 
     private int panelW;
     private int panelH;
@@ -118,6 +129,17 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private int pendingQty = 1;
     /** 底部状态行。 */
     private String statusLine = "";
+    /**
+     * 点过「保存当前起装」、正在等服务端回执（用户 m13853）。
+     *
+     * <p>为什么不在点击时直接 {@code onClose()} + 回 DFS：保存要落仓库、要算「存了几件」，
+     * 服务端还没回话就把界面关了，玩家会先看到一帧空世界、再看到 DFS 页，中间那段是黑的。
+     * 记下意图，等 {@link com.deltanexus.system.client.loadout.ClientLoadoutState#revision()}
+     * 变了（= 回执到了）再一起做「关界面 + 回 DFS」。</p>
+     */
+    private boolean pendingReturnToDfs;
+    /** 点保存那一刻的回执版本号；回执把它推高就说明本次保存已经落盘。 */
+    private int saveRevision = -1;
 
     public LoadoutScreen(LoadoutMenu menu, Inventory inv, Component title) {
         super(menu, inv, title);
@@ -151,7 +173,8 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         int x = this.leftPos;
         int y = this.topPos;
-        // 底板 + 左侧高光 + 标题条（与装备容器界面同一套画法，视觉上属于同一个家族）
+        // ★ 先铺不透明底再叠主题色：主题底只有 0x65 透明度，单用会透出世界（用户 m13850）
+        gg.fill(x, y, x + panelW, y + panelH, PANEL_SOLID);
         gg.fill(x, y, x + panelW, y + panelH, DnUiTheme.PANEL_BACKGROUND);
         gg.fill(x, y, x + 1, y + panelH, DnUiTheme.EDGE_LIGHT);
         gg.fill(x + 4, y + 4, x + panelW - 4, y + 18, DnUiTheme.HEADER_BACKGROUND);
@@ -160,9 +183,11 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         // 左右分栏线
         gg.fill(x + leftW + 2, y + 22, x + leftW + 3, y + panelH - 2, DnUiTheme.EDGE_DARK);
 
-        // 装备区底色：给模型一个落脚的地方，也让四个槽看起来是「围着人」而不是散在地上
+        // 装备区底色：给模型一个落脚的地方，也让四个槽看起来是「围着人」而不是散在地上。
+        // 同样铺两层：SLOT_BACKGROUND 也是半透明的，单用会在不透明面板上留一块更亮的洞。
         int ex = x + equipOrigin;
         int ey = y + LoadoutMenu.EQUIP_TOP;
+        gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, 0xFF12151E);
         gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, DnUiTheme.SLOT_BACKGROUND);
 
         // 玩家模型（画在槽位底之前：模型只占中间那一块，槽位不会盖到它）
@@ -348,23 +373,80 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         gg.pose().popPose();
     }
 
+    /**
+     * 每帧检查「保存回执到了没」，到了就关界面并回 DFS 开始游戏页（用户 m13853）。
+     *
+     * <p><b>为什么放在 tick 里而不是直接在包处理里</b>：{@code S2CLoadoutStatePacket} 的客户端
+     * 处理器是静态的、不认识界面实例；让它反过来去找「当前界面是不是战备界面」会把网络层
+     * 和界面层缠在一起。这里用回执版本号做一次极轻的轮询（每帧一次 int 比较），
+     * 既不需要注册监听器，也不怕界面已经关掉。</p>
+     *
+     * <p><b>为什么要先 {@code onClose()} 再开 DFS 页</b>：{@code onClose()} 会走原版的
+     * 「关菜单 + 回到上一屏」流程（发 {@code ServerboundContainerClosePacket}、把
+     * {@code minecraft.screen} 置回 {@code null}）。不先关就 {@code setScreen}，
+     * 服务端那边会认为容器还开着，下一次开战备界面时槽位号可能对不上。</p>
+     *
+     * <p><b>★ 为什么是 {@code containerTick} 而不是 {@code tick}</b>：
+     * {@code AbstractContainerScreen.tick()} 是 <b>{@code public final}</b>
+     * （javap 实测 `public final void tick();` / `protected void containerTick();`），
+     * 覆写 {@code tick()} 直接编译失败（「无法覆盖 final 方法」）。
+     * 原版在 {@code tick()} 里判「菜单还开着」之后才调 {@code containerTick()}，
+     * 所以这里挂 {@code containerTick()} 语义上更准——界面已经关了就不该再跑这段逻辑。</p>
+     */
+    @Override
+    protected void containerTick() {
+        super.containerTick();
+        if (!pendingReturnToDfs || ClientLoadoutState.revision() == saveRevision) {
+            return;
+        }
+        // 回执到了（保存已落盘）：先按原版流程关掉容器，再回 DFS 的开始游戏页。
+        pendingReturnToDfs = false;
+        onClose();
+        // 未装 DFS / 版本不含该入口时这里返回 false，界面已经关了——玩家回到世界，
+        // 保存本身是成功的，不需要额外提示（也不能在这里设 statusLine，界面已经关了）。
+        DfsScreens.openStartGameScreen();
+    }
+
+    // ---- 底部三按钮的几何：绘制与命中必须共用同一份算式 ----
+
+    /**
+     * 底部按钮的左边（面板坐标）。
+     *
+     * <p><b>★ 这一条踩过坑</b>（用户 m13850「还是有轻微错位」）：原来三个按钮只铺满左侧
+     * 内容区（{@code leftW}），却从 {@code leftPos + RIG_X} 起画，于是它们跨过左右分栏线、
+     * 一直顶到交易面板底下；而按钮宽度又是按 {@code leftW} 算的，三条加起来还没面板宽，
+     * 右边就空出一大块。现在改成<b>横跨整块面板</b>并左右各留 {@code PAD}——按钮是这一屏
+     * 的全局动作（上次起装 / 保存 / 关闭），不属于左半边。</p>
+     */
+    private int bottomButtonX(int index) {
+        int w = bottomButtonW();
+        return PAD + index * (w + BTN_GAP);
+    }
+
+    /** 单个按钮宽度（横跨面板，左右各留 PAD，中间两条 BTN_GAP）。 */
+    private int bottomButtonW() {
+        return (panelW - PAD * 2 - BTN_GAP * 2) / 3;
+    }
+
+    /** 底部按钮的顶边（面板坐标）。 */
+    private int bottomButtonY() {
+        return panelH - BTN_H - PAD;
+    }
+
     /** 底部三按钮。{@code mouseX/mouseY} 是逻辑屏幕坐标（与绘制同空间）。 */
     private void renderBottomButtons(GuiGraphics gg, int mouseX, int mouseY) {
-        int y = this.topPos + panelH - BTN_H - PAD;
-        int w = (leftW - LoadoutMenu.RIG_X * 2 - BTN_GAP * 2) / 3;
-        int x1 = this.leftPos + LoadoutMenu.RIG_X;
-        int x2 = this.leftPos + LoadoutMenu.RIG_X + w + BTN_GAP;
-        int x3 = this.leftPos + LoadoutMenu.RIG_X + (w + BTN_GAP) * 2;
+        int y = this.topPos + bottomButtonY();
+        int w = bottomButtonW();
         boolean hasSnapshot = ClientLoadoutState.hasSnapshot();
-        DnPanelTheme.drawButton(gg, this.font, x1, y, w, BTN_H,
-                Component.translatable("gui.dn.loadout.btn_apply").getString(),
-                hasSnapshot ? DnPanelTheme.TEXT_MAIN : DnPanelTheme.TEXT_DIM, hasSnapshot, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, x2, y, w, BTN_H,
-                Component.translatable("gui.dn.loadout.btn_save").getString(),
-                DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, x3, y, w, BTN_H,
-                Component.translatable("gui.dn.loadout.btn_close").getString(),
-                DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
+        String apply = Component.translatable("gui.dn.loadout.btn_apply").getString();
+        String save = Component.translatable("gui.dn.loadout.btn_save").getString();
+        String close = Component.translatable("gui.dn.loadout.btn_close").getString();
+        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(0), y, w, BTN_H,
+                apply, hasSnapshot ? DnPanelTheme.TEXT_MAIN : DnPanelTheme.TEXT_DIM, hasSnapshot, mouseX, mouseY);
+        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(1), y, w, BTN_H,
+                save, DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
+        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(2), y, w, BTN_H,
+                close, DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
     }
 
     /** 购买确认弹窗。{@code mouseX/mouseY} 是逻辑屏幕坐标。 */
@@ -481,14 +563,14 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         return true;
     }
 
-    /** 底部三按钮（面板坐标）。 */
+    /** 底部三按钮（面板坐标）。几何与 {@link #renderBottomButtons} 共用同一份算式。 */
     private boolean clickBottomButtons(double mx, double my) {
-        int y = panelH - BTN_H - PAD;
-        int w = (leftW - LoadoutMenu.RIG_X * 2 - BTN_GAP * 2) / 3;
+        int y = bottomButtonY();
+        int w = bottomButtonW();
         if (my < y || my >= y + BTN_H) {
             return false;
         }
-        if (DnUiTheme.inRect(mx, my, LoadoutMenu.RIG_X, y, w, BTN_H)) {
+        if (DnUiTheme.inRect(mx, my, bottomButtonX(0), y, w, BTN_H)) {
             if (!ClientLoadoutState.hasSnapshot()) {
                 statusLine = Component.translatable("gui.dn.loadout.hint.no_snapshot").getString();
                 return true;
@@ -496,13 +578,17 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             PacketHandler.sendToServer(new C2SLoadoutApplyPacket());
             return true;
         }
-        int x2 = LoadoutMenu.RIG_X + w + BTN_GAP;
-        if (DnUiTheme.inRect(mx, my, x2, y, w, BTN_H)) {
+        if (DnUiTheme.inRect(mx, my, bottomButtonX(1), y, w, BTN_H)) {
             PacketHandler.sendToServer(new C2SLoadoutSavePacket());
+            // ★ 用户 m13853：「点击保存起装之后应该返回 dfs 开始游戏界面」。
+            // 回 DFS 的动作挂在服务端回执上（见 tick），这里只记一个「等回执」的意图：
+            // 直接 onClose() 会先关界面再等包，玩家会看到一帧空世界。
+            pendingReturnToDfs = true;
+            saveRevision = ClientLoadoutState.revision();
+            statusLine = Component.translatable("gui.dn.loadout.hint.saving").getString();
             return true;
         }
-        int x3 = LoadoutMenu.RIG_X + (w + BTN_GAP) * 2;
-        if (DnUiTheme.inRect(mx, my, x3, y, w, BTN_H)) {
+        if (DnUiTheme.inRect(mx, my, bottomButtonX(2), y, w, BTN_H)) {
             onClose();
             return true;
         }

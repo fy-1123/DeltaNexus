@@ -1,6 +1,8 @@
 package com.deltanexus.system.mixin.dfs;
 
+import com.deltanexus.system.client.gui.MatchLobbyScreen;
 import com.deltanexus.system.compat.dfs.DfsLinkConfig;
+import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SLoadoutOpenPacket;
 import java.lang.reflect.Field;
@@ -155,10 +157,19 @@ public class DfsStartGameMixin {
     }
 
     /**
-     * 「禁用可进入地区」时拦住入口：`isNoTargetClicked` 命中就直接吞掉点击，连界面都不打开。
+     * 把「无目标」入口换成<b>我们的战局大厅</b>（用户 m13853，B11-5e）。
      *
-     * <p>用户 m12387 拍板「禁用图一 = 用不了」。只把界面画成纯色底是不够的——
-     * 玩家点进去看到一块黑会以为是 bug。「用不了」应该是<b>进不去</b>。</p>
+     * <p><b>★ 这一版推翻了 m12387 的拍板</b>：旧版是「禁用图一 = 用不了」，命中就
+     * {@code setReturnValue(true)} 吞掉点击、连界面都不打开。用户 m13853 原话是
+     * <i>「然后我不是让你把这个改成我们的对局吗」</i>——要的不是砸掉别人的入口，
+     * 而是把它<b>接到我们的界面上</b>。所以现在命中后直接
+     * {@code MatchLobbyScreen.open(MatchType.RAID)}，然后照样吞掉点击（不让 DFS
+     * 再 {@code new HomeScreen}）。</p>
+     *
+     * <p><b>为什么先开大厅再 {@code setReturnValue(true)}</b>：{@code open} 内部走
+     * {@code mc.execute(...)} 排到下一 tick 才 {@code setScreen}，所以这里吞掉点击
+     * 之后 DFS 那一段 {@code new HomeScreen(this)} 不会执行，下一帧玩家看到的是战局大厅。
+     * 顺序反过来的话，DFS 会先 setScreen 一个 HomeScreen，再由我们盖掉——会闪一帧。</p>
      *
      * <p>为什么挂在 {@code INVOKE isNoTargetClicked ... shift = AFTER}：那个调用返回后
      * 紧跟着就是 {@code new HomeScreen(this)} + {@code setScreen}，中间没有别的判定，
@@ -171,19 +182,24 @@ public class DfsStartGameMixin {
                             + "isNoTargetClicked(IIII)Z",
                     shift = At.Shift.AFTER),
             cancellable = true, require = 0)
-    private void dn$blockHomeEntry(double mouseX, double mouseY, int button,
-                                   CallbackInfoReturnable<Boolean> cir) {
+    private void dn$openLobbyInstead(double mouseX, double mouseY, int button,
+                                     CallbackInfoReturnable<Boolean> cir) {
         try {
             if (button != 0) {
                 return;
             }
-            if (!DfsLinkConfig.homeDisabled()) {
+            // 战局总开关关掉时大厅里全是灰按钮，接管过去比不接管更糟 → 这个组合下不接管。
+            if (!DfsLinkConfig.homeTakeoverActive()) {
                 return;
             }
             // 命中判定与「行前战备」同源：先换算到画布坐标，再复算 DFS 的矩形。
             if (!hitNoTarget(this, mouseX, mouseY)) {
                 return;
             }
+            if (Minecraft.getInstance() == null || Minecraft.getInstance().player == null) {
+                return;
+            }
+            MatchLobbyScreen.open(MatchType.RAID);
             cir.setReturnValue(true);
         } catch (Throwable ignored) {
             // 注入点绝不抛。
