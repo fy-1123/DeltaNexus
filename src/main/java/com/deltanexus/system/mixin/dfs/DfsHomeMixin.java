@@ -2,12 +2,12 @@ package com.deltanexus.system.mixin.dfs;
 
 import com.deltanexus.system.compat.dfs.DfsLinkConfig;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * 「禁用可进入地区」—— 把 DFS 的图1（{@code HomeScreen}，标题「可进入地区」）整个封掉
@@ -17,16 +17,34 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <b>用不了</b>；被禁用的界面改成<b>纯色底（不画内容）</b>；如果「禁用图一」开着、
  * 「搜打撤战局」开关又是关的，那就只剩一块纯色背景。</p>
  *
- * <p><b>三个注入点，各管一件事</b>：</p>
+ * <h2>★ 三个注入点，全部按 {@code javap} 实测的描述符写（2026-11-20 崩服修复）</h2>
+ *
+ * <p>上一版把「吞点击」挂在 {@code m_6050_} 上，签名称写成 {@code (DDI)Z}——
+ * <b>实际 {@code m_6050_} 是 {@code mouseScrolled(DDD)Z}（滚轮），第三个参数是 {@code double}</b>。
+ * 描述符对不上，Mixin 在 APPLY 阶段直接抛
+ * {@code InvalidInjectionException: Expected (DDD...)V but found (DDI...)V}，
+ * 把客户端整个崩掉（崩溃报告 {@code crash-2026-11-20_17.05.25-client.txt}）。</p>
+ *
+ * <p><b>★ 顺带纠正一个我一直搞错的认知</b>：{@code require = 0} <b>不能</b>防止描述符错误。
+ * 它只负责「注入点找不到时静默跳过」；一旦注入点找到了、但回调参数与方法签名不匹配，
+ * 照样在 APPLY 阶段抛 {@code InvalidInjectionException}，而且是<b>致命</b>的。
+ * 所以软依赖 Mixin 的正确做法是：<b>每次改注入点都拿 {@code javap} 核对一遍真实签名</b>，
+ * 不能指望 {@code require = 0} 兜底。</p>
+ *
+ * <p><b>为什么不用「拦 mouseClicked」而是「清空控件」</b>：{@code HomeScreen} 自己
+ * <b>没有覆写 {@code m_6375_}（mouseClicked）</b>——点击是父类 {@code Screen} 分发给
+ * {@code children} 里的控件处理的。也就是说「在 HomeScreen 上拦点击」这个注入点
+ * 根本不存在（上一版写了，就算签名对也只是 {@code require = 0} 静默跳过）。
+ * 改成在 {@code init} 返回后把 {@code renderables} 与 {@code children} 清空：
+ * 控件没了，点击和滚轮都无处可分发，比逐个拦方法彻底，而且不依赖任何 DFS 内部方法名。</p>
+ *
+ * <h2>三个注入点</h2>
  * <ul>
- *   <li>{@code m_88315_}（= {@code render}）HEAD 取消：只铺一块纯色底，
- *       标题、地区卡片、访客列表、按钮<b>一个都不画</b>。取消掉原方法意味着
- *       连 {@code super.render}（也就是所有 {@code renderable} 子控件）都不会跑，
- *       所以不需要逐个去 hide 控件。</li>
- *   <li>{@code m_6050_}（= {@code mouseClicked}）HEAD 返回 {@code true}：
- *       吞掉所有点击。返回 {@code true} 而不是 {@code false} 是有意的——
- *       {@code false} 会让事件继续冒泡给父屏幕，可能出现「明明禁用了却关掉了界面」这类怪事。</li>
- *   <li>{@code m_86600_}（= {@code tick}）HEAD 取消：这个界面每 40 tick 会给服务端发一次
+ *   <li>{@code m_88315_ = render(GuiGraphics,int,int,float)} HEAD 取消：只铺一块纯色底，
+ *       标题、地区卡片、访客列表、按钮<b>一个都不画</b>。</li>
+ *   <li>{@code m_7856_ = init()} RETURN：清空控件列表（见上）。放 RETURN 是因为原方法
+ *       体内先调 {@code widgets()} 把按钮加进去，HEAD 清完立刻又被加回来。</li>
+ *   <li>{@code m_86600_ = tick()} HEAD 取消：这个界面每 40 tick 会给服务端发一次
  *       快照请求（{@code send(0, NONE, 0)}）。界面都不给看了，没必要继续打服务端。</li>
  * </ul>
  *
@@ -38,10 +56,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *
  * <p><b>{@code @Pseudo} / {@code require = 0} / {@code remap = false}</b>：与
  * {@code DfsWorkbenchDataMixin} 同一套理由——DFS 是软依赖，目标类缺失或版本不同时
- * 静默跳过；{@code m_88315_} 这类名字虽然是 SRG 形式，但这里是 DFS 编译产物里的真实方法名，
- * 不在本模组 refmap 内，走 remap 会被改错。</p>
+ * 静默跳过；{@code m_88315_} 这类名字虽然是 SRG 形式，但这里是 DFS 编译产物里的真实
+ * 方法名，不在本模组 refmap 内，走 remap 会被改错。</p>
  *
- * <p><b>放 {@code "client"} 数组</b>：本类引用 {@code GuiGraphics}，专用服务端不该加载。</p>
+ * <p><b>放 {@code "client"} 数组</b>：本类引用 {@code GuiGraphics} / {@code Screen}，
+ * 专用服务端不该加载。</p>
  */
 @Pseudo
 @Mixin(targets = "com.rzy.dealt_force_skills.client.screen.HomeScreen", remap = false)
@@ -102,14 +121,33 @@ public class DfsHomeMixin {
         }
     }
 
-    /** 禁用时吞掉所有点击（返回 true = 已处理，不再冒泡）。 */
-    @Inject(method = "m_6050_", at = @At("HEAD"), cancellable = true, require = 0)
-    private void dn$swallowClick(double mouseX, double mouseY, int button,
-                                 CallbackInfoReturnable<Boolean> cir) {
+    /**
+     * 禁用时把控件全部摘掉 —— 点击与滚轮因此无处可分发。
+     *
+     * <p><b>为什么挂 {@code m_7856_}（{@code init}）的 RETURN 而不是 HEAD</b>：
+     * 原方法体第一句就是 {@code widgets()}，HEAD 清完立刻又被加回来，等于没清。</p>
+     *
+     * <p><b>为什么清两个列表</b>：{@code renderables} 管绘制、{@code children} 管事件分发，
+     * 是两个独立的 {@code List}（{@code Screen} 里分别声明），只清一个会出现
+     * 「画不出来但点得到」或「看不到也点不到、但滚轮还在动」。</p>
+     *
+     * <p>用 {@code (Screen)(Object) this} 而不是 {@code @Shadow}：字符串 {@code targets}
+     * 形式下没法声明 {@code @Shadow}（同 {@code DfsStartGameMixin} 读私有字段的理由）。</p>
+     */
+    @Inject(method = "m_7856_", at = @At("RETURN"), require = 0)
+    private void dn$stripWidgets(CallbackInfo ci) {
         try {
-            if (DfsLinkConfig.homeDisabled()) {
-                cir.setReturnValue(true);
+            if (!DfsLinkConfig.homeDisabled()) {
+                return;
             }
+            Screen self = (Screen) (Object) this;
+            self.renderables.clear();
+            // children() 返回的是内部那个 List 本身（javap 确认：getfield children; areturn），
+            // 所以能就地清空。用 raw type 是因为它的泛型是 `? extends GuiEventListener`，
+            // 直接 clear() 编译不过（通配符不能写）。
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            java.util.List rawChildren = self.children();
+            rawChildren.clear();
         } catch (Throwable ignored) {
             // 同上：静默放行。
         }

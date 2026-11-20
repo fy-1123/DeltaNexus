@@ -882,3 +882,105 @@ private void dn$openLoadout(..., CallbackInfoReturnable<Boolean> cir) {
 **验证**：`python build/check-javac.py` → `FILES=526 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 507 required tests passed :)`（`run/logs/latest.log:206-207`，2026-11-20 12:49:06；506 → 507 = `LoadoutTests.loadoutSlotEnumOrderIsStable`，同批把 `loadoutBuyPacketClampsQty` 的槽位数组与 `loadoutSlotSentinelsDoNotCollide` 的哨兵表从三扩到五）；`mc_gradle build --offline --no-daemon` → jar 4,216,515 B / 1590 条目；`python build/lang-check.py` → 1511/1511 PASS；注册项仍 91（未新增网络包，购买复用 `C2SLoadoutBuyPacket`）。
 
 **未做**：① 界面目视手测（无头环境）——装备区位置、模型大小、筛选行排版全部只有代码没有眼睛；② 拖拽把物品从背包直接拖进头盔槽——走原版 `Slot` 通道，逻辑上应该通，但没有实测；③ `gear.json` 的默认示例条目没写（需要用户自己登记装备，见第 12 条）。
+
+## D-65 `require = 0` 不兜描述符错误 + `HomeScreen` 的点击注入点根本不存在（B11-5d，2026-11-20）
+
+### 1. ★ 崩溃根因：`m_6050_` 是滚轮，不是点击
+
+B11-5b 为了「禁用可进入地区 = 用不了」，在 `DfsHomeMixin` 里加了第三个注入：
+
+```java
+@Inject(method = "m_6050_", at = @At("HEAD"), cancellable = true, require = 0)
+private void dn$swallowClick(double mouseX, double mouseY, int button,
+                             CallbackInfoReturnable<Boolean> cir) { ... }
+```
+
+我当时的理由是「`m_6050_` 是 `mouseClicked`」。**这个理由是错的。** SRG 映射实测（`build/createMcpToSrg/output.tsrg`）：
+
+```
+	mouseClicked (DDI)Z m_6375_
+	mouseScrolled (DDD)Z m_6050_
+	render (Lnet/minecraft/client/gui/GuiGraphics;IIF)V m_88315_
+	tick ()V m_86600_
+	init ()V m_7856_
+	clearWidgets ()V m_169413_
+```
+
+于是 Mixin 在 APPLY 阶段直接抛：
+
+```
+org.spongepowered.asm.mixin.throwables.MixinApplyError:
+  Mixin [deltanexus.mixins.json:dfs.DfsHomeMixin] from phase [DEFAULT] in config [deltanexus.mixins.json] FAILED during APPLY
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException:
+  Invalid descriptor on deltanexus.mixins.json:dfs.DfsHomeMixin->@Inject::dn$swallowClick(DDILorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V!
+  Expected (DDDLorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V but found (DDILorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V
+```
+
+崩溃发生在 `com.rzy.dealt_force_skills.client.SpecialOperationsBaseInputHandler.tick` → 加载 `HomeScreen` 类的那一刻，即**只要玩 DFS 就会崩，与玩家有没有点「无目标」无关**。
+
+**决策：软依赖 Mixin 每次新增或修改注入点，都必须 `javap` 核对目标方法的真实描述符，并把核对结果写进类 javadoc。`require = 0` 只负责「注入点找不到时静默跳过」，它对「注入点找到了但回调签名不匹配」完全无效——后者是 APPLY 阶段的致命异常，直接崩客户端。**
+
+### 2. `HomeScreen` 没有 `mouseClicked`，「拦点击」这个注入点不存在
+
+`javap -p` 实测 `com.rzy.dealt_force_skills.client.screen.HomeScreen` 的全部方法：
+
+```
+HomeScreen(Screen)
+tr(String, Object...)
+left() / right() / visibleRows() / count() / maxOffset()
+m_7856_()                     // init：体内先 widgets() 再 send(0, NONE, 0)
+m_7043_()                     // isPauseScreen
+m_86600_()                    // tick：每 40 tick 发一次 send(0, NONE, 0)
+send(int, UUID, int)
+addDimension(UUID) / accept(HomeManager$Snapshot)
+button(Component, int, int, int, Runnable)
+widgets()
+m_88315_(GuiGraphics, int, int, float)    // render：offset 0 就是 gg.fill(0,0,w,h,-15853543)
+m_6050_(double, double, double)           // mouseScrolled（不是 mouseClicked！）
+m_7379_()                                 // onClose：Minecraft.m_91087_().m_91152_(this.parent)
++ 8 个 lambda
+```
+
+**它没有覆写 `m_6375_`。** 点击事件由父类 `Screen` 遍历 `children` 里的控件分发，`HomeScreen` 自己只是「建控件」。所以：
+
+- 「在 `HomeScreen` 上拦点击」这件事**根本做不到**（没有可注入的方法）；
+- 就算把 `m_6050_` 的签名写对，也只能拦住滚轮，点按钮照样生效。
+
+### 3. 决策：禁用界面用「`init` 之后清空控件」，不用「拦点击」
+
+```java
+@Inject(method = "m_7856_", at = @At("RETURN"), require = 0)
+private void dn$stripWidgets(CallbackInfo ci) {
+    if (!DfsLinkConfig.homeDisabled()) { return; }
+    Screen self = (Screen) (Object) this;
+    self.renderables.clear();
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    java.util.List rawChildren = self.children();
+    rawChildren.clear();
+}
+```
+
+四条理由：
+
+1. **挂 `RETURN` 不能挂 `HEAD`**：`m_7856_` 方法体第一句就是 `widgets()`，HEAD 清完立刻又被加回来，等于没清。
+2. **两个列表都要清**：`renderables` 管绘制、`children` 管事件分发，是两个独立的 `List`。只清 `renderables` → 画不出来但点得到；只清 `children` → 看不到也点不到但滚轮还在动。
+3. **`children()` 返回内部 List 本身**（`javap` 确认 `getfield children; areturn`），可以就地 `clear()`；但泛型是 `? extends GuiEventListener`，写 `(List<Object>) self.children()` 会报「不兼容的类型: List<CAP#1>无法转换为List<Object>」，必须 raw type + `@SuppressWarnings({"rawtypes","unchecked"})`。
+4. **`(Screen)(Object) this` 而不是 `@Shadow`**：字符串 `targets` 形式下不能声明 `@Shadow` 字段/方法。
+
+`render`（纯色底 + 禁用提示）与 `tick`（跳过发包）两个注入**一字未动**，它们本来就对。
+
+### 4. 全量复核（不留第二个同类问题）
+
+| 注入点 | 实际签名 | 回调签名 | 状态 |
+| --- | --- | --- | --- |
+| `DFGUI_MAIN.m_6375_` | `(double, double, int) → boolean` | `(DDI, CallbackInfoReturnable<Boolean>)` | ✅ |
+| `HomeScreen.m_88315_` | `(GuiGraphics, int, int, float) → void` | 同 | ✅ |
+| `HomeScreen.m_7856_` | `() → void` | `(CallbackInfo)` | ✅ |
+| `HomeScreen.m_86600_` | `() → void` | `(CallbackInfo)` | ✅ |
+| `WorkbenchData.balance` | `(int[]) → int` | `(int[], CallbackInfoReturnable<Integer>)` | ✅ |
+| `WorkbenchStat.sacrificeLimit` | `(double) → int` | `(double, CallbackInfoReturnable<Integer>)` | ✅ |
+| `WorkbenchStat.improvementLimit` | `(double) → int` | 同 | ✅ |
+
+**验证**：`python build/check-javac.py` → `FILES=526 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 507 required tests passed :)`（`run/logs/latest.log:205-206`，2026-11-20 19:14:47）；jar 4,216,521 B / 1590 条目；`python build/lang-check.py` → 1511/1511 PASS；注册项仍 91。jar 已 `cp` 到 `C:\MC\.minecraft\versions\DeltaNexusTest\mods\deltanexus-0.6.0Beta.jar`。
+
+**未做**：① Mixin 的 APPLY 阶段没有自动化测试覆盖（只能靠「客户端能起来」验证）；② `build` 聚合任务卡住时改用 `compileJava` + `jar` 两步绕过，没有去查根因（怀疑是守护进程 fork 与沙箱的交互）；③ 界面目视手测（纯色底 / 禁用提示两行字）仍只有用户能看到。

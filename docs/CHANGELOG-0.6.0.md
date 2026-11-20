@@ -321,6 +321,23 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B11-5d — 崩服修复：`DfsHomeMixin` 的 `m_6050_` 不是「点击」而是「滚轮」（用户 m13281，2026-11-20）
+
+**玩家可感知的变化**
+
+1. **进 DFS 开始游戏页不再崩溃**。此前只要客户端加载 `HomeScreen`（可进入地区）这个类，Mixin 就在 APPLY 阶段抛 `InvalidInjectionException`，整个客户端崩在 `SpecialOperationsBaseInputHandler.tick`。现在正常。
+2. **「禁用可进入地区」的语义仍然成立**：`init` 之后控件被清空 + `render` 只画纯色底（或两行禁用提示），所以即使真进到了这个界面也点不动任何东西。
+
+**风险与限制**
+
+1. 这是纯客户端 Mixin 修复，**没有任何自动化测试覆盖**（APPLY 阶段只在真客户端发生）。唯一的验证是「客户端能起来、进 DFS 开始游戏页不崩」。
+2. 「点『无目标』卡片进不去 `HomeScreen`」靠的是 `DfsStartGameMixin` 拦入口；`DfsHomeMixin` 是第二道防线。两道都挂 `require = 0`，失败时静默——判据见 `docs/STATUS.md` §3ze 与 §5 待办首条。
+
+**用户原话（m13281）**：`C:\MC\.minecraft\versions\DeltaNexusTest\crash-reports\crash-2026-11-20_17.05.25-client.txt`
+
+**验证**：`FILES=526 EXIT=0` / `All 507 required tests passed :)`（`run/logs/latest.log:205-206`，2026-11-20 19:14:47）/ jar 4,216,521 B / 1590 条目 / 语言键 1511-1511 / 注册项仍 91；jar 已 `cp` 到 `C:\MC\.minecraft\versions\DeltaNexusTest\mods\deltanexus-0.6.0Beta.jar`。
+
+
 ### B11-5c — 战备界面：错位修复 + 四个装备槽 + 玩家模型 + 交易行按槽位过滤（用户 m12796，2026-11-20）
 
 **玩家可感知的变化**
