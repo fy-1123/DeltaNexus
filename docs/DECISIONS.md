@@ -784,3 +784,101 @@ private void dn$openLoadout(..., CallbackInfoReturnable<Boolean> cir) {
 **验证**：`python build/check-javac.py` → `FILES=523 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 506 required tests passed :)`（`run/logs/latest.log:293-294`，2026-11-19 20:28:10；503 → 506 = `B7ConfigSchemaTests` 新增 3 例）；`mc_gradle build --offline --no-daemon` → jar 4,203,913 B / 1584 条目；`python build/lang-check.py` → 1506/1506 PASS；注册项仍 91。
 
 **未做**：① 「禁用可进入地区」的三处注入点都挂 `require = 0`，DFS 版本对不上时静默不生效——只能真机验证；② 下拉框是否真的渲染成下拉、候选是否正确——只能目视；③ 界面目视手测整体未做（无头环境）；④ `docs/ACCEPTANCE-0.6.0.md` 的数据仍是 W1–B6 时期的（439 用例 / 1095 语言键 / 80 注册项），已严重过时。
+
+## D-64 战备界面的两套坐标系 + 四个装备槽各走各的归属（B11-5c，2026-11-20）
+
+**来源**：用户 m12796「UI错位(图1)，配置头盔，护甲，背包，胸挂的地方呢（类似图2），交易行是在点击头盔，护甲，背包，胸挂检查所有符合指定类型的商品」。拍板 m12835 三项：① 布局照图2（中间玩家模型 + 四周四个装备槽）；② 头盔/护甲用**原版装备槽**（`EquipmentSlot.HEAD` / `CHEST`），不新开 `GearKind`；③ 交易行过滤由「点哪个装备槽」触发，不加额外按钮。
+
+### 1. ★ UI 错位是两个独立根因，不是一个
+
+修之前我以为都是「忘了加 `leftPos/topPos`」，`javap` 读完才发现只有一半是。
+
+**根因 A（坐标系）：底部三按钮与购买弹窗跑出面板。** `AbstractContainerScreen.render` 的字节码顺序是：`renderBg` @offset 18 → `pushPose` @57 → `translate(leftPos, topPos)` @71 → `renderLabels` @205 → … → `popPose` @519 → `return` @525。所以：
+
+- `renderLabels` **在 translate 之内**，内部写面板相对坐标是**对的**——原来那部分代码没错，不该动。
+- `render()` 里 `super.render(...)` 返回之后 pose 已经 pop 了，这时自己调的 `renderBottomButtons` / `renderConfirm` **必须自己加 `leftPos/topPos`**。这就是图1 里三枚按钮画在屏幕 x≈25、而面板从 x≈230 才开始的原因。
+
+**根因 B（y 撞车）：标题叠字。** 主标题画在 `y = 7`，`gui.dn.gear.rig` 分组标题画在 `GEAR_TOP - 11 = 9`——两条基线只差 2px，而 `DnUiTheme.drawSectionLabel` 的条带是 `y-4` 到 `y+14`（高 18）。差 2px 必然重叠，与坐标系无关。
+
+修法：装备区整体下移到 `EQUIP_TOP = 30`（主标题条占到 `y+18`，槽位上方还要一行标签），`GEAR_TOP` 从 20 抬到 130；口袋/快捷栏的间距从 `CELL + 4 = 22` 换成 `GROUP_GAP = 18`（`hotbarY = playerTop + CELL + GROUP_GAP`），两组标题基线因此相差 36px，条带不再互相覆盖。
+
+**教训**：`AbstractContainerScreen` 有两套坐标系，`renderLabels` 与 `render()` 尾部的自绘分属两边。改界面之前必须先确认「这个函数挂在哪个坐标系下」，而不是看到错位就全局加偏移——那样会把本来就对的部分改坏。
+
+### 2. 鼠标三套坐标，少转一层就是「看得见点不着」
+
+`mouseX/mouseY`（屏幕）→ `/uiScale`（逻辑屏幕，**必须原样传给 `super`**，原版槽位命中靠它）→ 再减 `leftPos/topPos`（面板，自绘控件命中用）。
+
+`mouseClicked` 里因此有三条路：`clickEquipSlot` 判 `hoveredSlot instanceof LoadoutEquipSlot`（原版已算好，不用自己算矩形）、`clickTradePanel` / `clickBottomButtons` / `clickConfirm` 收面板坐标、`super.mouseClicked(sx, sy, button)` 收逻辑屏幕坐标。**点装备槽命中后仍要调 `super.mouseClicked`**，否则拖物品进槽就断了。
+
+### 3. 四个装备槽是四件不同性质的东西，不要统一
+
+| 槽 | 归属 | 收件判据 |
+| --- | --- | --- |
+| 头盔 | 原版 `EquipmentSlot.HEAD` | `stack.canEquip(EquipmentSlot.HEAD, player)` |
+| 护甲 | 原版 `EquipmentSlot.CHEST` | `stack.canEquip(EquipmentSlot.CHEST, player)` |
+| 胸挂 | 本模组 `GearKind.RIG` | `GearConfig.kindOf(item) == GearKind.RIG` |
+| 背包 | 本模组 `GearKind.BACKPACK` | `GearConfig.kindOf(item) == GearKind.BACKPACK` |
+
+**为什么不把头盔/护甲也做成 `GearKind`**：`ArmorItem` 本来就是原版类，走原版装备槽意味着护甲值、附魔、耐久、`GameEvent.EQUIP`、绑定诅咒全部照常生效。新开一个 `GearKind.HELMET` 会造出「模组头盔和原版头盔是两套东西」——玩家戴模组头盔不加护甲值，或者同一件物品在两个槽里表现不同。用户 m12835 明确选「用原版装备槽」。
+
+**`stack.canEquip(slot, player)` 为什么能直接写**：`javap -p ItemStack` 里 grep `canEquip` 是**零命中**——它是 Forge 通过 `IForgeItemStack` 的 interface default 注入的，javap 不显示。`IForgeItem.canEquip` 的实现体是 `return Mob.getEquipmentSlotForItem(stack) == slot;`，也就是「原版认为这件该穿在哪」。反过来 **`item.getEquipmentSlot()` 无参版在 `Item` 上不存在**（`IForgeItem.getEquipmentSlot(ItemStack)` 存在但默认返回 `null`），不能写。
+
+### 4. `LoadoutSlot` 枚举顺序 = 菜单下标 0..3
+
+四个装备槽在 `LoadoutMenu` 构造器里**最先** `addSlot`，所以菜单下标直接等于 `LoadoutSlot.ordinal()`。服务端槽位表、客户端点击归属、`equipSlotAt(int)` 三处都依赖这个对映，**重排枚举会同时改掉三处**。`loadoutSlotEnumOrderIsStable` 就是守这条的。
+
+### 5. 原版盔甲槽的容器索引是 `39 - EquipmentSlot.getIndex()`
+
+`javap -c Inventory.getItem(int)` 显示它遍历 `compartments`（`List<NonNullList<ItemStack>>`）逐个 `size()` 扣减，顺序是 items(36, 0..35) → armor(4, 36..39) → offhand(40)。所以 `getItem(36)` 是 **FEET**，`getItem(39)` 才是 **HEAD**。原版 `InventoryMenu` 用 `containerSlot = 39 - i` 配 `SLOT_IDS[i]`（HEAD/CHEST/LEGS/FEET），正是这个换算。
+
+直觉写 36/37/38/39 会把头盔和靴子对调——这是那种「编译过、界面上就是不对」的错误。
+
+### 6. 空槽剪影不用自己画
+
+覆写 `Slot.getNoItemIcon()` 返回 `Pair.of(InventoryMenu.BLOCK_ATLAS, InventoryMenu.EMPTY_ARMOR_SLOT_HELMET)`，`AbstractContainerScreen.renderSlot`（offset 324 取值、378 `blit`）会自动画。**返回类型是 `com.mojang.datafixers.util.Pair`，不是 `net.minecraft.util.Tuple`**——我第一版写错，编译才报出来。
+
+### 7. 换装音效走 `Player.onEquipItem`，不碰 `InventoryMenu.onEquipItem`
+
+`InventoryMenu.onEquipItem(Player, EquipmentSlot, ItemStack, ItemStack)` 是 **package-private**（`static void`，无 public），包外调不到。而 `LivingEntity.onEquipItem(EquipmentSlot, ItemStack oldStack, ItemStack newStack)` 是 public，`Player` 继承即可直接调，**参数顺序是（旧, 新）**（`javap -c InventoryMenu.onEquipItem` 里 `aload_3`（oldStack）先入栈确认过）。
+
+它内部会判：新旧都空 → return；`isSameItemSameTags` → return；`firstTick` → return；`Equipable.get(newStack)` 为 null → return；`isSpectator` → return；`e.getEquipmentSlot() != slot` → return。全部通过才播 `getEquipSound()` 并发 `GameEvent.EQUIP`。
+
+### 8. 玩家模型必须清深度缓冲
+
+`InventoryScreen.renderEntityInInventoryFollowsMouse` 把模型画在 z≈50 并写深度，GUI 的 LEQUAL 深度测试会让**后画的**面板/提示框在被模型覆盖处被判成「在模型后面」而丢弃 → 人物盖住窗口。画完必须 `gg.flush()` + `RenderSystem.clear(256, Minecraft.ON_OSX)`（256 = `GL_DEPTH_BUFFER_BIT`）。
+
+`DnUiTheme.drawPlayerPreview` 的 javadoc 早就写了这条，这次直接照抄那两行，没有再踩。
+
+### 9. 胸挂/背包槽需要一层 `Container` 适配器
+
+那两件东西的内容在物品 NBT 里、物品本体在玩家 capability（`IPlayerData.getEquipped`）里，**既不在 `Inventory` 的任何一段，也不是方块实体**。原版槽位只认 `Container`，所以 `GearEquipContainer` 做一个只有 1 格、**每次读写现场取**当前装备的薄适配器。
+
+**不能缓存引用**：装备物品本体可能在两次点击之间被别的路径换掉（`/dn` 指令、死亡掉落、另一个界面），拿旧引用写回会把内容写到一件已经不在身上的物品里。这与 `LoadoutMenu.serverView` 的落盘回调是同一条纪律。
+
+`setItem` 里判 `player instanceof ServerPlayer` 才写——客户端那侧只更新本地影子，不假装落盘；写完必须 `GearService.sendSync` 重推网格视图（换装会改变「这一件里面有什么」）。
+
+**`Container.clearContent()` 是抽象方法**，适配器不实现直接编译不过（第一版就是这样红的）。语义与 `setItem(0, EMPTY)` 一致，直接复用。
+
+### 10. 「点头盔槽买头盔」要两个新哨兵 + 三条硬规矩
+
+`LoadoutService` 原有 `SLOT_AUTO = -1` / `SLOT_RIG = -2` / `SLOT_BACKPACK = -3`，本批加 `SLOT_HEAD = -4` / `SLOT_CHEST = -5`。**哨兵全是负数，服务端必须先判哨兵再判 0..13 的下标区间**——顺序反了会把 `-4` 当成「第 -4 格」静默忽略。
+
+`wearArmor` 三条硬规矩：
+
+1. **不能穿就返回 0**：`!proto.canEquip(equipment, player)` → 物品留仓库，不丢。
+2. **槽里已有东西就不换**：原版换装会把旧件挤到光标上，而这里是「买完自动穿」，玩家没在看光标，掉了找不回来。已有装备时返回 0，让物品留在仓库。
+3. **一次只穿一件**：装备位只有一格，`count > 1` 时只取 1 件。
+
+### 11. 交易行过滤是两级，分类优先
+
+`visibleGoods()` 先按分类 `catId` 过滤，再按 `selectedSlot.accepts(itemStackOf(g), player)` 过滤。分类是显式选择，优先级最高。再点同一个槽取消筛选（`selectedSlot = selectedSlot == kind ? null : kind`）。
+
+**当前值不在候选里时不擅自改值**——这条与 B11-5b 的下拉是同一纪律：静默改值比显示一个「不认识的值」危险得多。
+
+### 12. `gear.json` 出厂是空对象，所以「点胸挂槽」此刻必然筛出空表
+
+`run/config/deltanexus/grid/gear.json` 当前内容 = `{}`，没有任何物品被登记成胸挂/背包。这不是 bug，是配置没填。验收前要先往这个文件里登记几件装备，否则「交易行按槽位过滤」这个功能看起来像坏的。
+
+**验证**：`python build/check-javac.py` → `FILES=526 EXIT=0 ERRORS=0 WARNINGS=0`；`mc_gradle runGameTestServer --console=plain` → `All 507 required tests passed :)`（`run/logs/latest.log:206-207`，2026-11-20 12:49:06；506 → 507 = `LoadoutTests.loadoutSlotEnumOrderIsStable`，同批把 `loadoutBuyPacketClampsQty` 的槽位数组与 `loadoutSlotSentinelsDoNotCollide` 的哨兵表从三扩到五）；`mc_gradle build --offline --no-daemon` → jar 4,216,515 B / 1590 条目；`python build/lang-check.py` → 1511/1511 PASS；注册项仍 91（未新增网络包，购买复用 `C2SLoadoutBuyPacket`）。
+
+**未做**：① 界面目视手测（无头环境）——装备区位置、模型大小、筛选行排版全部只有代码没有眼睛；② 拖拽把物品从背包直接拖进头盔槽——走原版 `Slot` 通道，逻辑上应该通，但没有实测；③ `gear.json` 的默认示例条目没写（需要用户自己登记装备，见第 12 条）。

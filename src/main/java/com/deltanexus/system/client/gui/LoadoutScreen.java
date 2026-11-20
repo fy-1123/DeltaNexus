@@ -4,15 +4,20 @@ import com.deltanexus.system.client.TradeClientState;
 import com.deltanexus.system.client.loadout.ClientLoadoutState;
 import com.deltanexus.system.common.FormatUtil;
 import com.deltanexus.system.common.NbtMatcher;
+import com.deltanexus.system.menu.LoadoutEquipSlot;
 import com.deltanexus.system.menu.LoadoutMenu;
+import com.deltanexus.system.menu.LoadoutSlot;
 import com.deltanexus.system.server.LoadoutService;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SLoadoutApplyPacket;
 import com.deltanexus.system.network.packet.C2SLoadoutBuyPacket;
 import com.deltanexus.system.network.packet.C2SLoadoutSavePacket;
 import com.deltanexus.system.network.packet.SyncTradeCatalogPacket;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -20,19 +25,42 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 行前战备界面（B11c，用户 m08885 第 4 条）：一屏之内把「配装」和「买装」做完。
  *
- * <p>左边是身上这一套（胸挂网格 / 背包网格 / 口袋 / 快捷栏 / 主背包，全部是
- * {@link LoadoutMenu} 的真实槽位，拖拽走原版通道）；右边是交易行的快捷购买面板，
+ * <p>左边是身上这一套：<b>中间一个玩家模型，四周四个装备槽</b>（头盔 / 胸甲 / 胸挂 / 背包，
+ * 用户 m12796 参照图2 指定的形态），下面是胸挂网格 / 背包网格 / 口袋 / 快捷栏 / 主背包，
+ * 全部是 {@link LoadoutMenu} 的真实槽位，拖拽走原版通道；右边是交易行的快捷购买面板，
  * 点一件商品会先弹确认框再下单；底部三个按钮是「上次起装 / 保存当前起装 / 关闭」。</p>
+ *
+ * <h2>★ 坐标系（踩过的坑，改这个文件前必读）</h2>
+ * <p>这个界面里混着两套坐标系，搞混过一次（用户 m12796「UI错位(图1)」）：</p>
+ * <ul>
+ *   <li>{@link #renderLabels} 由原版 {@code AbstractContainerScreen.render} 在
+ *       {@code pushPose + translate(leftPos, topPos)} <b>之内</b>调用（字节码实证：translate 在
+ *       offset 53-73，renderLabels 在 offset 201，popPose 在 519），所以它内部写<b>面板相对坐标</b>，
+ *       <b>不能</b>再加 {@code leftPos/topPos}。</li>
+ *   <li>{@code render()} 里 {@code super.render(...)} <b>之后</b>自己调用的
+ *       {@link #renderBottomButtons} / {@link #renderConfirm} 已经出了那个 translate，
+ *       所以它们<b>必须</b>自己加 {@code leftPos/topPos}，否则就会像图1 那样画到屏幕左上角去。</li>
+ *   <li>鼠标坐标：{@code mouseX/mouseY} 是屏幕坐标，先除以 {@link #uiScale} 得到
+ *       「逻辑屏幕坐标」（原版槽位命中用的就是这套，所以必须原样传给 {@code super}）；
+ *       再减 {@code leftPos/topPos} 才是面板坐标，自绘控件的命中判定用这一套。</li>
+ * </ul>
  *
  * <p><b>为什么买装要弹确认框</b>（用户原话「涉及购买的要弹窗提示」）：交易行的价格是浮动的，
  * 快捷购买又在配装界面里、离「点一下」只差一次点击，不确认很容易误购。
  * 弹窗里把<b>单价、数量、总价</b>三样都摆出来，玩家在扣钱之前能看清这一下要花多少。</p>
+ *
+ * <p><b>交易行为什么按槽位筛选</b>（用户 m12796 原话「交易行是在点击头盔，护甲，背包，胸挂
+ * 检查所有符合指定类型的商品」）：点中某个装备槽后，右侧只列<b>这个槽能装的东西</b>，
+ * 买完直接落到那个槽里。判定统一走 {@link LoadoutSlot#accepts}——头盔胸甲问原版
+ * {@code ItemStack#canEquip}，胸挂背包问 {@code GearConfig.kindOf}，与真正能不能放进去
+ * 是同一套规则，不会出现「列表里有、点下去放不进」。</p>
  *
  * <p>界面本身不持有任何权威状态：装备内容来自 {@code SyncGearPacket} 的影子容器，
  * 「上次起装」有没有存过来自 {@code S2CLoadoutStatePacket}，价格与库存来自
@@ -53,6 +81,8 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private static final int ROW_H = 18;
     /** 可见商品行数。 */
     private static final int VISIBLE_ROWS = 8;
+    /** 商品列表的顶部（相对面板）。分类行 34..50，筛选行 52..70。 */
+    private static final int GOODS_TOP = 72;
     /** 确认弹窗尺寸。 */
     private static final int CONFIRM_W = 220;
     private static final int CONFIRM_H = 104;
@@ -60,6 +90,8 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private static final int TOOLTIP_Z = 1000;
     /** 一次最多买几件（与服务端 {@code C2SLoadoutBuyPacket.MAX_QTY} 一致）。 */
     private static final int MAX_QTY = 64;
+    /** 玩家模型的绘制缩放（与原版背包界面同量级）。 */
+    private static final int MODEL_SCALE = 48;
 
     private int panelW;
     private int panelH;
@@ -69,11 +101,16 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private int leftW;
     /** 右侧交易面板左上角（相对面板）。 */
     private int tradeX;
+    /** 装备区整块的左边距（相对面板，居中算出来）。 */
+    private int equipOrigin;
 
     /** 当前选中的分类下标（0 = 第一个分类）。 */
     private int categoryIndex;
     /** 商品列表滚动行。 */
     private int goodsScroll;
+    /** 当前选中的装备槽（null = 不筛选，列全部分类的商品）。 */
+    @Nullable
+    private LoadoutSlot selectedSlot;
 
     /** 确认弹窗：待确认的商品（null = 没弹）。 */
     private SyncTradeCatalogPacket.Good pending;
@@ -89,6 +126,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     @Override
     protected void init() {
         this.leftW = menu.panelWidth();
+        this.equipOrigin = LoadoutMenu.equipOriginX(leftW);
         this.tradeX = leftW + PAD;
         this.panelW = leftW + PAD + TRADE_W + PAD;
         this.panelH = menu.panelHeight() + BTN_H + PAD * 2;
@@ -122,6 +160,14 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         // 左右分栏线
         gg.fill(x + leftW + 2, y + 22, x + leftW + 3, y + panelH - 2, DnUiTheme.EDGE_DARK);
 
+        // 装备区底色：给模型一个落脚的地方，也让四个槽看起来是「围着人」而不是散在地上
+        int ex = x + equipOrigin;
+        int ey = y + LoadoutMenu.EQUIP_TOP;
+        gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, DnUiTheme.SLOT_BACKGROUND);
+
+        // 玩家模型（画在槽位底之前：模型只占中间那一块，槽位不会盖到它）
+        renderPlayerModel(gg, mouseX, mouseY);
+
         // 槽位底
         for (Slot slot : this.menu.slots) {
             if (slot == null) {
@@ -129,33 +175,83 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             }
             DnUiTheme.drawSlotBackdrop(gg, x + slot.x, y + slot.y);
         }
+
+        // 选中 / 悬停的装备槽描边
+        renderEquipHighlights(gg, mouseX, mouseY);
+    }
+
+    /**
+     * 中间那个玩家模型。
+     *
+     * <p><b>★ 画完必须清深度缓冲</b>：原版 {@code renderEntityInInventory} 把模型画在 {@code z=50}
+     * 附近并写深度，深度测试是 LEQUAL，后画的 GUI 面板/提示框在被模型覆盖处会被判成
+     * 「在模型后面」而整块丢弃——表现是人物盖住窗口。{@code DnUiTheme.drawPlayerPreview}
+     * 里已经踩过这个坑并写了同样的两行，这里照抄。</p>
+     */
+    private void renderPlayerModel(GuiGraphics gg, int mouseX, int mouseY) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null) {
+            return;
+        }
+        int cx = this.leftPos + LoadoutMenu.modelCenterX(equipOrigin);
+        int feet = this.topPos + LoadoutMenu.modelFeetY();
+        // 鼠标是逻辑屏幕坐标，模型要面板坐标，所以先减 leftPos/topPos 再算朝向
+        float lookX = (float) (cx - (mouseX - this.leftPos));
+        float lookY = (float) ((feet - 24) - (mouseY - this.topPos));
+        InventoryScreen.renderEntityInInventoryFollowsMouse(
+                gg, cx, feet, MODEL_SCALE, lookX, lookY, mc.player);
+        gg.flush();
+        RenderSystem.clear(256, Minecraft.ON_OSX);
+    }
+
+    /** 四个装备槽的选中 / 悬停描边。 */
+    private void renderEquipHighlights(GuiGraphics gg, int mouseX, int mouseY) {
+        for (LoadoutSlot kind : LoadoutSlot.values()) {
+            int sx = this.leftPos + menu.equipSlot(kind).x;
+            int sy = this.topPos + menu.equipSlot(kind).y;
+            boolean selected = selectedSlot == kind;
+            boolean hovered = mouseX >= sx && mouseX < sx + 18 && mouseY >= sy && mouseY < sy + 18;
+            if (selected) {
+                DnUiTheme.drawSlotHover(gg, sx - 1, sy - 1);
+            } else if (hovered) {
+                DnUiTheme.drawSlotHover(gg, sx, sy);
+            }
+        }
     }
 
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
+        // ---- 标题（面板坐标；gg 已被原版 translate 到 leftPos/topPos）----
         DnUiTheme.drawStringWithShadow(gg, this.font,
                 Component.translatable("gui.dn.loadout.title"), PAD, 7, DnUiTheme.TEXT_PRIMARY);
 
-        // 两个装备网格的标题
+        // ---- 装备区：四个槽的标签 ----
+        for (LoadoutSlot kind : LoadoutSlot.values()) {
+            LoadoutEquipSlot slot = menu.equipSlot(kind);
+            DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable(kind.labelKey()),
+                    slot.x, slot.y - 11, 26, DnUiTheme.SECTION_TEXT);
+        }
+
+        // ---- 两个装备网格的标题 ----
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.gear.rig"),
                 LoadoutMenu.RIG_X, LoadoutMenu.GEAR_TOP - 11, 80, DnUiTheme.SECTION_TEXT);
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.gear.backpack"),
                 LoadoutMenu.BACKPACK_X, LoadoutMenu.GEAR_TOP - 11, 80, DnUiTheme.SECTION_TEXT);
 
-        // 玩家区标题
-        int playerTop = menu.playerTop();
+        // ---- 玩家区标题（组间距由 LoadoutMenu.GROUP_GAP 保证，不再压叠）----
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.pockets"),
-                LoadoutMenu.RIG_X, playerTop - 11, 60, DnUiTheme.SECTION_TEXT);
+                LoadoutMenu.RIG_X, menu.playerTop() - 11, 60, DnUiTheme.SECTION_TEXT);
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.hotbar"),
-                LoadoutMenu.RIG_X, playerTop + LoadoutMenu.CELL + 4 - 11, 60, DnUiTheme.SECTION_TEXT);
+                LoadoutMenu.RIG_X, menu.hotbarY() - 11, 60, DnUiTheme.SECTION_TEXT);
 
-        // 右侧交易面板
+        // ---- 右侧交易面板 ----
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.trade"),
                 tradeX + PAD, 22, TRADE_W - PAD * 2, DnUiTheme.SECTION_TEXT);
         renderCategoryRow(gg);
+        renderFilterRow(gg);
         renderGoods(gg);
 
-        // 底部状态行
+        // ---- 底部状态行 ----
         if (!statusLine.isEmpty()) {
             DnUiTheme.drawStringWithShadow(gg, this.font, statusLine,
                     LoadoutMenu.RIG_X, panelH - BTN_H - PAD * 2 - 10, DnUiTheme.TEXT_WARNING);
@@ -165,11 +261,27 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     /** 分类切换行（← 分类名 →）。 */
     private void renderCategoryRow(GuiGraphics gg) {
         List<SyncTradeCatalogPacket.Category> cats = TradeClientState.categories();
-        int y = 34;
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
-        DnPanelTheme.drawButton(gg, this.font, x, y, w, 16,
+        DnPanelTheme.drawButton(gg, this.font, x, 34, w, 16,
                 categoryLabel(cats), DnPanelTheme.TEXT_MAIN, !cats.isEmpty(), -1, -1);
+    }
+
+    /**
+     * 筛选行：显示当前选中的装备槽（或「全部」）。
+     *
+     * <p>这一行是这个界面里<b>唯一</b>说明「为什么商品只剩这些」的地方——用户点了槽位之后
+     * 列表会突然变短，没有这一行会以为是交易行没数据。</p>
+     */
+    private void renderFilterRow(GuiGraphics gg) {
+        int x = tradeX + PAD;
+        int w = TRADE_W - PAD * 2;
+        String text = selectedSlot == null
+                ? Component.translatable("gui.dn.loadout.filter.all").getString()
+                : Component.translatable("gui.dn.loadout.filter.only",
+                        Component.translatable(selectedSlot.labelKey()).getString()).getString();
+        DnUiTheme.drawStringWithShadow(gg, this.font, DnUiTheme.truncatePx(this.font, text, w),
+                x, 56, selectedSlot == null ? DnUiTheme.TEXT_MUTED : DnUiTheme.SECTION_TEXT);
     }
 
     private String categoryLabel(List<SyncTradeCatalogPacket.Category> cats) {
@@ -184,11 +296,12 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private void renderGoods(GuiGraphics gg) {
         List<SyncTradeCatalogPacket.Good> goods = visibleGoods();
         int x = tradeX + PAD;
-        int top = 54;
         int w = TRADE_W - PAD * 2;
         if (goods.isEmpty()) {
             DnUiTheme.drawEmptyBlock(gg, this.font,
-                    Component.translatable("gui.dn.loadout.trade.no_goods"), x, top, w);
+                    Component.translatable(selectedSlot == null
+                            ? "gui.dn.loadout.trade.no_goods"
+                            : "gui.dn.loadout.trade.no_goods_slot"), x, GOODS_TOP, w);
             return;
         }
         int maxScroll = Math.max(0, goods.size() - VISIBLE_ROWS);
@@ -199,19 +312,16 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
                 break;
             }
             SyncTradeCatalogPacket.Good g = goods.get(index);
-            int y = top + row * ROW_H;
+            int y = GOODS_TOP + row * ROW_H;
             boolean usable = g.buyCode == 0;
             gg.fill(x, y, x + w, y + ROW_H - 1, DnUiTheme.SLOT_BACKGROUND);
-            // 图标
             ItemStack icon = itemStackOf(g);
             if (!icon.isEmpty()) {
                 gg.renderItem(icon, x + 1, y);
             }
-            // 名称（截断到给价格留出空间）
             String name = DnUiTheme.truncatePx(this.font, g.displayName, w - 58);
             DnUiTheme.drawStringWithShadow(gg, this.font, name, x + 19, y + 5,
                     usable ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED);
-            // 价格
             String price = usable
                     ? FormatUtil.plain(g.buyPrice)
                     : Component.translatable("gui.dn.loadout.trade.locked").getString();
@@ -230,6 +340,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         int sy = (int) (mouseY / uiScale);
         super.render(gg, sx, sy, partialTick);
         DnUiTheme.drawHoveredSlot(gg, this.hoveredSlot, this.leftPos, this.topPos);
+        // ★ 这两个在 super.render 之后（pose 已 pop），必须自己加 leftPos/topPos
         renderBottomButtons(gg, sx, sy);
         if (pending != null) {
             renderConfirm(gg, sx, sy);
@@ -237,27 +348,31 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         gg.pose().popPose();
     }
 
+    /** 底部三按钮。{@code mouseX/mouseY} 是逻辑屏幕坐标（与绘制同空间）。 */
     private void renderBottomButtons(GuiGraphics gg, int mouseX, int mouseY) {
-        int y = panelH - BTN_H - PAD;
+        int y = this.topPos + panelH - BTN_H - PAD;
         int w = (leftW - LoadoutMenu.RIG_X * 2 - BTN_GAP * 2) / 3;
+        int x1 = this.leftPos + LoadoutMenu.RIG_X;
+        int x2 = this.leftPos + LoadoutMenu.RIG_X + w + BTN_GAP;
+        int x3 = this.leftPos + LoadoutMenu.RIG_X + (w + BTN_GAP) * 2;
         boolean hasSnapshot = ClientLoadoutState.hasSnapshot();
-        DnPanelTheme.drawButton(gg, this.font, LoadoutMenu.RIG_X, y, w, BTN_H,
+        DnPanelTheme.drawButton(gg, this.font, x1, y, w, BTN_H,
                 Component.translatable("gui.dn.loadout.btn_apply").getString(),
                 hasSnapshot ? DnPanelTheme.TEXT_MAIN : DnPanelTheme.TEXT_DIM, hasSnapshot, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, LoadoutMenu.RIG_X + w + BTN_GAP, y, w, BTN_H,
+        DnPanelTheme.drawButton(gg, this.font, x2, y, w, BTN_H,
                 Component.translatable("gui.dn.loadout.btn_save").getString(),
                 DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, LoadoutMenu.RIG_X + (w + BTN_GAP) * 2, y, w, BTN_H,
+        DnPanelTheme.drawButton(gg, this.font, x3, y, w, BTN_H,
                 Component.translatable("gui.dn.loadout.btn_close").getString(),
                 DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
     }
 
-    /** 购买确认弹窗。 */
+    /** 购买确认弹窗。{@code mouseX/mouseY} 是逻辑屏幕坐标。 */
     private void renderConfirm(GuiGraphics gg, int mouseX, int mouseY) {
-        int x = (panelW - CONFIRM_W) / 2;
-        int y = (panelH - CONFIRM_H) / 2;
+        int x = this.leftPos + (panelW - CONFIRM_W) / 2;
+        int y = this.topPos + (panelH - CONFIRM_H) / 2;
         // 先压暗整块面板，让弹窗成为唯一焦点
-        gg.fill(0, 0, panelW, panelH, 0xA0000000);
+        gg.fill(this.leftPos, this.topPos, this.leftPos + panelW, this.topPos + panelH, 0xA0000000);
         DnUiTheme.drawPanel(gg, this.font, x, y, CONFIRM_W, CONFIRM_H,
                 Component.translatable("gui.dn.loadout.confirm.title"));
 
@@ -324,21 +439,49 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // 逻辑屏幕坐标（原版槽位命中用这套，必须原样传给 super）
         double sx = mouseX / uiScale;
         double sy = mouseY / uiScale;
+        // 面板坐标（自绘控件命中用这套）
+        double mx = sx - this.leftPos;
+        double my = sy - this.topPos;
+
         if (pending != null) {
-            return clickConfirm(sx, sy);
+            return clickConfirm(mx, my);
         }
-        if (button == 0 && clickTradePanel(sx, sy)) {
+        if (button == 0 && clickEquipSlot(sx, sy)) {
+            // 点装备槽：只切筛选，同时让原版继续处理这一下（拖物品进来照样有效）
+            super.mouseClicked(sx, sy, button);
             return true;
         }
-        if (button == 0 && clickBottomButtons(sx, sy)) {
+        if (button == 0 && clickTradePanel(mx, my)) {
+            return true;
+        }
+        if (button == 0 && clickBottomButtons(mx, my)) {
             return true;
         }
         return super.mouseClicked(sx, sy, button);
     }
 
-    /** 底部三按钮。 */
+    /**
+     * 点中某个装备槽 → 切换交易行的筛选。
+     *
+     * <p>用 {@code hoveredSlot}（原版按逻辑屏幕坐标算好的）而不是自己再算一遍矩形，
+     * 这样槽位位置将来挪动也不会和命中判定脱节。</p>
+     */
+    private boolean clickEquipSlot(double sx, double sy) {
+        Slot hovered = this.hoveredSlot;
+        if (!(hovered instanceof LoadoutEquipSlot equip)) {
+            return false;
+        }
+        LoadoutSlot kind = equip.kind();
+        selectedSlot = selectedSlot == kind ? null : kind;
+        goodsScroll = 0;
+        statusLine = "";
+        return true;
+    }
+
+    /** 底部三按钮（面板坐标）。 */
     private boolean clickBottomButtons(double mx, double my) {
         int y = panelH - BTN_H - PAD;
         int w = (leftW - LoadoutMenu.RIG_X * 2 - BTN_GAP * 2) / 3;
@@ -366,7 +509,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         return false;
     }
 
-    /** 交易面板：分类行 / 商品行。 */
+    /** 交易面板：分类行 / 商品行（面板坐标）。 */
     private boolean clickTradePanel(double mx, double my) {
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
@@ -387,11 +530,10 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             return true;
         }
         // 商品行
-        int top = 54;
-        if (my < top || my >= top + VISIBLE_ROWS * ROW_H) {
+        if (my < GOODS_TOP || my >= GOODS_TOP + VISIBLE_ROWS * ROW_H) {
             return false;
         }
-        int row = (int) ((my - top) / ROW_H);
+        int row = (int) ((my - GOODS_TOP) / ROW_H);
         List<SyncTradeCatalogPacket.Good> goods = visibleGoods();
         int index = goodsScroll + row;
         if (index < 0 || index >= goods.size()) {
@@ -407,7 +549,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         return true;
     }
 
-    /** 确认弹窗内的点击。 */
+    /** 确认弹窗内的点击（面板坐标）。 */
     private boolean clickConfirm(double mx, double my) {
         int x = (panelW - CONFIRM_W) / 2;
         int y = (panelH - CONFIRM_H) / 2;
@@ -428,7 +570,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         int btnY = y + CONFIRM_H - 22;
         if (DnUiTheme.inRect(mx, my, x + PAD, btnY, btnW, 16)) {
             PacketHandler.sendToServer(new C2SLoadoutBuyPacket(
-                    pending.id, pendingQty, LoadoutService.SLOT_AUTO));
+                    pending.id, pendingQty, targetSlot()));
             pending = null;
             return true;
         }
@@ -441,16 +583,16 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        double sx = mouseX / uiScale;
-        double sy = mouseY / uiScale;
+        double sx = mouseX / uiScale - this.leftPos;
+        double sy = mouseY / uiScale - this.topPos;
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
-        if (DnUiTheme.inRect(sx, sy, x, 54, w, VISIBLE_ROWS * ROW_H)) {
+        if (DnUiTheme.inRect(sx, sy, x, GOODS_TOP, w, VISIBLE_ROWS * ROW_H)) {
             int maxScroll = Math.max(0, visibleGoods().size() - VISIBLE_ROWS);
             goodsScroll = Math.max(0, Math.min(goodsScroll - (int) Math.signum(delta), maxScroll));
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, delta);
+        return super.mouseScrolled(mouseX / uiScale, mouseY / uiScale, delta);
     }
 
     @Override
@@ -477,22 +619,46 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     // 数据
     // ==================================================================
 
-    /** 当前分类下的商品（分类为空时返回全部）。 */
+    /**
+     * 当前可见的商品：先按分类，再按选中的装备槽。
+     *
+     * <p>两级过滤的顺序有讲究——先分类再槽位，是为了让「分类」这个显式选择保持最高优先级：
+     * 玩家切到「医疗」分类后又点了头盔槽，如果槽位过滤把分类结果清空，他看到的是
+     * 「这个分类里没有头盔」，而不是「所有分类里的头盔」。</p>
+     */
     private List<SyncTradeCatalogPacket.Good> visibleGoods() {
         List<SyncTradeCatalogPacket.Good> all = TradeClientState.goods();
         List<SyncTradeCatalogPacket.Category> cats = TradeClientState.categories();
-        if (cats.isEmpty()) {
-            return all;
-        }
-        int idx = Math.max(0, Math.min(categoryIndex, cats.size() - 1));
-        String catId = cats.get(idx).id;
         List<SyncTradeCatalogPacket.Good> out = new ArrayList<>();
+        String catId = null;
+        if (!cats.isEmpty()) {
+            int idx = Math.max(0, Math.min(categoryIndex, cats.size() - 1));
+            catId = cats.get(idx).id;
+        }
+        var player = Minecraft.getInstance().player;
         for (SyncTradeCatalogPacket.Good g : all) {
-            if (catId.equals(g.categoryId)) {
-                out.add(g);
+            if (catId != null && !catId.equals(g.categoryId)) {
+                continue;
             }
+            if (selectedSlot != null && !selectedSlot.accepts(itemStackOf(g), player)) {
+                continue;
+            }
+            out.add(g);
         }
         return out;
+    }
+
+    /** 买完往哪个槽落：选中了装备槽就落到那个槽，否则走自动（口袋 → 快捷栏）。 */
+    private int targetSlot() {
+        if (selectedSlot == null) {
+            return LoadoutService.SLOT_AUTO;
+        }
+        return switch (selectedSlot) {
+            case HEAD -> LoadoutService.SLOT_HEAD;
+            case CHEST -> LoadoutService.SLOT_CHEST;
+            case RIG -> LoadoutService.SLOT_RIG;
+            case BACKPACK -> LoadoutService.SLOT_BACKPACK;
+        };
     }
 
     /** 这一单最多能买几件（受购买上限与数量上限双重限制）。 */

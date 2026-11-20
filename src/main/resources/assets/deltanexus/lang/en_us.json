@@ -1504,5 +1504,10 @@
   "msg.dn.dfs.link.home": "Home screen disabled: %s",
   "msg.dn.dfs.link.home_set": "Home screen disabled set to %s",
   "gui.dn.dfs.home_disabled.title": "Home screen disabled",
-  "gui.dn.dfs.home_disabled.line": "A server administrator turned this screen off."
+  "gui.dn.dfs.home_disabled.line": "A server administrator turned this screen off.",
+  "gui.dn.loadout.equip.head": "Helmet",
+  "gui.dn.loadout.equip.chest": "Armor",
+  "gui.dn.loadout.filter.all": "All items",
+  "gui.dn.loadout.filter.only": "Only: %s",
+  "gui.dn.loadout.trade.no_goods_slot": "Nothing buyable fits this slot"
 }

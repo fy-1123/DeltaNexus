@@ -60,6 +60,17 @@ public final class LoadoutService {
     public static final int SLOT_RIG = -2;
     /** 购买后放进背包网格。 */
     public static final int SLOT_BACKPACK = -3;
+    /**
+     * 购买后直接戴到头盔位（原版 {@code EquipmentSlot.HEAD}）。
+     *
+     * <p>用户 m12796「交易行是在点击头盔，护甲，背包，胸挂检查所有符合指定类型的商品」：
+     * 点了头盔槽再买头盔，期待的是「买完就戴上」，不是「进背包自己再戴一次」。
+     * 这三个哨兵（连同 {@link #SLOT_RIG} / {@link #SLOT_BACKPACK}）都是负数，
+     * 与 0..13 的背包槽位下标不重叠——判断顺序因此必须是「先哨兵、后下标」。</p>
+     */
+    public static final int SLOT_HEAD = -4;
+    /** 购买后直接穿到胸甲位（原版 {@code EquipmentSlot.CHEST}）。 */
+    public static final int SLOT_CHEST = -5;
 
     private LoadoutService() {
     }
@@ -287,7 +298,8 @@ public final class LoadoutService {
     /**
      * 把仓库里匹配 {@code proto} 的物品搬到目标格。
      *
-     * @param targetSlot {@link #SLOT_AUTO} / {@link #SLOT_RIG} / {@link #SLOT_BACKPACK}，或 0..13 的背包槽位
+     * @param targetSlot {@link #SLOT_AUTO} / {@link #SLOT_RIG} / {@link #SLOT_BACKPACK} /
+     *                   {@link #SLOT_HEAD} / {@link #SLOT_CHEST}，或 0..13 的背包槽位
      * @return 实际搬走的件数
      */
     private static int moveFromWarehouse(ServerPlayer player, IPlayerData data, ItemStack proto,
@@ -295,6 +307,13 @@ public final class LoadoutService {
         if (targetSlot == SLOT_RIG || targetSlot == SLOT_BACKPACK) {
             GearKind kind = targetSlot == SLOT_RIG ? GearKind.RIG : GearKind.BACKPACK;
             return moveIntoGear(player, data, proto, count, kind);
+        }
+        if (targetSlot == SLOT_HEAD || targetSlot == SLOT_CHEST) {
+            net.minecraft.world.entity.EquipmentSlot equipment =
+                    targetSlot == SLOT_HEAD
+                            ? net.minecraft.world.entity.EquipmentSlot.HEAD
+                            : net.minecraft.world.entity.EquipmentSlot.CHEST;
+            return wearArmor(player, data, proto, count, equipment);
         }
         int moved = 0;
         int remaining = count;
@@ -315,6 +334,48 @@ public final class LoadoutService {
             moved += taken;
         }
         return moved;
+    }
+
+    /**
+     * 把仓库里的盔甲直接穿到原版装备位。
+     *
+     * <p>三条硬规矩，少一条就会出问题：</p>
+     <ol>
+     *   <li><b>先验能不能穿</b>：{@code proto.canEquip(equipment, player)} 为假就直接返回 0
+     *       （买到的不是头盔却点了头盔槽），物品留在仓库，不丢。</li>
+     *   <li><b>槽里已有东西就不换</b>：原版换装会把旧头盔挤到光标上，而这里是「买完自动穿」，
+     *       玩家没在看光标，掉了就找不回来了。已经有装备时返回 0，让物品留在仓库，
+     *       界面提示「已放入仓库」。</li>
+     *   <li><b>一次只穿一件</b>：装备位只有一格，{@code count > 1} 时只取 1 件，
+     *       其余留在仓库。</li>
+     </ol>
+     *
+     * @return 实际穿上的件数（0 或 1）
+     */
+    private static int wearArmor(ServerPlayer player, IPlayerData data, ItemStack proto,
+                                 int count, net.minecraft.world.entity.EquipmentSlot equipment) {
+        if (count <= 0 || proto.isEmpty()) {
+            return 0;
+        }
+        if (!proto.canEquip(equipment, player)) {
+            return 0;
+        }
+        if (!player.getItemBySlot(equipment).isEmpty()) {
+            return 0;
+        }
+        ItemStack taken = takeFromWarehouse(data, proto, 1);
+        if (taken.isEmpty()) {
+            return 0;
+        }
+        ItemStack one = taken.copyWithCount(1);
+        player.setItemSlot(equipment, one);
+        // 多取出来的（理论上不会有，takeFromWarehouse 只要 1 件）退回仓库，绝不静默吞掉
+        if (taken.getCount() > 1) {
+            ItemStack back = taken.copy();
+            back.shrink(1);
+            com.deltanexus.system.grid.InventoryGridHandler.placeIntoWarehouse(player, back, false);
+        }
+        return 1;
     }
 
     /** 往一个指定背包槽位放（空则直接放；同类则并堆）。 */

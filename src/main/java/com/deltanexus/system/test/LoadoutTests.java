@@ -1,6 +1,7 @@
 package com.deltanexus.system.test;
 
 import com.deltanexus.system.capability.PlayerDataImpl;
+import com.deltanexus.system.menu.LoadoutSlot;
 import com.deltanexus.system.network.packet.C2SLoadoutBuyPacket;
 import com.deltanexus.system.network.packet.S2CLoadoutStatePacket;
 import com.deltanexus.system.server.LoadoutService;
@@ -191,9 +192,10 @@ public class LoadoutTests {
             helper.fail("goodId 为 null 应归一成空串");
         }
 
-        // ② 三个字段过网（含负数的 RIG / BACKPACK 哨兵）
+        // ② 五个字段过网（含负数的 RIG / BACKPACK / HEAD / CHEST 哨兵）
         int[] slots = {LoadoutService.SLOT_AUTO, LoadoutService.SLOT_RIG,
-                LoadoutService.SLOT_BACKPACK, 0, 13};
+                LoadoutService.SLOT_BACKPACK, LoadoutService.SLOT_HEAD,
+                LoadoutService.SLOT_CHEST, 0, 13};
         for (int slot : slots) {
             C2SLoadoutBuyPacket msg = new C2SLoadoutBuyPacket("ammo_762", 12, slot);
             net.minecraft.network.FriendlyByteBuf buf =
@@ -269,16 +271,28 @@ public class LoadoutTests {
         helper.succeed();
     }
 
-    /** 三个槽位哨兵必须互不相同，且不落进 0..13 的背包槽位区间（否则会被当成具体槽位）。 */
+    /**
+     * 五个槽位哨兵必须互不相同，且不落进 0..13 的背包槽位区间（否则会被当成具体槽位）。
+     *
+     * <p>B11-5c 加了 {@link LoadoutService#SLOT_HEAD} / {@link LoadoutService#SLOT_CHEST}
+     * （用户 m12796「交易行是在点击头盔，护甲，背包，胸挂检查所有符合指定类型的商品」）——
+     * 买到的头盔要能直接戴到原版头盔位，所以哨兵表从三个扩到五个。这条断言的意义在于：
+     * 只要有人新加哨兵却重了值，或者把某个哨兵写成非负数，这里立刻红。</p>
+     */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void loadoutSlotSentinelsDoNotCollide(GameTestHelper helper) {
-        if (LoadoutService.SLOT_AUTO == LoadoutService.SLOT_RIG
-                || LoadoutService.SLOT_AUTO == LoadoutService.SLOT_BACKPACK
-                || LoadoutService.SLOT_RIG == LoadoutService.SLOT_BACKPACK) {
-            helper.fail("三个槽位哨兵必须互不相同");
-        }
         int[] sentinels = {LoadoutService.SLOT_AUTO, LoadoutService.SLOT_RIG,
-                LoadoutService.SLOT_BACKPACK};
+                LoadoutService.SLOT_BACKPACK, LoadoutService.SLOT_HEAD,
+                LoadoutService.SLOT_CHEST};
+        // ① 两两互不相同
+        for (int i = 0; i < sentinels.length; i++) {
+            for (int j = i + 1; j < sentinels.length; j++) {
+                if (sentinels[i] == sentinels[j]) {
+                    helper.fail("槽位哨兵重复了：" + sentinels[i]);
+                }
+            }
+        }
+        // ② 全为负数，且不落进 0..13 的真实背包槽位区间
         for (int s : sentinels) {
             if (s >= 0) {
                 helper.fail("哨兵必须是负数（0..13 是真实背包槽位）：" + s);
@@ -287,9 +301,67 @@ public class LoadoutTests {
                 helper.fail("哨兵落进了背包槽位区间：" + s);
             }
         }
-        // 口袋 5 + 快捷栏 9 = 14 个可放的背包槽位，哨兵必须全在它们外面
-        if (LoadoutService.SLOT_RIG > -1 || LoadoutService.SLOT_BACKPACK > -1) {
-            helper.fail("RIG / BACKPACK 哨兵必须小于 -1，否则会和 SLOT_AUTO 混淆");
+        // ③ 除 SLOT_AUTO 外，其余必须严格小于 -1，否则会和「自动选格」混淆
+        if (LoadoutService.SLOT_RIG > -1 || LoadoutService.SLOT_BACKPACK > -1
+                || LoadoutService.SLOT_HEAD > -1 || LoadoutService.SLOT_CHEST > -1) {
+            helper.fail("RIG / BACKPACK / HEAD / CHEST 哨兵必须小于 -1，否则会和 SLOT_AUTO 混淆");
+        }
+        helper.succeed();
+    }
+
+    // ------------------------------------------------------------------
+    // 四个装备槽（B11-5c）
+    // ------------------------------------------------------------------
+
+    /**
+     * 装备槽枚举的<b>顺序与归属</b>必须钉死。
+     *
+     * <p>两个理由，缺一都会在真机上表现为「点头盔结果高亮到胸挂」：</p>
+     * <ol>
+     *   <li>{@code LoadoutMenu} 把四个装备槽<b>最先</b> {@code addSlot}，所以菜单下标
+     *       {@code 0..3} 直接等于 {@link LoadoutSlot#ordinal()}——重排枚举会同时改掉服务端的
+     *       槽位表与客户端的点击归属。</li>
+     *   <li>头盔/胸甲走<b>原版</b> {@code EquipmentSlot}（用户 m12835 拍板），
+     *       胸挂/背包走本模组 {@code GearKind}；两者必须一一对应，不能有一个既不是原版也不是
+     *       {@code GearKind} 的槽（那样的槽永远收不进任何东西）。</li>
+     * </ol>
+     */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void loadoutSlotEnumOrderIsStable(GameTestHelper helper) {
+        LoadoutSlot[] all = LoadoutSlot.values();
+        if (all.length != 4) {
+            helper.fail("装备槽应为 4 个（头盔 / 护甲 / 胸挂 / 背包），实际 " + all.length);
+        }
+        if (all[0] != LoadoutSlot.HEAD || all[1] != LoadoutSlot.CHEST
+                || all[2] != LoadoutSlot.RIG || all[3] != LoadoutSlot.BACKPACK) {
+            helper.fail("装备槽枚举顺序变了——菜单下标 0..3 与它对映，重排会错位");
+        }
+        for (LoadoutSlot kind : all) {
+            if (kind.labelKey() == null || kind.labelKey().isBlank()) {
+                helper.fail(kind + " 缺语言键");
+            }
+            boolean vanilla = kind.equipment() != null;
+            boolean geared = kind.gear() != null;
+            if (vanilla == geared) {
+                helper.fail(kind + " 必须且只能有一个归属（原版装备位 或 GearKind）");
+            }
+            if (vanilla && !kind.equipment().isArmor()) {
+                helper.fail(kind + " 挂的原版装备位不是护甲位：" + kind.equipment());
+            }
+        }
+        if (LoadoutSlot.HEAD.equipment() != net.minecraft.world.entity.EquipmentSlot.HEAD
+                || LoadoutSlot.CHEST.equipment() != net.minecraft.world.entity.EquipmentSlot.CHEST) {
+            helper.fail("头盔 / 护甲必须对应原版 HEAD / CHEST");
+        }
+        if (LoadoutSlot.RIG.gear() != com.deltanexus.system.grid.GearKind.RIG
+                || LoadoutSlot.BACKPACK.gear() != com.deltanexus.system.grid.GearKind.BACKPACK) {
+            helper.fail("胸挂 / 背包必须对应 GearKind.RIG / GearKind.BACKPACK");
+        }
+        // 空栈永远收不进任何槽（拖空手不该点亮任何槽）
+        for (LoadoutSlot kind : all) {
+            if (kind.accepts(net.minecraft.world.item.ItemStack.EMPTY, null)) {
+                helper.fail(kind + " 不该接受空栈");
+            }
         }
         helper.succeed();
     }

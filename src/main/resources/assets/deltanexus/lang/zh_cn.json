@@ -1504,5 +1504,10 @@
   "msg.dn.dfs.link.home": "禁用可进入地区：%s",
   "msg.dn.dfs.link.home_set": "禁用可进入地区已设为 %s",
   "gui.dn.dfs.home_disabled.title": "可进入地区已被禁用",
-  "gui.dn.dfs.home_disabled.line": "服务器管理员关闭了这个界面。"
+  "gui.dn.dfs.home_disabled.line": "服务器管理员关闭了这个界面。",
+  "gui.dn.loadout.equip.head": "头盔",
+  "gui.dn.loadout.equip.chest": "护甲",
+  "gui.dn.loadout.filter.all": "全部商品",
+  "gui.dn.loadout.filter.only": "只看：%s",
+  "gui.dn.loadout.trade.no_goods_slot": "这个槽位没有可买的商品"
 }

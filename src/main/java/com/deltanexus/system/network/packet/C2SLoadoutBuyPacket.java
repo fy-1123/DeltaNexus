@@ -13,7 +13,9 @@ import java.util.function.Supplier;
  * 客户端连价格都不该参与决策，否则改个包就能一块钱买枪。</p>
  *
  * <p>{@code targetSlot} 的取值见 {@link LoadoutService#SLOT_AUTO} / {@link LoadoutService#SLOT_RIG} /
- * {@link LoadoutService#SLOT_BACKPACK}，或 0..13 表示背包的具体槽位。</p>
+ * {@link LoadoutService#SLOT_BACKPACK} / {@link LoadoutService#SLOT_HEAD} / {@link LoadoutService#SLOT_CHEST}，
+ * 或 0..13 表示背包的具体槽位。<b>哨兵全是负数</b>，所以服务端必须先判哨兵再判下标区间——
+ * 顺序反了会把 {@code -4} 当成「第 -4 格」静默忽略。</p>
  */
 public class C2SLoadoutBuyPacket {
 

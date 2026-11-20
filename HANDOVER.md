@@ -59,6 +59,7 @@
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
 | 0.6.0Beta（B11 第 5 条：DFS 联动——运行期 `Proxy` 实现 `IConfigProvider` 挂「三角联结」页签 / Mixin 接管「行前战备」按钮 / `raid_enabled` 总开关） | m08885 |
+| 0.6.0Beta（B11-5c：战备界面改造——UI 错位修复 / 四个装备槽（头盔·护甲走原版装备位，胸挂·背包走 `GearKind`）/ 中间玩家模型 / 交易行按选中槽位过滤 / 买装直接落到盔甲位） | m12796 |
 | 0.6.0Beta（B11-5b：战备闪退修复 / 撤离点图标换常规撤离点 / 配置编辑器 extract_points 下标与下拉补全 / 行前战备注入判据真根因 / 管理员开关禁用可进入地区） | m12193 |
 | 0.6.0Beta（B11c：行前战备——真容器菜单配装 / 交易行快捷购买与确认弹窗 / 上次起装走仓库） | m08885 |
 | 0.6.0Beta（B11b：加入逻辑改造——队长开始 / 队员准备 / 队伍人数门槛 / 整队加入与回滚） | m08885 |
@@ -945,7 +946,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（0.6.0Beta，B11-5b 后，2026-11-19）：**506 个 GameTest 全绿**（`run/logs/latest.log:293-294` → `All 506 required tests passed :)`，2026-11-19 20:28:10；503 + `B7ConfigSchemaTests` 新增 3 例）；zh/en 语言键各 **1506**。
+当前基线（0.6.0Beta，B11-5c 后，2026-11-20）：**507 个 GameTest 全绿**（`run/logs/latest.log:206-207` → `All 507 required tests passed :)`，2026-11-20 12:49:06；506 + `LoadoutTests` 新增 1 例 `loadoutSlotEnumOrderIsStable`）；zh/en 语言键各 **1511**。
 
 > 逐批的用例增减（哪一批加了哪几个用例、删了哪几个）在 **`docs/CHANGELOG-0.6.0.md`** 各批次段；每个批次的当时基线与验证快照在 `docs/STATUS.md` §3a–§3w。本行不再追写考古链，避免与总账各写一份、且新批次接上时只改开头、尾巴越拖越长。
 
