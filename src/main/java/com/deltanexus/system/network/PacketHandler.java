@@ -75,15 +75,9 @@ import com.deltanexus.system.network.packet.S2CMatchResultPacket;
 import com.deltanexus.system.network.packet.S2CMatchValuePacket;
 import com.deltanexus.system.network.packet.S2CBombStatePacket;
 import com.deltanexus.system.network.packet.S2CBombShopPacket;
-import com.deltanexus.system.network.packet.S2CBulletLevelsPacket;
-import com.deltanexus.system.bullet.BulletReloadQueue;
-import com.deltanexus.system.network.packet.C2SBulletReloadRequestPacket;
-import com.deltanexus.system.network.packet.S2CBulletReloadProgressPacket;
 import com.deltanexus.system.network.packet.C2SBombBuyPacket;
 import com.deltanexus.system.network.packet.C2SBombPlantPacket;
 import com.deltanexus.system.network.packet.C2SBombDefusePacket;
-import com.deltanexus.system.network.packet.C2SLoadBulletPacket;
-import com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket;
 import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
 import com.deltanexus.system.network.packet.S2CLootTablesPacket;
@@ -253,18 +247,6 @@ public final class PacketHandler {
                 C2SBombPlantPacket::encode, C2SBombPlantPacket::decode, C2SBombPlantPacket::handle);
         c2s(C2SBombDefusePacket.class,
                 C2SBombDefusePacket::encode, C2SBombDefusePacket::decode, C2SBombDefusePacket::handle);
-        // 子弹分级 / 混合弹夹（W7 模块四）：切换选中等级、背包拖拽单发装填
-        c2s(C2SSelectBulletLevelPacket.class,
-                C2SSelectBulletLevelPacket::encode, C2SSelectBulletLevelPacket::decode,
-                C2SSelectBulletLevelPacket::handle);
-        c2s(C2SLoadBulletPacket.class,
-                C2SLoadBulletPacket::encode, C2SLoadBulletPacket::decode,
-                BulletReloadQueue::handleLoad);
-        // W10 需求③：R 键短按 / 轮盘选定后请求换弹（level<=0 = 服务端挑最高可用等级）
-        c2s(C2SBulletReloadRequestPacket.class,
-                C2SBulletReloadRequestPacket::encode, C2SBulletReloadRequestPacket::decode,
-                C2SBulletReloadRequestPacket::handle);
-
         // 服务端 -> 客户端
         s2c(OpenScreenPacket.class, OpenScreenPacket::encode, OpenScreenPacket::decode, OpenScreenPacket::handle);
         s2c(SyncWarehousePacket.class,
@@ -338,13 +320,7 @@ public final class PacketHandler {
         s2c(S2CBombShopPacket.class,
                 S2CBombShopPacket::encode, S2CBombShopPacket::decode, S2CBombShopPacket::handle);
         // W7 模块四：子弹等级状态（选中等级 + 背包可用等级集合）
-        s2c(S2CBulletLevelsPacket.class,
-                S2CBulletLevelsPacket::encode, S2CBulletLevelsPacket::decode,
-                S2CBulletLevelsPacket::handle);
         // W10 需求①：压弹进度（总耗时毫秒；0 = 结束）
-        s2c(S2CBulletReloadProgressPacket.class,
-                S2CBulletReloadProgressPacket::encode, S2CBulletReloadProgressPacket::decode,
-                S2CBulletReloadProgressPacket::handle);
         // W11：配置辅助物品的右键选择界面（S2C 选项列表 / C2S 回传选择）
         c2s(C2SToolSelectPacket.class,
                 C2SToolSelectPacket::encode, C2SToolSelectPacket::decode, C2SToolSelectPacket::handle);

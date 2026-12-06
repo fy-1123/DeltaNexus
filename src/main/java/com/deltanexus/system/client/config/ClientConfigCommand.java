@@ -84,7 +84,7 @@ public final class ClientConfigCommand {
     /** 18 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
     private static final String[] PAGE_IDS = {
             "raid", "bomb", "matchglobal", "extract", "loot", "worldrules", "value",
-            "ballistic", "magazines", "puzzle", "trade", "gridclass", "upgrade", "lore",
+            "puzzle", "trade", "gridclass", "upgrade", "lore",
             "safebox", "dfs", "sizes", "workbenches"
     };
 

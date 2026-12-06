@@ -16,7 +16,7 @@ import java.util.Locale;
  * <pre>
  * /dn hud                         打开 HUD 布局编辑器
  * /dn hud editor                  同上（便于脚本/键位一致）
- * /dn hud toggle &lt;element&gt;        开关某个元素（raid_info/extract_points/bullet_tier）
+ * /dn hud toggle &lt;element&gt;        开关某个元素（raid_info/extract_points）
  * /dn hud anchor &lt;anchor&gt;         设置锚点（top_left/top_right/bottom_left/bottom_right）
  * /dn hud offset &lt;x&gt; &lt;y&gt;          设置像素偏移（各轴 -64~64）
  * /dn hud page &lt;size&gt; &lt;seconds&gt;   设置撤离点每页数量与自动翻页间隔

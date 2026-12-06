@@ -386,7 +386,7 @@
             color: var(--text-muted);
         }
 
-        /* ===== W7：结构化配置表单（战局/撤离点/战利品/弹夹） ===== */
+        /* ===== W7：结构化配置表单（战局/撤离点/战利品） ===== */
         .cfg-form {
             display: flex;
             flex-direction: column;
@@ -1985,7 +1985,6 @@
             <span class="nav-item" data-target="sec-cfgdoor"><span class="icon">🔑</span>门禁</span>
             <span class="nav-item" data-target="sec-cfgextract"><span class="icon">🚪</span>撤离点</span>
             <span class="nav-item" data-target="sec-cfgloot"><span class="icon">🎁</span>战利品</span>
-            <span class="nav-item" data-target="sec-cfgballistic"><span class="icon">🛡️</span>弹夹 · 护甲</span>
             <span class="nav-item" data-target="sec-cfgdfs"><span class="icon">🔧</span>DFS 改枪台</span>
             <span class="nav-item" data-target="sec-cfgworldrules"><span class="icon">🌍</span>世界规则</span>
             <span class="nav-item" data-target="sec-lore"><span class="icon">🏷️</span>全局 lore</span>
@@ -2626,25 +2625,6 @@
             </div>
         </section>
 
-        <!-- 弹夹 · 护甲（0.6.0Beta W9：BulletConfig 全局字段 + 分级 + 命中矩阵） -->
-        <section id="sec-cfgballistic" class="section-panel">
-            <div class="sec-head">
-                <h2>弹夹 · 护甲</h2>
-                <p class="sec-desc">直接编辑 bullets.json：全局倍率与默认等级、子弹分级（可增删/排序）、命中矩阵（弹药等级 × 护甲等级 → 肉体倍率/护甲伤害倍率）。<b>不需要手改 JSON 文件</b>。</p>
-            </div>
-            <div class="w9-toolbar">
-                <button class="btn" onclick="cfgReopen('ballistic')">↺ 重新加载</button>
-                <button class="btn green" onclick="cfgSave('ballistic')">💾 保存并生效</button>
-                <span class="grow"></span>
-                <span id="cfgBallisticMsg" class="w9-status"></span>
-            </div>
-            <div id="cfgBallisticForm" class="cfg-form"><p class="w9-empty">正在读取 bullets.json…</p></div>
-            <div class="w9-panel" style="margin-top:16px">
-                <div class="w9-panel-title">命中矩阵 <span class="w9-hint">（每行 = 弹药等级 × 护甲等级，可增删）</span></div>
-                <div id="cfgBallisticMatrix"></div>
-            </div>
-        </section>
-
         <!-- DFS 改枪台（0.6.0Beta：dealt_force_skills 改枪台兑换比 + 兑换上下限） -->
         <section id="sec-cfgdfs" class="section-panel">
             <div class="sec-head">
@@ -2800,7 +2780,6 @@
             'sec-cfgbomb': '爆破配置：选一个 bomb 文件，编辑买点、出生点、阶段时长与包点 / 拆包点。',
             'sec-cfgextract': '撤离点：每个点一张卡片，可增删 / 复制，也可按在线玩家坐标一键取点。',
             'sec-cfgloot': '战利品：左侧选表 → 先填容器标题与搜空后冷却，再配掉落条目（点摘要行展开）。',
-            'sec-cfgballistic': '弹夹 · 护甲：子弹等级与伤害倍率、护甲分级；倍率是相对枪械基础伤害的系数。',
             'sec-cfgdfs': 'DFS 改枪台：兑换比与兑换上下限；保存后立刻生效，负值 -1 = 不限制、-2 = 沿用原版公式。',
             'sec-cfgworldrules': '世界规则：通用 / 搜打撤 / 爆破 三组开关，保存并重载后生效。',
             'sec-lore': '全局 lore：按物品 id 追加说明行；由客户端统一渲染，不写物品 NBT。'
@@ -2894,11 +2873,6 @@
                 { t: '全服共享', d: '勾选后冷却与「已搜过哪些格」按容器全服共享：别人搜过的格子你也看到是空的，冷却也一起等。不勾则每人各自独立。' },
                 { t: '条目就是一行摘要', d: '每条一行：类型 · 序号 · 权重与物品 / 金额 / 指令 · 概率。点这一行展开编辑，右侧 ↑ ↓ 调序、⧉ 复制、✕ 删除；新增或复制的条目会自动展开。' },
                 { t: 'collection 嵌套', d: '「＋ collection」生成可嵌套的子条目列表，最多展开 4 层；子条目的权重与概率各自独立，摘要行会显示推出的条数。' }
-            ],
-            'sec-cfgballistic': [
-                { t: '倍率不是定值', d: 'armor_damage_multiplier / flesh_damage_multiplier 是相对当前枪械基础伤害的倍率，改一次会影响所有使用该弹种的枪。' },
-                { t: '同等级多弹种', d: '一个等级可以有多条，用 items 区分弹种；查不到精确条目时先回落物品默认等级，再回落等级表。' },
-                { t: '护甲分级', d: '护甲等级决定减伤与耐久，和子弹等级共同结算；两边一起改才是一套完整的弹甲平衡。' }
             ],
             'sec-cfgdfs': [
                 { t: '兑换比', d: 'DFS 原版是「降低 1 步换 2 点」。改成 1 就是 1:1，改成 3 就是 1 步换 3 点。只能取 0 ~ 1024。' },
@@ -2997,7 +2971,7 @@
 
             // 恢复上次活跃页签（仅白名单内 id，防 localStorage 注入非法选择器）
             // W7：物品价值不再有独立编辑页（⑰），价值由 value/item_values.json + 物品 lore 自动推导
-            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgdoor', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgballistic', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
+            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgdoor', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
             const saved = localStorage.getItem('dn_activeTab');
             if (TABS.indexOf(saved) >= 0) activateTab(saved);
 
@@ -4823,7 +4797,7 @@
 
         // ============================================================
         // 0.6.0Beta（W9）：五个模块的语义化专用配置页
-        //   - 战局 / 撤离点 / 弹夹·护甲 = 声明式 schema + 通用渲染器
+        //   - 战局 / 撤离点 = 声明式 schema + 通用渲染器
         //   - 战利品 v3 = 左侧表列表 + 右侧嵌套掉落树（collection 可再嵌套）
         //   - 世界规则 = 按通用 / 搜打撤 / 爆破分组的开关卡片 + 维度覆盖
         //   - 读取后深拷贝为工作模型，只覆盖表单管理的字段 → 未知字段保存时原样保留
@@ -4837,7 +4811,6 @@
             door: { prefix: 'Door', module: 'door', label: '门禁' },
             extract: { prefix: 'Extract', module: 'extract', label: '撤离点' },
             loot: { prefix: 'Loot', module: 'loot', label: '战利品' },
-            ballistic: { prefix: 'Ballistic', module: 'ballistic', label: '弹夹/护甲' },
             dfs: { prefix: 'Dfs', module: 'dfs', label: 'DFS 改枪台' },
             worldrules: { prefix: 'World', module: 'world_rules', label: '世界规则' }
         };
@@ -4906,7 +4879,6 @@
                 'sec-cfgdoor': 'door',
                 'sec-cfgextract': 'extract',
                 'sec-cfgloot': 'loot',
-                'sec-cfgballistic': 'ballistic',
                 'sec-cfgdfs': 'dfs',
                 'sec-cfgworldrules': 'worldrules'
             };
@@ -4992,7 +4964,6 @@
             const module = cfgModule(page);
             CFG.doc = null;
             if (page === 'loot') { CFG.lootSel = ''; await lootLoad(); return; }
-            if (page === 'ballistic') { await ballisticLoad(); return; }
             if (page === 'worldrules') { await w9WorldLoad(); return; }
             const r = await cfgReadFile(module, file);
             if (!r.ok) {
@@ -5016,7 +4987,6 @@
         async function cfgReopen(page) {
             if (page === 'worldrules') { await w9WorldLoad(); return; }
             if (page === 'loot') { CFG.lootSel = ''; await lootLoad(); return; }
-            if (page === 'ballistic') { await ballisticLoad(); return; }
             if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'matchglobal') { await matchGlobalLoad(); return; }
@@ -5027,7 +4997,6 @@
         async function cfgRefresh(page) {
             if (page === 'loot') { await lootLoad(); return; }
             if (page === 'worldrules') { await w9WorldLoad(); return; }
-            if (page === 'ballistic') { await ballisticLoad(); return; }
             if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'dfs') { await dfsLoad(); return; }
@@ -5536,7 +5505,6 @@
         function cfgRerender(page) {
             if (page === 'loot') { lootRender(); return; }
             if (page === 'worldrules') { w9WorldRender(); return; }
-            if (page === 'ballistic') { ballisticRender(); return; }
             cfgRenderForm(page);
         }
 
@@ -6024,154 +5992,11 @@
             showMsg('已写入点位 ' + pointId + '（' + player.name + ' · ' + spFmtPos(player) + '），点「保存并生效」提交', true);
         }
 
-        // ============================================================
-        //  弹夹 · 护甲：bullets.json（全局字段 + 分级 + 命中矩阵）
-        // ============================================================
-        function cfgSchemaBullets() {
-            return S.obj(null, '子弹分级配置', [
-                S.int('version', '版本'),
-                S.int('default_level', '默认子弹等级（1 ~ max_level）'),
-                S.int('default_armor_level', '默认护甲等级（0 ~ max_level）'),
-                S.int('max_level', '最高等级'),
-                S.num('headshot_multiplier', '爆头倍率'),
-                S.num('limb_multiplier', '四肢倍率'),
-                S.num('reload_time_multiplier', '压弹时长倍率',
-                    '单发压弹时长 = 枪械换弹时长 × 本倍率 ÷ 弹匣容量（0 = 即时）', { min: 0, max: 20, step: 0.1, def: 1 }),
-                S.int('reload_key_hold_ms', 'R 键长按阈值(ms)',
-                    '按住 R 超过该时长打开子弹等级轮盘；短按直接换弹', { min: 100, max: 2000, def: 300 }),
-                S.map('vanilla_ammo_levels', '原版弹药等级映射',
-                    S.int(null, '等级', null, { min: 1, def: 1, maxRef: 'max_level' }),
-                    '键 = 原版弹药物品 id（如 minecraft:arrow），值 = 等级 1..max_level（空表 = 全部 1 级）'),
-                S.bool('tier_tooltip_enabled', '启用等级 tooltip'),
-                S.str('tier_tooltip_format', 'tooltip 格式（%s = 等级）'),
-                S.list('tiers', '子弹分级（可增删 / 排序）', S.obj(null, '分级', [
-                    S.str('id', '分级 id'),
-                    S.int('level', '等级'),
-                    S.num('armor_penetration', '穿甲值'),
-                    S.num('armor_damage_multiplier', '护甲伤害倍率',
-                        '× 枪械基础伤害（旧字段 armor_damage 会按 /3 自动迁移）', { min: 0, def: 0.5, step: 0.05 }),
-                    S.num('flesh_damage_multiplier', '肉伤倍率',
-                        '× 枪械基础伤害（旧字段 flesh_damage 会按 /20 自动迁移）', { min: 0, def: 0.6, step: 0.05 }),
-                    S.list('items', '适用物品 id', cfgNoKey(S.str(null, '物品 id'))),
-                    S.list('tags', '适用标签', cfgNoKey(S.str(null, '标签')))
-                ]))
-            ]);
-        }
-
-        function ballisticDefaultDoc() {
-            return {
-                version: 1,
-                default_level: 1,
-                default_armor_level: 0,
-                max_level: 6,
-                headshot_multiplier: 1.5,
-                limb_multiplier: 0.75,
-                reload_time_multiplier: 1.0,
-                reload_key_hold_ms: 300,
-                vanilla_ammo_levels: {},
-                tier_tooltip_enabled: true,
-                tier_tooltip_format: '%s级弹',
-                tiers: [],
-                matrix: []
-            };
-        }
-
-        /** 已有 bullets.json 缺失新字段时补默认值；只补缺失键，未知字段一律保留。 */
-        function ballisticWithDefaults(json) {
-            const def = ballisticDefaultDoc();
-            Object.keys(def).forEach(k => {
-                if (!Object.prototype.hasOwnProperty.call(json, k) || json[k] == null) json[k] = def[k];
-            });
-            return json;
-        }
-
-        async function ballisticLoad() {
-            const st = cfgState('ballistic');
-            st.module = 'ballistic';
-            const r = await cfgReadFile('ballistic', 'bullets.json');
-            if (r.ok) {
-                CFG.doc = { page: 'ballistic', module: 'ballistic', file: 'bullets.json', json: ballisticWithDefaults(r.json) };
-                st.file = 'bullets.json';
-                ballisticRender();
-                cfgMsg('ballistic', '已加载 bullets.json', true);
-                return;
-            }
-            const exists = await cfgFileExists('ballistic', 'bullets.json');
-            if (exists) {
-                cfgMsg('ballistic', 'bullets.json 解析失败：' + (r.msg || ''), false);
-                const form = cfgEl('ballistic', 'Form');
-                if (form) form.innerHTML = '<p class="w9-empty">bullets.json 存在但无法解析，请修复文件后点「重新加载」。</p>';
-                const matrix = cfgElement('cfgBallisticMatrix');
-                if (matrix) matrix.innerHTML = '';
-                return;
-            }
-            CFG.doc = { page: 'ballistic', module: 'ballistic', file: 'bullets.json', json: ballisticDefaultDoc() };
-            st.file = 'bullets.json';
-            ballisticRender();
-            cfgMsg('ballistic', '尚未创建 bullets.json，点「保存并生效」将生成默认配置', true);
-        }
-
-        function ballisticRender() {
-            if (!CFG.doc || CFG.doc.page !== 'ballistic') return;
-            cfgRenderInto(cfgEl('ballistic', 'Form'), cfgSchemaBullets(), []);
-            ballisticMatrixRender();
-        }
-
-        function ballisticMatrixRender() {
-            const el = cfgElement('cfgBallisticMatrix');
-            if (!el || !CFG.doc || CFG.doc.page !== 'ballistic') return;
-            const json = CFG.doc.json;
-            if (!Array.isArray(json.matrix)) json.matrix = [];
-            const rows = json.matrix;
-            let html = '';
-            if (!rows.length) {
-                html += '<p class="w9-empty">（矩阵为空，点「＋ 添加一行」开始）</p>';
-            } else {
-                html += '<div class="table-scroll"><table class="w9-matrix"><thead><tr>' +
-                    '<th>弹药等级</th><th>护甲等级</th><th>肉体倍率</th><th>护甲伤害倍率</th><th></th>' +
-                    '</tr></thead><tbody>';
-                rows.forEach((row, i) => {
-                    if (!row || typeof row !== 'object' || Array.isArray(row)) return;
-                    const fidAmmo = cfgRegPath(['matrix', i, 'ammo_level'], S.int(null, ''));
-                    const fidArmor = cfgRegPath(['matrix', i, 'armor_level'], S.int(null, ''));
-                    const fidFlesh = cfgRegPath(['matrix', i, 'flesh_multiplier'], S.num(null, ''));
-                    const fidArmorDmg = cfgRegPath(['matrix', i, 'armor_damage_multiplier'], S.num(null, ''));
-                    html += '<tr>' +
-                        '<td><input class="w9-input" type="number" step="1" data-fid="' + fidAmmo + '" data-kind="int" value="' + esc(row.ammo_level == null ? '1' : String(row.ammo_level)) + '" oninput="cfgOnInput(this)"></td>' +
-                        '<td><input class="w9-input" type="number" step="1" data-fid="' + fidArmor + '" data-kind="int" value="' + esc(row.armor_level == null ? '0' : String(row.armor_level)) + '" oninput="cfgOnInput(this)"></td>' +
-                        '<td><input class="w9-input" type="number" step="any" data-fid="' + fidFlesh + '" data-kind="num" value="' + esc(row.flesh_multiplier == null ? '1' : String(row.flesh_multiplier)) + '" oninput="cfgOnInput(this)"></td>' +
-                        '<td><input class="w9-input" type="number" step="any" data-fid="' + fidArmorDmg + '" data-kind="num" value="' + esc(row.armor_damage_multiplier == null ? (row.armor_damage == null ? '1' : String(row.armor_damage)) : String(row.armor_damage_multiplier)) + '" oninput="cfgOnInput(this)"></td>' +
-                        '<td><button class="cfg-mini red" title="删除该行" onclick="ballisticMatrixDel(' + i + ')">✕</button></td></tr>';
-                });
-                html += '</tbody></table></div>';
-            }
-            html += '<div class="w9-row" style="margin-top:10px"><button class="btn small" onclick="ballisticMatrixAdd()">＋ 添加一行</button>' +
-                '<span class="w9-hint">默认新增：弹药等级 1、护甲等级 0、两个倍率 1.0，可直接改</span></div>';
-            el.innerHTML = html;
-        }
-
-        function ballisticMatrixAdd() {
-            if (!CFG.doc || CFG.doc.page !== 'ballistic') return;
-            if (!Array.isArray(CFG.doc.json.matrix)) CFG.doc.json.matrix = [];
-            CFG.doc.json.matrix.push({ ammo_level: 1, armor_level: 0, flesh_multiplier: 1.0, armor_damage_multiplier: 1.0 });
-            ballisticMatrixRender();
-            cfgScheduleValidate();
-        }
-
-        function ballisticMatrixDel(index) {
-            if (!CFG.doc || CFG.doc.page !== 'ballistic') return;
-            const rows = CFG.doc.json.matrix;
-            if (!Array.isArray(rows) || index < 0 || index >= rows.length) return;
-            rows.splice(index, 1);
-            ballisticMatrixRender();
-            cfgScheduleValidate();
-        }
 
         function cfgSchemaFor(page, module, file) {
             if (page === 'match') return cfgSchemaRaid();
             if (page === 'bomb') return cfgSchemaBomb();
             if (page === 'extract') return cfgSchemaExtract();
-            if (page === 'ballistic') return cfgSchemaBullets();
             if (page === 'dfs') return cfgSchemaDfsWorkbench();
             if (page === 'matchglobal') return cfgSchemaMatchGlobal();
             if (page === 'door') return cfgSchemaDoor();
@@ -6919,8 +6744,6 @@
             { id: 'grid', name: '容器网格', desc: '网格化容器界面', sys: 'both' },
             { id: 'raid', name: '突袭战局', desc: '摸金战局入口与流程', sys: 'raid' },
             { id: 'bomb', name: '爆破战局', desc: '爆破战局入口与流程', sys: 'bomb' },
-            { id: 'ballistic', name: '弹甲系统', desc: '弹道、护甲分级与命中矩阵', sys: 'both' },
-            { id: 'bullet', name: '子弹分级', desc: '子弹等级与混合弹夹', sys: 'both' },
             { id: 'loot', name: '战利品', desc: '战利品表与掉落结算', sys: 'both' },
             { id: 'extract', name: '撤离', desc: '撤离点与撤离结算', sys: 'raid' },
             { id: 'loot_search', name: '战利品搜索', desc: '逐格搜索动画与耗时', sys: 'both' },

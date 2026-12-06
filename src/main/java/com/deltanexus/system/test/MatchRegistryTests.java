@@ -618,6 +618,7 @@ public final class MatchRegistryTests {
     /**
      * 需求①：{@code /dn raid} 与 {@code /dn bomb} 是独立根节点；{@code /dn match}、
      * {@code /dn extract}、{@code /dn ballistic} 全部删除；撤离点管理挪到 {@code /dn raid extract ...}。
+     * B12-A（用户 m14724）起 {@code /dn bullet} 也随子弹分级系统一起删除。
      *
      * <p>B8 变更（用户 m03783）：{@code /dn admin} 重新作为**管理指令统一入口**出现，是 4 个顶层
      * （{@code /dn} 终端 / {@code admin} / {@code config} / {@code help}）之一，用 {@code redirect}
@@ -631,7 +632,7 @@ public final class MatchRegistryTests {
             helper.fail("/dn 根指令应存在");
             return;
         }
-        String[] removed = {"match", "extract", "ballistic"};
+        String[] removed = {"match", "extract", "ballistic", "bullet"};
         for (String name : removed) {
             if (dn.getChild(name) != null) {
                 helper.fail("/dn " + name + " 应已删除（W12 拆系统 / 清理旧弹甲分级）");

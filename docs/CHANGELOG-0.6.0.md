@@ -321,6 +321,46 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B12-A — 砍掉子弹分级与弹甲系统（用户 m14724，2026-12-06）
+
+**用户原话（逐字）**：「砍掉 子弹分级与弹甲 系统，我们不需要了，别人实现的更好，重构UI设计 @C:\\CodeSpace\\TEMP\\tacz_armory_ui_report.md 并且思考modularui是不是必要的，后续会不会阻碍我们发展」
+
+**为什么砍**：这套东西是 0.6.0 自己从头写的一整套「弹药等级 × 护甲等级 × 部位系数 × 穿透叠乘」结算，而 TACZ 上游已经把这条链做完了。自研版本要维护 TACZ 的反射桥（`compat/tacz/` 三个类、29 个 public static 方法全是反射）、要跟着 TACZ 的版本漂移改签名、还要自己维护一份弹药目录与弹匣规则。用户拍板：**别人实现得更好，整块交回去**。
+
+**玩家可感知的变化**
+- 弹药与护甲**不再有等级**：没有「分级子弹」物品、没有等级轮盘、没有 R 键换弹与压弹计时、HUD 上不再有子弹等级小框、物品 tooltip 不再显示「弹药分级 / 护甲分级」。
+- 伤害交回 TACZ 自己的结算；**未装 TACZ 时弹甲不再有任何效果，护甲退回原版数值**（用户已在拍板时确认接受）。
+- `/dn bullet ...`（`tiers` / `magazines` / `reload` / `generate` / `give` / `magazine`）**整条指令删除**；`/dn ballistic ...` 早在 W13 就删了。
+- 世界功能开关从 **17 位变 15 位**（`ballistic` / `bullet` 两位消失），`/dn world list` 与配置页里都少两项。
+- 游戏内配置编辑器从 **18 页变 16 页**（`/dn config edit ballistic` 与 `magazines` 两页消失）。
+- Web 编辑器左侧导航少了「弹夹 · 护甲」页。
+- 语言键 1511 → 1455（56 条专属文案删除）。
+
+**内部改动**
+- 删除 9,594 行 / 37 个类 / 5 个包：`bullet/`（14 文件）、`ballistic/`（6 文件）、`compat/tacz/`（3 文件）、`compat/TaczRuntime`、`client/bullet/`（2 文件）、`BulletLevelHudOverlay` / `BulletLevelWheelScreen` / `server/BulletCommand`（443 行）、5 个子弹网络包、`test/BulletTests`（26 例）/ `test/BallisticTests`（9 例）、两份 `.empty.snbt`。
+- 依赖侧：`build.gradle` 删 `compileOnly files(tacz_jar_path)`、`gradle.properties` 删 `tacz_jar_path`、`mods.toml` 删整个 tacz 依赖块；`libs/tacz-1.20.1-1.1.8-hotfix.jar` 保留但不再被引用。
+- `config/deltanexus/ballistic/` 整目录 `rm -rf`（`bullets.json` / `magazines.json`）。
+- 世界规则：`WorldFeature` 删 `BALLISTIC` / `BULLET`，`MANUFACTURE.ordinal()` 16 → **14**、位图 `1L << 16` → **`1L << 14` = 16384**，`CONTAINER` 落到 `values()[13]`；`B6WorldWiringTests.manufactureIsSeventeenthBit` 改名 `manufactureIsLastBit` 并按新序重写五条断言。**位序契约只在同版本内有效**——0.6.0 未发布所以能删中间位。
+- 配置页：`CfgSchemas.pageIds()` 去掉两页、`ballistic()` / `magazines()` 两个 schema 方法整段删（63 行）；`ConfigPaths.Module` 删 `BALLISTIC`（14 → 13，`ConfigPathTests` 硬断言同步）；`CfgSchemaProvider.defaultFor` / `reloadFor` 两个 case 删；`ClientConfigCommand` 页名单同步；`WebEditorServer` 删 255 行弹甲校验器（`configValidateBallistic` / `configValidateBullets` / `configValidateMagazines` / `configValidateTierArray` / `configValidateBallisticRules` 五个 + 只被它们用到的三个通用助手）与 ballistic 模块的 ensure/reload/validate 分支。
+- Web：`index.html` 7101 → 6924 行，删 nav 项 / `<section id="sec-cfgballistic">` 面板 / 页签说明 / `DN_TIPS` 五行 / 整段 JS（`cfgSchemaBullets` + `ballisticDefaultDoc` + `ballisticWithDefaults` + `ballisticLoad` + `ballisticRender` + 三个矩阵函数）共 5 段 + 10 处字符串替换。
+- 键位：`KeyBindings` 删 `CYCLE_BULLET` 与 `BULLET_RELOAD` 两个常量及注册，`checkConflicts` 的冲突豁免分支同步删；`ClientEvents` 删整段 `CYCLE_BULLET.consumeClick()` 分支。
+- HUD：`HudElement` 删 `BULLET_TIER`（3 → 2 项：`RAID_INFO` / `EXTRACT_POINTS`）；`DnInventoryScreen` 删「光标持子弹拖到枪械装填一发」的 `tryLoadBullet` 整个方法与调用。
+- `CommandDN` 删 `/dn bullet` 子树与 `ADMIN_MIRROR` 里的 `bullet`（29 → 28 条）、`suggest` 提示、help 键映射；`MatchRegistryTests.w12CommandTreeRaidBombWithoutAdmin` 的 `removed` 数组加 `"bullet"`。
+- `ModCreativeTabs` 删 `deltanexus:bullet_tiers` 创造页说明（现在只剩 `deltanexus:items` 一页）。
+
+**验证**
+- `rm -rf build/classes/java/main && python build/check-javac.py` → `FILES=493 EXIT=0 ERRORS=0 WARNINGS=0`（★ **必须先清陈旧 class**，否则旧 `.class` 会让被删包的引用方照样解析、`EXIT=0` 是假的）。
+- `python build/lang-check.py` → 1455 / 1455，`LANG CHECK: PASS (key sets identical)`。
+- `node --check` → `NODE_CHECK_PASS`（215,683 字符内联脚本）。
+- `mc_gradle runGameTestServer` → `run/logs/latest.log:207-208` **`All 475 required tests passed :)`**（2026-12-06 16:10:56；510 → 475，只减不增）。首跑红 1 例 `b7configschematests.everypagehasschema`（「B7 应有 18 个配置页，实际 16」），改断言后复跑全绿。
+- `mc_gradle build` → jar **4,038,840 B / 1539 条目**（比 P 键 OP 2 的 4,224,131 B / 1595 条目少 185,291 B / 56 条目），已装进测试客户端。
+- 注册项 92 → **87**（`grep -c '::encode'`）。
+
+**未做 / 风险**
+- 没有任何一帧真实画面被看过（纯减法，GameTest 只证明「引用清干净了」）。验收判据见 `docs/STATUS.md` §5 首条。
+- 未装 TACZ 的服务器上护甲退回原版数值、没有分级穿透——**用户已明确接受**。
+- 老存档里带 `dn.BulletTier` / `dn.MagLevels` / `dn.ArmorTier` 的 NBT 不会报错，只是没人读了。
+
 ### B11-5e — 接管可进入地区 + 保存后回 DFS 开始游戏页（用户 m13853，2026-11-21）
 
 **用户原话（逐字）**：「然后我不是让你把这个改成我们的对局吗,点击保存起装之后应该返回dfs开始游戏界面，」

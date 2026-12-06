@@ -31,7 +31,7 @@ import java.util.Set;
  *
  * <p>守的是五件事：</p>
  * <ol>
- *   <li><b>18 个配置页都在</b>：{@link CfgSchemas#pageIds()} 的每一项都必须能拿到非空 schema，
+ *   <li><b>16 个配置页都在</b>：{@link CfgSchemas#pageIds()} 的每一项都必须能拿到非空 schema，
  *       且 schema 的 id 与请求的 id 一致（防止复制粘贴时漏改 id）；</li>
  *   <li><b>覆盖率够 95%</b>：每页「schema 能编辑的叶子数」对「默认配置里实际存在的叶子数」
  *       必须 ≥95%——这是用户硬指标的自动化证据，不是口头承诺；</li>
@@ -51,13 +51,14 @@ public class B7ConfigSchemaTests {
         GameTestRegistry.register(B7ConfigSchemaTests.class);
     }
 
-    // ---------------------------------------------------------------- 1. 18 个页面
+    // ---------------------------------------------------------------- 1. 16 个页面
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void everyPageHasSchema(GameTestHelper helper) {
         List<String> ids = CfgSchemas.pageIds();
-        if (ids.size() != 18) {
-            helper.fail("B7 应有 18 个配置页，实际 " + ids.size());
+        // B12-A（用户 m14724）：ballistic / magazines 两页随子弹分级与弹甲系统一起删除，18 → 16。
+        if (ids.size() != 16) {
+            helper.fail("应有 16 个配置页，实际 " + ids.size());
             return;
         }
         Set<String> seen = new HashSet<>();
@@ -381,16 +382,16 @@ public class B7ConfigSchemaTests {
         helper.succeed();
     }
 
-    // ---------------------------------------------------------------- 6. 世界规则页 17 位
+    // ---------------------------------------------------------------- 6. 世界规则页覆盖全部功能位
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void worldRulesPageCoversAllSeventeen(GameTestHelper helper) {
+    public void worldRulesPageCoversAllFeatures(GameTestHelper helper) {
         CfgSchema schema = CfgSchemas.byPage("worldrules");
         if (schema == null) {
             helper.fail("worldrules 页没有 schema");
             return;
         }
-        // default 对象下必须有全部 17 位（B6 的第 17 位也要在）
+        // default 对象下必须有全部功能位（B12-A 删掉 BALLISTIC / BULLET 后是 15 位）
         CfgField defaultField = null;
         for (CfgField field : schema.fields()) {
             if ("default".equals(field.key())) {

@@ -73,14 +73,6 @@ description='''三角联结（DeltaNexus）—— Minecraft 1.20.1 制造与仓�
     versionRange="[1.5,)"
     ordering="AFTER"
     side="BOTH"
-# 0.6.0Beta（W7-A）：TACZ（1.1.8+）为弹夹/子弹分级/弹道伤害的可选前置。
-# 未安装时弹夹系统整体关闭（不注册相关事件/屏/HUD）并回退 0.6.0Beta 的弹甲分级口径。
-[[dependencies.${mod_id}]]
-    modId="tacz"
-    mandatory=false
-    versionRange="[1.1.8,2.0)"
-    ordering="AFTER"
-    side="BOTH"
 # 0.6.0Beta（W12）：Infiniverse（1.20.1-1.0.0.5，MIT）为动态维度/一局一维度的可选前置。
 # 未安装时 InfiniverseBridge.available()==false，MatchWorldProvider.select() 自动回落固定世界（只提示一次）。
 [[dependencies.${mod_id}]]

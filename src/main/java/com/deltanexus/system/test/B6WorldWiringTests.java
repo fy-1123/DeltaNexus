@@ -18,8 +18,9 @@ import java.util.Set;
  *
  * <p>守的是三件事：</p>
  * <ol>
- *   <li><b>第 17 位不越界</b>：{@link WorldFeature#MANUFACTURE} 必须是 {@code ordinal() == 16}，
- *       位图 {@code 1L << 16} 不溢出，且与旧 16 位的相对顺序完全没动（位图契约）；</li>
+ *   <li><b>最后一位不越界</b>：{@link WorldFeature#MANUFACTURE} 必须是 {@code ordinal() == 14}
+ *       （B12-A 删掉 BALLISTIC / BULLET 两位后总数 17 → 15），位图 {@code 1L << 14} 不溢出，
+ *       且与其余 14 位的相对顺序完全没动（位图契约）；</li>
  *   <li><b>七项功能都挂了世界规则位</b>：{@link DnGate.Feature} 每一项的 {@code worldFeature()}
  *       必须非 null、且 {@link DnGate#worldAllows} 真的会跟着 {@link WorldRuleConfig} 变——
  *       B6 之前这些开关只看 {@code PermissionManager}，管理员在 {@code /dn config world}
@@ -41,22 +42,33 @@ public class B6WorldWiringTests {
     /** 造一个不会被真实世界用到的维度 id，避免撞上玩家真实维度。 */
     private static final String TEST_DIMENSION = "deltanexus:test_b6_wiring";
 
-    // ---------------------------------------------------------------- 1. 第 17 位
+    // ---------------------------------------------------------------- 1. 最后一位（MANUFACTURE）
 
+    /**
+     * MANUFACTURE 是最后一位，位序契约成立。
+     *
+     * <p><b>B12-A（用户 m14724）</b>：删掉 {@code BALLISTIC} / {@code BULLET} 两位后，
+     * 总数 17 → <b>15</b>，{@code MANUFACTURE} 的 {@code ordinal} 16 → <b>14</b>，
+     * 位图 {@code 1L << 14} = <b>16384</b>，{@code CONTAINER} 从 {@code values()[15]} 前移到
+     * {@code values()[13]}。</p>
+     *
+     * <p>位序契约只在同一版本内有效（0.6.0 未发布），所以删中间位不需要迁移；但断言必须
+     * 跟着改，否则这条用例会红在「应有 17 个功能位，实际 15」。</p>
+     */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void manufactureIsSeventeenthBit(GameTestHelper helper) {
-        if (WorldFeature.values().length != 17) {
-            helper.fail("B6 后应有 17 个功能位，实际 " + WorldFeature.values().length);
+    public void manufactureIsLastBit(GameTestHelper helper) {
+        if (WorldFeature.values().length != 15) {
+            helper.fail("B12-A 后应有 15 个功能位，实际 " + WorldFeature.values().length);
             return;
         }
-        if (WorldFeature.MANUFACTURE.ordinal() != 16) {
-            helper.fail("MANUFACTURE 必须是第 17 位（ordinal 16），实际 " + WorldFeature.MANUFACTURE.ordinal());
+        if (WorldFeature.MANUFACTURE.ordinal() != 14) {
+            helper.fail("MANUFACTURE 必须是最后一位（ordinal 14），实际 " + WorldFeature.MANUFACTURE.ordinal());
             return;
         }
-        // 位图：1L << 16 不溢出，且与旧 16 位互不重叠
+        // 位图：1L << 14 不溢出，且与其余 14 位互不重叠
         long manufactureBit = 1L << WorldFeature.MANUFACTURE.ordinal();
-        if (manufactureBit != 65536L) {
-            helper.fail("1L << 16 应为 65536，实际 " + manufactureBit);
+        if (manufactureBit != 16384L) {
+            helper.fail("1L << 14 应为 16384，实际 " + manufactureBit);
             return;
         }
         Set<Long> bits = new HashSet<>();
@@ -71,13 +83,13 @@ public class B6WorldWiringTests {
                 return;
             }
         }
-        // 前 16 位的顺序是位图契约，MANUFACTURE 只能追加在末尾
+        // 位序是位图契约，MANUFACTURE 只能追加在末尾
         if (WorldFeature.values()[0] != WorldFeature.WAREHOUSE) {
             helper.fail("第 1 位必须仍是 WAREHOUSE（位序是位图契约，禁止重排）");
             return;
         }
-        if (WorldFeature.values()[15] != WorldFeature.CONTAINER) {
-            helper.fail("第 16 位必须仍是 CONTAINER，实际 " + WorldFeature.values()[15].id());
+        if (WorldFeature.values()[13] != WorldFeature.CONTAINER) {
+            helper.fail("第 14 位必须仍是 CONTAINER，实际 " + WorldFeature.values()[13].id());
             return;
         }
         if (WorldFeature.byId("manufacture") != WorldFeature.MANUFACTURE) {
@@ -244,7 +256,7 @@ public class B6WorldWiringTests {
     public void manufacturePersistsInConfigJson(GameTestHelper helper) {
         WorldRuleConfig config = new WorldRuleConfig(
                 java.nio.file.Path.of("build", "test-b6-wiring", "world_rules.json"));
-        // 默认表必须为 17 项都写出（老文件缺键靠 defaultOf 回落 true，但新写出的文件应是完整的）
+        // 默认表必须为全部功能位写出（老文件缺键靠 defaultOf 回落 true，但新写出的文件应是完整的）
         var json = config.toJson();
         if (!json.has("default") || !json.getAsJsonObject("default").has("manufacture")) {
             helper.fail("toJson 的 default 表必须包含 manufacture");

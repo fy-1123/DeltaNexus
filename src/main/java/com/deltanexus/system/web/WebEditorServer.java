@@ -21,12 +21,6 @@ import com.deltanexus.system.grid.GridStore;
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerManager;
 import com.deltanexus.system.spawner.SpawnerWorldStore;
-import com.deltanexus.system.ballistic.AmmoTier;
-import com.deltanexus.system.ballistic.ArmorTier;
-import com.deltanexus.system.ballistic.BallisticConfig;
-import com.deltanexus.system.bullet.BulletConfig;
-import com.deltanexus.system.bullet.BulletTier;
-import com.deltanexus.system.bullet.MagazineConfig;
 import com.deltanexus.system.config.ConfigPaths;
 import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
@@ -593,7 +587,7 @@ public final class WebEditorServer {
             case "/api/lore/add" -> onServer(() -> loreAdd(body));
             case "/api/lore/remove" -> onServer(() -> loreRemove(body));
             case "/api/lore/update" -> onServer(() -> loreUpdate(body));
-            // 通用 JSON 配置编辑（0.6.0Beta / W6-C）：战局 / 撤离点 / 战利品 / 物品价值 / 弹甲 / 世界规则
+            // 通用 JSON 配置编辑（0.6.0Beta / W6-C）：战局 / 撤离点 / 战利品 / 物品价值 / 世界规则
             case "/api/config/list" -> onServer(() -> configList(body));
             case "/api/config/read" -> onServer(() -> configRead(body));
             case "/api/config/validate" -> onServer(() -> configValidate(body));
@@ -2449,7 +2443,6 @@ public final class WebEditorServer {
             case "value" -> paths.dir(ConfigPaths.Module.VALUE);
             case "world_rules" -> paths.dir(ConfigPaths.Module.ROOT);
             case "loot" -> paths.dir(ConfigPaths.Module.LOOT);
-            case "ballistic" -> paths.dir(ConfigPaths.Module.BALLISTIC);
             case "dfs" -> paths.dir(ConfigPaths.Module.DFS);
             // B6（§5 第 26 条）：门禁配置在**世界存档目录**而不是 config/deltanexus——
             // DoorWorldStore 以「世界文件夹路径」为键（克隆世界文件夹时配置自动携带），
@@ -2483,7 +2476,7 @@ public final class WebEditorServer {
         }
         return switch (module) {
             case "match_raids", "match_bomb", "match_global", "extract", "value",
-                 "world_rules", "loot", "ballistic", "dfs", "door" -> true;
+                 "world_rules", "loot", "dfs", "door" -> true;
             default -> false;
         };
     }
@@ -2498,7 +2491,6 @@ public final class WebEditorServer {
             case "value" -> "物品价值";
             case "world_rules" -> "世界规则";
             case "loot" -> "战利品";
-            case "ballistic" -> "弹甲";
             case "dfs" -> "DFS 改枪台";
             case "door" -> "门禁";
             default -> String.valueOf(module);
@@ -2516,12 +2508,6 @@ public final class WebEditorServer {
                 case "value" -> ItemValueConfig.writeDefaultIfMissing();
                 case "world_rules" -> WorldRuleConfig.get().writeDefaultIfMissing();
                 case "loot" -> LootConfig.writeDefaultIfMissing();
-                case "ballistic" -> {
-                    BallisticConfig.writeDefaultIfMissing();
-                    // W7：子弹/弹匣分级配置也在 ballistic 目录（Lead 新增 bullet 包）
-                    BulletConfig.writeDefaultIfMissing();
-                    MagazineConfig.writeDefaultIfMissing();
-                }
                 case "dfs" -> {
                     com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.writeDefaultIfMissing();
                     // B11 第 5 条：同目录下还有联动开关 dfs_link.json
@@ -2773,12 +2759,6 @@ public final class WebEditorServer {
                 WorldRuleService.reload();
             }
             case "loot" -> LootConfig.reload();
-            case "ballistic" -> {
-                BallisticConfig.reload();
-                // W7：bullets.json / magazines.json 属于 bullet 包，BallisticConfig.reload() 不覆盖
-                BulletConfig.reload();
-                MagazineConfig.reload();
-            }
             // B6：门禁走 DoorManager 的世界层缓存，reloadAll 会重读所有已加载世界的 doors.json
             case "door" -> com.deltanexus.system.door.DoorManager.reloadAll(currentServer);
             default -> {
@@ -2874,7 +2854,6 @@ public final class WebEditorServer {
             case "value" -> configValidateValue(json, errors);
             case "world_rules" -> configValidateWorldRules(json, errors);
             case "loot" -> configValidateLoot(json, errors);
-            case "ballistic" -> configValidateBallistic(file, json, errors);
             case "dfs" -> configValidateDfsWorkbench(file, json, errors);
             case "door" -> configValidateDoor(file, json, errors);
             default -> errors.add("未知配置模块: " + module);
@@ -3266,261 +3245,6 @@ public final class WebEditorServer {
         if (autoAssign != null
                 && (!autoAssign.isJsonPrimitive() || !autoAssign.getAsJsonPrimitive().isBoolean())) {
             errors.add("party.auto_assign_on_join 必须是 true / false");
-        }
-    }
-
-    /** 弹甲五件：ammo_tiers / armor_tiers / rules / bullets / magazines。 */
-    private static void configValidateBallistic(String file, JsonObject json, List<String> errors) {
-        String name = configFileId(file);
-        switch (name) {
-            case "ammo_tiers" -> configValidateTierArray(json, errors, true);
-            case "armor_tiers" -> configValidateTierArray(json, errors, false);
-            case "rules" -> configValidateBallisticRules(json, errors);
-            case "bullets" -> configValidateBullets(json, errors);
-            case "magazines" -> configValidateMagazines(json, errors);
-            default -> errors.add("未知弹甲配置文件: " + file);
-        }
-    }
-
-    /**
-     * {@code ballistic/bullets.json}（W7 子弹分级）校验。
-     *
-     * <p>结构：{@code version}、{@code default_level}、{@code default_armor_level}、
-     * {@code headshot_multiplier}、{@code limb_multiplier}、{@code tiers[]}、{@code matrix[]}。
-     * 数值范围由 {@link BulletTier#fromJson} 负责夹取，这里只判「类型/必需项/引用一致性」，
-     * 保证前端保存前就能拿到可读的中文错误。</p>
-     */
-    private static void configValidateBullets(JsonObject json, List<String> errors) {
-        if (json.has("version") && !json.get("version").isJsonPrimitive()) {
-            errors.add("version 必须是数字");
-        }
-        configCheckIntRange(json, "default_level", 1, BulletTier.MAX_LEVEL, errors);
-        configCheckIntRange(json, "default_armor_level", 0, BulletTier.MAX_LEVEL, errors);
-        configCheckNumberField(json, "headshot_multiplier", errors);
-        configCheckNumberField(json, "limb_multiplier", errors);
-
-        JsonElement tiersElement = json.get("tiers");
-        if (tiersElement == null || !tiersElement.isJsonArray()) {
-            errors.add("缺少 tiers 数组（子弹分级表）");
-        } else {
-            JsonArray tiers = tiersElement.getAsJsonArray();
-            if (tiers.size() == 0) {
-                errors.add("tiers 为空（至少需要一档）");
-            }
-            java.util.Set<Integer> levels = new java.util.HashSet<>();
-            for (int i = 0; i < tiers.size(); i++) {
-                if (!tiers.get(i).isJsonObject()) {
-                    errors.add("tiers[" + i + "] 必须是对象");
-                    continue;
-                }
-                JsonObject tierJson = tiers.get(i).getAsJsonObject();
-                BulletTier tier = BulletTier.fromJson(tierJson);
-                if (tier == null) {
-                    errors.add("tiers[" + i + "] 解析失败（id/level/属性不合法）");
-                    continue;
-                }
-                if (!levels.add(tier.level())) {
-                    errors.add("tiers[" + i + "] 分级 level 重复: " + tier.level());
-                }
-                // W11：tier 伤害改为「× 枪械基础伤害」的倍率；旧键 armor_damage/flesh_damage 兼容校验
-                configCheckNumberField(tierJson, "armor_penetration", errors);
-                if (!tierJson.has("armor_damage_multiplier") && !tierJson.has("armor_damage")) {
-                    errors.add("tiers[" + i + "] 缺少 armor_damage_multiplier");
-                } else {
-                    configCheckNumberField(tierJson, tierJson.has("armor_damage_multiplier")
-                            ? "armor_damage_multiplier" : "armor_damage", errors);
-                }
-                if (!tierJson.has("flesh_damage_multiplier") && !tierJson.has("flesh_damage")) {
-                    errors.add("tiers[" + i + "] 缺少 flesh_damage_multiplier");
-                } else {
-                    configCheckNumberField(tierJson, tierJson.has("flesh_damage_multiplier")
-                            ? "flesh_damage_multiplier" : "flesh_damage", errors);
-                }
-                configCheckStringArrayField(tierJson, "items", i, errors);
-                configCheckStringArrayField(tierJson, "tags", i, errors);
-            }
-        }
-
-        JsonElement matrixElement = json.get("matrix");
-        if (matrixElement == null || !matrixElement.isJsonArray()) {
-            errors.add("缺少 matrix 数组（弹药等级 × 护甲等级 换算表）");
-        } else {
-            JsonArray matrix = matrixElement.getAsJsonArray();
-            for (int i = 0; i < matrix.size(); i++) {
-                if (!matrix.get(i).isJsonObject()) {
-                    errors.add("matrix[" + i + "] 必须是对象");
-                    continue;
-                }
-                JsonObject entry = matrix.get(i).getAsJsonObject();
-                configCheckIntRange(entry, "ammo_level", 1, BulletTier.MAX_LEVEL, errors);
-                configCheckIntRange(entry, "armor_level", 0, BulletTier.MAX_LEVEL, errors);
-                configCheckNumberField(entry, "flesh_multiplier", errors);
-                // 兼容旧键 armor_damage；写回统一用 armor_damage_multiplier
-                if (!entry.has("armor_damage_multiplier") && !entry.has("armor_damage")) {
-                    errors.add("matrix[" + i + "] 缺少 armor_damage_multiplier");
-                } else {
-                    configCheckNumberField(entry, entry.has("armor_damage_multiplier")
-                            ? "armor_damage_multiplier" : "armor_damage", errors);
-                }
-            }
-        }
-    }
-
-    /**
-     * {@code ballistic/magazines.json}（W7 弹匣）校验。
-     *
-     * <p>结构：{@code version}、{@code default_allow}(bool)、{@code magazines[]}，
-     * 每条 {@code {id, capacity, ammo_ids[], ammo_tags[]}}；{@code id} 必填，
-     * {@code ammo_ids}/{@code ammo_tags} 同时为空表示「接受一切弹药」。</p>
-     */
-    private static void configValidateMagazines(JsonObject json, List<String> errors) {
-        if (json.has("version") && !json.get("version").isJsonPrimitive()) {
-            errors.add("version 必须是数字");
-        }
-        if (json.has("default_allow")) {
-            JsonElement allow = json.get("default_allow");
-            if (!allow.isJsonPrimitive() || !allow.getAsJsonPrimitive().isBoolean()) {
-                errors.add("default_allow 必须是布尔值");
-            }
-        }
-        JsonElement listElement = json.get("magazines");
-        if (listElement == null || !listElement.isJsonArray()) {
-            errors.add("缺少 magazines 数组（弹匣规则表）");
-            return;
-        }
-        JsonArray list = listElement.getAsJsonArray();
-        java.util.Set<String> ids = new java.util.HashSet<>();
-        for (int i = 0; i < list.size(); i++) {
-            if (!list.get(i).isJsonObject()) {
-                errors.add("magazines[" + i + "] 必须是对象");
-                continue;
-            }
-            JsonObject rule = list.get(i).getAsJsonObject();
-            String id = rule.has("id") && rule.get("id").isJsonPrimitive()
-                    ? rule.get("id").getAsString().trim() : "";
-            if (id.isEmpty()) {
-                errors.add("magazines[" + i + "] 缺少 id（弹匣/枪物品 id）");
-                continue;
-            }
-            if (!ids.add(id)) {
-                errors.add("magazines[" + i + "] id 重复: " + id);
-            }
-            if (rule.has("capacity")) {
-                if (!rule.get("capacity").isJsonPrimitive() || !rule.getAsJsonPrimitive("capacity").isNumber()) {
-                    errors.add("magazines[" + i + "].capacity 必须是数字");
-                }
-            }
-            configCheckStringArrayField(rule, "ammo_ids", i, errors);
-            configCheckStringArrayField(rule, "ammo_tags", i, errors);
-        }
-    }
-
-    /** 可选整数字段范围校验（缺省跳过）。 */
-    private static void configCheckIntRange(JsonObject json, String key, int min, int max, List<String> errors) {
-        JsonElement element = json.get(key);
-        if (element == null) {
-            return;
-        }
-        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            errors.add(key + " 必须是整数（" + min + "~" + max + "）");
-            return;
-        }
-        int value = element.getAsInt();
-        if (value < min || value > max) {
-            errors.add(key + " 超出范围（" + min + "~" + max + "）：" + value);
-        }
-    }
-
-    /** 可选字符串数组字段校验（缺省跳过）。 */
-    private static void configCheckStringArrayField(JsonObject json, String key, int index, List<String> errors) {
-        JsonElement element = json.get(key);
-        if (element == null) {
-            return;
-        }
-        if (!element.isJsonArray()) {
-            errors.add("[" + index + "]." + key + " 必须是字符串数组");
-            return;
-        }
-        JsonArray array = element.getAsJsonArray();
-        for (int i = 0; i < array.size(); i++) {
-            JsonElement item = array.get(i);
-            if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
-                errors.add("[" + index + "]." + key + "[" + i + "] 必须是字符串");
-            }
-        }
-    }
-
-    private static void configValidateTierArray(JsonObject json, List<String> errors, boolean ammo) {
-        JsonElement tiersElement = json.get("tiers");
-        if (tiersElement == null || !tiersElement.isJsonArray()) {
-            errors.add("缺少 tiers 数组");
-        } else {
-            JsonArray tiers = tiersElement.getAsJsonArray();
-            if (tiers.size() == 0) {
-                errors.add("tiers 为空（至少需要一档）");
-            }
-            for (int i = 0; i < tiers.size(); i++) {
-                if (!tiers.get(i).isJsonObject()) {
-                    errors.add("tiers[" + i + "] 必须是对象");
-                    continue;
-                }
-                JsonObject tierJson = tiers.get(i).getAsJsonObject();
-                if (ammo) {
-                    if (AmmoTier.fromJson(tierJson) == null) {
-                        errors.add("tiers[" + i + "] 解析失败（id/level/items/tags 不合法）");
-                    }
-                } else {
-                    if (ArmorTier.fromJson(tierJson) == null) {
-                        errors.add("tiers[" + i + "] 解析失败（id/level/items/tags/部位倍率不合法）");
-                    }
-                }
-            }
-        }
-        if (json.has("by_item") && !json.get("by_item").isJsonObject()) {
-            errors.add("by_item 必须是对象（itemId → 分级）");
-        }
-        if (json.has("default_tier") && !json.get("default_tier").isJsonPrimitive()) {
-            errors.add("default_tier 必须是数字");
-        }
-    }
-
-    private static void configValidateBallisticRules(JsonObject json, List<String> errors) {
-        JsonElement penetrationElement = json.get("penetration");
-        if (penetrationElement == null || !penetrationElement.isJsonArray()) {
-            errors.add("缺少 penetration 二维数组（行=弹药分级，列=护甲分级）");
-        } else {
-            JsonArray rows = penetrationElement.getAsJsonArray();
-            if (rows.size() == 0) {
-                errors.add("penetration 不能为空");
-            }
-            for (int r = 0; r < rows.size(); r++) {
-                if (!rows.get(r).isJsonArray()) {
-                    errors.add("penetration[" + r + "] 必须是数组");
-                    continue;
-                }
-                JsonArray cells = rows.get(r).getAsJsonArray();
-                for (int c = 0; c < cells.size(); c++) {
-                    JsonElement cell = cells.get(c);
-                    if (!cell.isJsonPrimitive() || !cell.getAsJsonPrimitive().isNumber()) {
-                        errors.add("penetration[" + r + "][" + c + "] 必须是数字");
-                    }
-                }
-            }
-        }
-        configCheckNumberField(json, "headshot_multiplier", errors);
-        configCheckNumberField(json, "limb_multiplier", errors);
-        if (json.has("formula") && !json.get("formula").isJsonPrimitive()) {
-            errors.add("formula 必须是字符串");
-        }
-    }
-
-    private static void configCheckNumberField(JsonObject json, String key, List<String> errors) {
-        JsonElement element = json.get(key);
-        if (element == null) {
-            return;
-        }
-        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            errors.add(key + " 必须是数字");
         }
     }
 

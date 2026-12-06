@@ -27,8 +27,8 @@ import java.util.Locale;
  *
  * <p><b>W15 拆分（D2/D3）</b>：本面板只保留 {@link HudElement#RAID_INFO} 一项——战局展示名
  * （配置 {@code display_name}，找不到回退 id）、阶段、剩余时间、队伍；世界状态（维度/昼夜/天气）
- * 整块移除，撤离点改由 {@code ExtractHudOverlay} 在屏幕右侧画纯文字列表、子弹等级改由
- * {@code BulletLevelHudOverlay} 在屏幕左中画数字小框（两者由各自的 {@link HudElement} 开关控制）。</p>
+ * 整块移除，撤离点改由 {@code ExtractHudOverlay} 在屏幕右侧画纯文字列表（由
+ * {@link HudElement#EXTRACT_POINTS} 开关控制）。</p>
  *
  * <p><b>显示条件</b>：本地玩家确实在战局中（{@link ClientMatchState#hasSelf()}）且阶段为
  * {@link MatchPhase#RUNNING}。</p>

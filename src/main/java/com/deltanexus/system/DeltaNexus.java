@@ -59,8 +59,6 @@ public class DeltaNexus {
         com.deltanexus.system.container.ContainerRegistry.register(modBus);
         // 0.6.0Beta（W7）：战利品绑定器物品（木棍贴图；右键把方块绑定到指定战利品表）
         com.deltanexus.system.loot.LootItems.register(modBus);
-        // 0.6.0Beta（W7）：分级弹药创造栏（子弹按等级 = 同 id + dn.BulletTier NBT）
-        com.deltanexus.system.bullet.BulletCreativeTab.register(modBus);
         // 0.6.0Beta（W7 收尾）：DeltaNexus 通用物品页（用户要求：只放战利品绑定器）
         com.deltanexus.system.ModCreativeTabs.register(modBus);
         // 0.6.0Beta（W7 收尾）：配置辅助物品（撤离点 / 战局出生点 / 炸弹安放点 / 刷兵点标记棒）
@@ -131,13 +129,10 @@ public class DeltaNexus {
         com.deltanexus.system.test.LoadoutTests.register();
         // 0.6.0Beta（B11 第 5 条）：DFS 联动（开关默认值 / 内存读写 / JSON 往返 / 缺库降级）
         com.deltanexus.system.test.DfsLinkTests.register();
-        // 0.6.0 重建计划 B6：世界规则第 17 位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
+        // 0.6.0 重建计划 B6：世界规则功能位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
         com.deltanexus.system.test.B6WorldWiringTests.register();
         // 0.6.0Beta（B7）：游戏内通用配置编辑器（18 页 schema / 覆盖率 / JSON 往返 / diff / 路径）
         com.deltanexus.system.test.B7ConfigSchemaTests.register();
-        // 0.6.0Beta（W6-A）：弹甲分级与穿透叠乘
-        com.deltanexus.system.test.BallisticTests.register();
-        com.deltanexus.system.test.BulletTests.register();
         // 0.6.0Beta（W12/W13）：标记棒选择界面 / 辅助物品 / 点位投影 / 价值 lore
         com.deltanexus.system.test.ToolSelectTests.register();
         com.deltanexus.system.test.ToolStickTests.register();
@@ -187,15 +182,6 @@ public class DeltaNexus {
             // 0.6.0Beta（W5-A）：战利品表默认文件（config/deltanexus/loot/tables.json）
             com.deltanexus.system.loot.LootConfig.get().writeDefaultIfMissing();
             com.deltanexus.system.loot.LootConfig.reload();
-            // 0.6.0Beta（W7）：子弹分级 / 弹夹包含关系默认文件（bullets.json / magazines.json）
-            com.deltanexus.system.bullet.BulletConfig.writeDefaultIfMissing(
-                    com.deltanexus.system.bullet.BulletConfig.standardDir());
-            com.deltanexus.system.bullet.BulletConfig.reload();
-            com.deltanexus.system.bullet.MagazineConfig.writeDefaultIfMissing(
-                    com.deltanexus.system.bullet.MagazineConfig.standardDir());
-            com.deltanexus.system.bullet.MagazineConfig.reload();
-            // 0.6.0Beta（W7）：TACZ 软依赖接线（未安装时不注册任何 TACZ 事件，整体降级）
-            com.deltanexus.system.compat.TaczRuntime.register();
             // 0.6.0Beta（W5-C）：解谜容器默认配置（config/deltanexus/container/puzzle_containers.json）
             com.deltanexus.system.container.PuzzleContainerConfig.writeDefaultIfMissing();
             // 0.6.0Beta：DFS 改枪台兑换规则默认配置（config/deltanexus/dfs/dfs_workbench.json）
@@ -249,27 +235,6 @@ public class DeltaNexus {
             com.deltanexus.system.match.bomb.BombService.tick(server, now);
             // 0.6.0Beta（W5-B）：战利品搜索动画（进度节流同步 / 进度满自动揭示 / 超时清理）
             com.deltanexus.system.loot.LootSearchService.tick(now);
-            // 0.6.0Beta（W7）：TACZ 换弹完成检测（未安装 TACZ 时为空操作）
-            com.deltanexus.system.compat.TaczRuntime.tick(server);
-        }
-
-        /**
-         * 0.6.0Beta（W6-A）：弹甲穿透叠乘 —— 命中时按「弹药分级 × 护甲分级 × 部位」缩放伤害。
-         *
-         * <p>只做乘算、不替换原版伤害公式（方案 D11）：未命中分级表时穿透系数为 1.0，行为与不装一致。</p>
-         */
-        @SubscribeEvent
-        public static void onLivingHurt(
-                net.minecraftforge.event.entity.living.LivingHurtEvent event) {
-            // W7（0.6.0Beta 功能增补）：安装 TACZ 且本维度开启 bullet 时，伤害由
-            // EntityHurtByGunEvent.Pre 精确接管（逐发等级），这里跳过通用叠乘避免双结算；
-            // 关闭 bullet 则回落到通用弹甲结算（BallisticService 内部再判 ballistic 开关）。
-            if (com.deltanexus.system.compat.TaczRuntime.bulletTakesOverDamage()
-                    && com.deltanexus.system.match.worldrule.WorldRuleService.enabled(event.getEntity().level(),
-                            com.deltanexus.system.match.worldrule.WorldFeature.BULLET)) {
-                return;
-            }
-            com.deltanexus.system.ballistic.BallisticService.onLivingHurt(event);
         }
 
         @SubscribeEvent

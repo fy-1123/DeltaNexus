@@ -63,8 +63,6 @@ public final class DnReloadService {
         // 战利品表热加载
         com.deltanexus.system.loot.LootConfig.reload();
         // 分级子弹/弹匣配置
-        com.deltanexus.system.bullet.BulletConfig.reload();
-        com.deltanexus.system.bullet.MagazineConfig.reload();
         // 解谜容器配置热加载
         com.deltanexus.system.container.PuzzleContainerConfig.reload();
         // DFS 改枪台兑换规则（兑换比 + 兑换上下限；Mixin 每次注入都读实时值，改完即生效）

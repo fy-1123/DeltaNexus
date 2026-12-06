@@ -855,7 +855,7 @@ public final class CfgSchemaProvider {
         try {
             switch (pageId) {
                 case "worldrules": {
-                    // 17 位必须都读得出来；缺键会回落 true，不算错。
+                    // 全部功能位（B12-A 后 15 位）必须都读得出来；缺键会回落 true，不算错。
                     // WorldRuleConfig 没有静态 fromJson（它自己管单例 + 缓存），
                     // 所以这里只做结构校验：default 必须是对象、每个已知位必须是布尔。
                     JsonElement defaults = json.get("default");
@@ -999,10 +999,6 @@ public final class CfgSchemaProvider {
                     return com.deltanexus.system.extract.ExtractConfig.defaultJson();
                 case "loot":
                     return com.deltanexus.system.loot.LootConfig.defaultJson();
-                case "ballistic":
-                    return com.deltanexus.system.bullet.BulletConfig.defaultJson();
-                case "magazines":
-                    return com.deltanexus.system.bullet.MagazineConfig.defaultJson();
                 case "puzzle":
                     return com.deltanexus.system.container.PuzzleContainerConfig.defaultJson();
                 case "value":
@@ -1048,13 +1044,6 @@ public final class CfgSchemaProvider {
                     break;
                 case "value":
                     com.deltanexus.system.value.ItemValueConfig.reload();
-                    break;
-                case "ballistic":
-                    com.deltanexus.system.ballistic.BallisticConfig.reload();
-                    com.deltanexus.system.bullet.BulletConfig.reload();
-                    break;
-                case "magazines":
-                    com.deltanexus.system.bullet.MagazineConfig.reload();
                     break;
                 case "puzzle":
                     com.deltanexus.system.container.PuzzleContainerConfig.reload();

@@ -38,7 +38,7 @@ import java.util.Map;
  *
  * <p>子指令：open / reload / export / setting / warehouse / info / workbench / recipe /
  * tree / data / safe / perm / feature / grid / class / web / trade / gear / lore / world /
- * raid / bomb / loot / bullet / tool / migrate / help。战局（{@code raid}）与爆破（{@code bomb}）
+ * raid / bomb / loot / door / dfs / spawner / tool / migrate / help。战局（{@code raid}）与爆破（{@code bomb}）
  * 是独立根节点，撤离点管理挂在 {@code /dn raid extract ...}；W14 起 {@code /dn help <模块>}
  * 提供分组帮助，裸 {@code /dn} 与 {@code /dn help} 输出同一份总览。</p>
  */
@@ -184,7 +184,6 @@ public final class CommandDN {
         builder.suggest("loot", Component.literal("战利品表"));
         builder.suggest("door", Component.literal("门禁（受管门/卡）"));
         builder.suggest("dfs", Component.literal("DFS 改枪台兑换规则"));
-        builder.suggest("bullet", Component.literal("子弹分级/弹匣"));
         builder.suggest("spawner", Component.literal("刷兵运行入口"));
         builder.suggest("tool", Component.literal("配置标记棒"));
         builder.suggest("migrate", Component.literal("旧配置迁移"));
@@ -814,10 +813,6 @@ public final class CommandDN {
                 // spawner（0.6.0Beta B5：刷兵独立运行入口——list / info / run / dry-run / log）
                 .then(com.deltanexus.system.spawner.SpawnerCommand.spawnerNode()
                         .requires(s -> s.hasPermission(2)))
-                // bullet（W7 模块四：子弹分级 / 弹匣包含关系管理）
-                .then(com.deltanexus.system.server.BulletCommand.bulletNode()
-                        .requires(s -> s.hasPermission(2))
-                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "bullet"))))
                 // tool（W7 收尾：配置辅助物品——撤离点/战局出生点/炸弹安放点/刷兵点标记棒）
                 // toolNode 在 system/tool 包内（本任务只读该包），help 叶子在 CommandDN 侧补挂
                 .then(com.deltanexus.system.tool.ToolCommand.toolNode()
@@ -877,7 +872,7 @@ public final class CommandDN {
     private static final String[] ADMIN_MIRROR = {
             "open", "setting", "warehouse", "info", "workbench", "recipe", "tree", "data",
             "safe", "perm", "feature", "grid", "class", "web", "trade", "gear", "lore",
-            "world", "raid", "bomb", "loot", "door", "dfs", "spawner", "bullet", "tool",
+            "world", "raid", "bomb", "loot", "door", "dfs", "spawner", "tool",
             "migrate", "reload", "export",
     };
 
@@ -2203,7 +2198,6 @@ public final class CommandDN {
             case "loot" -> "msg.dn.help.loot";
             case "door" -> "msg.dn.help.door";
             case "dfs" -> "msg.dn.help.dfs";
-            case "bullet" -> "msg.dn.help.bullet";
             case "spawner" -> "msg.dn.help.spawner";
             case "tool" -> "msg.dn.help.tool";
             case "migrate" -> "msg.dn.migrate.help";

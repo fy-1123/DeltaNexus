@@ -43,23 +43,20 @@ public enum WorldFeature {
     LOOT(WorldSystem.BOTH),
     /** 撤离（搜打撤专属）。 */
     EXTRACT(WorldSystem.RAID),
-    /** 弹甲系统（W6-A：弹药/护甲分级与穿透叠乘；安装 TACZ 时逐发分级由 {@link #BULLET} 控制）。 */
-    BALLISTIC(WorldSystem.BOTH),
-    /** 子弹分级 / 混合弹夹（W7：TACZ 逐发等级、弹夹包含关系、拖拽装填）。 */
-    BULLET(WorldSystem.BOTH),
     /** 战利品逐格搜索动画（W5-B 搜索会话；关闭后不再发起搜索会话）。 */
     LOOT_SEARCH(WorldSystem.BOTH),
     /** 解谜容器（W5-C 电脑/保险箱）。 */
     CONTAINER(WorldSystem.BOTH),
     /**
-     * 制造（B6，第 17 位；{@code 1L << 16}，不溢出）。
+     * 制造（B6 新增；B12-A 删掉 BALLISTIC / BULLET 两位后成为第 15 位，{@code 1L << 14}，不溢出）。
      *
      * <p>B6 之前制造界面借 {@code WORKBENCH} 的权限判定（{@code ManufacturingService#openManufacture}
      * 传的是 {@code DnGate.Feature.WORKBENCH}），所以管理员关掉工作台会连制造一起关、
      * 想单独关制造又关不掉。B6 起它有自己的位，可以独立开关。</p>
      *
-     * <p><b>必须加在 {@link #CONTAINER} 之后</b>：前面的 16 位序号是位图契约，
-     * 插入中间会让所有已存的 {@code world_rules.json} 位图错位。</p>
+     * <p><b>必须加在 {@link #CONTAINER} 之后</b>：前面的序号是位图契约，插入中间会让所有已存的
+     * {@code world_rules.json} 位图错位。0.6.0 未发布，所以 B12-A 删中间两位时不需要迁移；
+     * 一旦发布过就不能再删中间位，只能在末尾追加。</p>
      */
     MANUFACTURE(WorldSystem.BOTH);
 

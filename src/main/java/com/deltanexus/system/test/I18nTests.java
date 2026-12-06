@@ -56,7 +56,6 @@ public class I18nTests {
     /** W5/W6 新增功能前缀（缺失仅 WARN 记入审计报告，不阻断测试）。 */
     private static final String[] FEATURE_PREFIXES = {
             "gui.dn.loot.", "msg.dn.puzzle.", "gui.dn.status.stamina",
-            "msg.dn.ballistic.", "tooltip.dn.ballistic.",
             "msg.dn.migrate.", "msg.dn.permission.type."
     };
     /** i18n 占位符：{@code %s} / {@code %d} / {@code %1$s} 等。 */

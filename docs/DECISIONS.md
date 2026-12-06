@@ -1150,3 +1150,33 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 - `TerminalService.REQUIRED_PERMISSION = 2`，提示文案的 `%s` 由它填，**不写死 2**（以后调门槛只改一处）。
 - 权限不足**必须给反馈**（`msg.dn.terminal.no_permission`）：静默无反应与「包没注册 / 服务端没装新 jar」表现完全一样，反而更难排查。
 - `OpenScreenPacket.SCREEN_TERMINAL = 4` 是新增枚举值，老客户端收到会走 default 不打开；协议仍 `dn6`，服务端与客户端必须同版本（既定约束）。
+
+## D-68 砍掉自研子弹分级与弹甲，伤害交回 TACZ（用户 m14724，2026-12-06）
+
+**背景**：用户原话「砍掉 子弹分级与弹甲 系统，我们不需要了，别人实现的更好」。这套东西是 0.6.0 自己从头写的一整套「弹药等级 × 护甲等级 × 部位系数 × 穿透叠乘」结算，从 W6-A 一路写到 W13，累计 9,594 行 / 37 个类 / 5 个包。
+
+**结论**：**整块删除**，不保留兼容层、不保留开关、不做迁移。伤害交回 TACZ 自己的结算；未装 TACZ 时弹甲没有任何效果，护甲退回原版数值（用户拍板时已确认接受）。
+
+**为什么不是「加个开关默认关」**：
+- 这套系统的成本不在运行期，在**维护面**：`compat/tacz/` 三个类 29 个 public static 方法全是反射（TACZ 是软依赖，不能编译期 import），TACZ 每次改内部签名我们都得跟着改；再加上自研的弹药目录（`BulletItemCatalog` 按 `TimelessAPI.getAllCommonAmmoIndex()` 枚举真实弹种）、弹匣规则、压弹计时、伤害矩阵，是一整条要跟着上游漂移的链。
+- 0.6.0 **未发布**，按项目既定的「大胆切割」原则（见 D-34），留着开关只是留着债。加开关还得给开关写配置页、写 Web 表单、写文档、写测试——成本比删掉还高。
+- 用户判断「别人实现得更好」是成立的：TACZ 上游的弹道与伤害结算本来就是它的核心功能，我们在旁边叠一层「等级 × 部位系数」既重复又容易与它的护甲计算打架。
+
+**★ 三处连锁必须一起改**（漏一处就是静默错位）：
+1. **世界规则位序**：`WorldFeature` 删 `BALLISTIC` / `BULLET` 两位后，`MANUFACTURE.ordinal()` 从 16 变 **14**，位图掩码 `1L << 16` 必须同步改成 **`1L << 14` = 16384**，`CONTAINER` 落到 `values()[13]`。**位序契约只在同版本内有效**——0.6.0 未发布所以能删中间位；已发布版本要删中间的位只能置为保留位。
+2. **配置页清单**：`CfgSchemas.pageIds()`（18 → 16）、`ConfigPaths.Module`（14 → 13，删 `BALLISTIC`）、`CfgSchemaProvider` 的两个 case、`ClientConfigCommand` 的页名单、`ConfigPathTests` 的硬断言——五处任一处不同步就是「页存在但读不到文件」或测试直接红。
+3. **语言键成对删**：1511 → 1455（56 条），含 `gui.dn.tool.feature.<id>` 这类**动态拼键**（按功能 id 拼出来的），只删静态键会留裸键。
+
+**踩过的坑**：
+- **`check-javac.py` 的假阴性**：它的 classpath 含 `build/classes/java/main`，删掉源文件后旧 `.class` 还在，引用方照样能解析 → `EXIT=0` 是**假的**。删包后**必须先 `rm -rf build/classes/java/main`** 再跑。
+- **Web 删除顺序**：`index.html` 要先按行号**从后往前**删整段、再做字符串替换；反过来做会先把行合并、行号全错、删到隔壁段落。
+- **补丁脚本必须按文件累积**（`by_file` 字典 + 「命中 0 次且 `new in text` 时跳过」实现幂等）：第一版每条各读一次原文件，后一条覆盖前一条的改动。
+- **Python 常量必须先定义再使用**：把 `CHG_SECTION` 常量写在文件末尾、`patch()` 调用写在前面，直接 `NameError`。按执行顺序求值，不是按声明。
+- **不要用 heredoc / 字符串拼装生成含长中文单引号字符串的 Python 脚本**：`|` 后跟换行会变成 `SyntaxError: unterminated string literal`，直接 `write` 文件。
+
+**不变量**：
+- 世界规则现在是 **15 位**，最后一位是 `MANUFACTURE`（`ordinal() == 14`，掩码 `16384`）。
+- 配置页 **16 页**，游戏内编辑器与 Web 导航都不再出现「弹甲 / 弹夹」。
+- 本模组对 TACZ **零依赖**：`mods.toml` 无 tacz 依赖块、`build.gradle` 无 `compileOnly files(tacz_jar_path)`、`gradle.properties` 无 `tacz_jar_path`。
+- 老存档里带 `dn.BulletTier` / `dn.MagLevels` / `dn.ArmorTier` 的 NBT **不会报错，只是没人读了**——不需要写迁移。
+- `libs/tacz-1.20.1-1.1.8-hotfix.jar` 保留在仓库里但**不再被任何构建脚本引用**（将来若重新需要联动可以捡回来）。

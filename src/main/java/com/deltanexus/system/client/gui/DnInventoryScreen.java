@@ -839,57 +839,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         draggingScrollbar = false;
-        if (button == 0) {
-            double mx = mouseX / uiScale;
-            double my = mouseY / uiScale;
-            if (tryLoadBullet(mx, my)) {
-                // 拖拽装填已交给服务端，吞掉本次松开（不再触发原版槽位放置）
-                this.hoveredSlot = null;
-                return true;
-            }
-        }
         return super.mouseReleased(mouseX / uiScale, mouseY / uiScale, button);
-    }
-
-    /**
-     * W7 模块四：把光标上的子弹「拖到枪械上 = 装填一发」。
-     *
-     * <p>只处理「光标持子弹」的拖拽；命中胸挂/背包里的网格格或原版菜单槽时发送
-     * {@link com.deltanexus.system.network.packet.C2SLoadBulletPacket}，服务端权威校验
-     * 弹药兼容性与弹匣容量后扣 1 发、弹匣 +1 发并记录逐发等级。</p>
-     *
-     * @param mx 缩放后的鼠标 X
-     * @param my 缩放后的鼠标 Y
-     * @return 是否已经作为「拖拽装填」消费掉本次松开
-     */
-    private boolean tryLoadBullet(double mx, double my) {
-        if (!com.deltanexus.system.compat.TaczRuntime.taczLoaded()) {
-            return false;
-        }
-        var carried = getMenu().getCarried();
-        if (carried.isEmpty() || !com.deltanexus.system.compat.tacz.TaczBridge.isAmmo(carried)) {
-            return false;
-        }
-        int rig = storageCellAt(GearKind.RIG, DnUiLayout.RIG_SLOTS_Y, mx, my);
-        if (rig >= 0) {
-            PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2SLoadBulletPacket(
-                    com.deltanexus.system.network.packet.C2SLoadBulletPacket.TARGET_RIG, rig));
-            return true;
-        }
-        int bag = storageCellAt(GearKind.BACKPACK, backpackLabelY + 14, mx, my);
-        if (bag >= 0) {
-            PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2SLoadBulletPacket(
-                    com.deltanexus.system.network.packet.C2SLoadBulletPacket.TARGET_BACKPACK, bag));
-            return true;
-        }
-        if (this.hoveredSlot != null
-                && com.deltanexus.system.compat.tacz.TaczBridge.isGun(this.hoveredSlot.getItem())) {
-            PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2SLoadBulletPacket(
-                    com.deltanexus.system.network.packet.C2SLoadBulletPacket.TARGET_MENU,
-                    this.hoveredSlot.index));
-            return true;
-        }
-        return false;
     }
 
     @Override

@@ -76,18 +76,6 @@ public final class ClientEvents {
                         new com.deltanexus.system.network.packet.C2SPartyListQueryPacket());
                 com.deltanexus.system.client.gui.PartyScreen.open();
             }
-            if (KeyBindings.CYCLE_BULLET.consumeClick()
-                    && com.deltanexus.system.compat.TaczRuntime.taczLoaded()
-                    && ClientBulletState.hasLevels()) {
-                // 子弹切换（W7 模块四；W13 #7 按「弹种 × 等级」循环）：服务端权威校验后回发可用集合
-                ClientBulletState.AmmoEntry next = ClientBulletState.nextAmmoEntry();
-                if (next != null) {
-                    PacketHandler.sendToServer(next.ammoId().isEmpty()
-                            ? new com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket(next.level())
-                            : new com.deltanexus.system.network.packet.C2SSelectBulletLevelPacket(
-                                    next.ammoId(), next.level()));
-                }
-            }
             // W19：/dn config loot 是「先请求表清单、收到后再开界面」，等包逻辑放在 tick 里
             com.deltanexus.system.client.config.ClientConfigCommand.tick();
         }

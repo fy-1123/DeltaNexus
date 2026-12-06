@@ -21,8 +21,6 @@ import net.minecraftforge.registries.RegistryObject;
  *       标记棒，一页拿全。标记棒 B6 起按场景分四组显示（搜打撤：撤离 → 战局出生 → 刷兵；
  *       战利品：试抽 → 价值；爆破：安放 → 拆包；世界：世界规则 → 传送），
  *       <b>item id 与注册顺序不变</b>，只改显示顺序。</li>
- *   <li>{@code deltanexus:bullet_tiers} — 「三角联结：分级弹药」，由 {@code BulletCreativeTab}
- *       单独承载。</li>
  * </ul>
  *
  * <p><b>为什么合并</b>：旧版拆成「物品」和「标记棒」两页，物品页里只有战利品绑定器一个东西，

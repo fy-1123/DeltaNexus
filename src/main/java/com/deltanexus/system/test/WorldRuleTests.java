@@ -300,9 +300,9 @@ public class WorldRuleTests {
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void worldrule_w7_features_toggle(GameTestHelper helper) {
-        // W7 新增的四个「现有功能」开关必须存在、默认开、可按维度单独关闭
+        // W7 新增的四个「现有功能」开关必须存在、默认开、可按维度单独关闭。
+        // B12-A（用户 m14724）：BALLISTIC / BULLET 两位随子弹分级与弹甲系统一起删除，剩两位。
         WorldFeature[] w7 = {
-                WorldFeature.BALLISTIC, WorldFeature.BULLET,
                 WorldFeature.LOOT_SEARCH, WorldFeature.CONTAINER
         };
         WorldRuleConfig config = new WorldRuleConfig(TEST_DIR.resolve("w7.json"));

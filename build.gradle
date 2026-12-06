@@ -222,15 +222,6 @@ dependencies {
     implementation files(rhinoRelocated)
     tasks.named('compileJava') { dependsOn 'relocateRhino' }
 
-    // 0.6.0Beta（W7-A）：TACZ 软依赖。
-    // 弹夹/子弹分级/逐发等级/伤害链需要链接 TACZ 的公开 API（事件、物品接口），故用 compileOnly 仅编译期引用；
-    // 运行期若未安装 TACZ，由 TaczCompat 判定整体降级（桥接类不被加载）。
-    // jar 不入库（57MB）：路径由 gradle.properties 的 tacz_jar_path 指定，默认取本机 LimbHealth 工程内的预编译产物；
-    // 也可自行放到 libs/ 下并改该属性。fg.deobf 负责把生产 SRG 名映射回开发映射。
-    // 注意：ForgeGradle 的 fg.deobf 不接受 files(...) 依赖（会警告 "not deobfuscated"），
-    // 而 TACZ 自身的 API 方法名不受 SRG 重混淆影响，故直接以生产 jar 参与编译即可。
-    compileOnly files(tacz_jar_path)
-
     // 0.6.0Beta（W16 接入 / W18 转必需前置）：ModularUI 3.3.1 作为 UI 前置库（LGPL-3.0）。
     // 只在本模组的「游戏内配置页」里用到（首个示范界面 = /dn config world 的 16 个世界规则开关）。
     // 自 W18（用户 m02470）起 mods.toml 里是 mandatory=true + side="CLIENT"：客户端缺库直接启动失败，

@@ -142,7 +142,6 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         List<Entry> items = new ArrayList<>();
         items.add(page("loot"));
         items.add(page("value"));
-        items.add(page("ballistic"));
         items.add(page("magazines"));
         items.add(page("puzzle"));
         items.add(page("trade"));

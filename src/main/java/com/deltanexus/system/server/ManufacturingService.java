@@ -857,7 +857,7 @@ public final class ManufacturingService {
     /**
      * 开始制造任务：校验等级/队列/材料 -> 消耗输入 -> 快照耗时（乘配置倍率）-> 入队。
      *
-     * <p><b>B6 补漏</b>：这里原本只判 {@code PermissionManager.canUseFeatures}，而第 17 位
+     * <p><b>B6 补漏</b>：这里原本只判 {@code PermissionManager.canUseFeatures}，而制造的世界规则位
      * {@link com.deltanexus.system.match.worldrule.WorldFeature#MANUFACTURE} 只挂在
      * {@link #openManufacture} 上——那个方法全仓没有调用者（真正的入口是
      * {@link #openWorkbenchOverview}，判的是 {@code WORKBENCH}）。结果是「单独关制造」并不生效。

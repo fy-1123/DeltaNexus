@@ -16,7 +16,7 @@ import java.util.stream.Stream;
  * 配置路径的唯一来源（0.6.0Beta / W1-A「配置分目录基座」）。
  *
  * <p>模组配置从「{@code config/deltanexus/} 下一个平铺文件夹」改为<b>按模块分目录</b>：
- * {@code config/deltanexus/core|grid|warehouse|trade|match|extract|value|loot|ballistic|container/}。
+ * {@code config/deltanexus/core|grid|warehouse|trade|match|extract|value|loot|container/}。
  * 所有模块的配置只允许通过本类取路径，禁止再手写 {@code FMLPaths.CONFIGDIR.get().resolve("deltanexus/…")}。</p>
  *
  * <p>本类可注入 base 目录（{@link #ConfigPaths(Path)}），测试用 {@code build/tmp-cfgtest-*} 临时目录，
@@ -48,7 +48,6 @@ public final class ConfigPaths {
         EXTRACT("extract"),
         VALUE("value"),
         LOOT("loot"),
-        BALLISTIC("ballistic"),
         CONTAINER("container"),
         /** DFS（dealt_force_skills）改枪台规则：兑换比与兑换上下限。 */
         DFS("dfs"),

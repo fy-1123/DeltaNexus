@@ -31,7 +31,7 @@ public final class CfgSchemas {
     /** 页面 id → schema 工厂。顺序即游戏内 `/dn config` 菜单顺序。 */
     public static List<String> pageIds() {
         return List.of("raid", "bomb", "matchglobal", "extract", "loot", "worldrules",
-                "value", "ballistic", "magazines", "puzzle", "trade", "gridclass",
+                "value", "puzzle", "trade", "gridclass",
                 "upgrade", "lore", "safebox", "dfs", "sizes", "workbenches");
     }
 
@@ -60,10 +60,6 @@ public final class CfgSchemas {
                 return worldRules();
             case "value":
                 return value();
-            case "ballistic":
-                return ballistic();
-            case "magazines":
-                return magazines();
             case "puzzle":
                 return puzzle();
             case "trade":
@@ -573,13 +569,13 @@ public final class CfgSchemas {
         List<CfgField> fields = new ArrayList<>();
         fields.add(CfgField.integer("version", "version", "cfg.worldrules.version", "", 1, 99));
 
-        // 默认值：17 位，平铺。
+        // 默认值：全部功能位（B12-A 后 15 位），平铺。
         //
         // 为什么不按 WorldSystem 分三组：WorldSystem.BOTH 的 includes() 对任何功能都返回 true
-        // （BOTH 组本来就该列出全部），于是三个组的开关加起来是 17 + RAID + BOMB，永远 ≥ 17，
+        // （BOTH 组本来就该列出全部），于是三个组的开关加起来是 N + RAID + BOMB，永远 ≥ N，
         // 「分组漏项就回退平铺」的判据永远不成立，界面上只剩三个分组头、一个开关都没有
         // （B7 首跑就是这么红的）。要分组就得给每个开关挑唯一归属，而 BOTH 的语义恰恰是
-        // 「两个系统都要有」——挑哪边都是错的。平铺 17 行，配 world_rules.json 的
+        // 「两个系统都要有」——挑哪边都是错的。平铺全部位，配 world_rules.json 的
         // default 本来就是一张扁平布尔表，最贴合文件形状。
         List<CfgField> defaults = new ArrayList<>();
         for (WorldFeature feature : WorldFeature.values()) {
@@ -622,69 +618,6 @@ public final class CfgSchemas {
                         CfgField.integer("h", "by_size[0].h", "cfg.value.by_size.h", "", 1, 9),
                         CfgField.integer("value", "by_size[0].value", "cfg.value.by_size.value", "", 0, null)))));
         return CfgSchema.of("value", "msg.dn.config.page.value", "msg.dn.config.page.value.desc", "VALUE", "item_values.json", fields);
-    }
-
-    // ================================================================ 弹甲（ballistic/bullets.json）
-
-    public static CfgSchema ballistic() {
-        List<CfgField> fields = new ArrayList<>();
-        fields.add(CfgField.integer("version", "version", "cfg.ballistic.version", "", 1, 99));
-        fields.add(CfgField.integer("default_level", "default_level", "cfg.ballistic.default_level", "", 0, 99));
-        fields.add(CfgField.integer("default_armor_level", "default_armor_level",
-                "cfg.ballistic.default_armor_level", "", 0, 99));
-        fields.add(CfgField.decimal("headshot_multiplier", "headshot_multiplier",
-                "cfg.ballistic.headshot_multiplier", "", 0.0D, 10.0D));
-        fields.add(CfgField.decimal("limb_multiplier", "limb_multiplier",
-                "cfg.ballistic.limb_multiplier", "", 0.0D, 10.0D));
-
-        fields.add(CfgField.list("tiers", "tiers", "cfg.ballistic.tiers", "cfg.ballistic.tiers.hint",
-                CfgField.object(null, "tiers[0]", "", "", List.of(
-                        CfgField.text("id", "tiers[0].id", "cfg.ballistic.tier.id"),
-                        CfgField.integer("level", "tiers[0].level", "cfg.ballistic.tier.level", "", 0, 99),
-                        CfgField.decimal("armor_penetration", "tiers[0].armor_penetration",
-                                "cfg.ballistic.tier.armor_penetration", "", 0.0D, null),
-                        CfgField.decimal("armor_damage", "tiers[0].armor_damage",
-                                "cfg.ballistic.tier.armor_damage", "", 0.0D, null),
-                        CfgField.decimal("flesh_damage", "tiers[0].flesh_damage",
-                                "cfg.ballistic.tier.flesh_damage", "", 0.0D, null),
-                        CfgField.list("items", "tiers[0].items", "cfg.ballistic.tier.items", "",
-                                CfgField.text(null, "tiers[0].items[0]", "")),
-                        CfgField.list("tags", "tiers[0].tags", "cfg.ballistic.tier.tags", "",
-                                CfgField.text(null, "tiers[0].tags[0]", ""))))));
-
-        fields.add(CfgField.list("matrix", "matrix", "cfg.ballistic.matrix", "cfg.ballistic.matrix.hint",
-                CfgField.object(null, "matrix[0]", "", "", List.of(
-                        CfgField.integer("ammo_level", "matrix[0].ammo_level", "cfg.ballistic.matrix.ammo_level",
-                                "", 0, 99),
-                        CfgField.integer("armor_level", "matrix[0].armor_level",
-                                "cfg.ballistic.matrix.armor_level", "", 0, 99),
-                        CfgField.decimal("flesh_multiplier", "matrix[0].flesh_multiplier",
-                                "cfg.ballistic.matrix.flesh_multiplier", "", 0.0D, null),
-                        CfgField.decimal("armor_damage_multiplier", "matrix[0].armor_damage_multiplier",
-                                "cfg.ballistic.matrix.armor_damage_multiplier", "", 0.0D, null)))));
-
-        return CfgSchema.of("ballistic", "msg.dn.config.page.ballistic", "msg.dn.config.page.ballistic.desc",
-                "BALLISTIC", "bullets.json", fields);
-    }
-
-    // ================================================================ 弹夹（ballistic/magazines.json）
-
-    public static CfgSchema magazines() {
-        List<CfgField> fields = new ArrayList<>();
-        fields.add(CfgField.integer("version", "version", "cfg.magazines.version", "", 1, 99));
-        fields.add(CfgField.bool("default_allow", "default_allow", "cfg.magazines.default_allow",
-                "cfg.magazines.default_allow.hint"));
-        fields.add(CfgField.list("magazines", "magazines", "cfg.magazines.list", "cfg.magazines.list.hint",
-                CfgField.object(null, "magazines[0]", "", "", List.of(
-                        CfgField.text("id", "magazines[0].id", "cfg.magazines.entry.id"),
-                        CfgField.list("ammo_ids", "magazines[0].ammo_ids", "cfg.magazines.entry.ammo_ids", "",
-                                CfgField.text(null, "magazines[0].ammo_ids[0]", "")),
-                        CfgField.list("ammo_tags", "magazines[0].ammo_tags", "cfg.magazines.entry.ammo_tags", "",
-                                CfgField.text(null, "magazines[0].ammo_tags[0]", "")),
-                        CfgField.integer("capacity", "magazines[0].capacity", "cfg.magazines.entry.capacity",
-                                "", 0, 999)))));
-        return CfgSchema.of("magazines", "msg.dn.config.page.magazines", "msg.dn.config.page.magazines.desc",
-                "BALLISTIC", "magazines.json", fields);
     }
 
     // ================================================================ 解谜容器（container/puzzle_containers.json）

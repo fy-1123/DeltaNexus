@@ -15,9 +15,8 @@ import org.lwjgl.glfw.GLFW;
  * （{@link InputConstants#UNKNOWN}）。玩家可在「选项 → 控制 → 按键绑定 → 三角联结」里自行设置：</p>
  *
  * <ul>
- *   <li>R —— 网格背包内旋转光标物品（{@code key.dn.rotate_item}）；无界面时换弹（{@code key.dn.bullet_reload}）</li>
+ *   <li>R —— 网格背包内旋转光标物品（{@code key.dn.rotate_item}）</li>
  *   <li>打开仓库 / 工作台总览 / 特勤处 / 交易行 / 战局大厅 / 统一 HUD 编辑器 —— 默认不绑定</li>
- *   <li>子弹等级切换（{@code key.dn.cycle_bullet}）—— 默认不绑定</li>
  * </ul>
  *
  * <p><b>0.6.0Beta B8 主入口（用户 m03783「都改成游戏内UI了，怎么入口还是要指令」）</b>：
@@ -65,25 +64,11 @@ public final class KeyBindings {
             "key.dn.open_bomb_lobby", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
     /** 切换子弹等级（W7 模块四：背包内存在多种等级弹药时循环切换；W14 起默认不绑定）。 */
-    public static final KeyMapping CYCLE_BULLET = new KeyMapping(
-            "key.dn.cycle_bullet", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
     /** 打开统一 HUD 布局编辑器（W7 模块二：默认不绑定，走 {@code /dn hud}）。 */
     public static final KeyMapping OPEN_HUD_EDITOR = new KeyMapping(
             "key.dn.open_hud_editor", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(),
             CATEGORY);
-
-    /**
-     * 换弹（W10 需求③，默认 R）。
-     *
-     * <p>短按 = 直接换弹并优先装填当前最高等级子弹；长按（{@code bullets.json} 的
-     * {@code reload_key_hold_ms}，默认 300ms）= 打开等级轮盘，选完按该等级换弹。</p>
-     *
-     * <p>TACZ 自己的换弹键（{@code key.tacz.reload.desc}）会在客户端初始化后被本模组解绑，
-     * 避免同一次按键触发两次换弹（见 {@code client/bullet/BulletReloadKeyHandler}）。</p>
-     */
-    public static final KeyMapping BULLET_RELOAD = new KeyMapping(
-            "key.dn.bullet_reload", GLFW.GLFW_KEY_R, CATEGORY);
 
     /**
      * 三角联结终端（B8，默认 <b>P</b>）——玩家的主入口。
@@ -132,10 +117,7 @@ public final class KeyBindings {
         event.register(OPEN_TRADE);
         event.register(OPEN_MATCH_LOBBY);
         event.register(OPEN_BOMB_LOBBY);
-        event.register(CYCLE_BULLET);
         event.register(OPEN_HUD_EDITOR);
-        // W10 需求③：换弹键（R）——短按换弹 / 长按等级轮盘
-        event.register(BULLET_RELOAD);
         // B8：主入口终端（P）
         event.register(OPEN_TERMINAL);
         // B11：撤离点列表与标记（V）
@@ -163,12 +145,6 @@ public final class KeyBindings {
                 for (KeyMapping mapping : mc.options.keyMappings) {
                     if (mapping == ours || mapping.isUnbound()
                             || mapping.getKey() == InputConstants.UNKNOWN) {
-                        continue;
-                    }
-                    // W10：ROTATE_ITEM 与 BULLET_RELOAD 都默认 R，但使用场景互斥
-                    // （前者只在网格背包界面内响应，后者只在没有界面时响应），不算冲突。
-                    if ((ours == ROTATE_ITEM && mapping == BULLET_RELOAD)
-                            || (ours == BULLET_RELOAD && mapping == ROTATE_ITEM)) {
                         continue;
                     }
                     if (mapping.getKey().equals(ourKey)) {
