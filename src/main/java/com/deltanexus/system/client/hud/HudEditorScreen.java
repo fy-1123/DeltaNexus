@@ -1,5 +1,6 @@
 package com.deltanexus.system.client.hud;
 
+import com.deltanexus.system.client.gui.DnTokens;
 import com.deltanexus.system.client.gui.DnUiTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -165,7 +166,9 @@ public final class HudEditorScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         // 全屏压暗 + 面板底色，避免编辑器后面的世界闪动干扰阅读。
-        graphics.fill(0, 0, this.width, this.height, 0x88000000);
+        // ★ B12-D：压暗层改成 DnTokens 派生（与其它全屏自绘界面同一套遮罩）。
+        graphics.fill(0, 0, this.width, this.height,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0x88));
         DnUiTheme.drawPanelShell(graphics, panelX, panelY, PANEL_W, panelH);
         graphics.fill(panelX + 1, panelY + 1, panelX + PANEL_W - 1, panelY + TITLE_H,
                 DnUiTheme.HEADER_BACKGROUND);

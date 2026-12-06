@@ -52,23 +52,27 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
     /** 正文最大行数（超出按像素截断，不做滚动——教程文案按 5 行写）。 */
     private static final int MAX_LINES = 6;
 
+    // ★ B12-D：五个色值改成 DnTokens 别名（遮罩 / 按钮底 / 悬停底 / 描边 / 步骤点）。
+    // DOT_DONE 原来硬编码 0xFFE3B653，那是强调金的旧值，与 DnTokens.ACCENT 不同，
+    // 所以教程页的步骤点与其它界面的强调色一直有细微色差。
+
     /** 面板外遮罩。 */
-    private static final int BACKDROP = 0xCC08090C;
+    private static final int BACKDROP = DnTokens.withAlpha(DnTokens.BG_BASE, 0xCC);
 
     /** 按钮底色（常态）。 */
-    private static final int BTN_BG = 0xFF1B222B;
+    private static final int BTN_BG = DnTokens.BG_RAISED;
 
     /** 按钮底色（悬停）。 */
-    private static final int BTN_BG_HOVER = 0xFF2A3644;
+    private static final int BTN_BG_HOVER = DnTokens.BG_RAISED_HOVER;
 
     /** 按钮描边。 */
-    private static final int BTN_EDGE = 0xFF3C4A57;
+    private static final int BTN_EDGE = DnTokens.BORDER;
 
     /** 步骤点（未到）。 */
-    private static final int DOT_IDLE = 0xFF3C4A57;
+    private static final int DOT_IDLE = DnTokens.BORDER;
 
     /** 步骤点（已到）。 */
-    private static final int DOT_DONE = 0xFFE3B653;
+    private static final int DOT_DONE = DnTokens.ACCENT;
 
     /** 步骤点的直径。 */
     private static final int DOT_SIZE = 6;

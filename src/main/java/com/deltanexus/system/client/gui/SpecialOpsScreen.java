@@ -161,7 +161,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
             return;
         }
         String lv = "§7Lv" + (nextLevel - 1) + "§r ➜ §eLv" + nextLevel;
-        gg.drawCenteredString(font, lv, x + cardW / 2, y + 26, 0xFFE0E6F0);
+        gg.drawCenteredString(font, lv, x + cardW / 2, y + 26, DnTokens.TEXT_PRIMARY);
 
         // 货币行
         int cy = y + 44;
@@ -183,7 +183,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
             }
         } else {
             gg.drawString(font, Component.translatable("gui.dn.currency.unavailable").getString(),
-                    x + 14, cy + 4, 0xFF8888);
+                    x + 14, cy + 4, DnTokens.DANGER);
         }
 
         // 材料网格
@@ -348,7 +348,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
     }
 
     private static int needColor(long held, long needed) {
-        return held >= needed ? 0x88FF88 : 0xFF8888;
+        return held >= needed ? DnTokens.SUCCESS : DnTokens.DANGER;
     }
 
     private static boolean isHovered(int x, int y, int w, int h, double mx, double my) {

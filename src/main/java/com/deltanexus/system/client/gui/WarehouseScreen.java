@@ -466,7 +466,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         if (sync != null && sync.currencyUsable) {
             String money = currencyLabel() + ": " + FormatUtil.compact(sync.currencyCount);
             gg.drawString(font, money, L.whPanelX + PlayerLayout.RIGHT_W - 26 - font.width(money),
-                    L.whLabelY + 5, 0xFFE0A0);
+                    L.whLabelY + 5, DnTokens.ACCENT_BRIGHT);
         }
         // 行信息：起始行-结束行 / 已解锁行数（2.0.10Alpha：看玩家解锁了多少，而非仓库总行数）
         int unlocked = Math.max(0, unlockedRows());
@@ -913,12 +913,21 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         } else {
             label = Component.translatable("gui.dn.trade.sell.button_count", sellSelection.size()).getString();
         }
-        int top = sellConfirm ? (hover ? 0xFFB23A3A : 0xFF8E2B2B) : (hover ? 0xFF3A4655 : 0xFF2A3040);
-        int bot = sellConfirm ? (hover ? 0xFF8E2B2B : 0xFF6E1F1F) : (hover ? 0xFF2E3748 : 0xFF20242F);
+        // ★ B12-D：出售按钮的四态渐变改成 DnTokens 派生。确认态用危险色（红），
+        // 常态用抬升面（悬停再提亮一档）——以前这 8 个值只在仓库界面里存在，
+        // 别的界面点「确认」是另一套红，玩家看不出它们本来是同一种语义。
+        int top = sellConfirm
+                ? (hover ? DnTokens.DANGER : DnTokens.mix(DnTokens.DANGER, DnTokens.BG_BASE, 64))
+                : (hover ? DnTokens.BG_RAISED_HOVER : DnTokens.BG_RAISED);
+        int bot = sellConfirm
+                ? (hover ? DnTokens.mix(DnTokens.DANGER, DnTokens.BG_BASE, 64)
+                        : DnTokens.mix(DnTokens.DANGER, DnTokens.BG_BASE, 128))
+                : (hover ? DnTokens.mix(DnTokens.BG_RAISED_HOVER, DnTokens.BG_BASE, 64)
+                        : DnTokens.BG_SURFACE);
         gg.fillGradient(r.x, r.y, r.x + r.w, r.y + r.h, top, bot);
-        gg.renderOutline(r.x, r.y, r.w, r.h, sellConfirm ? 0xFFFF6B6B : 0xFF46536B);
+        gg.renderOutline(r.x, r.y, r.w, r.h, sellConfirm ? DnTokens.DANGER : DnTokens.BORDER_STRONG);
         gg.drawCenteredString(font, label, r.x + r.w / 2, r.y + (r.h - 8) / 2,
-                sellConfirm ? 0xFFFFFFFF : 0xFFE0E6F0);
+                sellConfirm ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_SECONDARY);
     }
 
     /**
@@ -948,11 +957,14 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             return;
         }
         boolean selected = sellSelection.containsKey(key);
+        // ★ B12-D：选中 = 强调金（底 + 框）、可回收 = 成功绿（框）。
         if (selected) {
-            gg.fill(cell.x, cell.y, cell.x + 16, cell.y + 16, 0x55FFD700);
-            gg.renderOutline(cell.x - 1, cell.y - 1, 18, 18, 0xFFFFD700);
+            gg.fill(cell.x, cell.y, cell.x + 16, cell.y + 16,
+                    DnTokens.withAlpha(DnTokens.ACCENT, 0x55));
+            gg.renderOutline(cell.x - 1, cell.y - 1, 18, 18, DnTokens.ACCENT);
         } else {
-            gg.renderOutline(cell.x - 1, cell.y - 1, 18, 18, 0x806BD47A);
+            gg.renderOutline(cell.x - 1, cell.y - 1, 18, 18,
+                    DnTokens.withAlpha(DnTokens.SUCCESS, 0x80));
         }
     }
 
@@ -989,17 +1001,19 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             }
             SellSel sel = sellSelection.get(key);
             if (sel != null) {
-                gg.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x55FFD700);
-                gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18, 0xFFFFD700);
-                gg.renderOutline(slot.x, slot.y, 16, 16, 0xFFFFD700);
+                gg.fill(slot.x, slot.y, slot.x + 16, slot.y + 16,
+                        DnTokens.withAlpha(DnTokens.ACCENT, 0x55));
+                gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18, DnTokens.ACCENT);
+                gg.renderOutline(slot.x, slot.y, 16, 16, DnTokens.ACCENT);
                 String badge = sel.qty >= slot.getItem().getCount() ? "堆" : String.valueOf(sel.qty);
                 gg.pose().pushPose();
                 gg.pose().translate(slot.x + 1, slot.y + 9, 200);
                 gg.pose().scale(0.5f, 0.5f, 1f);
-                gg.drawString(font, badge, 0, 0, 0xFFFFF0A0, true);
+                gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, true);
                 gg.pose().popPose();
             } else {
-                gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18, 0x806BD47A);
+                gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18,
+                        DnTokens.withAlpha(DnTokens.SUCCESS, 0x80));
             }
         }
         renderGearSellHighlight(gg);
@@ -1033,17 +1047,18 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 int y = contentY(offsetY + (cellI / cols) * PlayerLayout.PITCH);
                 SellSel sel = sellSelection.get(key);
                 if (sel != null) {
-                    gg.fill(x, y, x + 16, y + 16, 0x55FFD700);
-                    gg.renderOutline(x - 1, y - 1, 18, 18, 0xFFFFD700);
-                    gg.renderOutline(x, y, 16, 16, 0xFFFFD700);
+                    gg.fill(x, y, x + 16, y + 16, DnTokens.withAlpha(DnTokens.ACCENT, 0x55));
+                    gg.renderOutline(x - 1, y - 1, 18, 18, DnTokens.ACCENT);
+                    gg.renderOutline(x, y, 16, 16, DnTokens.ACCENT);
                     String badge = sel.qty >= en.stack().getCount() ? "堆" : String.valueOf(sel.qty);
                     gg.pose().pushPose();
                     gg.pose().translate(x + 1, y + 9, 200);
                     gg.pose().scale(0.5f, 0.5f, 1f);
-                    gg.drawString(font, badge, 0, 0, 0xFFFFF0A0, true);
+                    gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, true);
                     gg.pose().popPose();
                 } else {
-                    gg.renderOutline(x - 1, y - 1, 18, 18, 0x806BD47A);
+                    gg.renderOutline(x - 1, y - 1, 18, 18,
+                            DnTokens.withAlpha(DnTokens.SUCCESS, 0x80));
                 }
             }
         }

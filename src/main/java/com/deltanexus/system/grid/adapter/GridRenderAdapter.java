@@ -2,6 +2,7 @@ package com.deltanexus.system.grid.adapter;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.deltanexus.system.client.gui.DnTokens;
 import com.deltanexus.system.client.gui.DnUiLayout;
 import com.deltanexus.system.grid.GridClassConfig;
 import com.deltanexus.system.grid.GridSizes;
@@ -84,7 +85,8 @@ public final class GridRenderAdapter {
             gui.pose().pushPose();
             gui.pose().translate(0, 0, 700);
             gui.drawString(Minecraft.getInstance().font, txt,
-                    gx + cw - Minecraft.getInstance().font.width(txt) - 1, gy + ch - 9, 0xFFFFFFFF, true);
+                    gx + cw - Minecraft.getInstance().font.width(txt) - 1, gy + ch - 9,
+                    DnTokens.TEXT_PRIMARY, true);
             gui.pose().popPose();
         }
     }
@@ -147,8 +149,10 @@ public final class GridRenderAdapter {
             int x = screen.getGuiLeft() + slot.x;
             int y = screen.getGuiTop() + slot.y;
             if (GridTags.isSlave(stack)) {
-                // 占位物：画白色半透明墙（铺满 18px 格框，主格会覆盖绘制完整大图标）
-                gui.fill(x - 1, y - 1, x + 17, y + 17, 0xAAFFFFFF);
+                // 占位物：画白色半透明墙（铺满 18px 格框，主格会覆盖绘制完整大图标）。
+                // ★ B12-D：与 SafeBoxOverlay 的同款白墙统一走 DnTokens 派生。
+                gui.fill(x - 1, y - 1, x + 17, y + 17,
+                        DnTokens.withAlpha(DnTokens.TEXT_PRIMARY, 0xAA));
                 continue;
             }
             InventoryGridHandler.ItemDim dim = InventoryGridHandler.getActualDim(stack, slot, false, player);

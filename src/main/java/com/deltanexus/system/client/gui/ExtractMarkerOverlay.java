@@ -125,10 +125,12 @@ public final class ExtractMarkerOverlay {
 
         int textWidth = minecraft.font.width(distanceText);
         int textY = iconY + ICON_SIZE + TEXT_GAP;
-        // 黑底描边：图标可能落在雪地/沙漠/天空上，纯白字会看不见
-        graphics.fill(x - textWidth / 2 - 2, textY - 1, x + textWidth / 2 + 2, textY + 9, 0x80000000);
+        // 黑底描边：图标可能落在雪地/沙漠/天空上，纯白字会看不见。
+        // ★ B12-D：底色与文字色改为从 DnTokens 派生，不再各写一遍字面量。
+        graphics.fill(x - textWidth / 2 - 2, textY - 1, x + textWidth / 2 + 2, textY + 9,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0x80));
         graphics.drawString(minecraft.font, distanceText,
-                x - textWidth / 2, textY, 0xFFFFFFFF, true);
+                x - textWidth / 2, textY, DnTokens.TEXT_PRIMARY, true);
     }
 
     /**

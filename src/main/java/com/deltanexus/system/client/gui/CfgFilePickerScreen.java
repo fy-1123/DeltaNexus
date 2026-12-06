@@ -53,17 +53,19 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
     /** 底部留白。 */
     private static final int FOOTER_H = 6;
 
+    // ★ B12-D：四个色值改成 DnTokens 别名。
+
     /** 面板外遮罩。 */
-    private static final int BACKDROP = 0x99101014;
+    private static final int BACKDROP = DnTokens.SCRIM;
 
     /** 按钮底色（常态）。 */
-    private static final int BTN_BG = 0xFF1B222B;
+    private static final int BTN_BG = DnTokens.BG_RAISED;
 
     /** 按钮底色（悬停）。 */
-    private static final int BTN_BG_HOVER = 0xFF2A3644;
+    private static final int BTN_BG_HOVER = DnTokens.BG_RAISED_HOVER;
 
     /** 按钮描边。 */
-    private static final int BTN_EDGE = 0xFF3C4A57;
+    private static final int BTN_EDGE = DnTokens.BORDER;
 
     private static final String KEY_TITLE = "gui.dn.cfg.picker.title";
     private static final String KEY_HINT = "gui.dn.cfg.picker.hint";

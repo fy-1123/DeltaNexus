@@ -321,6 +321,78 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B12-D — 界面颜色全部收进 DnTokens + 修掉文字重影（用户 m17177，2026-12-06）
+
+**用户原话**：「很好，没有太大问题，但是有时候有一些字看起来像2层字叠起来，继续改其他的」
+
+**为什么做**：前半句是一个真 bug，后半句是 B12-C 汇报里点明「还没迁移的 10 个界面」的收尾。
+
+- **★ 重影的根因：同一段字被画了两遍**。`DnUiTheme.drawStringWithShadow` 原实现是
+  `gg.drawString(font, text, x + 1, y + 1, TEXT_SHADOW, false)` 再 `gg.drawString(font, text, x, y, color, false)`——
+  阴影色是**不透明**近黑 `TEXT_SHADOW = 0xFF0A0B0E`。拉丁字母笔画细，错开 1px 还能读成阴影；中文笔画密
+  （「战」「撤」「膛」这类字），同一笔被撑粗一倍，视觉上就是两层字。全仓 **70 处**调用它
+  （`DnConfigScreen.java` 一个文件 14 处）。
+- **修法**：改用原版 `Font` 自带的投影——`gg.drawString(font, text, x, y, color, true)`。它按 **25% 亮度**重绘到
+  `(x+1, y+1)`，**只画字形最右列与最下行**（不是整段重绘），笔画不变粗；阴影色由 `color & 0xFCFCFC >> 2` 派生，
+  所以深浅色文字自动得到相称的影。**修一个方法，70 处调用点全部自动受益。**
+  `TEXT_SHADOW` 没删——它仍被 `DnUiTheme.drawMiniIndicator` 当 3×3 影块用（那不是文字投影，是画一个暗角小方块）。
+- **★ 全仓只有这一处手写双绘投影**：`grep "x + 1, y + 1"` 只命中 `gg.fill` 的矩形偏移与该方法的原实现本身。
+  **以后谁再写「先画一遍暗色再画一遍亮色」，就是把这条 bug 请回来。**
+
+**玩家可感知的变化**（7 条）：
+1. **文字不再有重影**——中文密集的地方（配置编辑器标题、字段标签、分组标题）字是单层的，笔画不再粗一圈。
+2. 深色底上的字会比以前「轻」一点（原版 25% 亮度投影 vs 以前的不透明近黑）——这是修重影的必然代价。
+3. 仓库页的出售按钮是**暗红**而非亮红（原来一屏十几个按钮像一片警报），选中格是暗金底而非纯黄框。
+4. 工作台的进度条三档是绿 / 琥珀 / 红，三列标题是金色而非橙色。
+5. 交易行的选中分类是暗金而非纯蓝（全模组最后一处蓝消失）。
+6. 撤离点列表的「已标记」行是暗金底而非深绿底；引导教程的完成圆点是金色（与 `ACCENT` 完全同色，改前差 4 个色阶）。
+7. 动作栏提示的描边是浅蓝（`INFO`）而非青蓝。
+
+**内部改动**：
+- `client/gui/DnUiTheme.java`：`drawStringWithShadow(String)` 方法体改写 + javadoc 记整段踩坑。
+- **15 个界面共 88 处颜色字面量全部换 `DnTokens`**：`WarehouseScreen` 25（出售按钮四态渐变 8 值 → `DANGER` /
+  `mix(DANGER, BG_BASE, 64)` / `mix(..., 128)` / `BG_RAISED` / `BG_RAISED_HOVER` / `BG_SURFACE`；选中金底
+  `0x55FFD700` → `withAlpha(ACCENT, 0x55)`；金框 `0xFFFFD700` → `ACCENT`；绿框 `0x806BD47A` →
+  `withAlpha(SUCCESS, 0x80)`；角标字 `0xFFFFF0A0` → `ACCENT_BRIGHT`）；`WorkbenchScreen` 17 处 8 位 + 18 处 6 位；
+  `ExtractListScreen` 7；`TradeScreen` 6；`TutorialScreen` 6；`ManufactureScreen` 5；`ToolSelectScreen` 5；
+  `CfgFilePickerScreen` 4；`DnFeedbackPass` 3；`ExtractMarkerOverlay` 2；`ComputerDecryptScreen` /
+  `SafeBoxOverlay` / `SpecialOpsScreen` 各 1；`points/PointMarkersOverlay` / `hud/HudEditorScreen` /
+  `grid/adapter/GridRenderAdapter` 各 1~2。
+- **四处语义冲突统一**：深绿选中态 `0xFF2E4A2E`（`ExtractListScreen.BTN_BG_MARKED` + `PartyScreen.ROW_BG_SELECTED`）
+  → `ACCENT_DIM` + 左金条；纯蓝选中分类 `0xFF2563EB`（`TradeScreen`）→ `ACCENT_DIM`；青蓝描边 `0xFF66CCFF`
+  （`DnFeedbackPass`，W16 时代 `DnPanelTheme.ACCENT` 的遗留）→ `INFO`；旧金 `0xFFE3B653`（`TutorialScreen.DOT_DONE`）
+  → `ACCENT`。
+- **`build/check-ui-tokens.py` 判据收紧成零容忍**：扫 `client/gui/` 全部 45 个文件、只豁免 `DnTokens.java`，
+  三条正则任一命中即 FAIL（8 位 ARGB / **6 位 RGB** / `fill`/`fillGradient`/`renderOutline`/`drawString`/
+  `drawCenteredString` 参数里的大负数），先剥注释再判。**新增 6 位那条是本轮关键教训**：B12-C 建脚本时只拦 8 位 ARGB，
+  `0xFFAA00`（没写 alpha 的橙）一路漏过去——`WarehouseScreen` / `WorkbenchScreen` / `ManufactureScreen` 里那些
+  「橙标题」「蓝信息」全是 6 位形式，**没写 alpha 不等于不是颜色**；正则还要 `(?<![0-9A-Fa-fx])` 前视，否则
+  8 位值会被当成「6 位 + 尾巴」重复计数。
+- **故意不动的 5 处**：`network/packet/PointMarkersTypes.colorOf` 六色板（服务端下发的点位语义色，跨端协议）、
+  `grid/GridClassConfig.DEFAULT_BG`（默认方块色，属数据）、`mixin/dfs/DfsHomeMixin.SOLID_BG`（必须与 DFS 原生界面
+  同色）、`test/DnTokenTests`（断言里要写期望值）、`DnTokens` 自己。
+- **全树收尾状态**（`src/main/java` 递归、剥注释）：只剩 6 个文件共 64 处——`DnTokens` 37 / `test/DnTokenTests` 16 /
+  `network/packet/PointMarkersTypes` 6 / `grid/GridClassConfig` 3 / `test/DnRegressionTests` 1 /
+  `mixin/dfs/DfsHomeMixin` 1。
+
+**验证**：`rm -rf build/classes/java/main && python build/check-javac.py` → `FILES=493 EXIT=0 ERRORS=0 WARNINGS=0`
+（纯颜色替换 + 一个方法体改写，无类增删）/ `mc_gradle runGameTestServer` → `run/logs/latest.log:206-207`
+**`All 483 required tests passed :)`**（2026-12-06 21:43:56）/ `python build/check-ui-tokens.py` →
+**`UI TOKEN CHECK: PASS`**（45 个文件、0 处字面量）/ jar **4,045,567 B / 1534 条目**（比 B12-C 只多 620 B）/
+语言键仍 **1457-1457**（本批未增删文案）/ 注册项仍 **87** / 协议仍 `dn6`。
+
+**踩坑**：
+- **复跑 GameTest 前必须清残留进程**：首次 `runGameTestServer` 挂到 600s 超时、日志停在上一轮的 17:48——
+  两个残留 `java.exe`（PID 62108 / 61524）占着 `run/` 的 `DirectoryLock`。`taskkill //PID ... //F` +
+  `rm -f run/logs/latest.log` 后 1m 21s 通过。**判据：日志文件的 mtime 不是你刚跑的时间 = 读的是旧日志。**
+- **`WorkbenchScreen` 里「xN」两处完全相同**，补丁脚本必须用 `(old, new, 2)` 三元组指定期望命中数，
+  否则「断言恰好命中 1 次」直接失败。
+
+**未做 / 风险**：
+- **这一批改的正是「看起来」，但仍然一帧都没被眼睛看过**——验收判据见 `docs/STATUS.md` §5 首条。
+- 深色底上的字比以前「轻」，若觉得「字浮起来了」，正确做法是加深底色对比，**不要**把投影改回不透明双绘。
+- 仓库页出售按钮渐变改走 `mix(DANGER, BG_BASE, 64/128)` 后视觉上更暗一档（`BG_BASE` 是近黑），这是有意的。
+
 ### B12-C — 四个高频界面按设计令牌重画（用户 m16874，2026-12-06）
 
 **用户原话**：「B12-C」（承接 B12-B 汇报里点明的下一批：战局大厅 / 队伍 / 终端 / 战备四个高频界面按 `DnTokens` 新语言重画）。

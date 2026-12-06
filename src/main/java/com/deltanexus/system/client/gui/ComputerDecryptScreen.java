@@ -48,8 +48,8 @@ public class ComputerDecryptScreen extends Screen {
             {-1, 0, -1}
     };
 
-    /** 「当前目标」底色（金，半透明）。 */
-    private static final int TARGET_TINT = 0x40E3B653;
+    /** 「当前目标」底色（强调金，半透明）。★ B12-D：由字面量改为从 {@link DnTokens#ACCENT} 派生。 */
+    private static final int TARGET_TINT = DnTokens.withAlpha(DnTokens.ACCENT, 0x40);
 
     private final DecryptPuzzleSource source;
     private DecryptBoard board;

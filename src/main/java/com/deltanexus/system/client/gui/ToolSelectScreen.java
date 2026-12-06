@@ -46,20 +46,24 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     /** 列表可视区最大高度。 */
     private static final int MAX_VIEW_H = 150;
 
+    // ★ B12-D：五个色值改成 DnTokens 别名。
+    // ROW_CURRENT 原来是 0x55E3B653（旧强调金的半透明版），与 DnTokens.ACCENT 有细微色差；
+    // ROW_HOVER 原来是纯白半透明，与其它界面的「悬停 = 提亮底色」不是同一套做法。
+
     /** 列表底 / 行底（未选中）。 */
-    private static final int ROW_BACKGROUND = 0x66101014;
+    private static final int ROW_BACKGROUND = DnTokens.withAlpha(DnTokens.BG_BASE, 0x66);
 
     /** 列表底 / 行底（隔行，制造斑马纹）。 */
-    private static final int ROW_BACKGROUND_ALT = 0x441A1A20;
+    private static final int ROW_BACKGROUND_ALT = DnTokens.withAlpha(DnTokens.BG_RAISED, 0x44);
 
     /** 当前已选行的高亮底。 */
-    private static final int ROW_CURRENT = 0x55E3B653;
+    private static final int ROW_CURRENT = DnTokens.ACCENT_DIM;
 
     /** 悬停行的高亮底。 */
-    private static final int ROW_HOVER = 0x33FFFFFF;
+    private static final int ROW_HOVER = DnTokens.HIGHLIGHT;
 
     /** 面板外遮罩。 */
-    private static final int BACKDROP = 0x99101014;
+    private static final int BACKDROP = DnTokens.SCRIM;
 
     // 语言键（zh_cn / en_us 需补；见 build/w9b-tool-report.md）
     private static final String KEY_EMPTY = "gui.dn.tool.select.empty";

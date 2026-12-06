@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.client.gui.DnTokens;
 import com.deltanexus.system.client.gui.DnUiTheme;
 import com.deltanexus.system.network.packet.PointMarkersTypes.MarkerPoint;
 import com.deltanexus.system.tool.PointProjection;
@@ -125,9 +126,11 @@ public final class PointMarkersOverlay {
         int x = (int) Math.round(screen.x());
         int y = (int) Math.round(screen.y());
         int color = point.color();
-        // 半透明外框（让标记在亮背景上也有轮廓），再画实心本体
+        // 半透明外框（让标记在亮背景上也有轮廓），再画实心本体。
+        // ★ B12-D：外框色改成从 DnTokens 派生，与世界遮罩同一语义。
         graphics.fill(x - MARK_RADIUS - 1, y - MARK_RADIUS - 1,
-                x + MARK_RADIUS + 2, y + MARK_RADIUS + 2, 0x80000000);
+                x + MARK_RADIUS + 2, y + MARK_RADIUS + 2,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0x80));
         graphics.fill(x - MARK_RADIUS, y - MARK_RADIUS, x + MARK_RADIUS + 1, y + MARK_RADIUS + 1, color);
         // 竖直刻度线：方便从远处一眼定位（视觉上像一根短标杆）
         graphics.fill(x, y - MARK_RADIUS - 6, x + 1, y - MARK_RADIUS - 1, color);

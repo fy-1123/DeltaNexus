@@ -796,129 +796,16 @@ help                                  指令总览（/dn <指令  help 查看详
     ⑤Web 战局与爆破是独立页（共享 section，靠导航 `data-fixed` 固定模块），准入价值上限写 `9223372036854775807` 或「不限」，
     不要再用 JS `Number()` 直接处理（会丢精度）。
 
-### 客户端界面配色（两套主题的色板）
+### 客户端界面配色（设计令牌单一真源）
 
-★ **B12-B / B12-C 补记（当前实现在这里，上面那张表只剩沿革价值）**：颜色现在只有一个真源 `client/gui/DnTokens`（暗底 `BG_BASE = 0xF00C0E14` + 单金 `ACCENT = 0xFFE2A94F` + 1px 冷灰描边 `BORDER = 0xFF2E3440` + 三级背景 + 文字四级 + 语义色五档 + 品质五档）；`DnUiTheme` / `DnPanelTheme` 的常量**全部是它的别名**，两套色系（原来一套冷蓝金、一套青蓝）已合流。**九个界面共用 `DnConfigChrome` 画面板/标题带/列表行/按钮/开关/页签/滚动条**——五个配置页（B12-B）+ 终端/队伍/大厅/战备（B12-C）。`build/check-ui-tokens.py` 守着「已迁移文件零手写色值、全目录字面量只减不增」，**新界面不许再写裸 `0x…` 色值**。
+**B12-D 起所有界面颜色都来自 `client/gui/DnTokens`，没有任何界面文件手写色值**（`build/check-ui-tokens.py` 零容忍守着，扫 `client/gui/` 全部 45 个文件、只豁免 `DnTokens.java` 自己）。
 
-★ 0.6.0Beta 补记：此前两套主题的颜色只以常量形式散落在 `DnPanelTheme` / `DnUiTheme` 里，
-`DnPanelTheme.drawButton` 内部还夹着 6 个裸字面量；写密码锁界面时又出现「底色凭手感挑一个纯黑」
-的问题。本节把色板与选用规则固定下来，**新界面不得再写裸 `0x…` 色值**。
-
-| 主题 | 观感 | 用在哪 |
-| --- | --- | --- |
-| `client/gui/DnPanelTheme` | 半透明深色**渐变卡片** + 内外双描边 + 强调色按钮 | 交易行 `TradeScreen`、特种作战 `SpecialOpsScreen` |
-| `client/gui/DnUiTheme` | **战术面板**：世界背景遮罩 + 标题条 + 1px 立体边 + 稀有度着色槽位 | 背包 / 仓库 / 容器 / 制造 / 装备相关界面、**保险箱密码锁 `SafeLockScreen`**（★ 0.6.0Beta 按反馈由渐变卡片改为本主题，与仓库界面统一） |
-
-`DnPanelTheme`（渐变卡片）：
-
-| 常量 | 值 | 用途 |
-| --- | --- | --- |
-| `PANEL_BG_TOP` / `PANEL_BG_BOTTOM` | `0xF410131A` / `0xF40B0D12` | 面板渐变底色（`drawPanel`） |
-| `PANEL_BORDER_OUT` | `0xFF252B38` | 面板外描边 |
-| `PANEL_BORDER_IN` | `0xFF46536B` | 面板内描边、按钮常态描边 |
-| `TITLE_LINE` | `0xFF3E5F7A` | 标题下划线 |
-| `ACCENT` | `0xFF66CCFF` | 强调：悬停描边 / 滚动条 / 进度前景 |
-| `GOLD` | `0xFFE0A0` | 金色：价格 / 标题 / 锁定按钮 / 锁定线 |
-| `TEXT_MAIN` / `TEXT_DIM` | `0xFFE0E6F0` / `0xFF9AA3B2` | 主文本 / 次级文本（禁用也用它） |
-| `TEXT_RED` / `TEXT_GREEN` | `0xFFFF6B6B` / `0xFF6BD47A` | 危险失败 / 成功完成 |
-| `CELL_BG` / `CELL_HOVER` | `0x26FFFFFF` / `0x40FFFFFF` | 列表格底 / 悬停底（半透明提亮） |
-| `HIGHLIGHT` | `0x30FFFFFF` | 面板顶部高光（`drawPanel` 内部） |
-| `SURFACE_TOP` / `SURFACE_BOTTOM` | `0xFF2A3040` / `0xFF20242F` | **控件常态底色**：按钮、凹槽（进度条底槽等） |
-| `SURFACE_TOP_HOVER` / `SURFACE_BOTTOM_HOVER` | `0xFF3A4655` / `0xFF2E3748` | 悬停态 |
-| `SURFACE_TOP_DISABLED` / `SURFACE_BOTTOM_DISABLED` | `0xFF1A1D26` / `0xFF14161E` | 禁用态 |
-| `BORDER_DISABLED` | `0xFF303648` | 禁用态描边 |
-
-`DnUiTheme`（战术面板，public 部分）：
-
-| 常量 | 值 | 用途 |
-| --- | --- | --- |
-| `WORLD_BACKGROUND` | `0x5006090C` | 世界背景遮罩（未配置背景图时的纯色底） |
-| `PANEL_BACKGROUND` | `0x65101920` | 面板底 |
-| `HEADER_BACKGROUND` | `0x7030383A` | 标题条 / 标签条底 |
-| `SLOT_BACKGROUND` | `0x58101818` | 槽位底 |
-| `TEXT_PRIMARY` | `0x00F0F2F8` | 主文本（高 8 位为 0，MC 的 `Font` 会自动补成不透明） |
-| `TEXT_MUTED` | `0x00A7ADB8` | 次级文本 |
-| `TEXT_WARNING` | `0x00A73B3B` | 警告文本 |
-| `SECTION_TEXT` | `0x00ECEEF4` | 分组标签文本 |
-| `TACTICAL_TEXT` | `0xFFD0D7D2` | 战术标签文本 |
-| `EDGE_LIGHT` / `EDGE_DARK` | `0x554F5D61` / `0x303D494D` | 面板 1px 立体亮边（上/左）/ 暗边（下/右），内嵌凹槽同用 |
-| `HOVER_BORDER` | `0xFFE3B653` | 悬停 / 强调描边（金）；也用于「当前目标」类高亮（锁定线、自动解锁进度前景） |
-
-选用规则：
-
-1. **两套主题不得互借**：底色、文本色、描边都不同，混用会出现肉眼可见的色差（`DnPanelTheme` 偏蓝黑渐变，`DnUiTheme` 偏青灰半透明）。
-   唯一例外是**控件面**（按钮 / 凹槽）：`WarehouseScreen` 自己的按钮用的就是 `DnPanelTheme.SURFACE_*` 那组颜色，因此 `SafeLockScreen` 的方形大按钮仍调用 `DnPanelTheme.drawButton`。
-2. **渐变底色必须成对取自 `SURFACE_*`**（上/下两个常量一起用），不要只改一个造成断层。
-3. 只有**语义专属**的颜色才允许在界面类里定义私有常量，且必须带注释。0.6.0Beta 的 `SafeLockScreen` 已不定义任何私有色值，只给主题常量包一层语义别名（`COLUMN_BG = SLOT_BACKGROUND`、`COLUMN_BG_ACTIVE` / `BAND_BG = HEADER_BACKGROUND`）。
-4. 半透明白（`0x??FFFFFF`）**只能用于在深色底上提亮**；阴影要压暗用 `0x80000000`。FlowGUI 导出稿默认把「阴影」输出成全白 `0x80FFFFFF`，接入时必须改，否则深色面板下像打了一层白雾。
-5. FlowGUI 导出稿自带的 `0x99202D34`（主面板）/ `0xFF555555`（进度槽）/ `0xFF869195`（进度前景）是编辑器默认色板，**不采用**，接入时换成上表常量。
-6. 结果提示类横幅（开锁成功 / 失败）不要用纯黑实底：用 `DnUiTheme.drawPanelShell(...)` 画壳 + `HEADER_BACKGROUND` 画条底 + 状态色（成功 `HOVER_BORDER` / 失败 `TEXT_WARNING`）`renderOutline` 描边，**底图与文字必须共用同一个矩形**（先算 `bx/by/bw/bh`，文字用 `drawCenteredString(font, msg, bx + bw / 2, by + (bh - 8) / 2, color)`），否则会出现「底色和文字各按一套对齐方式居中」的错位。
-
-21. **W7 收尾的界面/入口变更**：`/dn container give`、`/dn lock`、`/dn decrypt` 指令入口与 `key.dn.open_safe_lock` / `key.dn.open_decrypt` 两个调试按键均已移除（W13 起电脑/保险箱方块本身也已删除）；绑定器物品暂用木棍贴图（`assets/deltanexus/models/item/loot_binder.json`），已加入创造页 `deltanexus:items`（W13 起 = 战利品绑定器 + 9 根配置标记棒），正式美术资源后续替换；战利品搜索的「容器 UUID → 表 id」映射在容器打开时由 `LootContainerEvents` 登记，服务端重启后按方块 NBT 绑定重新填充；（分级子弹与 `/dn bullet` 已在 B12-A 删除，不再适用）；Web 配置表单卡片改为横跨整行（修复卡片内输入框/按钮溢出卡片背景、右侧大量空位的问题）。
-**Web 战利品页尚未暴露 `open_mode`，目前只能用 `/dn loot openmode` 设置**（方块级；B6 做的是独立的「门禁」页，**没有**把 `open_mode` 加进战利品页）；**W19 起 Web 战利品页与游戏内 `/dn config loot` 都已暴露表级 `display_name` / `reset_seconds` / `global`**。
-23. ~~**W10 子弹/弹甲注意事项**~~ **B12-A 整块删除**：不再有压弹计时、等级轮盘、`bullets.json` 弹夹页，也不再抢 TACZ 的 `R` 键（`BulletReloadKeyHandler` 已删，卸载/升级后玩家若发现 R 键仍是空的，说明是旧版本写进了 `options.txt`，在控制里手动恢复即可）。
-24. **辅助物品 / tooltip 注意事项**（W11；**分级子弹部分已在 B12-A 删除**）：~~分级子弹伤害 = 枪械基础伤害 × 倍率、第一人称换弹动画由客户端触发~~ 均不再适用；辅助物品（绑定器/9 根标记棒）手持右键弹选择界面（`ToolSelectionService`/`ToolSelectScreen`），潜行右键重选，选定值存物品 NBT；物品栏 tooltip 的附加信息（价格/全局 lore）统一由模组客户端 handler 渲染，不写物品 NBT。
-
-25. **W13 注意事项（用户 14 项反馈闭环）**：
-    ①**战局大厅**（M 键）列出**全部 enabled 定义**（含未开始/已结束），未启用则显示「暂无战局」是正常的；旧 jar 只列运行中实例，若仍看到空列表请确认用的是新构建。
-    ②**刷兵**：没有 `/dn spawner` 与 Web 刷兵页；刷兵器/点位组在 `spawner/<世界>/spawners.json`+`pointgroups.json`，由战局 JSON 的 `spawner_enabled/spawner_world/spawner_start_seconds/spawner_interval_seconds/spawner_groups/spawner_max_alive` 驱动（`RaidSpawnerDriver` 每 tick 检查，秒数从战局开始计；`spawner_interval_seconds=0` 为只刷一次）。
-    ③**世界规则**：`/dn world list` 按 通用（owned by BOTH）/搜打撤/爆破 三组输出；`/dn raid world …`、`/dn bomb world …` 只看本系统；越权 `set` 会报「不属于本系统」。Web 世界规则页同样三栏。
-    ④**InfiniVerse**：未安装时全部走固定维度（`dimension` 字段）；安装后 `match/global.json` 的 `world.dynamic_dimensions=true` 才会为每局分配 `deltanexus:match_<id>` 动态维度，`release_on_match_end` 控制终局回收。动态维度申请失败会回退固定维度并记日志，不会卡住开战。
-    ⑤~~**子弹身份 =（弹药物品 id, 等级）**~~ **B12-A 删除**：不再有分级子弹、不再有弹匣等级列表，老存档里的 `dn.BulletTier` / `dn.MagLevels` / `dn.ArmorTier` 不会被读、也不会报错。
-    ⑥**旧配置清理**：B12-A 起 `config/deltanexus/ballistic/` 整目录不再被读取（升级后可以手动删）；`container/puzzle_containers.json` 里的 `deltanexus:computer|safe` 条目读取时被过滤。
-    ⑦**新增测试类**必须注册 + 两处结构模板（见 §十），否则不跑/启动崩；假玩家改坐标用 `setPos` 不用 `moveTo`。
-
-
-26. **W14 注意事项（A 正确性 / B 体验统一批）**：
-    - **撤离点拉杆/按钮**：`requirement.mode=lever` 依赖 `extract/ExtractLeverService` 每 tick 解析 `levers.point_group`（走 `SpawnerWorldStore` 点位组/刷兵器坐标），玩家右键**原版拉杆或任意按钮方块**（`LeverBlock` / `#minecraft:buttons`，兼容 CE/其它替身方块）即记一次；满足 `need_all`/`need_count` 后本局永久开启该撤离点（关回去不回退）；战局结束、`invalidateAll`、`clearForTests` 清空进度；无点位组或解析为空时该需求永不满足（配置需检查 point_group 名字）。
-    - **三个重载入口统一**：`/dn reload`、Web 顶栏「重载配置」、Web 保存后单模块重载都走 `server/DnReloadService.reloadAll()`；以后加配置模块只改它（审计 A02）。
-    - **`/dn help` 已是运行时生成**：裸 `/dn` 也会打印帮助；新增 `/dn help <模块>`（raid/bomb/loot/tool 等分组 help 叶子；`bullet` 分组已随 B12-A 删除）；不要再把 `msg.dn.help` 大段硬编码当成指令清单。
-    - **撤离点名是字面量**：`extract/ExtractNames` 缺省=id，旧 `match.extract.<id>` 键回退 id；Web 战局页 `extract_points` 应填 id（A03 已把 Web 保存默认关、只监听回环）。
-    - **键位默认全部不绑定（仅 R 键换弹/旋转保留）**：文档/提示统一写「默认未绑定，可自行设置」；测试若断言默认键位需改。
-    - **语言键基线 1036/1036**（DFS 改枪台后）；新增/删 key 必须两边同步并跑 `python build/w13-lang-check.py`。
-    - **新增 3 个 GameTest**（W15 撤离点队伍规则 2 例 + 大厅价值区间 1 例）：基线 378 → 381；新测试类仍需两处结构模板（W13 提醒仍然有效）。
-`LootBinding.links()` / `linkCount()` 已删除。测试基线 395。
-    - **B1 验收修复轮（m00976）三条不可回退的约定**：①**绑定动作写在 `RightClickBlock` 事件**（`LootContainerEvents.onRightClickBlock` → `LootBinderItem.useOnBlock`），成功才 `setCanceled`。原版 `ServerPlayerGameMode#useItemOn` 顺序是 `RightClickBlock(41)` → `onItemUseFirst(128)` → `BlockState#use(259，箱子在此 openMenu)` → `useOn(349)`；任何把绑定挪回 `useOn`/`onItemUseFirst` 的改动都会让「手持绑定器右键箱子变成开箱子」复发。物品侧两个回调只做客户端消费（`level.isClientSide ? SUCCESS : PASS`），服务端必须返回 `PASS`，否则不可绑定方块的提示会重复两次。②**揭示出的物品要服务端留存**：~~`LootSearchService.REVEALED_ITEMS`（「containerId\|playerId」→ 槽位物品快照）+ `replayReveals`，`openLootMenu` 打开时补发；客户端 `DnContainerScreen.drawRevealedSlot` 负责画。`DnContainerScreen.removed()` 会 `ClientLootSearchState.clear()`~~ —— **⚠ W21 已被推翻**：物品现在真实留在 `LootContainerMenu` 的 `SimpleContainer` 里（服务端 `ServerPlayer` 每 tick 自动 `broadcastChanges`），不需要「留存 + 补发」也不需要客户端画；关界面走 `pause` 而不是 `clear`。**不可回退的那条仍然成立**：真物品必须在服务端容器里、不能只在客户端内存里。③**表 id 参数必须挂 `suggests`**：`LootCommand.TABLE_ID_SUGGESTIONS` 已挂到 `loot bind` / `loot binder` / `loot table info`；新增带表 id 的子指令也要挂。
-    - **`PacketHandler.sendToPlayer` 有空连接判断**：GameTest 的 mock 玩家没有 `connection`，直接 `CHANNEL.send` 会 NPE；无连接时静默跳过。新增发包点时不要绕过这个门面。
-
-27. ~~**W16 注意事项（UI 前置库 ModularUI / 游戏内配置页）**~~ **B12-B 起整条失效（库已删），仅留作沿革**——当前实现见 `client/gui/Dn*` 与 `docs/DECISIONS.md` D-69：
-    - **必须用 `-dev.jar` 编译**：`libs/modularui-mc1.20.1-3.3.1-dev.jar`（official 映射）。生产 jar 的 `ModularScreen` 是 SRG 名 `m_88315_`，用它编译 `extends CustomModularScreen` 会报「未实现 `render(GuiGraphics,int,int,float)`」。两个 jar 都在 `libs/`（`.gitignore` 忽略，不入库）。
-    - **`build/check-javac.py` 的 extra 列表必须含该 dev jar**，否则类型检查看不到库；新增第三方编译期 jar 时同步这个列表。
-    - **分层不许破**：`client/modularui/ModularUIRuntime` 里**不能出现任何 `brachy.*` 引用**（它要在未装库的环境被类加载）；所有 ModularUI 类型只能出现在 `ModularUIBridge` 与被 Bridge 打开的 Screen 里。加新配置页按「Bridge 加 openXxx / Runtime 加入口 / ClientConfigCommand 挂节点」三步走。
-    - **开关顺序不能重排**：`WorldRuleConfigScreen` 按 `WorldFeature.valuesCopy()` 枚举序列出，而枚举序 = `S2CWorldRulesPacket` 位图位序，重排会让所有已存配置与位图错位。
-    - **改开关四步不能省**：`WorldRuleConfig.setDimension → save() → WorldRuleService.invalidate() → sendToAll()`；界面侧先乐观更新再发包，服务端拒绝（无权限/非法 id）时以服务端下一次下发为准。
-    - **协议已升 `dn6`**：装了旧客户端的玩家会被 `Version test … REJECTED` 挡在外面，属预期；发版时客户端/服务端必须同版本。
-    - **W18 起是必需前置**：`mods.toml` `mandatory=true` + `side="CLIENT"` + `versionRange="[3.3,)"`。`side` 写 `CLIENT` 不写 `BOTH`——服务端从不加载 `brachy.*`，写 `BOTH` 会让专用服务端也启动失败。`ModularUIRuntime` 的探测与 `msg.dn.config.modularui_missing` 文案**不许删**（服务端/GameTest/库被强制跳过时仍须安全空操作）。
-    - **W18 勾选框事故**：开态曾经是 `fill(HOVER_BORDER)` + `frame(HOVER_BORDER)` 整块纯金 → 16 行开关连成一片黄、数不清开了几个。现为暗金底 `TOGGLE_ON_BG=0xFF3A2F14` + 金框 `TOGGLE_ON_EDGE=DnUiTheme.HOVER_BORDER`，悬停填充 `TOGGLE_ON_HOVER_BG=0xFF4E3F1B`。**边框色必须≠填充色**，改色时断言 `TOGGLE_ON_BG != TOGGLE_ON_EDGE`。
-    - **W17 主题坑（配色统一）**：①主题登记必须在 **`FMLCommonSetupEvent`**（`ClientSetup.java:39-42`），放 `FMLClientSetupEvent` 会与 `ThemeManager#apply` 在第一次资源重载里并发、晚一步主题就丢；②每个 widget 主题都要**成对**写 `:hover`，否则 `ThemeJson#parse` 把 hover 背景标成 `"none"`、`Widget#getThemeBackground` 回退到常规态背景（悬停无视觉反馈）；③开关外观必须界面**显式传** `background(true/false, ...)`，`AbstractCycleButtonWidget#getCurrentBackground` 优先返回 state 背景，主题里的 `toggleButton` 永远不生效；④颜色一律引用 `DnUiTheme` 常量，**不许在主题里另抄色号**（单一事实源）。
-
-28. **W19 注意事项（七条反馈 / 大胆切割 / 第二配置页）**：
-    - **Web 永不自动启动**：`WebConfig` 里的 `enabled` 字段已整体删除（不是改默认值），`DeltaNexus` 构造期不再 `WebEditorServer.start()`；`/dn web on|off` **只管本次进程**、不写盘，重启后一定是关闭的。旧 `web-editor.yml` 里的 `enabled:` 键读到只打一条废弃提示、不生效。
-    - **W1–W18 遗留已彻底删除**（0.6.0 未发布，用户明确要求「大胆切割」）：`LootTrigger` 枚举 + Web `by_trigger` 校验、`LootService` 四个 `@Deprecated` 空壳及 4 处调用点、`BallisticConfig.cleanupLegacyFilesOnce`（类退化为空壳但签名保留，`BallisticTests.legacyTierFilesNoLongerWritten` 依赖）、`PuzzleContainerBlockEntity`/`PuzzleContainerMenu`/`PuzzleContainerScreen`/`PUZZLE_CONTAINER_MENU` 别名、v1/v2/v3 战利品迁移、Web「高级 · 条件与旧版字段」折叠区。**不要再把它们加回来**；`SpawnerWorldStore` 数据层仍然不能删（见 §3 第 14 条）。
-    - **表级三字段默认值不写盘**：`LootTable.toJson()` 只写非默认值（`display_name` 有才写、`reset_seconds > 0` 才写、`global` 为真才写）——三个都不配时文件与旧 v4 字节等价。Web 表单必须保持一致（`loot_text` / `loot_num` / `loot_bool` 输入清空即 `cfgDeletePath`）。
-    - **冷却只存内存**：`LootSearchService.COOLDOWN_UNTIL`（键 = `global ? containerId : "containerId|playerId"`）。搜刮进度本就是战局内临时状态，重启重置是有意为之（比「重启后容器永远打不开」好）；`/dn loot reset` 可手动清。
-    - **游戏内配置页必须「先请求后开界面」**：`CustomModularScreen.buildUI` 由父构造器调用一次、拿不到服务端数据。照 `/dn config loot` 的写法（`ClientConfigCommand.openLoot` 发请求 + `tick()` 2 秒超时兜底）。另外**权限不足也必须回包**（回空清单），不回包会让界面永远打不开。
-    - **写盘失败必须回滚内存态**：`LootConfig.updateTableFields` 在 `writeRootLocked()` 返回 false 时恢复旧 `tables` 并返回 false（`JsonConfigWriter` 吞 IOException，不回滚就静默丢改动）。新增任何游戏内写配置的入口都要照这个模式。
-    - **`/dn config loot` 不能新建表**：`updateTableFields` 对不存在的表 id 直接返回 false，新建表走 Web（两处都做树形条目编辑器会翻倍维护成本）。
-
-29. **B2 注意事项（门禁子系统）**：
-    - **不受管的门绝不能 cancel 事件**：`DoorEvents.onRightClickBlock` 只有 `store.doorAt(...)` 命中时才 `setCanceled(true)`，没命中就直接 return 交还原版；否则全世界的门都被吃掉。
-    - **门开关一律走 `DoorBlock.setOpen`**：它自带幂等 + 音效 + `gameEvent`（javap 核实），不要手写 `setBlock`；坐标一律存下半块（`HALF == LOWER`），`DoorStateService.lowerHalf` 负责归一。
-    - **红石会覆盖门禁开的门**：`neighborChanged` 里 `powered != OPEN` 就改 `OPEN`，当前不拦，**受管门不要接红石**。
-    - **钥匙包里的卡改完必须写回 NBT**：`KeyPackItem.listOf` 给的是 `ItemStack` 副本，`CardRef` 要记 `pack` + `index`，改完 `list.set(index, card.save(...))`（空则 `remove`）再 `setList`，否则改了等于没改。
-    - **`ClientDoorConfigState.received()` 必须用显式布尔**，不能用 `!doors.isEmpty()`——刚建好的世界没有受管门，用列表空判断会让界面永远打不开。同理 DFS 页的 `ClientDfsWorkbenchState.received()`。
-    - **`KindDropdown extends DropdownWidget<String, KindDropdown>` 必须钉死两个类型参数**，否则 `options(...)` / `value(...)` 返回通配符无法链式调用。
-
-30. **DFS 改枪台兑换规则注意事项（2026-11-09，决策 D-41）**：
-    - **软依赖 Mixin 的唯一写法是 `@Pseudo` + 字符串 `targets` + `require = 0`**：`@Mixin(targets = "com.rzy.dealt_force_skills.workbench.WorkbenchData", remap = false)`；类字面量形式在 DFS 未装时直接 `NoClassDefFoundError`。未装时日志只出现一条 `Error loading class: com/rzy/dealt_force_skills/workbench/WorkbenchData (java.lang.ClassNotFoundException...)`，属预期。
-    - **字符串 `targets` 下无法 `@Shadow` 字段**：`relative` / `inverse` / `step` 只能由 `DfsWorkbenchCompat.resolve()` 用 `Class.forName` + `getField` + `setAccessible` 反射读；失败只 `LOGGER.debug`，`resolved = true` 后不再重试。
-    - **五个物理硬上限不受配置影响**：`PIERCING`（`127 - 基础值`）、`MULTISHOT`（16）、`KNOCKBACK`、`GUN_ARMOR`、`GUN_RPM`（6000）在 `DfsWorkbenchConfig.improvementLimit` 里**先无条件算完**再走百分比分支——放开等于把改枪台变成作弊器。
-    - **`balance()` 必须看 `enabled`**：总开关关闭时兑换比要回 `DEFAULT_EXCHANGE_GAIN`(2)，否则「关掉开关」只关掉了两个 limit 而没关兑换比（`disabledFallsBackToVanilla` 用例抓出来的真 bug）。
-    - **`ConfigPaths.Module` 加枚举必须同步 `ConfigPathTests` 的硬断言**（`ConfigPathTests.java:215`，13 → 14），否则 `configpathtests.moduledirectorymapping` 直接红。
-    - **新增测试类后先单独跑一次 `compileJava` 预热**：直接跑 `runGameTestServer` 会在冷启动编译阶段吃满超时（`run/logs/latest.log` 还是上一轮的旧文件，容易误判成「已跑过」）。
-    - **三个网络包的分工**：`C2SDfsWorkbenchConfigRequestPacket`（拉快照，无字段）/ `S2CDfsWorkbenchConfigPacket`（6 个标量 + `editable` + `dfsLoaded`）/ `C2SSetDfsWorkbenchConfigPacket`（**全量覆盖四项**，避免四条独立请求出现半新半旧）；写包**无论成败都回一份新快照**，界面靠它刷新。
-
----
+- **三级背景**：`BG_BASE = 0xF00C0E14`（面板底）/ `BG_SURFACE = 0xF414171F`（区内底）/ `BG_RAISED = 0xFF1B1F29`（行、按钮）/ `BG_RAISED_HOVER` / `BG_RAISED_DISABLED` / `BG_HEADER`。世界遮罩 `SCRIM = 0xC8060910`（B12-B 起不透明度从 `0x50` 提到 `0xC8`，修掉「全屏自绘面板透出草地樱花树」）。
+- **单金强调**：`ACCENT = 0xFFE2A94F` / `ACCENT_BRIGHT = 0xFFFFE0A2` / `ACCENT_DIM = 0xFF3A2F14`（选中底）。
+- **文字四级**：`TEXT_PRIMARY` / `TEXT_SECONDARY` / `TEXT_MUTED` / `TEXT_FAINT`（`0xFF8A8A90`，对比度 5.22 过 AA）。**投影由原版 `Font` 负责**——`DnUiTheme.drawStringWithShadow` 走 `gg.drawString(..., true)`，B12-D 前它是「同一段字画两遍」，中文会出重影。
+- **语义色**：`SUCCESS` / `DANGER` / `WARN` / `INFO`；**品质五档**最高档是橙金 `0xFFE8A15C`，**刻意不用红**（红色留给危险语义）。
+- **两套历史主题类已合流**：`DnUiTheme` 与 `DnPanelTheme` 的常量全部是 `DnTokens` 别名（`DnPanelTheme.ACCENT` 曾是青蓝 `0xFF66CCFF`，现在也是金色）；两个类保留是因为它们还承载 25 个绘制方法与若干布局工具。
+- **共用绘制层**：`DnConfigChrome`（`panel` / `headerBar` / `titleInBar` / `listRow` / `sectionHeader` / `button` / `dangerButton` / `toggle` / `tabs` / `scrollbar` / `ellipsize`），五个配置界面与四个高频界面都走它。
 
 ## 十、构建与部署
 

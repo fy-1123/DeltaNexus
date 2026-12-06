@@ -1262,3 +1262,34 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 - 删配置页要同时搜 `CfgSchemas.pageIds()` / `ClientConfigCommand.PAGE_IDS` / `TerminalScreen` 入口清单三处。
 - `Component.translatable(key, args...)` 传参前先确认文案里有占位符。
 - `PROTOCOL` 保持 `dn6`、`mod_version` 保持 `0.6.0Beta`。
+
+## D-71 文字投影交给原版，界面颜色一律走 token 且由脚本零容忍守着（用户 m17177，2026-12-06）
+
+**背景**：用户 m17177 附截图反馈「有时候有一些字看起来像2层字叠起来」，同时要求「继续改其他的」（即 B12-C 汇报里点明的剩余 10 个界面迁移）。
+
+**结论一：投影不再手写，交给原版 `Font`。**
+- `DnUiTheme.drawStringWithShadow` 原实现是「先画一遍 `x+1, y+1` 的不透明近黑 `TEXT_SHADOW`，再画一遍正文」。拉丁字母笔画细，错开 1px 还能读成阴影；**中文笔画密，同一笔被撑粗一倍就是重影**。这是「看起来像 2 层字」的唯一根因（不是字体、不是 GUI 缩放、不是抗锯齿）。
+- 改成 `gg.drawString(font, text, x, y, color, true)`：原版按 **25% 亮度**把字形重绘到 `(x+1, y+1)`，**只画最右列与最下行**，笔画不变粗；阴影色由 `color & 0xFCFCFC >> 2` 派生，深浅色文字自动得到相称的影。
+- **为什么改一个方法就够**：全仓 70 处调用点全部走这一个入口，改方法体即全体受益。**这也是当初把它抽成一个方法的价值**——如果 70 处各自手写双绘，这次要改 70 次。
+- **`TEXT_SHADOW` 保留**：它仍被 `drawMiniIndicator` 当 3×3 影块用（画暗角小方块，不是文字投影）。
+- **反面教材写进代码注释**：以后谁再写「先画一遍暗色再画一遍亮色」，就是把这条 bug 请回来。全仓 `grep "x + 1, y + 1"` 现在只命中 `gg.fill` 的矩形偏移与该方法自身。
+
+**结论二：颜色字面量零容忍，而不是「基线只减不增」。**
+- B12-C 建的 `check-ui-tokens.py` 是渐进式判据（12 个已迁移文件零字面量 + 全目录总数 83 为基线）。B12-D 把剩下 15 个界面全部迁完后，**基线失去意义**——留着「允许 83 处」等于给后来者留了 83 次偷懒的机会。
+- 现在的判据：扫 `client/gui/` 全部 **45** 个文件、只豁免 `DnTokens.java`，三条正则任一命中即 FAIL（8 位 ARGB / 6 位 RGB / `fill`/`fillGradient`/`renderOutline`/`drawString`/`drawCenteredString` 参数里的大负数），先剥注释再判。
+- **★ 新增「6 位 RGB」那条是本轮最重要的教训**：B12-C 的脚本只拦 `0x[0-9A-Fa-f]{8}`，结果 `0xFFAA00`（没写 alpha 的橙）一路漏过去——`WarehouseScreen` / `WorkbenchScreen` / `ManufactureScreen` 里那些「橙标题」「蓝信息」**全是 6 位形式**。**没写 alpha 不等于不是颜色**；写守卫时按「颜色可能怎么写」列举，不要按「我们习惯怎么写」列举。
+- 正则还要加 `(?<![0-9A-Fa-fx])` 前视，否则 `0xFFAA0012` 这种 8 位值会被当成「6 位的 `0xFFAA00` + 尾巴 `12`」重复计数（报出来的数字会翻倍）。
+- **故意豁免的 5 处**（每一处都有理由）：`network/packet/PointMarkersTypes.colorOf` 六色板（服务端下发的点位语义色，是跨端协议的一部分）、`grid/GridClassConfig.DEFAULT_BG`（默认方块色，属数据不属界面）、`mixin/dfs/DfsHomeMixin.SOLID_BG`（必须与 DFS 原生界面同色，否则切过去像闪了一下）、`test/DnTokenTests`（断言里要写期望值）、`DnTokens` 自己。
+
+**结论三：迁移的真正收益是「同一个意思在哪儿都是同一个颜色」，不是好看。**
+迁完顺带发现四处语义冲突，全部统一：深绿选中底 `0xFF2E4A2E`（撤离点「已标记」+ 队伍选中）→ `ACCENT_DIM` + 左金条；纯蓝选中分类 `0xFF2563EB`（交易行，全模组最后一处蓝）→ `ACCENT_DIM`；青蓝描边 `0xFF66CCFF`（动作栏提示，W16 时代 `DnPanelTheme.ACCENT` 的遗留）→ `INFO`；旧金 `0xFFE3B653`（引导教程完成圆点，与 `ACCENT` 差 4 个色阶）→ `ACCENT`。
+
+**不变量**：
+1. `client/gui/` 下除 `DnTokens.java` 外**不许出现任何颜色字面量**，`build/check-ui-tokens.py` 必须 PASS。
+2. 文字投影只用原版 `gg.drawString(..., true)`，**不许手写双绘**。
+3. 新增语义色先进 `DnTokens` 再引用；确实不能进（跨端协议、数据默认值）的要在 `ALLOW` 里写明「为什么它不是界面颜色」。
+4. 复跑 GameTest 前先确认没有残留 `java.exe` 占 `run/` 锁——**判据是日志 mtime，不是「命令返回成功」**。
+
+**踩坑**：
+- 首次 `runGameTestServer` 挂到 600s 超时、日志停在上一轮：两个残留 `java.exe`（PID 62108 / 61524）占着 `run/` 的 `DirectoryLock`。`taskkill //PID ... //F` + `rm -f run/logs/latest.log` 后 1m 21s 通过。
+- `WorkbenchScreen` 里「xN」两处完全相同，补丁脚本必须用 `(old, new, 2)` 三元组指定期望命中数。

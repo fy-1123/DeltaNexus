@@ -41,8 +41,10 @@ public final class DnFeedbackPass {
         int textW = mc.font.width(msg);
         int x = (sw - textW) / 2;
         int y = 34;
-        gg.fill(x - 6, y - 4, x + textW + 6, y + 12, 0xE0101014);
-        gg.renderOutline(x - 6, y - 4, textW + 12, 16, 0xFF66CCFF);
-        gg.drawString(mc.font, msg, x, y, 0xFFFFFFFF);
+        // ★ B12-D：动作栏提示也走设计令牌（底色是面板底、描边用信息蓝、文字用主文字色）。
+        gg.fill(x - 6, y - 4, x + textW + 6, y + 12,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0xE0));
+        gg.renderOutline(x - 6, y - 4, textW + 12, 16, DnTokens.INFO);
+        gg.drawString(mc.font, msg, x, y, DnTokens.TEXT_PRIMARY);
     }
 }

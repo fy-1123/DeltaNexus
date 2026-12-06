@@ -202,20 +202,21 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
         int bh = 12;
         float p = Math.max(0F, Math.min(1F, detail.progress01));
         // 背景槽
-        gg.fill(bx, by, bx + bw, by + bh, 0xFF2A2A30);
+        // ★ B12-D：进度条五处色值改成 DnTokens（槽底 = 槽位底、边 = 强描边、三档 = 危险/警告/成功）。
+        gg.fill(bx, by, bx + bw, by + bh, DnTokens.SLOT_BG);
         // 边框
-        gg.fill(bx, by, bx + bw, by + 1, 0xFF555560);
-        gg.fill(bx, by + bh - 1, bx + bw, by + bh, 0xFF555560);
-        gg.fill(bx, by, bx + 1, by + bh, 0xFF555560);
-        gg.fill(bx + bw - 1, by, bx + bw, by + bh, 0xFF555560);
-        // 填充（进度推进色相：橙→黄→绿）
+        gg.fill(bx, by, bx + bw, by + 1, DnTokens.BORDER_STRONG);
+        gg.fill(bx, by + bh - 1, bx + bw, by + bh, DnTokens.BORDER_STRONG);
+        gg.fill(bx, by, bx + 1, by + bh, DnTokens.BORDER_STRONG);
+        gg.fill(bx + bw - 1, by, bx + bw, by + bh, DnTokens.BORDER_STRONG);
+        // 填充（进度推进色相：红→黄→绿）
         int fillW = (int) (bw * p);
         if (fillW > 0) {
-            int color = p >= 1F ? 0xFF66CC66 : (p >= 0.5F ? 0xFFFFCC44 : 0xFFFF8844);
+            int color = p >= 1F ? DnTokens.SUCCESS : (p >= 0.5F ? DnTokens.WARN : DnTokens.DANGER);
             gg.fill(bx + 1, by + 1, bx + fillW, by + bh - 1, color);
         }
         // 百分比文字（居中）
-        gg.drawCenteredString(font, (int) (p * 100) + "%", bx + bw / 2, by + 2, 0xFFFFFF);
+        gg.drawCenteredString(font, (int) (p * 100) + "%", bx + bw / 2, by + 2, DnTokens.TEXT_PRIMARY);
     }
 
     @Override
@@ -231,12 +232,14 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
         int tipY = 0;
 
         // 顶栏
-        gg.drawString(font, Component.translatable("gui.dn.workbench_ui"), GAP + 2, 8, 0xFFAA00);
-        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.hint"), GAP + 2, 20, 0x666666);
+        gg.drawString(font, Component.translatable("gui.dn.workbench_ui"), GAP + 2, 8, DnTokens.ACCENT);
+        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.hint"), GAP + 2, 20,
+                DnTokens.TEXT_FAINT);
 
         // 左列：工作台
         drawPanel(gg, GAP, colTop, LEFT_W, colBottom - colTop);
-        gg.drawString(font, Component.translatable("gui.dn.workbenches"), GAP + 4, colTop - 12, 0xFFAA00);
+        gg.drawString(font, Component.translatable("gui.dn.workbenches"), GAP + 4, colTop - 12,
+                DnTokens.ACCENT);
         if (data != null) {
             List<SyncWorkbenchDataPacket.WorkbenchInfo> wbs = data.workbenches;
             int visible = (colBottom - colTop) / ROW_H;
@@ -247,16 +250,19 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
                 boolean hover = inRegion(mouseX, mouseY, GAP + 2, y, LEFT_W - 4, ROW_H - 2);
                 boolean selected = w.id.equals(selectedWorkbench);
                 if (hover || selected) {
-                    gg.fill(GAP + 2, y, GAP + LEFT_W - 2, y + ROW_H - 2, selected ? 0x66FF8800 : 0x33222222);
+                    gg.fill(GAP + 2, y, GAP + LEFT_W - 2, y + ROW_H - 2,
+                            selected ? DnTokens.ACCENT_DIM : DnTokens.HIGHLIGHT);
                 }
-                gg.drawString(font, truncate(w.display, 18), GAP + 8, y + 6, selected ? 0xFFAA33 : 0xFFFFFF);
+                gg.drawString(font, truncate(w.display, 18), GAP + 8, y + 6,
+                        selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY);
             }
         }
 
         // 中列：配方
         drawPanel(gg, midX, colTop, MID_W, colBottom - colTop);
         String wbTitle = selectedWorkbench == null ? "" : workbenchDisplay(selectedWorkbench);
-        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.recipes", wbTitle), midX + 4, colTop - 12, 0xFFAA00);
+        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.recipes", wbTitle), midX + 4,
+                colTop - 12, DnTokens.ACCENT);
         List<SyncWorkbenchDataPacket.RecipeDetail> recipes = selectedWorkbench == null ? List.of() : recipesOf(selectedWorkbench);
         int visible = (colBottom - colTop) / ROW_H;
         int start = Math.max(0, Math.min(recipeScroll, Math.max(0, recipes.size() - visible)));
@@ -266,7 +272,8 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
             boolean hover = inRegion(mouseX, mouseY, midX + 2, y, MID_W - 4, ROW_H - 2);
             boolean selected = r.recipeId.equals(selectedRecipe);
             if (hover || selected) {
-                gg.fill(midX + 2, y, midX + MID_W - 2, y + ROW_H - 2, selected ? 0x66FF8800 : 0x33222222);
+                gg.fill(midX + 2, y, midX + MID_W - 2, y + ROW_H - 2,
+                        selected ? DnTokens.ACCENT_DIM : DnTokens.HIGHLIGHT);
             }
             gg.renderItem(r.icon, midX + 4, y + 3);
             if (inRegion(mouseX, mouseY, midX + 4, y + 3, 16, 16)) {
@@ -274,14 +281,16 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
                 tipX = midX + 4;
                 tipY = y + 3;
             }
-            gg.drawString(font, truncate(r.displayName, 14), midX + 24, y + 3, selected ? 0xFFAA33 : 0xFFFFFF);
+            gg.drawString(font, truncate(r.displayName, 14), midX + 24, y + 3,
+                    selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY);
             String info = Component.translatable("gui.dn.recipe.info", r.baseDuration, r.requiredLevel).getString();
-            gg.drawString(font, truncate(info, 10), midX + 24, y + 12, 0x88AAFF);
+            gg.drawString(font, truncate(info, 10), midX + 24, y + 12, DnTokens.INFO);
         }
 
         // 右列：详情
         drawPanel(gg, rightX, colTop, width - rightX - GAP, colBottom - colTop);
-        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.detail"), rightX + 4, colTop - 12, 0xFFAA00);
+        gg.drawString(font, Component.translatable("gui.dn.workbench_ui.detail"), rightX + 4,
+                colTop - 12, DnTokens.ACCENT);
         SyncWorkbenchDataPacket.RecipeDetail detail = selectedDetail();
         if (detail != null) {
             int y = colTop + 6;
@@ -291,12 +300,13 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
                 tipX = rightX + 8;
                 tipY = y;
             }
-            gg.drawString(font, truncate(detail.displayName, 20), rightX + 30, y + 4, 0xFFFFFF);
+            gg.drawString(font, truncate(detail.displayName, 20), rightX + 30, y + 4, DnTokens.TEXT_PRIMARY);
             String info = Component.translatable("gui.dn.recipe.info", detail.baseDuration, detail.requiredLevel).getString();
-            gg.drawString(font, truncate(info, 16), rightX + 30, y + 14, 0x88AAFF);
+            gg.drawString(font, truncate(info, 16), rightX + 30, y + 14, DnTokens.INFO);
             y += 30;
 
-            gg.drawString(font, Component.translatable("gui.dn.recipe.inputs"), rightX + 8, y, 0xFFAA00);
+            gg.drawString(font, Component.translatable("gui.dn.recipe.inputs"), rightX + 8, y,
+                DnTokens.ACCENT);
             y += 12;
             for (ItemStack s : detail.inputs) {
                 gg.renderItem(s, rightX + 8, y);
@@ -305,11 +315,12 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
                     tipX = rightX + 8;
                     tipY = y;
                 }
-                gg.drawString(font, "x" + s.getCount(), rightX + 28, y + 4, 0xFFFFFF);
+                gg.drawString(font, "x" + s.getCount(), rightX + 28, y + 4, DnTokens.TEXT_PRIMARY);
                 y += 20;
             }
             y += 6;
-            gg.drawString(font, Component.translatable("gui.dn.recipe.outputs"), rightX + 8, y, 0xFFAA00);
+            gg.drawString(font, Component.translatable("gui.dn.recipe.outputs"), rightX + 8, y,
+                DnTokens.ACCENT);
             y += 12;
             for (ItemStack s : detail.outputs) {
                 gg.renderItem(s, rightX + 8, y);
@@ -318,11 +329,12 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
                     tipX = rightX + 8;
                     tipY = y;
                 }
-                gg.drawString(font, "x" + s.getCount(), rightX + 28, y + 4, 0xFFFFFF);
+                gg.drawString(font, "x" + s.getCount(), rightX + 28, y + 4, DnTokens.TEXT_PRIMARY);
                 y += 20;
             }
         } else if (data == null) {
-            gg.drawString(font, Component.translatable("gui.dn.workbench_ui.loading"), rightX + 8, colTop + 10, 0x666666);
+            gg.drawString(font, Component.translatable("gui.dn.workbench_ui.loading"), rightX + 8,
+                colTop + 10, DnTokens.TEXT_FAINT);
         }
         // 详情按钮进度条（制造中时显示在按钮上方）
         drawStartProgress(gg, rightX);
@@ -341,11 +353,11 @@ public class WorkbenchScreen extends Screen implements DnScreenFeedback {
 
     /** 面板背景（深空灰半透明）。 */
     private void drawPanel(GuiGraphics gg, int x, int y, int w, int h) {
-        gg.fill(x, y, x + w, y + h, 0xCC14151C);
-        gg.fill(x, y, x + w, y + 1, 0xFF3A3A4A);
-        gg.fill(x, y + h - 1, x + w, y + h, 0xFF3A3A4A);
-        gg.fill(x, y, x + 1, y + h, 0xFF3A3A4A);
-        gg.fill(x + w - 1, y, x + w, y + h, 0xFF3A3A4A);
+        gg.fill(x, y, x + w, y + h, DnTokens.withAlpha(DnTokens.BG_BASE, 0xCC));
+        gg.fill(x, y, x + w, y + 1, DnTokens.BORDER);
+        gg.fill(x, y + h - 1, x + w, y + h, DnTokens.BORDER);
+        gg.fill(x, y, x + 1, y + h, DnTokens.BORDER);
+        gg.fill(x + w - 1, y, x + w, y + h, DnTokens.BORDER);
     }
 
     private static boolean inRegion(double mx, double my, int x, int y, int w, int h) {

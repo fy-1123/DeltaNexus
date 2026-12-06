@@ -294,15 +294,17 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
                     : categoryName(id);
             boolean hover = mouseX >= side.x + 6 && mouseX < side.x + side.w - 6
                     && mouseY >= by && mouseY < by + 18 && mouseY >= listTop && mouseY < listTop + listH;
-            int bg = selected ? 0xFF2563EB : hover ? DnPanelTheme.CELL_HOVER : DnPanelTheme.CELL_BG;
+            // ★ B12-D：选中分类原来是纯蓝 0xFF2563EB（全模组唯一一处蓝），改走强调色系。
+            int bg = selected ? DnTokens.ACCENT_DIM : hover ? DnPanelTheme.CELL_HOVER : DnPanelTheme.CELL_BG;
             gg.fill(side.x + 4, by, side.x + side.w - 4, by + 18, bg);
             gg.drawCenteredString(font, trunc(label, side.w - 20), side.x + side.w / 2, by + 5,
-                    selected ? 0xFFFFFFFF : DnPanelTheme.TEXT_MAIN);
+                    selected ? DnTokens.TEXT_PRIMARY : DnPanelTheme.TEXT_MAIN);
             by += CAT_ROW_H;
         }
         gg.disableScissor();
         if (maxScroll > 0) {
-            gg.fill(side.x + side.w - 4, listTop, side.x + side.w - 3, listTop + listH, 0x50000000);
+            gg.fill(side.x + side.w - 4, listTop, side.x + side.w - 3, listTop + listH,
+                    DnTokens.SCROLL_TRACK);
             int thumbH = Math.max(16, listH * listH / contentH);
             int thumbY = listTop + (int) ((listH - thumbH) * (catScrollPx / (float) maxScroll));
             gg.fill(side.x + side.w - 4, thumbY, side.x + side.w - 3, thumbY + thumbH, DnPanelTheme.ACCENT);
@@ -380,7 +382,8 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         if (maxRows > 0) {
             int trackH = grid.h;
             int totalRows = totalGoodsRows();
-            gg.fill(main.x + main.w - 6, grid.y, main.x + main.w - 5, grid.y + trackH, 0x50000000);
+            gg.fill(main.x + main.w - 6, grid.y, main.x + main.w - 5, grid.y + trackH,
+                    DnTokens.SCROLL_TRACK);
             int thumbH = Math.max(16, trackH * GRID_ROWS / Math.max(1, totalRows));
             int thumbY = grid.y + (int) ((trackH - thumbH) * (goodsScrollRows / (float) maxRows));
             gg.fill(main.x + main.w - 6, thumbY, main.x + main.w - 5, thumbY + thumbH, DnPanelTheme.ACCENT);
@@ -409,7 +412,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         int iconFrameX = body.x + 24;
         int iconFrameY = body.y + 24;
         gg.renderOutline(iconFrameX, iconFrameY, 72, 72, DnPanelTheme.PANEL_BORDER_IN);
-        gg.fill(iconFrameX, iconFrameY, iconFrameX + 72, iconFrameY + 72, 0xFF10131A);
+        gg.fill(iconFrameX, iconFrameY, iconFrameX + 72, iconFrameY + 72, DnTokens.SLOT_BG);
         ItemStack iconStack = itemStackOf(g);
         if (!iconStack.isEmpty()) {
             renderIconInBox(gg, iconStack, iconFrameX + 4, iconFrameY + 4, 64);
@@ -475,7 +478,8 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
                 body.x + 24, buyR.y + 7, DnPanelTheme.GOLD);
         boolean canBuy = g.buyCode == 0;
         DnPanelTheme.drawButton(gg, font, buyR.x, buyR.y, buyR.w, buyR.h,
-                Component.translatable("gui.dn.trade.buy").getString(), 0xFFFFFFFF, canBuy, mouseX, mouseY);
+                Component.translatable("gui.dn.trade.buy").getString(),
+                DnTokens.TEXT_PRIMARY, canBuy, mouseX, mouseY);
     }
 
     private void infoRow(GuiGraphics gg, int x, int y, String label, String value, int valueColor) {

@@ -178,7 +178,8 @@ public final class SafeBoxOverlay {
                 // 占位物：白色半透明墙（铺满 18px 格框，与容器界面一致）
                 gg.pose().pushPose();
                 gg.pose().translate(0, 0, 350);
-                gg.fill(sx - 1, sy - 1, sx + 17, sy + 17, 0xAAFFFFFF);
+                gg.fill(sx - 1, sy - 1, sx + 17, sy + 17,
+                        DnTokens.withAlpha(DnTokens.TEXT_PRIMARY, 0xAA));
                 gg.pose().popPose();
             } else {
                 InventoryGridHandler.ItemDim dim = InventoryGridHandler.getActualDim(

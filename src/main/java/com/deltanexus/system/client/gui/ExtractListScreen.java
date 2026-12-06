@@ -39,11 +39,14 @@ public final class ExtractListScreen extends Screen {
     private static final int HEADER_H = 26;
     private static final int HINT_H = 14;
     private static final int FOOTER_H = 6;
-    private static final int BACKDROP = 0x99101014;
-    private static final int BTN_BG = 0xFF1B222B;
-    private static final int BTN_BG_HOVER = 0xFF2A3644;
-    private static final int BTN_BG_MARKED = 0xFF2E4A2E;
-    private static final int BTN_EDGE = 0xFF3C4A57;
+    // ★ B12-D：四个色值改成 DnTokens 别名。BTN_BG_MARKED 原来是深绿 0xFF2E4A2E，
+    // 与队伍界面那个「选中 = 深绿」是同一处历史遗留——全模组唯一的绿在这里和队伍界面各写一遍，
+    // 现在统一成暗金底（强调色系），与其他界面的「选中」保持同一语义。
+    private static final int BACKDROP = DnTokens.SCRIM;
+    private static final int BTN_BG = DnTokens.BG_RAISED;
+    private static final int BTN_BG_HOVER = DnTokens.BG_RAISED_HOVER;
+    private static final int BTN_BG_MARKED = DnTokens.ACCENT_DIM;
+    private static final int BTN_EDGE = DnTokens.BORDER;
 
     private static final String KEY_TITLE = "gui.dn.extract.list.title";
     private static final String KEY_HINT = "gui.dn.extract.list.hint";
@@ -163,7 +166,7 @@ public final class ExtractListScreen extends Screen {
                     i == hovered ? DnUiTheme.HOVER_BORDER : BTN_EDGE);
 
             // 条件满足 = 绿（能撤），否则白（不能撤或还缺条件）——用户 m09194 定的判据
-            int dotColor = entry.usable() ? 0xFF4CF36B : 0xFFE0E0E0;
+            int dotColor = entry.usable() ? DnTokens.SUCCESS : DnTokens.TEXT_FAINT;
             graphics.fill(bx + 4, by + BTN_H / 2 - 3, bx + 10, by + BTN_H / 2 + 3, dotColor);
 
             String name = ExtractNames.resolve(entry.displayNameKey(), entry.pointId());

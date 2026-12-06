@@ -372,15 +372,28 @@ public final class DnUiTheme {
         gg.renderItemDecorations(font, carried, mouseX - 8, mouseY - 8);
     }
 
-    /** 带 1px 偏移投影的文字（硬投影）。 */
+    /**
+     * 带投影的文字。
+     *
+     * <p>★ B12-C 修正（用户 m17177 截图反馈「有时候有一些字看起来像 2 层字叠起来」）：
+     * 这里**以前**是「先在 (x+1, y+1) 用不透明的近黑 {@code TEXT_SHADOW} 再画一遍同样的字，
+     * 然后画正色」——等于同一段文字叠了两层，中文笔画密（横多、竖多），两层错开 1px
+     * 之后每一笔都被撑粗一倍，看起来就是重影。
+     *
+     * <p>现在改用原版 {@code Font} 自带的投影：{@code drawString(..., shadow = true)}。
+     * 原版的投影不是「再画一遍」，而是把字形按 <b>25% 亮度</b> 重绘到 {@code (x+1, y+1)}，
+     * 且只画每个字形的最右列 / 最下行（{@code Font$GlyphRenderTypes} 与
+     * {@code BakedGlyph#renderType(Font.DisplayMode.SEE_THROUGH)} 决定的），
+     * 所以笔画不会变粗，视觉上是一层淡淡的暗边。同时它用 {@code color & 0xFCFCFC >> 2}
+     * 从文字色派生阴影色，**不再需要 {@code TEXT_SHADOW} 这个常量**。
+     */
     public static void drawStringWithShadow(GuiGraphics gg, Font font, Component text, int x, int y, int color) {
         drawStringWithShadow(gg, font, text.getString(), x, y, color);
     }
 
-    /** 带 1px 偏移投影的纯文本。 */
+    /** 带投影的纯文本（投影走原版 {@code Font} 自带的 25% 亮度重绘，不是硬叠一层）。 */
     public static void drawStringWithShadow(GuiGraphics gg, Font font, String text, int x, int y, int color) {
-        gg.drawString(font, text, x + 1, y + 1, TEXT_SHADOW, false);
-        gg.drawString(font, text, x, y, color, false);
+        gg.drawString(font, text, x, y, color, true);
     }
 
     // ------------------------------------------------------------------
