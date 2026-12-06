@@ -147,6 +147,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.PuzzleContainerTests.register();
         // 0.6.0Beta（W6-D）：语言文件镜像 / 占位符一致性审计
         com.deltanexus.system.test.I18nTests.register();
+        // P 键终端面板准入（用户 m00004：面板要 OP 2 才能打开）
+        com.deltanexus.system.test.TerminalAccessTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {

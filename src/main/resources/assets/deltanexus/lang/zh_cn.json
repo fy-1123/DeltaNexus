@@ -1508,5 +1508,6 @@
   "gui.dn.loadout.trade.no_goods_slot": "这个槽位没有可买的商品",
   "cfg.dfs.home_takeover": "接管可进入地区（图1）",
   "cfg.dfs.home_takeover.hint": "打开后：DFS 的「可进入地区」入口会被换成三角联结的战局大厅——玩家点「无目标」直接进大厅，不再看到 DFS 的家园界面。需要「搜打撤战局」也开着才生效（战局关掉时大厅里全是灰按钮，接管过去反而更糟）。",
-  "gui.dn.loadout.hint.saving": "保存中…"
+  "gui.dn.loadout.hint.saving": "保存中…",
+  "msg.dn.terminal.no_permission": "三角联结终端需要 OP 等级 %s 才能打开"
 }

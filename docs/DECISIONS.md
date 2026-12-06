@@ -1132,3 +1132,21 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 2. **`home_disabled` → `home_takeover` 不做迁移**：旧配置里的键被忽略、回落 `true`。若某台机器上不想接管，要手动关。
 3. `docs/ACCEPTANCE-0.6.0.md` 的数据仍停在 439 用例 / 3,907,058 B / 1095 语言键 / 80 注册项。
 4. `run/config/deltanexus/grid/gear.json` 仍是空对象 `{}`，点胸挂槽过滤必然筛出空表。
+
+## D-67 终端面板的 OP 2 准入必须在服务端判（用户 m00004，2026-11-29）
+
+**背景**：用户要求「p键面版应该要op2才能打开」。P 键（`ClientEvents`）与裸 `/dn`（`DnClientCommands`）原先都是客户端直接 `TerminalScreen.open()`，没有任何准入门槛。
+
+**结论**：准入判定放在服务端 `TerminalService.requestOpen(ServerPlayer)`，用 `ServerPlayer.hasPermissions(2)`；客户端只发一个空的 `C2STerminalOpenPacket`，收到服务端回的 `OpenScreenPacket(SCREEN_TERMINAL)` 才真正 `setScreen`。
+
+**为什么不判客户端**（javap 取证）：`Entity.hasPermissions(int)` = `getPermissionLevel() >= 参数`；`Entity.getPermissionLevel()` 默认 0；`LocalPlayer` 有 `permissionLevel` 字段与 `setPermissionLevel(int)`，但全 jar 只有 `net/minecraft/client/server/IntegratedServer.publishServer` 调它。也就是**单人开房间**时客户端恰好拿到主机 OP，联机服务器下客户端恒 0。若按「`mc.player.hasPermissions(2)` 才开」写，单人测试全绿、上真服务器全员打不开。
+
+**备选与放弃理由**：
+- 客户端判定：如上，联机失效；且客户端可被改包绕过。
+- 只靠「服务端不发数据、让界面自己空」：终端里 22 个入口各有自己的服务端包，但那只是「点进去失败」，玩家能看到的仍是一个面板。准入要在**开门那一刻**。
+- `PermissionManager.canUseFeatures(player) && player.hasPermissions(2)`（配置包现用口径）：`canUseFeatures` 是「玩家是否被允许使用功能」，终端里还有大厅 / HUD 编辑器 / 按键设置这类玩家入口，不该被这个开关连坐。所以只用 `hasPermissions(2)`。
+
+**不变量**：
+- `TerminalService.REQUIRED_PERMISSION = 2`，提示文案的 `%s` 由它填，**不写死 2**（以后调门槛只改一处）。
+- 权限不足**必须给反馈**（`msg.dn.terminal.no_permission`）：静默无反应与「包没注册 / 服务端没装新 jar」表现完全一样，反而更难排查。
+- `OpenScreenPacket.SCREEN_TERMINAL = 4` 是新增枚举值，老客户端收到会走 default 不打开；协议仍 `dn6`，服务端与客户端必须同版本（既定约束）。

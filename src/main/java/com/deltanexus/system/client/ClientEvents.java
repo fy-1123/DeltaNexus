@@ -58,7 +58,9 @@ public final class ClientEvents {
             if (KeyBindings.OPEN_TERMINAL.consumeClick()) {
                 // B8 主入口（默认 P）：一屏打开所有功能与配置入口。
                 // 这是「不必知道任何指令也能玩」的那扇门，细分键位（仓库/工作台/…）保留为熟练玩家快捷方式。
-                com.deltanexus.system.client.gui.TerminalScreen.open();
+                // 用户 m00004：面板里全是配置入口，打开权限改由服务端判 OP 2（客户端等级联机时不同步）。
+                PacketHandler.sendToServer(
+                        new com.deltanexus.system.network.packet.C2STerminalOpenPacket());
             }
             if (KeyBindings.OPEN_EXTRACT_LIST.consumeClick()) {
                 // B11（用户 m08885 第 6 条，默认 V）：撤离点列表，点一下标记那个点。

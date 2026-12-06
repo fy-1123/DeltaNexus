@@ -74,6 +74,7 @@
 | 0.6.0Beta（B10d：大厅人数刷新 + 加入不立刻传送） | m06261 |
 | 0.6.0Beta（B10c：「加入」死锁修复 + 创造页合并） | m06735 |
 | 0.6.0Beta（B10b：配置编辑器三缺陷修复 + 搜打撤完整教程） | m05318 |
+| 0.6.0Beta（P 键终端面板改为 OP 2 准入：服务端 `TerminalService` + `C2STerminalOpenPacket`） | m00004 |
 | 0.6.0Beta（B10：配置编辑器「打不开」修复 + 终端改版为配置中心） | m04939 / m04941 |
 | 0.6.0Beta（B8：终端总览 GUI + 指令树 4 顶层 + 引导教程 + 撤离点 HUD 方向/距离） | m03783 / m03784 |
 | 0.6.0Beta（B7：游戏内通用配置编辑器） | m02161 |
@@ -610,8 +611,9 @@ help                                  指令总览（/dn <指令  help 查看详
   **SelectBulletLevel / LoadBullet（0.6.0Beta/dn5：切换子弹等级 + 背包拖拽单发装填 2 个 C2S 包）** /
   **SetWorldRule（0.6.0Beta/dn6：`C2SSetWorldRulePacket`，游戏内世界规则页改开关回写，载荷 `dimensionId` + `featureId` + `enabled`；服务端校验玩家功能开关 + OP2 后改配置并下发）** /
   **SetLootTableFields（W19/dn6：`C2SSetLootTableFieldsPacket`，游戏内战利品页改表级字段，载荷 `tableId` + `displayName` + `resetSeconds` + `global`；OP2 校验 + 越界拒绝 + 写盘失败回滚）/ LootConfigRequest（W19/dn6：`C2SLootConfigRequestPacket`，无载荷，请求表清单；**权限不足也回空清单**，否则客户端界面永远打不开）**
+  **TerminalOpen（2026-11-29：`C2STerminalOpenPacket`，无载荷，客户端请求打开终端面板；服务端 `TerminalService` 判 OP 2，通过回 `OpenScreenPacket` 的 `SCREEN_TERMINAL`，不通过回 `msg.dn.terminal.no_permission`）**
   **DoorConfigRequest / DoorEdit / DfsWorkbenchConfigRequest / SetDfsWorkbenchConfig（B2 + DFS/dn6：门禁配置页拉快照、门禁写操作 6 种 action 合一、DFS 改枪台规则拉取与全量写回）**
-  （协议字符串仍 `dn6`，**当前注册项 82 = C2S 49 + S2C 33**（2026-11-16 B10g 实测，`run/logs/latest.log` 逐字写「已注册 82 个包」；B6 时 78）。S2C 侧另有 `S2CLootTablesPacket`（`Row` = tableId/displayName/resetSeconds/global/entryCount，只下发表级字段与条目数，不下发 `loot_list`）、`S2CLootTableDetailPacket`（W19 条目树懒加载）、`S2COpenLootConfigPacket`（W19 绑定器潜行右键直开配置页）、`S2CDoorConfigPacket`（`DoorRow` + `CardRow`）、`S2CDfsWorkbenchConfigPacket`（`enabled` / `exchangeGain` / `sacrificePercent` / `improvePercent` / `editable` / `dfsLoaded`）。**无权限也回空快照/空清单**，否则客户端界面永远打不开）
+  （协议字符串仍 `dn6`，**当前注册项 92**（2026-11-29 实测，`grep -c '::encode'` 口径；B11c 时 91、B10g 时 82、B6 时 78）。S2C 侧另有 `S2CLootTablesPacket`（`Row` = tableId/displayName/resetSeconds/global/entryCount，只下发表级字段与条目数，不下发 `loot_list`）、`S2CLootTableDetailPacket`（W19 条目树懒加载）、`S2COpenLootConfigPacket`（W19 绑定器潜行右键直开配置页）、`S2CDoorConfigPacket`（`DoorRow` + `CardRow`）、`S2CDfsWorkbenchConfigPacket`（`enabled` / `exchangeGain` / `sacrificePercent` / `improvePercent` / `editable` / `dfsLoaded`）。**无权限也回空快照/空清单**，否则客户端界面永远打不开）
 - S2C：OpenScreen（含 SCREEN_SPECIAL / SCREEN_TRADE / SCREEN_GEAR）/ SyncWarehouse / SyncManufacture /
   SyncWorkbenchData / GiveItem / SyncSafeBox / SyncGridSizes（物品尺寸 + 快捷栏规则 + 类配置）/
   SyncTradeCatalog（交易行目录，0.2.0Beta：打开前/成交/补货/重载后下发，含 match_mode/match_keys）/
@@ -948,7 +950,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（0.6.0Beta，B11-5e 后，2026-11-21）：**508 个 GameTest 全绿**（`run/logs/latest.log:207-208` → `All 508 required tests passed :)`，2026-11-21 07:38；507 + `DfsLinkTests` 新增 1 例 `homeTakeoverGatesOnRaid`）；zh/en 语言键各 **1510**。
+当前基线（0.6.0Beta，P 键终端面板 OP 2 后，2026-11-29）：**510 个 GameTest 全绿**（`build/terminal-gametest.log:1165` → `All 510 required tests passed :)`，2026-11-29 13:51；508 + `TerminalAccessTests` 2 例 `requiresOpTwo` / `fakePlayerDenied`）；zh/en 语言键各 **1511**；网络包注册项 **92**（`grep -c '::encode'`）。上一步：508 个（2026-11-21 07:38，B11-5e 后；507 + `DfsLinkTests` 新增 1 例 `homeTakeoverGatesOnRaid`），语言键 1510。
 
 > 逐批的用例增减（哪一批加了哪几个用例、删了哪几个）在 **`docs/CHANGELOG-0.6.0.md`** 各批次段；每个批次的当时基线与验证快照在 `docs/STATUS.md` §3a–§3w。本行不再追写考古链，避免与总账各写一份、且新批次接上时只改开头、尾巴越拖越长。
 

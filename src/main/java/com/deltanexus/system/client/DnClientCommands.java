@@ -31,7 +31,9 @@ import net.minecraft.commands.Commands;
  * 的 {@code /dn bomb} 局内子命令，最后再注册 {@code /dn bomb} 的<b>无参大厅入口</b>。
  * Brigadier 的 {@code CommandNode#addChild} 在合并同名 literal 时「后注册的 command 覆盖先注册的」，
  * 因此把大厅入口放在最后，{@code /dn bomb} 无参才会开大厅，而 {@code /dn bomb shop} 等子命令
- * 依旧由 {@code ClientBombCommand} 提供。所有节点均为客户端本地执行，不需要 OP。</p>
+ * 依旧由 {@code ClientBombCommand} 提供。子命令均为客户端本地执行，不需要 OP；
+ * <b>唯一例外是裸 {@code /dn} 与 P 键</b>：它们打开的是配置终端面板，打开权限由服务端判 OP 2
+ * （用户 m00004），客户端只发 {@code C2STerminalOpenPacket}。</p>
  *
  * <p><b>B8 主入口（用户 m03783）</b>：{@code /dn} 裸指令改为<b>打开终端界面</b>，不再打印一大段帮助。
  * 这靠的正是上面那条合并语义——客户端给 {@code /dn} 挂的 {@code executes} 会覆盖服务端
@@ -47,9 +49,11 @@ public final class DnClientCommands {
     /** 在 {@code RegisterClientCommandsEvent} 中调用。 */
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("dn")
-                // B8：裸 /dn 打开终端界面（覆盖服务端的 executes(help)，见类 javadoc）
+                // B8：裸 /dn 打开终端界面（覆盖服务端的 executes(help)，见类 javadoc）。
+                // 用户 m00004：面板打开权限在服务端判 OP 2（与 P 键同一条链路），客户端只发请求。
                 .executes(context -> {
-                    com.deltanexus.system.client.gui.TerminalScreen.open();
+                    com.deltanexus.system.network.PacketHandler.sendToServer(
+                            new com.deltanexus.system.network.packet.C2STerminalOpenPacket());
                     return 1;
                 })
                 .then(ClientRaidCommand.node())

@@ -1,7 +1,7 @@
 # 0.6.0Beta 更新内容总账（截至 W22）
 
 > 用途：回答「0.6.0 到底改了什么」。按批次列**玩家/管理员能感知的变化**，每条给可复核出处（行号）。
-> 最近更新：2026-11-16（B10e 归档）。版本号仍 `0.6.0Beta`。
+> 最近更新：2026-11-29（P 键终端面板改为 OP 2 准入）。版本号仍 `0.6.0Beta`。
 >
 > 复核方式：`sed -n 'Np' <文件>`，例如 `sed -n '374p' README.md`。
 
@@ -354,6 +354,15 @@
 1. 界面目视手测（无头环境）——需要用户看：接管后是不是我们的战备大厅、保存后是不是回到「开始游戏」页签、面板还透不透光、按钮在不在面板内。
 2. `docs/ACCEPTANCE-0.6.0.md` 的数据仍停在 439 用例 / 3,907,058 B / 1095 语言键 / 80 注册项（实际 508 / 4,219,980 B / 1510 / 91）。
 3. `run/config/deltanexus/grid/gear.json` 仍是空对象 `{}`，点胸挂槽过滤必然筛出空表（等用户决定要不要写示例条目）。
+
+### P 键终端面板改为 OP 2 准入（用户 m00004，2026-11-29）
+
+- **玩家可感知**：P 键（以及裸 `/dn`）打开终端面板现在需要 **OP 等级 2**；权限不够时面板不打开，聊天框提示「三角联结终端需要 OP 等级 2 才能打开」。
+- **为什么不是客户端判**：`LocalPlayer` 的 `permissionLevel` 只有 `net/minecraft/client/server/IntegratedServer.publishServer` 会写（单人开房间时灌主机 OP），联机服务器下客户端恒 0 → 客户端判定必然失效。权限改由服务端 `ServerPlayer.hasPermissions(2)` 权威判定。
+- **改动**：新增 `server/TerminalService`（`REQUIRED_PERMISSION = 2` / `allowed(int)` / `requestOpen(ServerPlayer)`）、`network/packet/C2STerminalOpenPacket`（空包）、`OpenScreenPacket.SCREEN_TERMINAL = 4`；`ClientEvents` 的 P 键与 `DnClientCommands` 的裸 `/dn` 改发包；`PacketHandler` 注册 +1（91 → 92）；新增 `test/TerminalAccessTests` 2 例与结构模板两份；lang +1 键 `msg.dn.terminal.no_permission`。
+- **验证**：`FILES=530 EXIT=0` / `All 510 required tests passed :)` / jar 4,224,131 B / 1595 条目 / 语言键 1511-1511 / 注册项 92 / `PROTOCOL` 仍 `dn6`。
+- **未做**：真机手测（无头环境）；终端内其余入口的权限没有改（配置页仍 OP 2，玩家入口仍不要求 OP）。
+
 
 ### B11-5d — 崩服修复：`DfsHomeMixin` 的 `m_6050_` 不是「点击」而是「滚轮」（用户 m13281，2026-11-20）
 

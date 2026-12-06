@@ -1508,5 +1508,6 @@
   "gui.dn.loadout.trade.no_goods_slot": "Nothing buyable fits this slot",
   "cfg.dfs.home_takeover": "Take over the Home screen (fig 1)",
   "cfg.dfs.home_takeover.hint": "When on, DFS's Home screen entry is replaced by the DeltaNexus match lobby: clicking \"no target\" opens the lobby instead of DFS's home screen. Requires the raid switch to be on as well (with raids off the lobby is all grey buttons, so taking over would be worse than leaving it alone).",
-  "gui.dn.loadout.hint.saving": "Saving..."
+  "gui.dn.loadout.hint.saving": "Saving...",
+  "msg.dn.terminal.no_permission": "The DeltaNexus terminal requires OP level %s"
 }

@@ -34,6 +34,7 @@ import com.deltanexus.system.network.packet.C2SSellModePacket;
 import com.deltanexus.system.network.packet.C2STradeBuyPacket;
 import com.deltanexus.system.network.packet.C2STradeOpenPacket;
 import com.deltanexus.system.network.packet.C2STradeSellPacket;
+import com.deltanexus.system.network.packet.C2STerminalOpenPacket;
 import com.deltanexus.system.network.packet.C2SUpgradeSafeBoxPacket;
 import com.deltanexus.system.network.packet.C2SUpgradeWarehousePacket;
 import com.deltanexus.system.network.packet.C2SWarehouseScrollPacket;
@@ -173,6 +174,10 @@ public final class PacketHandler {
                 C2SRequestSafeBoxPacket::encode, C2SRequestSafeBoxPacket::decode, C2SRequestSafeBoxPacket::handle);
         c2s(C2SSafeBoxClickPacket.class,
                 C2SSafeBoxClickPacket::encode, C2SSafeBoxClickPacket::decode, C2SSafeBoxClickPacket::handle);
+        // P 键终端面板（用户 m00004）：打开权限由服务端判 OP 2，通过后回 SCREEN_TERMINAL
+        c2s(C2STerminalOpenPacket.class,
+                C2STerminalOpenPacket::encode, C2STerminalOpenPacket::decode,
+                C2STerminalOpenPacket::handle);
         // 格式背包（2.0.0Alpha）：旋转光标物品（R 键）
         c2s(RotationPacket.class, RotationPacket::encode, RotationPacket::decode, RotationPacket::handle);
         // 格式背包（2.0.3Alpha）：点击跨格物品非左上角格 -> 捡起整件到光标
