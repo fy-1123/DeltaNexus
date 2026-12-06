@@ -476,35 +476,44 @@ public class WorldRuleTests {
         helper.succeed();
     }
 
-    // ---------------------------------------------------------------- 13. 缺 ModularUI 时入口安全降级（W16，W18 转必需前置后仍有效）
+    // ---------------------------------------------------------------- 13. 世界规则界面的分组互斥（B12-B）
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void worldrule_config_ui_degrades_without_modularui(GameTestHelper helper) {
-        // 契约：探测类不含任何 brachy.* 引用，任何环境都能安全调用。
-        // W18 起客户端由 mods.toml 的 mandatory 依赖兜底（缺库直接启动失败），
-        // 所以这条只在「专用服务端 / GameTestServer / 库被强制跳过」这类环境里走到 false 分支：
-        // 那时打开界面必须安全返回 false（调用方据此回一条提示），绝不能抛异常。
-        boolean loaded;
-        try {
-            loaded = com.deltanexus.system.client.modularui.ModularUIRuntime.modularUILoaded();
-        } catch (Throwable t) {
-            helper.fail("ModularUI 探测不应抛异常：" + t);
+    public void worldrule_ui_groups_are_disjoint_and_complete(GameTestHelper helper) {
+        // 契约：界面上每个功能开关恰好出现一次。
+        //
+        // ★ 为什么这条必须测：`WorldSystem.BOTH.includes()` 对**任何**功能都返回 true（BOTH 组的语义
+        // 就是「两个系统都要有」），所以拿 `feature.inSystem(group)` 当分组判据会让 15 个开关
+        // 在三个组里各出现一遍。原 ModularUI 版界面正是踩了这个坑（B7 首跑红），
+        // B12-B 的 DnWorldRuleScreen 改成 `feature.system() == group` 才对。
+        //
+        // 判据分两半：① 每个功能只能落进一个组；② 三个组的并集必须等于全集（不能漏）。
+        java.util.Set<WorldFeature> seen = new java.util.HashSet<>();
+        int total = 0;
+        for (WorldSystem group : WorldSystem.values()) {
+            for (WorldFeature feature : WorldFeature.values()) {
+                if (feature.system() != group) {
+                    continue;
+                }
+                total++;
+                if (!seen.add(feature)) {
+                    helper.fail("功能 " + feature.id() + " 在多个分组里出现");
+                    return;
+                }
+            }
+        }
+        if (total != WorldFeature.values().length) {
+            helper.fail("分组后开关数 " + total + " != 功能总数 " + WorldFeature.values().length);
             return;
         }
-        if (!loaded) {
-            boolean opened;
-            try {
-                opened = com.deltanexus.system.client.modularui.ModularUIRuntime.openWorldRuleConfig();
-            } catch (Throwable t) {
-                helper.fail("库不可用时打开界面必须安全失败，实际抛：" + t);
-                return;
-            }
-            if (opened) {
-                helper.fail("库不可用时 openWorldRuleConfig 必须返回 false");
+        // 反面判据：BOTH.includes() 恒真这件事本身也是契约的一部分，写死在这里防止有人
+        // 哪天「顺手把 includes 修好」而让这条用例失去意义。
+        for (WorldFeature feature : WorldFeature.values()) {
+            if (!feature.inSystem(WorldSystem.BOTH)) {
+                helper.fail("BOTH.includes() 应当对任何功能为真：" + feature.id());
                 return;
             }
         }
-        // 已装库的环境（开发期装了 ModularUI 的实例）只校验探测为真，不在这里真的开界面
         helper.succeed();
     }
 

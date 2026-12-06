@@ -321,6 +321,58 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B12-B — 重构 UI 设计 + 移除 ModularUI（用户 m14724，2026-12-06）
+
+**用户原话（逐字，与 B12-A 同一条消息的第 2、3 条）**：「砍掉 子弹分级与弹甲 系统，我们不需要了，别人实现的更好，重构UI设计 @C:\CodeSpace\TEMP\tacz_armory_ui_report.md 并且思考modularui是不是必要的，后续会不会阻碍我们发展」
+
+**拍板（m14772 的 `ask_user_question`，三项全选 Recommended）**
+- `ui_scope` = 「**先立设计系统 + 重做四个高频界面**」：先做一套统一 token（对齐 tacz_armory 的暗底 + 单金 + 1px 冷灰描边 + 三级背景），再把战备 / 大厅 / 终端 / 队伍四个高频界面按新语言重画，其余界面只换 token 不改布局。
+- `modularui` = 「**移除，自己写 schema 渲染器**」：自己写约 900–1,200 行覆盖现有配置页，删掉 modularui 包 3,509 行、`mods.toml` 的强制依赖、`DnModularTheme`。
+
+**为什么删 ModularUI（三条证据，不是拍脑袋）**
+1. **Modrinth API 实测**（`https://api.modrinth.com/v2/project/modularui/version?game_versions=["1.20.1"]`）：该库 `project_id` `Ecvd12QC`、作者 brachy、LGPL-3.0-only，**只支持 `1.12.2` / `1.20.1` / `1.7.10` 三个 MC 版本**，1.20.1 的版本序列到 **3.3.1（2026-06-29 release，下载 582 次）** 为止，**没有 1.21.x、也没有 NeoForge 构建**。我们一旦升大版本，16 个配置页会全部卡住。
+2. **schema 层本来就在库外面**：`config/schema/` 9 文件 3,660 行（`CfgSchemaProvider` 1066 / `CfgSchemas` 871 / `CfgJsonPath` 561 / `CfgSchemaDiff` 445 / `CfgField` 191 / `CfgSchemaJson` 191 / `CfgSuggests` 179 / `CfgFieldType` 85 / `CfgSchema` 71）**零 `brachy.*` 依赖**，库只承担「把 `CfgField` 画成控件」这一段，这层自己写 1,000 行就够。
+3. 它是 `mods.toml` 里 `mandatory=true` 的**必需前置**：玩家为了改个配置要多装 2.38 MB 的 mod，缺库或版本低于 3.3 直接启动失败。
+
+**玩家可感知的变化**
+- **配置界面全部换皮**：暗底（`BG_BASE = 0xF00C0E14`）+ 单金强调（`ACCENT = 0xFFE2A94F`）+ 1px 冷灰描边（`BORDER = 0xFF2E3440`）+ 三级背景层次。以前 `DnUiTheme` 走冷蓝金、`DnPanelTheme` 走青蓝（`ACCENT = 0xFF66CCFF`），同一个模组里两套色系并存；现在全部收敛到一套，`DnPanelTheme.ACCENT` 也是金色。
+- **世界规则页**（`/dn config world`）：15 个开关按「通用 / 搜打撤 / 爆破」三组分列，每行右侧多一个「开 / 关」状态字（`gui.dn.cfg.on` / `.off`），点一下**立即生效**（乐观更新，服务端回包会纠正）。
+- **战利品配置页**（`/dn config loot`）：改成两个页签「表设置 / 条目树」，条目编辑从「二级浮层窗口」改成自绘模态面板（不再依赖库的面板系统）。
+- **门禁配置页**（`/dn config door`）：两页签保留，门行的「一次性」开关与「×」删除按钮位置重排，卡列表点整行可把该卡填进编辑草稿。
+- **DFS 改枪台页**（`/dn config dfs`）：四个字段布局重排，开关点一下立即提交、数字改完要点「保存」（照旧行为刻意保留）。
+- **通用编辑器**（`/dn config edit <页> [文件]`）：16 页全部可用，输入框改成原版 `EditBox`（有真正的光标、支持全选/粘贴），滚动区用 `enableScissor` 裁剪不再溢出面板。
+- **不再需要安装 ModularUI**：客户端 `mods/` 里删掉 `modularui-mc1.20.1-3.3.1.jar` 也能正常启动与打开所有配置页。
+
+**内部改动**
+- **新增 8 个类**（全在 `src/main/java/com/deltanexus/system/client/gui/`，`DnTokenTests` 在 `test/`）：
+  - `DnTokens`（约 300 行）：设计令牌唯一真源，**零 MC import**——三级背景 / 描边三档 / 单金 / 文字四级 / 语义色五档 / 品质五档 / 开关 / 槽位 / 滚动条 / 几何常量 + `scrim` / `withAlpha` / `mix` 三个派生工具。`TEXT_FAINT` 第一版 `0xFF6E747C` 对 `BG_SURFACE` 只有 3.80:1（不过 AA），改成 `0xFF8A8A90` 后 5.22 / 5.50 / 4.80 全过；`QUALITY_LEGENDARY` 刻意用橙金 `0xFFE8A15C` 而不用红——tacz_armory 报告 §6 第 8 条点名它的最高品质红 `#FFD99894` 与危险红 `#FFD43B46` 撞色。
+  - `DnConfigChrome`（约 300 行）：五个配置界面共用的 `panel` / `title` / `hint` / `button` / `dangerButton` / `toggle` / `tabs` / `tabHit` / `scrollbar` / `ellipsize` / `text`。终结 tacz_armory 报告 §6 第 1、6 条点名的「四套绘制层并存、同一色值六处各写一遍」。
+  - `DnConfigScreen`（**1,074 行**）：schema 驱动的通用渲染器，替掉 `GenericConfigScreen`（841 行）。行模型 `Row`（8 种行类型）+ `enableScissor` 滚动区 + 原版 `EditBox` 输入 + 数组/字典增删 + 枚举循环 + 候选值下拉 + 未设置标记（`baseline` 里没有该路径时标签后加 `*`）+ 空集合分「真的空」与「正在读」（撤离点为空会直接提示「一个点都不追踪、站哪儿都撤不出去」）。
+  - `DnWorldRuleScreen`（约 330 行）：15 开关三组，★ **分组判据必须用 `feature.system() == group` 而不是 `inSystem(group)`**——`WorldSystem.BOTH.includes()` 对任何功能都为 true，用 `inSystem` 会让 15 个开关各出现三遍（B7 首跑红的原因）。
+  - `DnLootConfigScreen`（约 760 行）：两页签 + 整棵条目树 + 自绘模态浮层。`LootEntryDraft` 的字段集合随节点类型变（集合 → `name/lower/upper`；条目按 `kind()` 分 `CURRENCY` / `COMMAND` / 默认 ITEM），`build()` 沿用原节点的其余字段（`nbt` / `lore` / `tiered` / `autoEnchant` / `generateName`）避免「改个概率把附魔配置丢了」。
+  - `DnDoorConfigScreen`（约 480 行）：两页签 + 「瞄准门登记」。★ 方法名不能叫 `rebuildWidgets`——`Screen` 里它是 `final`，编译直接报「无法覆盖」→ 改名 `rebuildFields`。
+  - `DnDfsWorkbenchScreen`（约 330 行）：四个字段 + 「恢复原版」。★ 开关改动立即提交、数字改动要按「保存」：开关是布尔，玩家点一下心里就当它生效；数字是连续量，边敲边发会把 `"-"` 这种中间态写进配置。
+  - `test/DnTokenTests`（约 250 行，**8 个 `@GameTest`**）：开关填充≠边框 / 语义色两两互异 / 品质最高档不撞危险色 / 对比度 AAA+AA / 12 条别名一致 / 两套主题 ACCENT 合流 / scrim alpha / 派生工具一致性。
+- **两套主题合流**：`DnUiTheme` 与 `DnPanelTheme` 的常量全部改成 `DnTokens` 别名（主文本以前 `0xF0F2F8` vs `0xE0E6F0`；金色以前 `0xFFE3B653` vs 青蓝 `0xFF66CCFF`）。`DnUiTheme.worldColor(int)` 改成 `return DnTokens.scrim(argb);`，**世界遮罩不透明度从 `0x50` 提到 `0xC8`**——这是用户 m13850 截图里「樱花树透上全屏自绘面板」的根因。**保留 `DnUiTheme` 类名不直接删**：它还承载 25 个绘制方法（`drawPanelShell` / `drawSectionLabel` / `drawSlotFrame` / `drawRaritySlot` …），把「怎么画」和「用什么色」拆开会让 25 个界面同时改 import 与前缀、收益为零。
+- **删除 ModularUI 整块**：`client/modularui/` 8 文件 3,509 行（`LootConfigScreen` 1058 / `GenericConfigScreen` 841 / `DoorConfigScreen` 574 / `DnModularTheme` 325 / `DfsWorkbenchConfigScreen` 258 / `ModularUIRuntime` 190 / `WorldRuleConfigScreen` 179 / `ModularUIBridge` 84）；`mods.toml` 的 `modId="modularui"` / `mandatory=true` / `versionRange="[3.3,)"` / `ordering="AFTER"` / `side="CLIENT"` 依赖块；`build.gradle` 的 `compileOnly files(modularui_dev_jar_path)`；`gradle.properties` 的 `modularui_dev_jar_path`；`build/check-javac.py` 的 `EXTRA_JARS` 3 项 → 2 项；`ClientSetup` 整个 `onCommonSetup(FMLCommonSetupEvent)`（原来只有一行 `enqueueWork(ModularUIRuntime::registerTheme)`）。
+- **`ClientConfigCommand`**（557 → 约 500 行）：14 处 `ModularUIRuntime.*` 换成 `DnConfigScreen.open(page, file)` / `DnWorldRuleScreen.open()` / `DnLootConfigScreen.open()` / `DnDoorConfigScreen.open()` / `DnDfsWorkbenchScreen.open()`；删 5 处 `modularUILoaded()` 判块与 10 处 `msg.dn.config.modularui_missing` 提示；`readyForConfig()` 简化成 `return Minecraft.getInstance().player != null;`；`warnModularUIMissing()` 整条删；`PAGE_IDS` javadoc 18 → 16。
+- **语言键**：删 `msg.dn.config.modularui_missing`，加 `gui.dn.cfg.on` / `gui.dn.cfg.off` / `msg.dn.config.world.set`（1455 → 1457）。
+- **测试**：`WorldRuleTests.worldrule_config_ui_degrades_without_modularui` 删掉，换成 `worldrule_ui_groups_are_disjoint_and_complete`（断言三组并集 = 全集，且把「`BOTH.includes()` 对任何功能为真」这个反面判据写进用例里，防止有人哪天「顺手把 includes 修好」让这条用例失去意义）；`I18nTests.W16_CONFIG_KEYS` 7 → 9 键。
+- **注释清理 8 处**：`client/DnClientCommands.java:18,64` / `client/door/ClientDoorConfigState.java:11`（悬空 `{@link}` 改指 `DnDoorConfigScreen`）/ `client/gui/CfgFilePickerScreen.java:24` / `client/gui/TutorialScreen.java:16,18` / `client/loot/ClientLootConfigState.java:23` / `config/schema/CfgField.java:8` / `config/schema/CfgSchemaProvider.java:129`。
+
+**验证**
+- `rm -rf build/classes/java/main && python build/check-javac.py` → `FILES=493 EXIT=0 ERRORS=0 WARNINGS=0`（删 8 加 8，与 B12-A 的 493 恰好持平；★ **必须先清陈旧 class**）。
+- `python build/lang-check.py` → 1457 / 1457，`LANG CHECK: PASS (key sets identical)`。
+- `grep -rn "client.modularui\|brachy\." --include=*.java src/main/java/` → **零命中**。
+- `mc_gradle runGameTestServer` → `run/logs/latest.log:200-201` **`All 483 required tests passed :)`**（2026-12-06 17:16:16；475 → 483 = `DnTokenTests` 8 例）。★ **首跑红 1 例** `dntokentests.worldscrimusestokenalpha`，报 **`Attempted to load class net/minecraft/client/player/LocalPlayer for invalid dist DEDICATED_SERVER`**——它调了 `DnUiTheme.worldColor(...)`，而 `DnUiTheme` 是纯客户端类；同文件里那些别名断言之所以没事，是因为 `static final int` 常量在编译期就被内联成字面量、根本不触发类加载。**修法：断言对象换成真源 `DnTokens.scrim`。通用规则：GameTest 里只能引用客户端类的 `static final` 常量，不能调用它的方法。**
+- `mc_gradle build --offline --no-daemon` → `BUILD SUCCESSFUL`；jar **4,044,147 B / 1534 条目**（比 B12-A 的 4,038,840 B / 1539 条目多 5,307 B、少 5 条目），jar 内 `modularui` / `brachy` 条目 **0 个**。已装进测试客户端。
+- 注册项仍 **87**；协议仍 `dn6`。
+
+**未做 / 风险**
+- **五个原生界面一帧都没被眼睛看过**（`check-javac` 与 GameTest 只证明「引用清干净了」）。验收判据六条见 `docs/STATUS.md` §5 首条，其中最关键的一条是：**客户端 `mods/` 里删掉 `modularui-mc1.20.1-3.3.1.jar` 之后仍能正常启动**。
+- **四个高频界面（战备 / 大厅 / 终端 / 队伍）尚未按新语言重画**——本轮只完成了令牌层与配置界面迁移，那四个界面的重画是下一批（B12-C）。
+- `DnConfigScreen` 的自由对象字段（`puzzle.containers.<block>.puzzle`、`by_dimension.<维度>` 这类 `<id>` 占位路径）仍是「新建条目后才能编辑」的旧行为，与 `GenericConfigScreen` 一致，未改善。
+
 ### B12-A — 砍掉子弹分级与弹甲系统（用户 m14724，2026-12-06）
 
 **用户原话（逐字）**：「砍掉 子弹分级与弹甲 系统，我们不需要了，别人实现的更好，重构UI设计 @C:\\CodeSpace\\TEMP\\tacz_armory_ui_report.md 并且思考modularui是不是必要的，后续会不会阻碍我们发展」

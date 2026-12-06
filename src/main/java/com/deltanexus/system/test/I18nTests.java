@@ -240,15 +240,24 @@ public class I18nTests {
     // 8) W16 游戏内配置页（/dn config world）界面文案键必须齐备
     // ------------------------------------------------------------------
 
-    /** W16 游戏内配置页需要的固定文案键（少一条界面上就会露出裸键）。 */
+    /**
+     * W16 游戏内配置页需要的固定文案键（少一条界面上就会露出裸键）。
+     *
+     * <p>★ B12-B（用户 m14724 第 3 条）：原数组里的 {@code msg.dn.config.modularui_missing} 已随
+     * ModularUI 一起删除（界面改成自绘，不再有「缺库」这种状态）；同时补上自绘界面新引入的
+     * 通用开关文案 {@code gui.dn.cfg.on} / {@code gui.dn.cfg.off}——它们出现在世界规则页每一行
+     * 右侧的状态字上，缺了就是满屏裸键。</p>
+     */
     private static final String[] W16_CONFIG_KEYS = {
             "msg.dn.config.prefix",
             "msg.dn.config.no_player",
-            "msg.dn.config.modularui_missing",
+            "gui.dn.cfg.on",
+            "gui.dn.cfg.off",
             "msg.dn.config.world.title",
             "msg.dn.config.world.dimension",
             "msg.dn.config.world.hint",
-            "msg.dn.config.world.toggle_hint"
+            "msg.dn.config.world.toggle_hint",
+            "msg.dn.config.world.set"
     };
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)

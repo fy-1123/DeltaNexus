@@ -9,7 +9,6 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 /**
  * 客户端 MOD 总线事件（屏幕绑定、按键注册、冲突检测）。
@@ -21,26 +20,13 @@ public final class ClientSetup {
     }
 
     /**
-     * 通用初始化阶段登记 ModularUI 主题 {@code dn}（配色见 {@code DnModularTheme}）。
-     *
-     * <p><b>为什么必须是 {@code FMLCommonSetupEvent} 而不是 {@code FMLClientSetupEvent}</b>：
-     * Forge 的 {@code ClientModLoader#onResourceReload} 自己就是一个资源重载监听器，它把 mod 加载拆成两半——
-     * {@code loadMods}（含 {@code FMLCommonSetupEvent}）跑在 {@code stage.wait} <b>之前</b>，
-     * {@code finishMods}（含 {@code FMLClientSetupEvent}）跑在 <b>之后</b>。而 {@code ThemeManager} 的
-     * {@code apply} 也是过屏障之后才执行，两者在第一次资源重载里是并发的——放在 {@code FMLClientSetupEvent}
-     * 就可能晚于 {@code ThemeManager.apply}，主题第一次重载时就丢一次（必须等 {@code /mui reload_themes} 才回来）。
-     * 放在 {@code FMLCommonSetupEvent} 则严格早于屏障，必然早于任何 {@code ThemeManager.apply}。</p>
-     *
-     * <p>另外 {@code ThemeManager} 每次重载都会 {@code ThemeAPI.onReload()} 清空已解析主题，只保留
-     * Java 侧登记的 {@code defaultThemes}——所以「早登记一次」就永久有效，不用每次重载都补。</p>
-     *
-     * <p>未安装 ModularUI 时 {@code registerTheme()} 直接返回，不会类加载任何 {@code brachy.*} 类型。</p>
+     * ★ B12-B（用户 m14724 第 3 条）：原来这里在 {@code FMLCommonSetupEvent} 里登记 ModularUI 的
+     * {@code dn} 主题（配色见 {@code DnModularTheme}）。整个 ModularUI 依赖已删除——配置界面改成
+     * 自绘的 {@code DnConfigScreen} 与四个专用页，配色统一走 {@code DnTokens}，
+     * 不再需要「向第三方主题系统登记一套色板」这一步，也不再受
+     * {@code ThemeManager} 重载时序（{@code ClientModLoader#onResourceReload} 把 mod 加载拆成
+     * {@code loadMods} / {@code finishMods} 两半，主题必须在屏障之前登记）的约束。
      */
-    @SubscribeEvent
-    public static void onCommonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(com.deltanexus.system.client.modularui.ModularUIRuntime::registerTheme);
-    }
-
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         KeyBindings.checkConflicts();

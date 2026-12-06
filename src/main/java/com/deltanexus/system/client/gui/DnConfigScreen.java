@@ -1,0 +1,1074 @@
+package com.deltanexus.system.client.gui;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.deltanexus.system.client.config.ClientCfgState;
+import com.deltanexus.system.config.schema.CfgField;
+import com.deltanexus.system.config.schema.CfgFieldType;
+import com.deltanexus.system.config.schema.CfgJsonPath;
+import com.deltanexus.system.config.schema.CfgSchema;
+import com.deltanexus.system.config.schema.CfgSchemaDiff;
+import com.deltanexus.system.config.schema.CfgSchemaJson;
+import com.deltanexus.system.config.schema.CfgSchemaProvider;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
+import com.deltanexus.system.network.packet.C2SCfgEditPacket;
+import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * 游戏内通用配置编辑器（B12-B，用户 m14724 第 3 条：移除 ModularUI，自己写 schema 渲染器）。
+ *
+ * <p><b>它是什么</b>：把服务端下发的 {@link CfgSchema}（一棵字段树）渲染成「标签 + 控件」的行列表，
+ * 玩家改完点保存，只把改过的叶子打包成 {@link CfgSchemaProvider.Edit} 发给服务端。
+ * 覆盖 {@code CfgSchemas.pageIds()} 的全部页面（raid / bomb / matchglobal / extract / loot /
+ * worldrules / value / puzzle / trade / gridclass / upgrade / lore / safebox / dfs / sizes / workbenches）。</p>
+ *
+ * <p><b>为什么不再用 ModularUI</b>：库只支持 1.7.10 / 1.12.2 / 1.20.1 三个版本、没有 1.21.x 与
+ * NeoForge 构建，而它是 {@code mandatory=true} 的必需前置——升 MC 大版本时这 16 页会一起卡住。
+ * schema 层（{@code config/schema/} 3,660 行）本来就不依赖库，库只负责「把字段画成控件」，
+ * 那部分自己写 700 行即可，换来「玩家少装一个 mod」与「配色只有一套 token」。</p>
+ *
+ * <p><b>数据流</b>（与旧版逐条一致）：{@code ClientConfigCommand} 先发 {@link C2SCfgRequestPacket}
+ * → 服务端回 {@code S2CCfgSchemaPacket} 写 {@link ClientCfgState} → 本界面 {@link #tick()} 比对
+ * {@code version()} 后重建草稿与控件。保存发 {@link C2SCfgEditPacket}，数组增删发
+ * {@link C2SCfgArrayPacket}；服务端<b>无论成败</b>都回一份新快照，所以界面永远显示磁盘真值，
+ * 不做本地乐观更新。</p>
+ *
+ * <p><b>为什么状态全是静态的</b>：沿用 B7 起的约定（{@code ClientCfgState} 的 javadoc 有解释）——
+ * 服务端快照先于界面存在，静态状态让「请求 → 回包 → 开界面」的时序与界面实例解耦，
+ * 也让断线清理只有 {@link #resetDraft()} 一个入口。</p>
+ */
+public class DnConfigScreen extends Screen implements DnScreenFeedback {
+
+    // ================================================================ 几何
+
+    /** 面板宽（够放 130 标签 + 140 控件 + 最深 6 级缩进 48）。 */
+    private static final int PANEL_W = 400;
+
+    /** 面板高（标题 18 + 头部 16 + 工具行 18 + 列表 214 + 状态 16 + 内边距）。 */
+    private static final int PANEL_H = 300;
+
+    /** 面板内边距。 */
+    private static final int PAD = 8;
+
+    /** 标签列宽。 */
+    private static final int LABEL_W = 130;
+
+    /** 控件列宽。 */
+    private static final int FIELD_W = 140;
+
+    /** 控件高（开关 / 枚举按钮 / 输入框外壳）。 */
+    private static final int FIELD_H = 14;
+
+    /** 开关边长。 */
+    private static final int TOGGLE_SIZE = 12;
+
+    /** 每级缩进。 */
+    private static final int INDENT = 8;
+
+    /** 普通行高。 */
+    private static final int ROW_H = 16;
+
+    /** 提示行高。 */
+    private static final int HINT_H = 14;
+
+    /** 工具按钮高。 */
+    private static final int BTN_H = 14;
+
+    /** 列表区顶（相对面板）。 */
+    private static final int LIST_TOP = 58;
+
+    /** 状态行高。 */
+    private static final int STATUS_H = 16;
+
+    /** 单行文本上限（与旧版一致）。 */
+    private static final int MAX_TEXT = 256;
+
+    /** 多行文本上限（与旧版一致）。 */
+    private static final int MAX_MULTILINE = 4096;
+
+    /** 默认页（与 {@code CfgSchemas} 的第一项一致）。 */
+    private static final String DEFAULT_PAGE = "raid";
+
+    /** 数字输入框的允许字符（负号、小数点各一个，不做完整语法校验——真正的范围夹取在服务端）。 */
+    private static final Pattern NUMBER_PATTERN = Pattern.compile("-?[0-9]*\\.?[0-9]*");
+
+    // ================================================================ 行类型
+
+    private static final int K_GROUP = 0;
+    private static final int K_LEAF = 1;
+    private static final int K_LIST_HEADER = 2;
+    private static final int K_EMPTY = 3;
+    private static final int K_ELEMENT_HEADER = 4;
+    private static final int K_ADD = 5;
+    private static final int K_MAP_KEY_HEADER = 6;
+    private static final int K_MAP_ADD = 7;
+
+    // ================================================================ 静态草稿模型
+
+    /** 当前页 id。 */
+    private static String pageId = DEFAULT_PAGE;
+
+    /** 当前文件 id（单文件页为空串）。 */
+    private static String fileId = "";
+
+    /** 服务端下发的字段树；{@code null} = 还没收到。 */
+    private static CfgSchema schema;
+
+    /** 草稿（玩家正在编辑的值）。 */
+    private static JsonObject draft = new JsonObject();
+
+    /** 基线（收到快照时的值，用于算 diff）。 */
+    private static JsonObject baseline = new JsonObject();
+
+    /** 同页可选的其它文件（多文件页才有）。 */
+    private static List<String> fileIds = List.of();
+
+    /** 状态行文字（已含 § 颜色码）。 */
+    private static String statusText = "";
+
+    /** 是否在等回包。 */
+    private static boolean waiting = false;
+
+    /** 已渲染到的快照版本（{@code -1} = 还没渲染过）。 */
+    private static int renderedVersion = -1;
+
+    // ================================================================ 实例状态
+
+    /** 行列表（每次重建草稿或改尺寸时重算）。 */
+    private final List<Row> rows = new ArrayList<>();
+
+    /** 叶子行的输入框（路径 → 控件）。 */
+    private final Map<String, EditBox> boxes = new LinkedHashMap<>();
+
+    /** 列表滚动偏移（像素）。 */
+    private int scroll;
+
+    /** 内容总高（像素）。 */
+    private int contentH;
+
+    /** 正在拖滚动条。 */
+    private boolean draggingBar;
+
+    /** 滚动条拖动起点与起始偏移。 */
+    private int dragStartY;
+    private int dragStartScroll;
+
+    /** 鼠标位置（渲染时记下，供悬停判断）。 */
+    private int lastMouseX;
+    private int lastMouseY;
+
+    private int panelX;
+    private int panelY;
+
+    public DnConfigScreen() {
+        this(DEFAULT_PAGE, "");
+    }
+
+    public DnConfigScreen(String page, String file) {
+        super(Component.translatable("msg.dn.config.edit.title"));
+        pageId = page == null || page.isBlank() ? DEFAULT_PAGE : page.trim().toLowerCase(Locale.ROOT);
+        fileId = file == null ? "" : file.trim();
+    }
+
+    // ================================================================ 静态入口
+
+    /** 清空草稿（切页 / 断线时调用）。 */
+    public static void resetDraft() {
+        schema = null;
+        draft = new JsonObject();
+        baseline = new JsonObject();
+        fileIds = List.of();
+        statusText = "";
+        waiting = true;
+        renderedVersion = -1;
+    }
+
+    /** 换文件：重置草稿并重新请求。 */
+    public static void switchFile(String page, String file) {
+        pageId = page == null || page.isBlank() ? DEFAULT_PAGE : page.trim().toLowerCase(Locale.ROOT);
+        fileId = file == null ? "" : file.trim();
+        resetDraft();
+        request();
+    }
+
+    /** 发一次快照请求。 */
+    public static void request() {
+        waiting = true;
+        statusText = "";
+        PacketHandler.sendToServer(new C2SCfgRequestPacket(pageId, fileId));
+    }
+
+    /**
+     * 打开界面。
+     *
+     * <p>不判「有没有收到快照」——没收到时界面显示「正在读取…」，比什么都不开好：
+     * 玩家能看到自己在等什么，而不是点了没反应。</p>
+     */
+    public static void open(String page, String file) {
+        pageId = page == null || page.isBlank() ? DEFAULT_PAGE : page.trim().toLowerCase(Locale.ROOT);
+        fileId = file == null ? "" : file.trim();
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        mc.setScreen(new DnConfigScreen(pageId, fileId));
+    }
+
+    // ================================================================ 生命周期
+
+    @Override
+    protected void init() {
+        super.init();
+        panelX = (this.width - PANEL_W) / 2;
+        panelY = (this.height - PANEL_H) / 2;
+        rebuild();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        // 快照到了（请求回执 / 保存回执 / 数组增删回执）：重建草稿与控件。
+        if (ClientCfgState.received() && ClientCfgState.version() != renderedVersion) {
+            applySnapshot();
+        }
+    }
+
+    /** 把 {@link ClientCfgState} 的快照接到草稿上。 */
+    private void applySnapshot() {
+        renderedVersion = ClientCfgState.version();
+        waiting = false;
+        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid / bomb）里服务端挑的是字母序
+        // 第一个，客户端手里还是空串；不认下来，之后保存 / 切文件 / 数组增删都会带空 fileId 发出去，
+        // 服务端按「路径不合法」拒绝（B10 踩过：症状是保存永远失败且提示莫名其妙）。
+        if (fileId.isEmpty() && !ClientCfgState.fileId().isEmpty()) {
+            fileId = ClientCfgState.fileId();
+        }
+        schema = CfgSchemaJson.decode(ClientCfgState.schema());
+        baseline = ClientCfgState.values().deepCopy();
+        draft = ClientCfgState.values().deepCopy();
+        fileIds = ClientCfgState.fileIds();
+        List<String> errors = ClientCfgState.errors();
+        if (!errors.isEmpty()) {
+            statusText = "\u00a7c" + String.join("\uff1b", errors);
+        } else {
+            statusText = "\u00a77" + (schema == null ? "\u65e0\u5b57\u6bb5"
+                    : schema.fields().size() + " \u7ec4\u5b57\u6bb5") + " \u00b7 \u6539\u5b8c\u70b9\u300c\u4fdd\u5b58\u300d";
+        }
+        rebuild();
+    }
+
+    // ================================================================ 建行
+
+    /** 重建行列表与输入框。 */
+    private void rebuild() {
+        this.clearWidgets();
+        boxes.clear();
+        rows.clear();
+        scroll = 0;
+
+        if (schema == null || schema.fields().isEmpty()) {
+            rows.add(new Row(K_EMPTY, 0, null, Component.literal(waiting
+                    ? "\u00a77\u6b63\u5728\u8bfb\u53d6\u2026" : "\u00a77\u8fd9\u4e2a\u9875\u9762\u6ca1\u6709\u53ef\u7f16\u8f91\u5b57\u6bb5"), -1, ""));
+            layout();
+            return;
+        }
+        for (CfgField field : schema.fields()) {
+            appendField(field, 0);
+        }
+        layout();
+    }
+
+    /** 递归铺一个字段。 */
+    private void appendField(CfgField field, int depth) {
+        switch (field.type()) {
+            case OBJECT -> {
+                if (field.children().isEmpty()) {
+                    addLeaf(field, depth);
+                } else {
+                    rows.add(new Row(K_GROUP, depth, null, Component.literal("\u00a76" + labelOf(field)), -1, ""));
+                    for (CfgField child : field.children()) {
+                        // ★ 必须用 descend 重算路径：子字段声明的路径带 `<id>` 这类占位符，
+                        // 不重算就会永远停在字面量上——读不到值，写进去还会长出键名是 `<id>` 的条目（B10e 踩过）。
+                        appendField(CfgJsonPath.descend(child, field.path()), depth + 1);
+                    }
+                }
+            }
+            case LIST -> appendList(field, depth);
+            case MAP -> appendMap(field, depth);
+            default -> addLeaf(field, depth);
+        }
+    }
+
+    /** 标量叶子行。 */
+    private void addLeaf(CfgField field, int depth) {
+        rows.add(new Row(K_LEAF, depth, field, null, -1, ""));
+    }
+
+    /** 数组。 */
+    private void appendList(CfgField field, int depth) {
+        int count = CfgJsonPath.arraySize(draft, field.path());
+        rows.add(new Row(K_LIST_HEADER, depth, field,
+                Component.literal("\u00a76" + labelOf(field) + "  \u00a77(" + count + " \u9879)"), -1, ""));
+        if (count == 0) {
+            // 撤离点为空不是「暂时没数据」而是「一个点都不追踪、站哪儿都撤不出去」，
+            // 所以这里给一条专门的提示，别让玩家以为是加载中（B10e 加的）。
+            String key = isRaidExtractPoints(field) ? "gui.dn.cfg.empty.extract_points" : "gui.dn.cfg.empty.list";
+            rows.add(new Row(K_EMPTY, depth + 1, null,
+                    Component.literal("\u00a78" + Component.translatable(key).getString()), -1, ""));
+        }
+        CfgField element = field.element();
+        for (int i = 0; i < count; i++) {
+            CfgField rebased = CfgJsonPath.descend(element, field.path() + "[" + i + "]");
+            if (element.type() == CfgFieldType.OBJECT && !element.children().isEmpty()) {
+                rows.add(new Row(K_ELEMENT_HEADER, depth, field, null, i, ""));
+                for (CfgField child : element.children()) {
+                    appendField(CfgJsonPath.descend(child, rebased.path()), depth + 2);
+                }
+            } else {
+                rows.add(new Row(K_LEAF, depth + 1, rebased, null, i, ""));
+            }
+        }
+        rows.add(new Row(K_ADD, depth, field, Component.literal("\u00a7a+ \u65b0\u589e\u4e00\u9879"), -1, ""));
+    }
+
+    /** 字典。 */
+    private void appendMap(CfgField field, int depth) {
+        List<String> keys = CfgJsonPath.mapKeys(draft, field.path());
+        rows.add(new Row(K_LIST_HEADER, depth, field,
+                Component.literal("\u00a76" + labelOf(field) + "  \u00a77(" + keys.size() + " \u9879)"), -1, ""));
+        if (keys.isEmpty()) {
+            rows.add(new Row(K_EMPTY, depth + 1, null,
+                    Component.literal("\u00a78" + Component.translatable("gui.dn.cfg.empty.map").getString()), -1, ""));
+        }
+        CfgField value = field.element();
+        for (String key : keys) {
+            String childPath = field.path().isEmpty() ? key : field.path() + "." + key;
+            if (value.type() == CfgFieldType.OBJECT) {
+                rows.add(new Row(K_MAP_KEY_HEADER, depth, field,
+                        Component.literal("\u00a7b" + key), -1, key));
+                for (CfgField child : value.children()) {
+                    appendField(CfgJsonPath.descend(child, childPath), depth + 1);
+                }
+            } else if (value.type() == CfgFieldType.LIST || value.type() == CfgFieldType.MAP) {
+                rows.add(new Row(K_MAP_KEY_HEADER, depth, field,
+                        Component.literal("\u00a7b" + key), -1, key));
+                appendField(CfgJsonPath.descend(value, childPath), depth + 1);
+            } else {
+                CfgField rebased = CfgJsonPath.descend(value, childPath);
+                rows.add(new Row(K_LEAF, depth, field, null, -1, key));
+                // 用 key 作为「这一行属于哪个字典键」的标记，控件路径仍走 rebased。
+                rows.get(rows.size() - 1).pathOverride = rebased.path();
+                rows.get(rows.size() - 1).fieldOverride = rebased;
+            }
+        }
+        rows.add(new Row(K_MAP_ADD, depth, field, Component.literal("\u00a7a+ \u65b0\u589e\u952e"), -1, ""));
+    }
+
+    // ================================================================ 布局
+
+    /** 按行类型累加 y，并把输入框摆到对应位置、按视口决定显隐。 */
+    private void layout() {
+        int y = 0;
+        for (Row row : rows) {
+            row.y = y;
+            row.h = switch (row.kind) {
+                case K_EMPTY -> HINT_H;
+                case K_ADD, K_MAP_ADD -> ROW_H + 2;
+                case K_GROUP, K_LIST_HEADER, K_MAP_KEY_HEADER -> ROW_H;
+                case K_ELEMENT_HEADER -> ROW_H;
+                default -> ROW_H;
+            };
+            y += row.h;
+        }
+        contentH = y;
+
+        int viewTop = panelY + LIST_TOP;
+        int viewH = listHeight();
+        int maxScroll = Math.max(0, contentH - viewH);
+        scroll = Math.max(0, Math.min(scroll, maxScroll));
+
+        // 输入框：只对叶子行的文本类控件建，一次建好，之后靠位置 + 显隐复用。
+        for (Row row : rows) {
+            if (row.kind != K_LEAF) {
+                continue;
+            }
+            CfgField field = row.fieldOverride != null ? row.fieldOverride : row.field;
+            if (field == null || !needsBox(field)) {
+                continue;
+            }
+            String path = row.pathOverride != null ? row.pathOverride : field.path();
+            EditBox box = boxes.get(path);
+            if (box == null) {
+                box = createBox(field, path);
+                boxes.put(path, box);
+                addRenderableWidget(box);
+            }
+            int boxX = panelX + PAD + row.depth * INDENT + LABEL_W + (field.hasSuggest() ? 0 : 0);
+            int boxY = viewTop + row.y - scroll + 1;
+            box.setX(boxX);
+            box.setY(boxY);
+            box.setWidth(FIELD_W - (field.hasSuggest() ? 16 : 0));
+            box.setHeight(FIELD_H - 2);
+            boolean visible = row.y - scroll >= 0 && row.y - scroll + row.h <= viewH + 1;
+            box.setVisible(visible);
+            box.setEditable(visible);
+        }
+        // 不在本轮行列表里的输入框（例如删掉的数组项）要摘掉，否则残留在界面上。
+        boxes.entrySet().removeIf(entry -> {
+            boolean keep = false;
+            for (Row row : rows) {
+                if (row.kind == K_LEAF) {
+                    String path = row.pathOverride != null ? row.pathOverride
+                            : (row.field == null ? "" : row.field.path());
+                    if (entry.getKey().equals(path)) {
+                        keep = true;
+                        break;
+                    }
+                }
+            }
+            if (!keep) {
+                this.removeWidget(entry.getValue());
+            }
+            return !keep;
+        });
+    }
+
+    /** 列表区高度。 */
+    private int listHeight() {
+        return PANEL_H - LIST_TOP - STATUS_H - PAD;
+    }
+
+    /** 这个字段要不要建输入框（数字 / 文本 / 带候选的文本）。 */
+    private boolean needsBox(CfgField field) {
+        return switch (field.type()) {
+            case INT, DOUBLE, STRING -> true;
+            default -> false;
+        };
+    }
+
+    /** 建一个输入框。 */
+    private EditBox createBox(CfgField field, String path) {
+        boolean wide = field.multiline();
+        EditBox box = new EditBox(this.font, 0, 0, FIELD_W, FIELD_H - 2, Component.literal(labelOf(field)));
+        box.setBordered(false);
+        box.setTextColor(DnTokens.TEXT_PRIMARY);
+        box.setMaxLength(wide ? MAX_MULTILINE : MAX_TEXT);
+        if (field.type() == CfgFieldType.INT || field.type() == CfgFieldType.DOUBLE) {
+            box.setFilter(s -> NUMBER_PATTERN.matcher(s).matches());
+        }
+        box.setValue(CfgSchemaDiff.textOf(CfgJsonPath.get(draft, path)));
+        box.setResponder(text -> {
+            // 半截输入（空串 / "-" / "." / "-."）不写进草稿：写进去再夹范围会把 -5 变成 0，
+            // 玩家接着打字时看到的是被改过的数（旧版踩过）。
+            if (text.isEmpty() || "-".equals(text) || ".".equals(text) || "-.".equals(text)) {
+                return;
+            }
+            setValue(field, path, text);
+            statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + text;
+        });
+        return box;
+    }
+
+    // ================================================================ 渲染
+
+    @Override
+    public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        this.lastMouseX = mouseX;
+        this.lastMouseY = mouseY;
+
+        // 全屏遮罩：世界透出来会让半透明面板糊成一片（用户 m13850 的截图就是这个症状）。
+        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
+        DnUiTheme.drawPanel(gg, this.font, panelX, panelY, PANEL_W, PANEL_H, this.title);
+
+        renderHeader(gg);
+        renderToolbar(gg, mouseX, mouseY);
+        renderRows(gg, mouseX, mouseY);
+        renderStatus(gg);
+        renderScrollbar(gg);
+
+        // 输入框最后画（它们要压在自己的底色之上）。
+        super.render(gg, mouseX, mouseY, partialTick);
+    }
+
+    /** 头部：页标题 + 文件名。 */
+    private void renderHeader(GuiGraphics gg) {
+        String title = "\u00a7e" + pageTitle();
+        if (!fileId.isBlank()) {
+            title += "  \u00a77[" + fileId + "]";
+        }
+        DnUiTheme.drawStringWithShadow(gg, this.font, title, panelX + PAD, panelY + 22, DnTokens.TEXT_PRIMARY);
+    }
+
+    /** 工具行：选文件（多文件页才有）/ 重新加载 / 保存。 */
+    private void renderToolbar(GuiGraphics gg, int mouseX, int mouseY) {
+        int y = panelY + 36;
+        int x = panelX + PAD;
+        if (CfgSchemaProvider.needsFileChoice(fileIds)) {
+            drawButton(gg, x, y, 110, BTN_H, "\u00a7b\u9009\u6587\u4ef6",
+                    DnUiTheme.inRect(mouseX, mouseY, x, y, 110, BTN_H), true);
+            x += 114;
+        }
+        drawButton(gg, x, y, 60, BTN_H, "\u00a77\u91cd\u65b0\u52a0\u8f7d",
+                DnUiTheme.inRect(mouseX, mouseY, x, y, 60, BTN_H), true);
+        x += 64;
+        drawButton(gg, x, y, 60, BTN_H, "\u00a7a\u4fdd\u5b58",
+                DnUiTheme.inRect(mouseX, mouseY, x, y, 60, BTN_H), schema != null);
+    }
+
+    /** 行列表（带裁剪与滚动）。 */
+    private void renderRows(GuiGraphics gg, int mouseX, int mouseY) {
+        int viewTop = panelY + LIST_TOP;
+        int viewH = listHeight();
+        gg.enableScissor(panelX + 2, viewTop, panelX + PANEL_W - 2, viewTop + viewH);
+        try {
+            for (Row row : rows) {
+                int ry = viewTop + row.y - scroll;
+                if (ry + row.h < viewTop || ry > viewTop + viewH) {
+                    continue;
+                }
+                int rx = panelX + PAD + row.depth * INDENT;
+                switch (row.kind) {
+                    case K_GROUP -> DnUiTheme.drawStringWithShadow(gg, this.font,
+                            row.text, rx, ry + 4, DnTokens.ACCENT);
+                    case K_LIST_HEADER -> DnUiTheme.drawStringWithShadow(gg, this.font,
+                            row.text, rx, ry + 4, DnTokens.ACCENT);
+                    case K_EMPTY -> DnUiTheme.drawStringWithShadow(gg, this.font,
+                            row.text, rx, ry + 3, DnTokens.TEXT_FAINT);
+                    case K_ELEMENT_HEADER -> {
+                        DnUiTheme.drawStringWithShadow(gg, this.font,
+                                Component.literal("\u00a77#" + (row.index + 1)), rx, ry + 4, DnTokens.TEXT_MUTED);
+                        drawRemove(gg, rx + 24, ry, row.field, row.index, mouseX, mouseY);
+                    }
+                    case K_MAP_KEY_HEADER -> {
+                        DnUiTheme.drawStringWithShadow(gg, this.font, row.text, rx, ry + 4, DnTokens.INFO);
+                        drawRemove(gg, rx + this.font.width(row.text.getString()) + 6, ry,
+                                row.field, -1, mouseX, mouseY, row.key);
+                    }
+                    case K_ADD -> drawButton(gg, rx, ry, 72, BTN_H,
+                            row.text.getString(),
+                            DnUiTheme.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
+                    case K_MAP_ADD -> drawButton(gg, rx, ry, 72, BTN_H,
+                            row.text.getString(),
+                            DnUiTheme.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
+                    case K_LEAF -> renderLeaf(gg, row, rx, ry, mouseX, mouseY);
+                    default -> { }
+                }
+            }
+        } finally {
+            gg.disableScissor();
+        }
+    }
+
+    /** 叶子行：标签 + 控件。 */
+    private void renderLeaf(GuiGraphics gg, Row row, int rx, int ry, int mouseX, int mouseY) {
+        CfgField field = row.fieldOverride != null ? row.fieldOverride : row.field;
+        if (field == null) {
+            return;
+        }
+        // 字典里的标量：左边显示键名，右边是值控件。
+        String label = row.pathOverride != null ? row.key : labelOf(field);
+        int labelX = rx;
+        DnUiTheme.drawStringWithShadow(gg, this.font,
+                Component.literal(DnUiTheme.truncatePx(this.font, label, LABEL_W - 6)),
+                labelX, ry + 4, DnTokens.TEXT_MUTED);
+
+        int cx = rx + LABEL_W;
+        int cy = ry + 1;
+        switch (field.type()) {
+            case BOOL -> {
+                boolean value = CfgJsonPath.getBool(draft,
+                        row.pathOverride != null ? row.pathOverride : field.path(), false);
+                boolean hover = DnUiTheme.inRect(mouseX, mouseY, cx, cy, TOGGLE_SIZE, TOGGLE_SIZE);
+                // ★ 填充色与边框色必须不同：旧版两者同色时，一排开关打开就连成一片黄，
+                // 数不清开了几个（W18 事故，用户 m02470）。不变量由 DnTokenTests 守着。
+                gg.fill(cx, cy, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE,
+                        value ? (hover ? DnTokens.TOGGLE_ON_HOVER_BG : DnTokens.TOGGLE_ON_BG)
+                                : (hover ? DnTokens.TOGGLE_OFF_HOVER_BG : DnTokens.TOGGLE_OFF_BG));
+                int edge = value ? DnTokens.TOGGLE_ON_EDGE : DnTokens.TOGGLE_OFF_EDGE;
+                gg.fill(cx, cy, cx + TOGGLE_SIZE, cy + 1, edge);
+                gg.fill(cx, cy + TOGGLE_SIZE - 1, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE, edge);
+                gg.fill(cx, cy, cx + 1, cy + TOGGLE_SIZE, edge);
+                gg.fill(cx + TOGGLE_SIZE - 1, cy, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE, edge);
+                if (value) {
+                    gg.fill(cx + 3, cy + 3, cx + TOGGLE_SIZE - 3, cy + TOGGLE_SIZE - 3, DnTokens.ACCENT);
+                }
+                DnUiTheme.drawStringWithShadow(gg, this.font,
+                        Component.literal(value ? "\u00a7a\u5f00" : "\u00a78\u5173"),
+                        cx + TOGGLE_SIZE + 6, ry + 4, DnTokens.TEXT_MUTED);
+            }
+            case ENUM -> {
+                List<String> options = field.options();
+                String current = CfgJsonPath.getString(draft,
+                        row.pathOverride != null ? row.pathOverride : field.path(), "");
+                boolean hover = DnUiTheme.inRect(mouseX, mouseY, cx, cy, FIELD_W, FIELD_H);
+                drawButton(gg, cx, cy, FIELD_W, FIELD_H,
+                        "\u00a7b" + enumLabel(current), hover, !options.isEmpty());
+            }
+            case INT, DOUBLE, STRING -> {
+                // 输入框自绘底色（EditBox 已关掉自带边框）。
+                gg.fill(cx, cy, cx + FIELD_W, cy + FIELD_H, DnTokens.BG_RAISED);
+                gg.fill(cx, cy, cx + FIELD_W, cy + 1, DnTokens.BORDER_FAINT);
+                gg.fill(cx, cy + FIELD_H - 1, cx + FIELD_W, cy + FIELD_H, DnTokens.BORDER_FAINT);
+                if (field.hasSuggest()) {
+                    int ax = cx + FIELD_W - 14;
+                    boolean hover = DnUiTheme.inRect(mouseX, mouseY, ax, cy, 14, FIELD_H);
+                    drawButton(gg, ax, cy, 14, FIELD_H, "\u00a77\u25be", hover, true);
+                }
+            }
+            default -> DnUiTheme.drawStringWithShadow(gg, this.font,
+                    Component.literal("\u00a77?"), cx, ry + 4, DnTokens.TEXT_MUTED);
+        }
+
+        // 「未设置」标记：草稿里没有这个键 = 走程序默认值。不把默认值填进输入框，
+        // 否则分不清「玩家配过」与「程序兜底」——缺失的 stay_seconds 填 0 看起来像
+        // 玩家设成 0 秒，实际语义是「没配，用 5」。
+        String path = row.pathOverride != null ? row.pathOverride : field.path();
+        if (CfgJsonPath.get(baseline, path) == null) {
+            int lw = this.font.width(DnUiTheme.truncatePx(this.font, label, LABEL_W - 6));
+            DnUiTheme.drawStringWithShadow(gg, this.font, Component.literal("*"),
+                    labelX + lw + 2, ry + 4, DnTokens.TEXT_FAINT);
+        }
+    }
+
+    /** 状态行。 */
+    private void renderStatus(GuiGraphics gg) {
+        if (statusText.isEmpty()) {
+            return;
+        }
+        int y = panelY + PANEL_H - STATUS_H + 2;
+        DnUiTheme.drawStringWithShadow(gg, this.font,
+                Component.literal(DnUiTheme.truncatePx(this.font, statusText, PANEL_W - PAD * 2)),
+                panelX + PAD, y, DnTokens.TEXT_MUTED);
+    }
+
+    /** 滚动条。 */
+    private void renderScrollbar(GuiGraphics gg) {
+        int viewH = listHeight();
+        if (contentH <= viewH) {
+            return;
+        }
+        int barX = panelX + PANEL_W - 6;
+        int top = panelY + LIST_TOP;
+        int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
+        int thumbY = DnUiTheme.thumbY(top, viewH, thumbH, scroll, contentH - viewH);
+        DnUiTheme.drawScrollbar(gg, barX, top, top + viewH, thumbY, thumbH, draggingBar);
+    }
+
+    /** 一枚自绘按钮。 */
+    private void drawButton(GuiGraphics gg, int x, int y, int w, int h, String label,
+                            boolean hover, boolean active) {
+        int bg = !active ? DnTokens.BG_RAISED_DISABLED : hover ? DnTokens.BG_RAISED_HOVER : DnTokens.BG_RAISED;
+        int edge = !active ? DnTokens.BORDER_FAINT : hover ? DnTokens.ACCENT : DnTokens.BORDER;
+        gg.fill(x, y, x + w, y + h, bg);
+        gg.fill(x, y, x + w, y + 1, edge);
+        gg.fill(x, y + h - 1, x + w, y + h, edge);
+        gg.fill(x, y, x + 1, y + h, edge);
+        gg.fill(x + w - 1, y, x + w, y + h, edge);
+        String text = DnUiTheme.truncatePx(this.font, label, w - 6);
+        int color = active ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_FAINT;
+        DnUiTheme.drawStringWithShadow(gg, this.font, text,
+                x + (w - this.font.width(text)) / 2, y + (h - 8) / 2 + 1, color);
+    }
+
+    /** 删除按钮（数组项 / 字典键）。 */
+    private void drawRemove(GuiGraphics gg, int x, int y, CfgField container, int index,
+                            int mouseX, int mouseY) {
+        drawRemove(gg, x, y, container, index, mouseX, mouseY, "");
+    }
+
+    private void drawRemove(GuiGraphics gg, int x, int y, CfgField container, int index,
+                            int mouseX, int mouseY, String key) {
+        boolean hover = DnUiTheme.inRect(mouseX, mouseY, x, y + 1, 14, FIELD_H);
+        gg.fill(x, y + 1, x + 14, y + 1 + FIELD_H,
+                hover ? DnTokens.DANGER : DnTokens.BG_RAISED);
+        DnUiTheme.drawStringWithShadow(gg, this.font, Component.literal("\u00a7c\u2715"),
+                x + 3, y + 4, hover ? DnTokens.BG_BASE : DnTokens.TEXT_MUTED);
+    }
+
+    // ================================================================ 输入
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button != 0) {
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        int mx = (int) mouseX;
+        int my = (int) mouseY;
+
+        // 滚动条
+        if (contentH > listHeight()) {
+            int barX = panelX + PANEL_W - 6;
+            int top = panelY + LIST_TOP;
+            int viewH = listHeight();
+            int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
+            int thumbY = DnUiTheme.thumbY(top, viewH, thumbH, scroll, contentH - viewH);
+            if (DnUiTheme.inRect(mouseX, mouseY, barX, thumbY, 5, thumbH)) {
+                draggingBar = true;
+                dragStartY = my;
+                dragStartScroll = scroll;
+                return true;
+            }
+        }
+
+        // 工具行
+        if (handleToolbar(mx, my)) {
+            return true;
+        }
+
+        // 列表区内的行
+        int viewTop = panelY + LIST_TOP;
+        if (my >= viewTop && my < viewTop + listHeight()) {
+            for (Row row : rows) {
+                int ry = viewTop + row.y - scroll;
+                if (my < ry || my >= ry + row.h) {
+                    continue;
+                }
+                if (handleRowClick(row, mx, my, ry)) {
+                    return true;
+                }
+            }
+        }
+        // 交给输入框（点进去聚焦、点别处失焦）。
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** 工具行命中。 */
+    private boolean handleToolbar(int mx, int my) {
+        int y = panelY + 36;
+        int x = panelX + PAD;
+        if (CfgSchemaProvider.needsFileChoice(fileIds)) {
+            if (DnUiTheme.inRect(mx, my, x, y, 110, BTN_H)) {
+                CfgFilePickerScreen.open(pageId, fileIds, picked -> switchFile(pageId, picked));
+                return true;
+            }
+            x += 114;
+        }
+        if (DnUiTheme.inRect(mx, my, x, y, 60, BTN_H)) {
+            request();
+            return true;
+        }
+        x += 64;
+        if (DnUiTheme.inRect(mx, my, x, y, 60, BTN_H)) {
+            save();
+            return true;
+        }
+        return false;
+    }
+
+    /** 单行命中。 */
+    private boolean handleRowClick(Row row, int mx, int my, int ry) {
+        int rx = panelX + PAD + row.depth * INDENT;
+        switch (row.kind) {
+            case K_ADD -> {
+                if (DnUiTheme.inRect(mx, my, rx, ry, 72, BTN_H)) {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId, row.field.path(), -1, ""));
+                    waiting = true;
+                    statusText = "\u00a77\u6b63\u5728\u65b0\u589e\u2026";
+                    return true;
+                }
+            }
+            case K_MAP_ADD -> {
+                if (DnUiTheme.inRect(mx, my, rx, ry, 72, BTN_H)) {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
+                            row.field.path(), -1, nextPlaceholderKey(row.field)));
+                    waiting = true;
+                    statusText = "\u00a77\u6b63\u5728\u65b0\u589e\u952e\u2026";
+                    return true;
+                }
+            }
+            case K_ELEMENT_HEADER -> {
+                if (DnUiTheme.inRect(mx, my, rx + 24, ry + 1, 14, FIELD_H)) {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
+                            row.field.path(), row.index, ""));
+                    waiting = true;
+                    statusText = "\u00a77\u6b63\u5728\u5220\u9664\u7b2c " + (row.index + 1) + " \u9879\u2026";
+                    return true;
+                }
+            }
+            case K_MAP_KEY_HEADER -> {
+                int keyW = this.font.width("\u00a7b" + row.key);
+                if (DnUiTheme.inRect(mx, my, rx + keyW + 6, ry + 1, 14, FIELD_H)) {
+                    PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
+                            row.field.path(), -1, row.key));
+                    waiting = true;
+                    statusText = "\u00a77\u6b63\u5728\u5220\u9664\u952e " + row.key + "\u2026";
+                    return true;
+                }
+            }
+            case K_LEAF -> {
+                return handleLeafClick(row, mx, my, rx, ry);
+            }
+            default -> {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** 叶子控件命中（开关 / 枚举 / 候选箭头）。 */
+    private boolean handleLeafClick(Row row, int mx, int my, int rx, int ry) {
+        CfgField field = row.fieldOverride != null ? row.fieldOverride : row.field;
+        if (field == null) {
+            return false;
+        }
+        String path = row.pathOverride != null ? row.pathOverride : field.path();
+        int cx = rx + LABEL_W;
+        int cy = ry + 1;
+        if (field.type() == CfgFieldType.BOOL) {
+            if (DnUiTheme.inRect(mx, my, cx, cy, TOGGLE_SIZE + 24, TOGGLE_SIZE)) {
+                boolean now = CfgJsonPath.getBool(draft, path, false);
+                CfgJsonPath.set(draft, path, new com.google.gson.JsonPrimitive(!now));
+                statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + !now;
+                return true;
+            }
+            return false;
+        }
+        if (field.type() == CfgFieldType.ENUM) {
+            if (DnUiTheme.inRect(mx, my, cx, cy, FIELD_W, FIELD_H)) {
+                cycleEnum(field, path);
+                return true;
+            }
+            return false;
+        }
+        if (field.hasSuggest() && DnUiTheme.inRect(mx, my, cx + FIELD_W - 14, cy, 14, FIELD_H)) {
+            cycleSuggest(field, path);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (draggingBar) {
+            draggingBar = false;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (draggingBar) {
+            int viewH = listHeight();
+            int max = Math.max(1, contentH - viewH);
+            int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
+            int travel = Math.max(1, viewH - thumbH);
+            int delta = (int) mouseY - dragStartY;
+            scroll = Math.max(0, Math.min(max, dragStartScroll + delta * max / travel));
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        int viewTop = panelY + LIST_TOP;
+        if (contentH > listHeight()
+                && DnUiTheme.inRect(mouseX, mouseY, panelX, viewTop, PANEL_W, listHeight())) {
+            int max = contentH - listHeight();
+            scroll = (int) Math.max(0, Math.min(max, scroll - delta * ROW_H * 2));
+            layout();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            this.onClose();
+            return true;
+        }
+        for (EditBox box : boxes.values()) {
+            if (box.isFocused() && box.keyPressed(keyCode, scanCode, modifiers)) {
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        for (EditBox box : boxes.values()) {
+            if (box.isFocused() && box.charTyped(codePoint, modifiers)) {
+                return true;
+            }
+        }
+        return super.charTyped(codePoint, modifiers);
+    }
+
+    @Override
+    public void onClose() {
+        super.onClose();
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    // ================================================================ 值操作
+
+    /** 保存：只发改过的叶子。 */
+    private void save() {
+        if (schema == null) {
+            statusText = "\u00a7c\u8fd8\u6ca1\u8bfb\u5230\u914d\u7f6e\uff0c\u65e0\u6cd5\u4fdd\u5b58";
+            return;
+        }
+        List<CfgSchemaProvider.Edit> edits = CfgSchemaDiff.diff(schema.fields(), baseline, draft);
+        if (edits.isEmpty()) {
+            statusText = "\u00a77\u6ca1\u6709\u6539\u52a8";
+            return;
+        }
+        statusText = "\u00a77\u6b63\u5728\u4fdd\u5b58 " + edits.size() + " \u9879\u2026";
+        waiting = true;
+        PacketHandler.sendToServer(new C2SCfgEditPacket(pageId, fileId, edits));
+    }
+
+    /** 写一个叶子值（带范围夹取）。 */
+    private void setValue(CfgField field, String path, String text) {
+        JsonElement value = CfgJsonPath.valueOf(field.type(), text);
+        if (value == null) {
+            return;
+        }
+        CfgJsonPath.set(draft, path, CfgJsonPath.clamp(field, value));
+    }
+
+    /** 枚举循环到下一项。 */
+    private void cycleEnum(CfgField field, String path) {
+        List<String> options = field.options();
+        if (options.isEmpty()) {
+            return;
+        }
+        String current = CfgJsonPath.getString(draft, path, "");
+        int index = options.indexOf(current);
+        String next = options.get((index + 1) % options.size());
+        CfgJsonPath.set(draft, path, new com.google.gson.JsonPrimitive(next));
+        if (index < 0 && !current.isEmpty()) {
+            // 当前值不在候选里（配置被手改过 / 版本升级后选项变了）：照实说明，
+            // 不假装「已改成 X」——玩家得知道自己原来那个值被顶掉了。
+            statusText = "\u00a7e\u5f53\u524d\u503c " + current
+                    + " \u4e0d\u5728\u53ef\u9009\u9879\u91cc\uff0c\u70b9\u4e00\u4e0b\u6539\u6210 " + next;
+        } else {
+            statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + next;
+        }
+    }
+
+    /** 候选值循环（带候选的文本字段用箭头切）。 */
+    private void cycleSuggest(CfgField field, String path) {
+        List<String> options = field.suggest();
+        if (options.isEmpty()) {
+            return;
+        }
+        String current = CfgJsonPath.getString(draft, path, "");
+        int index = options.indexOf(current);
+        String next = options.get((index + 1) % options.size());
+        CfgJsonPath.set(draft, path, new com.google.gson.JsonPrimitive(next));
+        EditBox box = boxes.get(path);
+        if (box != null) {
+            box.setValue(next);
+        }
+        statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + next;
+    }
+
+    /** 字典新增键时的占位键名。 */
+    private String nextPlaceholderKey(CfgField field) {
+        if (CfgJsonPath.get(draft, field.path() + ".new_key") == null) {
+            return "new_key";
+        }
+        for (int i = 2; i < 1000; i++) {
+            if (CfgJsonPath.get(draft, field.path() + ".new_key_" + i) == null) {
+                return "new_key_" + i;
+            }
+        }
+        return "new_key_" + System.currentTimeMillis();
+    }
+
+    // ================================================================ 文案
+
+    /** 页标题：有翻译用翻译，否则用 schema id。 */
+    private String pageTitle() {
+        if (schema == null) {
+            return pageId;
+        }
+        String translated = Component.translatable(schema.titleKey()).getString();
+        return translated.equals(schema.titleKey()) ? schema.id() : translated;
+    }
+
+    /**
+     * 字段标签。
+     *
+     * <p>三级回退：字段自己的 labelKey → {@code cfg.field.<key>} 通用键 → 原键名。
+     * 中间那一级是 B7 加的：314 个标签键里 204 个就是字段名本身，按字段名回退
+     * 省掉逐条补 lang 的活（只补真正需要改叫法的）。</p>
+     */
+    private String labelOf(CfgField field) {
+        if (field.hasLabel()) {
+            String translated = Component.translatable(field.labelKey()).getString();
+            if (!translated.equals(field.labelKey())) {
+                return translated;
+            }
+        }
+        String genericKey = "cfg.field." + field.key();
+        String translated = Component.translatable(genericKey).getString();
+        if (!translated.equals(genericKey)) {
+            return translated;
+        }
+        return field.key() == null || field.key().isEmpty() ? "\uff08\u6839\uff09" : field.key();
+    }
+
+    /** 枚举值文案：{@code cfg.enum.<值>}，没有就用原值。 */
+    private String enumLabel(String current) {
+        if (current == null || current.isEmpty()) {
+            return "\uff08\u7a7a\uff09";
+        }
+        String key = "cfg.enum." + current;
+        String translated = Component.translatable(key).getString();
+        return translated.equals(key) ? current : translated;
+    }
+
+    /** 撤离点数组（raid 页专属的提示语）。 */
+    private boolean isRaidExtractPoints(CfgField field) {
+        return "raid".equals(pageId) && "extract_points".equals(field.key());
+    }
+
+    // ================================================================ 内部类型
+
+    /** 一行。 */
+    private static final class Row {
+        final int kind;
+        final int depth;
+        final CfgField field;
+        final Component text;
+        final int index;
+        final String key;
+
+        /** 字典里标量行的实际路径与字段（与 {@link #field} 不同时用）。 */
+        String pathOverride;
+        CfgField fieldOverride;
+
+        int y;
+        int h;
+
+        Row(int kind, int depth, CfgField field, Component text, int index, String key) {
+            this.kind = kind;
+            this.depth = depth;
+            this.field = field;
+            this.text = text;
+            this.index = index;
+            this.key = key;
+        }
+    }
+}

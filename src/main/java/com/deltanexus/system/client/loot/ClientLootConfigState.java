@@ -20,7 +20,7 @@ import java.util.Map;
  * </ul>
  *
  * <p><b>为什么需要客户端缓存</b>：{@code tables.json} 只存在于服务端，客户端连「有哪些表 id」
- * 都不知道；ModularUI 界面在构造期就要建控件（{@code buildUI} 只被调用一次），没法边打开边等数据。
+ * 都不知道；配置界面在构造期就要建控件，没法边打开边等数据。
  * 所以流程是「{@code /dn config loot} → 发请求 → 收到本状态 → 再打开界面」，
  * 见 {@code ClientConfigCommand} 与 {@code C2SLootConfigRequestPacket}。</p>
  *

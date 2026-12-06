@@ -15,48 +15,76 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 
 /**
- * 类塔克夫界面主题（0.5.0Beta）。
+ * 类塔克夫界面主题（0.5.0Beta，B12-B 起配色改由 {@link DnTokens} 统一供给）。
  *
  * <p>配色与绘制方式保持二进制一致（含半透明通道）：
  * 半透明深色战术面板 + 1px 立体边、分组标签条 + 行尾延伸线、稀有度着色槽位、
  * 空槽底、金色悬停框、缺失装备提示块、生命 / 饥饿 / 护甲迷你指示。</p>
+ *
+ * <h2>★ B12-B：常量全部改成 {@link DnTokens} 的别名（用户 m14724 第 2 条）</h2>
+ *
+ * <p>以前本类与 {@link DnPanelTheme} 各持一套色值，<b>同一语义的值不一样</b>——主文本一个
+ * {@code 0xF0F2F8}、一个 {@code 0xE0E6F0}；金色一个叫 {@code HOVER_BORDER} 是 {@code 0xFFE3B653}、
+ * 一个叫 {@code GOLD} 是 {@code 0xFFE0A0}。tacz_armory 报告 §6 第 1 条点名的正是这个问题
+ * （7 套主题类、14 个色值跨类重复、338 个硬编码 ARGB）。</p>
+ *
+ * <p>现在<b>唯一真源是 {@link DnTokens}</b>，本类只保留常量名做别名——25 个界面的调用点
+ * {@code DnUiTheme.TEXT_PRIMARY} 一行都不用改（编译期内联，运行时零开销），
+ * 要调色只改 {@link DnTokens} 一处。</p>
+ *
+ * <p><b>为什么保留本类而不直接删掉换 {@code DnTokens}</b>：本类还承载 25 个绘制方法
+ * （{@code drawPanelShell} / {@code drawSectionLabel} / {@code drawSlotFrame} …），
+ * 这些是「怎么画」而不是「用什么色」；拆开会让 25 个界面同时改 import 与调用前缀，
+ * 收益是零。真要合并，等绘制方法也迁到 {@code DnDraw} 之后再做。</p>
  */
 public final class DnUiTheme {
 
-    /** 世界背景遮罩（未配置背景图时的纯色底）。 */
-    public static final int WORLD_BACKGROUND = 1342572812;
-    /** 面板底。 */
-    public static final int PANEL_BACKGROUND = 1695553824;
-    /** 标题条 / 标签条底。 */
-    public static final int HEADER_BACKGROUND = 1882208314;
-    /** 槽位底（常规）。 */
-    public static final int SLOT_BACKGROUND = 1477449752;
+    /** 世界背景遮罩（未配置背景图时的纯色底）。别名 → {@link DnTokens#BG_BASE}。 */
+    public static final int WORLD_BACKGROUND = DnTokens.BG_BASE;
+    /**
+     * 面板底。别名 → {@link DnTokens#BG_BASE}。
+     *
+     * <p>★ 原来是 {@code 0x65101920}（alpha 只有 {@code 0x65}），全屏自绘界面下会透出樱花树和草地
+     * ——用户 m13850「还是有轻微错位」的截图里整块面板几乎全透明。现在换成不透明底，
+     * 需要半透明的地方由调用方自己 {@link DnTokens#withAlpha}。</p>
+     */
+    public static final int PANEL_BACKGROUND = DnTokens.BG_BASE;
+    /** 标题条 / 标签条底。别名 → {@link DnTokens#BG_HEADER}。 */
+    public static final int HEADER_BACKGROUND = DnTokens.BG_HEADER;
+    /** 槽位底（常规）。别名 → {@link DnTokens#SLOT_BG}。 */
+    public static final int SLOT_BACKGROUND = DnTokens.SLOT_BG;
 
-    /** 主文本。 */
-    public static final int TEXT_PRIMARY = 15790840;
-    /** 次级文本。 */
-    public static final int TEXT_MUTED = 10988984;
-    /** 警告文本。 */
-    public static final int TEXT_WARNING = 10959675;
-    /** 分组标签文本。 */
-    public static final int SECTION_TEXT = 15527668;
-    /** 战术标签文本。 */
-    public static final int TACTICAL_TEXT = -3090478;
-    /** 文字投影。 */
-    private static final int TEXT_SHADOW = -15724268;
-    /** 面板立体亮边（上 / 左）：{@code drawPanelShell} 与内嵌凹槽共用。 */
-    public static final int EDGE_LIGHT = 0x554F5D61;
-    /** 面板立体暗边（下 / 右）。 */
-    public static final int EDGE_DARK = 0x303D494D;
-    /** 悬停 / 强调边框（金）：也用于「当前目标」这类需要抢眼的位置。 */
-    public static final int HOVER_BORDER = 0xFFE3B653;
+    /** 主文本。别名 → {@link DnTokens#TEXT_PRIMARY}。 */
+    public static final int TEXT_PRIMARY = DnTokens.TEXT_PRIMARY;
+    /** 次级文本。别名 → {@link DnTokens#TEXT_MUTED}。 */
+    public static final int TEXT_MUTED = DnTokens.TEXT_MUTED;
+    /** 警告文本。别名 → {@link DnTokens#WARN}。 */
+    public static final int TEXT_WARNING = DnTokens.WARN;
+    /** 分组标签文本。别名 → {@link DnTokens#TEXT_SECONDARY}。 */
+    public static final int SECTION_TEXT = DnTokens.TEXT_SECONDARY;
+    /** 战术标签文本。别名 → {@link DnTokens#TEXT_SECONDARY}。 */
+    public static final int TACTICAL_TEXT = DnTokens.TEXT_SECONDARY;
+    /** 文字投影。别名 → {@link DnTokens#TEXT_SHADOW}。 */
+    private static final int TEXT_SHADOW = DnTokens.TEXT_SHADOW;
+    /** 面板立体亮边（上 / 左）：{@code drawPanelShell} 与内嵌凹槽共用。别名 → {@link DnTokens#BORDER_STRONG}。 */
+    public static final int EDGE_LIGHT = DnTokens.BORDER_STRONG;
+    /** 面板立体暗边（下 / 右）。别名 → {@link DnTokens#BORDER_FAINT}。 */
+    public static final int EDGE_DARK = DnTokens.BORDER_FAINT;
+    /** 悬停 / 强调边框（金）：也用于「当前目标」这类需要抢眼的位置。别名 → {@link DnTokens#ACCENT}。 */
+    public static final int HOVER_BORDER = DnTokens.ACCENT;
 
     private DnUiTheme() {
     }
 
-    /** 世界遮罩色：保留传入色的 RGB，统一压到 0x50 透明度。 */
+    /**
+     * 世界遮罩色：保留传入色的 RGB，统一压到 {@link DnTokens#SCRIM} 的不透明度。
+     *
+     * <p>★ B12-B 把不透明度从 {@code 0x50} 提到 {@code 0xC8}：全屏自绘界面下面板底原来是
+     * {@code 0x65}，两层半透明叠起来等于没有底，用户 m13850 的截图里樱花树清楚透上来。
+     * 现在遮罩够深，即使界面里某块忘了铺底也不会看不清字。</p>
+     */
     public static int worldColor(int argb) {
-        return 0x50000000 | argb & 0xFFFFFF;
+        return DnTokens.scrim(argb);
     }
 
     // ------------------------------------------------------------------

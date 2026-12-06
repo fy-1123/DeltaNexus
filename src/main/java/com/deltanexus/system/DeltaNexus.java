@@ -144,6 +144,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.I18nTests.register();
         // P 键终端面板准入（用户 m00004：面板要 OP 2 才能打开）
         com.deltanexus.system.test.TerminalAccessTests.register();
+        // 设计令牌不变量（用户 m14724 第 2 条：UI 重构，token 必须唯一真源）
+        com.deltanexus.system.test.DnTokenTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {

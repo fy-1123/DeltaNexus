@@ -222,15 +222,12 @@ dependencies {
     implementation files(rhinoRelocated)
     tasks.named('compileJava') { dependsOn 'relocateRhino' }
 
-    // 0.6.0Beta（W16 接入 / W18 转必需前置）：ModularUI 3.3.1 作为 UI 前置库（LGPL-3.0）。
-    // 只在本模组的「游戏内配置页」里用到（首个示范界面 = /dn config world 的 16 个世界规则开关）。
-    // 自 W18（用户 m02470）起 mods.toml 里是 mandatory=true + side="CLIENT"：客户端缺库直接启动失败，
-    // 不再静默降级；专用服务端与 GameTestServer 不需要装库（服务端从不加载 brachy.* 类型）。
-    // 必须用 -dev.jar：本工程 mapping_channel=official，而生产 jar 里 ModularScreen#render 是 SRG 名
-    // （m_88315_），拿生产 jar 编译会报「未实现抽象方法 render」。dev jar 是 official 映射产物，
-    // 与 compileJava 口径一致；运行期由玩家/服务器自行安装 ModularUI 生产版。
-    // jar 不入库（.gitignore 忽略 libs/），路径由 gradle.properties 的 modularui_dev_jar_path 指定。
-    compileOnly files(modularui_dev_jar_path)
+    // ★ B12-B（用户 m14724 第 3 条）：ModularUI 依赖已整块移除。
+    // 配置界面改成自绘的 DnConfigScreen + 四个专用页（DnWorldRuleScreen / DnLootConfigScreen /
+    // DnDoorConfigScreen / DnDfsWorkbenchScreen），共用 DnConfigChrome 一层绘制与命中逻辑，
+    // 配色统一走 DnTokens。移除理由：ModularUI 只发 1.12.2 / 1.20.1 / 1.7.10 三个版本，
+    // 没有 1.21.x 与 NeoForge 构建，而我们把它声明成了 mandatory=true 必需前置——
+    // 玩家为了改配置要多装 2.38 MB 的 mod，我们升 MC 大版本时还会被它拖住。
 
     // 2.0.9Alpha：移除 Curios 兼容（仓库 UI 不再显示饰品槽，依赖一并清理）
 

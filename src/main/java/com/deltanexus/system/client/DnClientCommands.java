@@ -15,7 +15,7 @@ import net.minecraft.commands.Commands;
  * <pre>
  * /dn raid     [list|refresh|join &lt;id&gt;|ready [bool]|leave]   搜打撤（无参 = 打开搜打撤大厅）
  * /dn bomb     [info|shop|buy &lt;id&gt;|plant|defuse|stopdefuse]   爆破（无参 = 打开爆破大厅）
- * /dn config   [world]                                        游戏内配置页（W16，需安装 ModularUI）
+ * /dn config   [world]                                        游戏内配置页（W16；B12-B 起自绘，无前置库）
  * </pre>
  *
  * <p><b>W12 删除</b>：{@code /dn match} 与 {@code /dn extract} 两个根（服务端对应的
@@ -61,7 +61,7 @@ public final class DnClientCommands {
                 // 放在 ClientBombCommand 之后：合并同名 literal 时后注册的 executes 生效 → 无参 /dn bomb 开大厅
                 .then(ClientRaidCommand.bombNode())
                 .then(com.deltanexus.system.client.hud.ClientHudCommand.node())
-                // W16：游戏内配置页（W18 起 ModularUI 为必需前置；服务端/缺库环境只回一条提示）
+                // W16：游戏内配置页（B12-B 起界面全自绘，不再有前置库；服务端环境下只回一条提示）
                 .then(com.deltanexus.system.client.config.ClientConfigCommand.node()));
     }
 }

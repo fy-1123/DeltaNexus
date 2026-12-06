@@ -5,63 +5,78 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /**
- * 渐变面板主题（0.5.1Beta）。
+ * 渐变面板主题（0.5.1Beta，B12-B 起配色改由 {@link DnTokens} 统一供给）。
  *
  * <p>交易行（{@code TradeScreen}）与特种作战 / 升级（{@code SpecialOpsScreen}）这类
- * 「多卡片 + 三态按钮」界面共用的一套配色与绘制基元。此前这 13 个颜色常量和
+ * 「多卡片 + 三态按钮」界面共用的一套配色与绘制基元。此前这 20 个颜色常量和
  * {@code drawPanel} / {@code drawTitle} / {@code drawButton} 三个方法在各界面里逐字复制了多份，
  * 颜色或描边一旦调整就必须同步改多处——统一提取到这里。</p>
  *
- * <p>与 {@link DnUiTheme} 的分工：{@code DnUiTheme} 是背包 / 仓库 / 容器的「战术面板」
- * 配色（带标题条、分组标签、稀有度槽位）；本类是「渐变卡片面板」配色（半透明深色渐变底 +
- * 双描边 + 强调色按钮）。两者配色不同，不要混用。</p>
+ * <h2>★ B12-B：常量全部改成 {@link DnTokens} 的别名（用户 m14724 第 2 条）</h2>
+ *
+ * <p><b>最重要的一处变化：{@link #ACCENT} 从青蓝 {@code 0xFF66CCFF} 改成金色 {@code DnTokens.ACCENT}。</b>
+ * 以前这个类主青蓝、{@link DnUiTheme} 主金色，同一个模组两套强调色——背包是金的、交易行是蓝的、
+ * 大厅又回到金，玩家在界面之间跳的时候观感是断的。tacz_armory 报告 §2 的做法是<b>全界面单金</b>，
+ * 金色只出现在「当前目标 / 可交互」上，不做装饰。现在两套主题合流成一套。</p>
+ *
+ * <p>其它对齐：{@code TEXT_MAIN} 从 {@code 0xFFE0E6F0} 并到 {@code 0xFFF2F2EF}（与 {@code DnUiTheme.TEXT_PRIMARY}
+ * 统一）、{@code TEXT_DIM} 从 {@code 0xFF9AA3B2} 并到 {@code 0xFF9EA4AC}、{@code GOLD} 从 {@code 0xFFE0A0}
+ * （一个几乎看不见的暗金）并到 {@link DnTokens#ACCENT}、{@code TEXT_RED} / {@code TEXT_GREEN} 并到
+ * {@link DnTokens#DANGER} / {@link DnTokens#SUCCESS}。</p>
+ *
+ * <p><b>保留本类的原因</b>：它还承载 {@code drawPanel} / {@code drawTitle} / {@code drawButton}
+ * 三个绘制方法（「怎么画」），7 个界面的调用点一行都不用改。</p>
  */
 public final class DnPanelTheme {
 
-    // ---------------- 配色 ----------------
+    // ---------------- 配色（全部是 DnTokens 的别名） ----------------
 
-    /** 面板渐变底色（上）。 */
-    public static final int PANEL_BG_TOP = 0xF410131A;
-    /** 面板渐变底色（下）。 */
-    public static final int PANEL_BG_BOTTOM = 0xF40B0D12;
-    /** 面板外描边。 */
-    public static final int PANEL_BORDER_OUT = 0xFF252B38;
-    /** 面板内描边（也用于按钮常态描边）。 */
-    public static final int PANEL_BORDER_IN = 0xFF46536B;
-    /** 标题下划线。 */
-    public static final int TITLE_LINE = 0xFF3E5F7A;
-    /** 强调色（高亮描边 / 滚动条）。 */
-    public static final int ACCENT = 0xFF66CCFF;
-    /** 金色（价格 / 货币读数）。 */
-    public static final int GOLD = 0xFFE0A0;
-    /** 次级文本。 */
-    public static final int TEXT_DIM = 0xFF9AA3B2;
-    /** 主文本。 */
-    public static final int TEXT_MAIN = 0xFFE0E6F0;
-    /** 危险 / 不可用文本。 */
-    public static final int TEXT_RED = 0xFFFF6B6B;
-    /** 成功 / 可买文本。 */
-    public static final int TEXT_GREEN = 0xFF6BD47A;
-    /** 列表格底。 */
-    public static final int CELL_BG = 0x26FFFFFF;
-    /** 列表格悬停底。 */
-    public static final int CELL_HOVER = 0x40FFFFFF;
-    /** 面板顶部高光（{@link #drawPanel} 用）。 */
-    public static final int HIGHLIGHT = 0x30FFFFFF;
-    /** 控件底色（上，常态）——按钮与凹槽（进度条底槽等）共用。 */
-    public static final int SURFACE_TOP = 0xFF2A3040;
-    /** 控件底色（下，常态）——按钮与凹槽共用。 */
-    public static final int SURFACE_BOTTOM = 0xFF20242F;
-    /** 控件底色（上，悬停）。 */
-    public static final int SURFACE_TOP_HOVER = 0xFF3A4655;
-    /** 控件底色（下，悬停）。 */
-    public static final int SURFACE_BOTTOM_HOVER = 0xFF2E3748;
-    /** 控件底色（上，禁用）。 */
-    public static final int SURFACE_TOP_DISABLED = 0xFF1A1D26;
-    /** 控件底色（下，禁用）。 */
-    public static final int SURFACE_BOTTOM_DISABLED = 0xFF14161E;
-    /** 禁用描边。 */
-    public static final int BORDER_DISABLED = 0xFF303648;
+    /** 面板渐变底色（上）。别名 → {@link DnTokens#BG_SURFACE}。 */
+    public static final int PANEL_BG_TOP = DnTokens.BG_SURFACE;
+    /** 面板渐变底色（下）。别名 → {@link DnTokens#BG_BASE}。 */
+    public static final int PANEL_BG_BOTTOM = DnTokens.BG_BASE;
+    /** 面板外描边。别名 → {@link DnTokens#BORDER}。 */
+    public static final int PANEL_BORDER_OUT = DnTokens.BORDER;
+    /** 面板内描边（也用于按钮常态描边）。别名 → {@link DnTokens#BORDER_STRONG}。 */
+    public static final int PANEL_BORDER_IN = DnTokens.BORDER_STRONG;
+    /** 标题下划线。别名 → {@link DnTokens#ACCENT}（原来是青蓝，现在与强调色统一）。 */
+    public static final int TITLE_LINE = DnTokens.ACCENT;
+    /**
+     * 强调色（高亮描边 / 滚动条）。
+     *
+     * <p>★ 从青蓝 {@code 0xFF66CCFF} 改成金色。见类 javadoc「最重要的一处变化」。</p>
+     */
+    public static final int ACCENT = DnTokens.ACCENT;
+    /** 金色（价格 / 货币读数）。别名 → {@link DnTokens#ACCENT}。 */
+    public static final int GOLD = DnTokens.ACCENT;
+    /** 次级文本。别名 → {@link DnTokens#TEXT_MUTED}。 */
+    public static final int TEXT_DIM = DnTokens.TEXT_MUTED;
+    /** 主文本。别名 → {@link DnTokens#TEXT_PRIMARY}。 */
+    public static final int TEXT_MAIN = DnTokens.TEXT_PRIMARY;
+    /** 危险 / 不可用文本。别名 → {@link DnTokens#DANGER}。 */
+    public static final int TEXT_RED = DnTokens.DANGER;
+    /** 成功 / 可买文本。别名 → {@link DnTokens#SUCCESS}。 */
+    public static final int TEXT_GREEN = DnTokens.SUCCESS;
+    /** 列表格底。别名 → {@link DnTokens#BG_RAISED}。 */
+    public static final int CELL_BG = DnTokens.BG_RAISED;
+    /** 列表格悬停底。别名 → {@link DnTokens#BG_RAISED_HOVER}。 */
+    public static final int CELL_HOVER = DnTokens.BG_RAISED_HOVER;
+    /** 面板顶部高光（{@link #drawPanel} 用）。别名 → {@link DnTokens#HIGHLIGHT}。 */
+    public static final int HIGHLIGHT = DnTokens.HIGHLIGHT;
+    /** 控件底色（上，常态）——按钮与凹槽（进度条底槽等）共用。别名 → {@link DnTokens#BG_RAISED}。 */
+    public static final int SURFACE_TOP = DnTokens.BG_RAISED;
+    /** 控件底色（下，常态）——按钮与凹槽共用。别名 → {@link DnTokens#BG_RAISED_DISABLED}。 */
+    public static final int SURFACE_BOTTOM = DnTokens.BG_RAISED_DISABLED;
+    /** 控件底色（上，悬停）。别名 → {@link DnTokens#BG_RAISED_HOVER}。 */
+    public static final int SURFACE_TOP_HOVER = DnTokens.BG_RAISED_HOVER;
+    /** 控件底色（下，悬停）。别名 → {@link DnTokens#BG_RAISED_HOVER}。 */
+    public static final int SURFACE_BOTTOM_HOVER = DnTokens.BG_RAISED_HOVER;
+    /** 控件底色（上，禁用）。别名 → {@link DnTokens#BG_RAISED_DISABLED}。 */
+    public static final int SURFACE_TOP_DISABLED = DnTokens.BG_RAISED_DISABLED;
+    /** 控件底色（下，禁用）。别名 → {@link DnTokens#BG_BASE}。 */
+    public static final int SURFACE_BOTTOM_DISABLED = DnTokens.BG_BASE;
+    /** 禁用描边。别名 → {@link DnTokens#BORDER_FAINT}。 */
+    public static final int BORDER_DISABLED = DnTokens.BORDER_FAINT;
 
     private DnPanelTheme() {
     }

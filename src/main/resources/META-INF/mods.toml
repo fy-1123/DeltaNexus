@@ -81,19 +81,13 @@ description='''三角联结（DeltaNexus）—— Minecraft 1.20.1 制造与仓�
     versionRange="[1.0.0.5,2.0)"
     ordering="AFTER"
     side="BOTH"
-# 0.6.0Beta（W18，用户 m02470）：ModularUI（3.x，LGPL-3.0）为**必需前置**（纯客户端界面）。
-# side="CLIENT"：只要求物理客户端装库——本模组服务端从不加载任何 brachy.* 类型
-# （ModularUIRuntime 零库引用，库类型只出现在 ModularUIBridge/WorldRuleConfigScreen），
-# 因此专用服务端（含 runGameTestServer）无需安装，缺库也不会拦启动。
-# versionRange 收紧到 3.3：编译口径是 3.3.1，DnModularTheme 用到 IThemeApi.registerTheme(String, JsonBuilder)，
-# 旧 3.0/3.1/3.2 未必有该重载，放宽到 [3.0,) 会让玩家装低版本后在客户端启动期炸在类加载上。
-# mandatory=true：客户端缺库直接启动失败并给出明确缺失提示，不再静默降级（用户要求「做成必需前置」）。
-[[dependencies.${mod_id}]]
-    modId="modularui"
-    mandatory=true
-    versionRange="[3.3,)"
-    ordering="AFTER"
-    side="CLIENT"
+# ★ B12-B（用户 m14724 第 3 条）：ModularUI 依赖整块删除。
+# 它原来在这里是 mandatory=true + side="CLIENT" 的**必需前置**（W18 起）。删掉的理由：
+# 该库只发 1.12.2 / 1.20.1 / 1.7.10 三个版本，没有 1.21.x 与 NeoForge 构建，
+# 却被声明成必需前置——玩家为了改配置要多装 2.38 MB 的 mod，我们升 MC 大版本时还会被它拖住。
+# 现在游戏内配置界面全是自绘的（DnConfigScreen + DnWorldRuleScreen / DnLootConfigScreen /
+# DnDoorConfigScreen / DnDfsWorkbenchScreen），共用 DnConfigChrome，配色走 DnTokens。
+# 详见 docs/DECISIONS.md D-69。
 
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't

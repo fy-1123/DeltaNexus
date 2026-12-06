@@ -1,0 +1,287 @@
+package com.deltanexus.system.client.gui;
+
+/**
+ * DeltaNexus 设计令牌（Design Tokens）——<b>唯一真源</b>。
+ *
+ * <h2>为什么要有这个类（用户 m14724 第 2 条）</h2>
+ *
+ * <p>用户拿 {@code C:\CodeSpace\TEMP\tacz_armory_ui_report.md} 当参考，要求按那套视觉语言
+ * 重构界面。报告第 6 节「值得警惕」点名的第一个问题就是<b>设计 token 严重分散</b>：
+ * tacz_armory 自己有 7 套主题类并存、14 个色值跨类重复、338 个硬编码 ARGB 散落在 1,967 处，
+ * 改一个主题色要改 6 个地方。我们自己此前也有同样的问题：</p>
+ * <ul>
+ *   <li>{@link DnUiTheme}：25 个界面共用的「战术面板」配色（背包 / 仓库 / 容器）；</li>
+ *   <li>{@link DnPanelTheme}：7 个界面共用的「渐变卡片」配色（交易行 / 大厅 / 队伍 / 战备）；</li>
+ *   <li>两个类里<b>同一个语义的值不一样</b>——主文本一个是 {@code 0xF0F2F8}、一个是 {@code 0xE0E6F0}；
+ *       金色一个叫 {@code HOVER_BORDER} 是 {@code 0xFFE3B653}、一个叫 {@code GOLD} 是 {@code 0xFFE0A0}。</li>
+ * </ul>
+ *
+ * <p>本类把<b>语义</b>收成一份：以后要调色只改这里。{@link DnUiTheme} 与 {@link DnPanelTheme}
+ * 的常量改成指向本类的别名（{@code public static final int X = DnTokens.Y;}），
+ * 25 + 7 个界面的调用点<b>一行都不用改</b>，编译期内联，运行时零开销。</p>
+ *
+ * <h2>视觉语言（对齐 tacz_armory 报告 §2「色彩」）</h2>
+ *
+ * <ul>
+ *   <li><b>底</b>：近黑蓝（不是纯黑）三级背景 {@code BG_BASE → BG_SURFACE → BG_RAISED}；</li>
+ *   <li><b>线</b>：1px 冷灰描边（{@code BORDER}），只在需要「立体感」处用 {@code BORDER_STRONG}；</li>
+ *   <li><b>强调</b>：单金 {@code ACCENT}，全界面只用在「当前目标 / 可交互」上，不做装饰；</li>
+ *   <li><b>文字</b>：四级 {@code TEXT_PRIMARY > TEXT_SECONDARY > TEXT_MUTED > TEXT_FAINT}；</li>
+ *   <li><b>语义色</b>：成功 / 危险 / 警告 / 信息各一个，<b>不与品质色混用</b>
+ *       （报告 §6 第 8 条点名的坑：tacz_armory 的品质最高档红和危险红撞了）。</li>
+ * </ul>
+ *
+ * <h2>不变量（改色时必须断言）</h2>
+ *
+ * <ol>
+ *   <li>{@link #TOGGLE_ON_BG} != {@link #TOGGLE_ON_EDGE}——AGENTS.md §3 第 15 条的 W18 事故：
+ *       开态填充 = 边框会让 16 行开关连成一片黄，数不清开了几个。</li>
+ *   <li>{@link #ACCENT} != {@link #DANGER} != {@link #WARN}——三者语义独立，不许共用色值。</li>
+ *   <li>{@link #TEXT_PRIMARY} 与 {@link #BG_SURFACE} 的对比度 ≥ 7:1（WCAG AAA），
+ *       {@link #TEXT_MUTED} 与 {@link #BG_SURFACE} ≥ 4.5:1（AA）。</li>
+ * </ol>
+ *
+ * <p>这些不变量由 {@code DnTokenTests} 在 GameTest 里断言（纯整型比较，不需要客户端）。</p>
+ */
+public final class DnTokens {
+
+    private DnTokens() {
+    }
+
+    // ================================================================
+    // 背景：三级层次
+    // ================================================================
+
+    /**
+     * 世界遮罩：盖在游戏画面上、面板之下的最暗一层。
+     *
+     * <p>{@code 0xC8} 不透明度——比原来 {@code DnUiTheme.worldColor()} 的 {@code 0x50} 深得多。
+     * 用户 m13850「还是有轻微错位」的截图里樱花树和草地清楚透上来，根因就是遮罩太浅
+     * 加上面板底 alpha 只有 {@code 0x65}，两层半透明叠起来等于没底。</p>
+     */
+    public static final int SCRIM = 0xC8060910;
+
+    /** 面板底（第一级）：最底下的整块面板。不透明，保证内容永远可读。 */
+    public static final int BG_BASE = 0xF00C0E14;
+
+    /** 分区底（第二级）：面板内的分组区 / 列表区。 */
+    public static final int BG_SURFACE = 0xF414171F;
+
+    /** 抬起面（第三级）：卡片 / 槽位 / 输入框这类「浮在分区上」的元素。 */
+    public static final int BG_RAISED = 0xFF1B1F29;
+
+    /** 抬起面悬停态。 */
+    public static final int BG_RAISED_HOVER = 0xFF232833;
+
+    /** 抬起面禁用态。 */
+    public static final int BG_RAISED_DISABLED = 0xFF14161D;
+
+    /** 标题条底：比分区再亮一档，靠明度区分而不是靠颜色。 */
+    public static final int BG_HEADER = 0xFF232A36;
+
+    /** 顶部高光线：面板 / 卡片最上面那 1px 的提亮。 */
+    public static final int HIGHLIGHT = 0x1EFFFFFF;
+
+    // ================================================================
+    // 描边
+    // ================================================================
+
+    /** 常规 1px 描边（冷灰）。 */
+    public static final int BORDER = 0xFF2E3440;
+
+    /** 强描边：需要「这块是独立的」时用（外框 / 焦点框）。 */
+    public static final int BORDER_STRONG = 0xFF3D4553;
+
+    /** 弱描边：分组之间的分隔线。 */
+    public static final int BORDER_FAINT = 0xFF232833;
+
+    // ================================================================
+    // 强调：单金
+    // ================================================================
+
+    /**
+     * 强调金：全界面唯一的「抢眼色」。
+     *
+     * <p>只用在三处：当前选中的目标、可点击的主按钮、悬停框。不做装饰性描边——
+     * 一旦金色到处都是，它就抢不到注意力了。</p>
+     */
+    public static final int ACCENT = 0xFFE2A94F;
+
+    /** 强调金的悬停 / 高亮档（更亮）。 */
+    public static final int ACCENT_BRIGHT = 0xFFFFE0A2;
+
+    /** 强调金的暗档（用作填充底）。 */
+    public static final int ACCENT_DIM = 0xFF3A2F14;
+
+    // ================================================================
+    // 文字：四级
+    // ================================================================
+
+    /** 主文本：标题、主要读数。 */
+    public static final int TEXT_PRIMARY = 0xFFF2F2EF;
+
+    /** 次级文本：正文、字段值。 */
+    public static final int TEXT_SECONDARY = 0xFFD6DAE0;
+
+    /** 弱文本：说明、单位、标签。 */
+    public static final int TEXT_MUTED = 0xFF9EA4AC;
+
+    /**
+     * 最弱文本：占位符、「未设置」标记。
+     *
+     * <p>取值经过实测：{@code 0x8A8A90} 对 {@link #BG_SURFACE} 对比度 <b>5.22:1</b>、
+     * 对 {@link #BG_RAISED} <b>4.80:1</b>，都过 WCAG AA 的 4.5:1。第一版取 {@code 0x6E747C}
+     * 只有 3.80:1，等于「最弱的那档干脆看不清」——弱是层次，不是可读性的豁免。</p>
+     */
+    public static final int TEXT_FAINT = 0xFF8A8A90;
+
+    /** 文字投影（硬 1px）。 */
+    public static final int TEXT_SHADOW = 0xFF0A0B0E;
+
+    // ================================================================
+    // 语义色（与品质色严格分开）
+    // ================================================================
+
+    /** 成功 / 可买 / 已启用。 */
+    public static final int SUCCESS = 0xFF83CA97;
+
+    /** 危险 / 不可用 / 删除。 */
+    public static final int DANGER = 0xFFE8737B;
+
+    /** 警告 / 需要注意。 */
+    public static final int WARN = 0xFFF5C576;
+
+    /** 信息 / 链接 / 中性强调。 */
+    public static final int INFO = 0xFF83C2F0;
+
+    // ================================================================
+    // 品质色（物品稀有度，五档）
+    // ================================================================
+
+    /** 品质 0（普通 / 灰白）。 */
+    public static final int QUALITY_COMMON = 0xFFD0D4D8;
+
+    /** 品质 1（优良 / 青绿）。 */
+    public static final int QUALITY_UNCOMMON = 0xFF8EC8BC;
+
+    /** 品质 2（稀有 / 紫）。 */
+    public static final int QUALITY_RARE = 0xFFBA9FD0;
+
+    /** 品质 3（史诗 / 金）。 */
+    public static final int QUALITY_EPIC = 0xFFD4B77A;
+
+    /**
+     * 品质 4（传说）。
+     *
+     * <p><b>刻意不用红色</b>：报告 §6 第 8 条点名 tacz_armory 的最高品质 {@code #FFD99894}
+     * 与危险红 {@code #FFD43B46} 撞色，玩家分不清「好东西」和「不能点」。这里用橙金，
+     * 与 {@link #DANGER} 的色相拉开。</p>
+     */
+    public static final int QUALITY_LEGENDARY = 0xFFE8A15C;
+
+    // ================================================================
+    // 开关（W18 事故的不变量：填充 != 边框）
+    // ================================================================
+
+    /** 开关开态填充（暗金底）。 */
+    public static final int TOGGLE_ON_BG = ACCENT_DIM;
+
+    /** 开关开态边框（亮金）。 */
+    public static final int TOGGLE_ON_EDGE = ACCENT;
+
+    /** 开关开态悬停填充。 */
+    public static final int TOGGLE_ON_HOVER_BG = 0xFF4E3F1B;
+
+    /** 开关关态填充。 */
+    public static final int TOGGLE_OFF_BG = BG_RAISED;
+
+    /** 开关关态边框。 */
+    public static final int TOGGLE_OFF_EDGE = BORDER_STRONG;
+
+    /** 开关关态悬停填充。 */
+    public static final int TOGGLE_OFF_HOVER_BG = BG_RAISED_HOVER;
+
+    // ================================================================
+    // 槽位
+    // ================================================================
+
+    /** 空槽底。 */
+    public static final int SLOT_BG = 0xFF15181F;
+
+    /** 槽位描边。 */
+    public static final int SLOT_EDGE = 0xFF2A303A;
+
+    /** 槽位悬停框（金色，与 {@link #ACCENT} 一致）。 */
+    public static final int SLOT_HOVER = ACCENT;
+
+    /** 槽位禁用（锁定 / 未解锁）。 */
+    public static final int SLOT_LOCKED = 0xFF101218;
+
+    // ================================================================
+    // 滚动条
+    // ================================================================
+
+    /** 滚动条轨道。 */
+    public static final int SCROLL_TRACK = 0xFF1A1E26;
+
+    /** 滚动条滑块。 */
+    public static final int SCROLL_THUMB = 0xFF3D4553;
+
+    /** 滚动条滑块（拖拽中）。 */
+    public static final int SCROLL_THUMB_DRAG = ACCENT;
+
+    // ================================================================
+    // 几何
+    // ================================================================
+
+    /** 面板内边距。 */
+    public static final int PAD = 6;
+
+    /** 行高（表单 / 列表）。 */
+    public static final int ROW_H = 16;
+
+    /** 按钮高。 */
+    public static final int BTN_H = 18;
+
+    /** 控件高（输入框 / 下拉 / 开关行）。 */
+    public static final int FIELD_H = 14;
+
+    /** 标签列宽（表单左侧）。 */
+    public static final int LABEL_W = 130;
+
+    /** 输入框宽（表单右侧）。 */
+    public static final int FIELD_W = 140;
+
+    /** 子字段缩进（像素 / 层）。 */
+    public static final int INDENT = 8;
+
+    // ================================================================
+    // 派生工具
+    // ================================================================
+
+    /**
+     * 世界遮罩色：保留传入色的 RGB，压到 {@link #SCRIM} 的透明度。
+     *
+     * <p>保留这个方法是为了让「配置了背景图」的界面仍能用自定义底色而统一不透明度——
+     * 各处自己写 {@code 0x50...} / {@code 0xC8...} 正是报告点名的硬编码问题。</p>
+     */
+    public static int scrim(int argb) {
+        return (SCRIM & 0xFF000000) | (argb & 0xFFFFFF);
+    }
+
+    /** 按 alpha 覆盖一个色（{@code 0..255}）。用于「同色不同透明」的临时层。 */
+    public static int withAlpha(int argb, int alpha) {
+        return (Math.max(0, Math.min(255, alpha)) << 24) | (argb & 0xFFFFFF);
+    }
+
+    /** 两色线性混合（{@code t = 0} 取 {@code a}，{@code t = 255} 取 {@code b}）。 */
+    public static int mix(int a, int b, int t) {
+        int k = Math.max(0, Math.min(255, t));
+        int ia = 255 - k;
+        int aa = ((a >>> 24) * ia + (b >>> 24) * k) / 255;
+        int rr = (((a >> 16) & 0xFF) * ia + ((b >> 16) & 0xFF) * k) / 255;
+        int gg = (((a >> 8) & 0xFF) * ia + ((b >> 8) & 0xFF) * k) / 255;
+        int bb = ((a & 0xFF) * ia + (b & 0xFF) * k) / 255;
+        return (aa << 24) | (rr << 16) | (gg << 8) | bb;
+    }
+}

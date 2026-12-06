@@ -126,8 +126,10 @@ public final class CfgSchemaProvider {
      * 玩家一进去看到满屏空值，只会以为编辑器坏了。所以只要该页有 2 个以上真实文件，
      * 就必须先问一句「你要改哪一个」，绝不替他猜。</p>
      *
-     * <p><b>为什么是纯函数</b>：界面类带 {@code brachy.*} 依赖，专用服务端跑不了 GameTest，
-     * 只有不碰 MC 类型的静态方法才能被测试直接断言（同 {@code CfgJsonPath.rebasePath}）。</p>
+     * <p><b>为什么是纯函数</b>：界面类带 Minecraft 类型、专用服务端跑不了 GameTest，
+     * 只有不碰 MC 类型的静态方法才能被测试直接断言（同 {@code CfgJsonPath.rebasePath}）。
+     * B12-B 起界面不再依赖 ModularUI，但「界面类不能在 GameTestServer 里加载」这条依然成立
+     * （{@code Minecraft.getInstance()} 在专用服务端恒为 null）。</p>
      *
      * @param fileIds {@link #listFileIds} 的结果（可能为 null / 空表 / 只含一个空串）
      * @return 真实文件数 &gt; 1 时返回 true

@@ -411,6 +411,8 @@
 
 ### D-48 B7 第四项「自有容器界面迁 ModularUI」经用户拍板取消（2026-11-16）
 
+> ⚠️ **2026-12-06 追注（B12-B）**：本条决策的前提「`client/modularui/` 下的配置页照旧用 ModularUI」已被 **D-69** 推翻——整个库已在 B12-B 删除，配置页全部改成自绘。本条仍然有价值的部分是它的**成本判断**（「迁界面」与「迁容器」是两件事、路线 1 约 3300 行与路线 2 差一个量级）——那个结论依然成立。
+
 - **来源**：用户 m02169「还有迁移游戏原版UI到modularui」→ m02243 定为 B7 最后一项 → B8 完成后用户 m04761「完成B7 最后一项」→ 取证后请示，用户 **m04866 原话「那算了不迁了」**。
 - **决策 1：不做。代码一行未改。** 取证成本已付（约 40 分钟 javap + 源码通读），结论沉淀在本条，避免以后有人再走一遍同样的路。
 - **决策 2：技术结论——ModularUI 的「真槽位」只能活在 `ModularContainerMenu` 里。** `brachy/modularui/screen/ModularContainerMenu.java:67` 的构造器
@@ -1180,3 +1182,52 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 - 本模组对 TACZ **零依赖**：`mods.toml` 无 tacz 依赖块、`build.gradle` 无 `compileOnly files(tacz_jar_path)`、`gradle.properties` 无 `tacz_jar_path`。
 - 老存档里带 `dn.BulletTier` / `dn.MagLevels` / `dn.ArmorTier` 的 NBT **不会报错，只是没人读了**——不需要写迁移。
 - `libs/tacz-1.20.1-1.1.8-hotfix.jar` 保留在仓库里但**不再被任何构建脚本引用**（将来若重新需要联动可以捡回来）。
+
+## D-69 移除 ModularUI，配置界面改为自绘 + 设计令牌单一真源（用户 m14724，2026-12-06）
+
+**背景**：用户 m14724 同一句话里有三条要求，第 1 条「砍掉子弹分级与弹甲」是 B12-A（D-68），第 2 条「重构 UI 设计」与第 3 条「思考 modularui 是不是必要的、后续会不会阻碍发展」是 B12-B。用户 m14772 的 `ask_user_question` 三项全选 Recommended：`ui_scope` = 「先立设计系统 + 重做四个高频界面」、`modularui` = 「移除，自己写 schema 渲染器」。
+
+**结论：ModularUI 不必要，而且会阻碍发展——整块删除。** 三条证据（都不是拍脑袋）：
+
+1. **上游只发三个 MC 版本**。Modrinth API 实测（`https://api.modrinth.com/v2/project/modularui/version?game_versions=["1.20.1"]`）：`project_id` `Ecvd12QC`、作者 brachy、LGPL-3.0-only、`client_side: required` / `server_side: optional`，支持版本只有 **`1.12.2` / `1.20.1` / `1.7.10`**；1.20.1 的序列是 `3.1.1`（2026-02-06 alpha）→ `3.1.4` → `3.1.5` → `3.2.0` → `3.3.0`（alpha）→ **`3.3.1`（2026-06-29 release，下载 582 次）**，**没有 1.21.x、也没有 NeoForge 构建**。我们一旦升 MC 大版本，16 个配置页会全部卡在「库不跟进」上。
+2. **schema 层本来就在库外面**。`config/schema/` 9 文件 3,660 行（`CfgSchemaProvider` 1066 / `CfgSchemas` 871 / `CfgJsonPath` 561 / `CfgSchemaDiff` 445 / `CfgField` 191 / `CfgSchemaJson` 191 / `CfgSuggests` 179 / `CfgFieldType` 85 / `CfgSchema` 71）**零 `brachy.*` 依赖**。库只承担「把 `CfgField` 画成控件」这一段，这层自己写 1,000 行就够——事实上 `DnConfigScreen` 写了 1,074 行。
+3. **它是 `mandatory=true` 的必需前置**。玩家为了改个配置要多装 2.38 MB 的 mod，缺库或版本低于 3.3 直接启动失败（W18 刻意选的「宁可启动失败也不要静默降级」）。这个交换在「库会跟着 MC 大版本走」时成立，在证据 1 面前不成立。
+
+**为什么不是「留着但降为可选」**：可选化只能解决证据 3（少装一个 mod），解决不了证据 1（升大版本时界面全废）。而只要库还在，就得维护「有库分支 / 无库分支」两套界面代码，`ModularUIRuntime` 那层探测 + `ModularUIBridge` 那层转发 + 两套 `mods.toml` 语义——成本比自绘高。**要么全用，要么全不用，不要半留。**
+
+**删了什么**（`client/modularui/` 8 文件 3,509 行）：
+- `LootConfigScreen` 1058 / `GenericConfigScreen` 841 / `DoorConfigScreen` 574 / `DnModularTheme` 325 / `DfsWorkbenchConfigScreen` 258 / `ModularUIRuntime` 190 / `WorldRuleConfigScreen` 179 / `ModularUIBridge` 84。
+- `mods.toml` 的 `[[dependencies.${mod_id}]]` 块（`modId="modularui"` / `mandatory=true` / `versionRange="[3.3,)"` / `ordering="AFTER"` / `side="CLIENT"`）。
+- `build.gradle` 的 `compileOnly files(modularui_dev_jar_path)`、`gradle.properties` 的 `modularui_dev_jar_path`、`build/check-javac.py` 的 `EXTRA_JARS` 第 3 项。
+- `ClientSetup` 整个 `onCommonSetup(FMLCommonSetupEvent)`（原来只有一行 `event.enqueueWork(ModularUIRuntime::registerTheme)`）。
+- `ClientConfigCommand` 的 14 处 `ModularUIRuntime.*`、5 处 `modularUILoaded()` 判块、10 处 `msg.dn.config.modularui_missing` 提示、`warnModularUIMissing()` 整个方法。
+
+**新增了什么**（8 个类）：
+- `client/gui/DnTokens`（约 300 行）：**设计令牌唯一真源，零 MC import**——这是它能在 GameTest 里被断言的前提。三级背景 / 描边三档 / 单金 / 文字四级 / 语义色五档 / 品质五档 / 开关 / 槽位 / 滚动条 / 几何常量 + `scrim` / `withAlpha` / `mix`。
+- `client/gui/DnConfigChrome`（约 300 行）：五个配置界面共用的 `panel` / `title` / `hint` / `button` / `dangerButton` / `toggle` / `tabs` / `tabHit` / `scrollbar` / `ellipsize` / `text`。
+- `client/gui/DnConfigScreen`（**1,074 行**）/ `DnWorldRuleScreen` / `DnLootConfigScreen` / `DnDoorConfigScreen` / `DnDfsWorkbenchScreen`：五个原生界面。
+- `test/DnTokenTests`（8 个 `@GameTest`）。
+
+**为什么保留 `DnUiTheme` 这个类名而不直接删**：它还承载 **25 个绘制方法**（`drawPanelShell` / `drawPanel` / `drawSectionLabel` / `drawSlotFrame` / `drawSlotHover` / `drawRaritySlot` / `drawScrollbar` / `thumbHeight` / `thumbY` / `truncatePx` …），被 **38 个文件**引用。把「怎么画」和「用什么色」拆成两个类会让 25 个界面同时改 import 与前缀，收益为零。**所以 `DnUiTheme` 的常量全部改成 `DnTokens` 别名，方法一字未动。**
+
+**两套主题合流（顺带修掉一个长期存在的分裂）**：`DnUiTheme` 与 `DnPanelTheme` 以前同语义不同值——主文本 `0xF0F2F8` vs `0xE0E6F0`；`DnUiTheme.HOVER_BORDER = 0xFFE3B653`（金）vs `DnPanelTheme.ACCENT = 0xFF66CCFF`（**青蓝**）。同一个模组里两套色系并存，`DnPanelTheme` 被 7 个界面用（`LoadoutScreen` / `MatchLobbyScreen` / `PartyScreen` / `SafeLockScreen` / `SpecialOpsScreen` / `TradeScreen`）。现在 `DnPanelTheme.ACCENT` 也是金色，`DnTokenTests.accentColorsConverged` 把这条钉死。
+
+**★ 三条不变量（都由 `DnTokenTests` 守着，改色改错就红）**：
+1. **开关填充 ≠ 边框**（`TOGGLE_ON_BG != TOGGLE_ON_EDGE`、`TOGGLE_OFF_BG != TOGGLE_OFF_EDGE`、`TOGGLE_ON_BG != TOGGLE_OFF_BG`）——W18 事故（用户 m02470「勾选框的边框颜色要和勾选颜色不同，不然 config world 的界面连着一片黄色方块」）的直接遗产。
+2. **语义色两两互异**，且**品质最高档不与危险色撞**。tacz_armory 报告 §6 第 8 条点名它的最高品质红 `#FFD99894` 与危险红 `#FFD43B46` 撞色；我们刻意把 `QUALITY_LEGENDARY` 定成橙金 `0xFFE8A15C`。
+3. **对比度**：`TEXT_PRIMARY` 对三档底色 ≥ 7:1（AAA），`TEXT_SECONDARY` / `TEXT_MUTED` / `TEXT_FAINT` ≥ 4.5:1（AA）。**第一版 `TEXT_FAINT = 0xFF6E747C` 实测只有 3.80 / 4.09 / 3.49 → 不合格，改成 `0xFF8A8A90` 后 5.22 / 5.50 / 4.80 全过**——「弱」是层次，不是可读性的豁免。
+
+**★ 踩坑（本轮新增，写进 AGENTS.md §3 第 16 条）**：
+1. **GameTest 里不能调用任何客户端类的方法**。`DnTokenTests.worldScrimUsesTokenAlpha` 首跑红，报 `Attempted to load class net/minecraft/client/player/LocalPlayer for invalid dist DEDICATED_SERVER`——它调了 `DnUiTheme.worldColor(...)`，而 `DnUiTheme` 是纯客户端类，专用服务端里真正调用会被 `RuntimeDistCleaner` 拦下。**同文件里那些别名断言之所以没事，是因为 `static final int` 常量在编译期就被内联成字面量、根本不触发类加载**——而方法调用会。修法：断言对象换成真源 `DnTokens.scrim`。**通用规则：GameTest 只能引用客户端类的 `static final` 常量，不能调用它的方法；要测逻辑就把逻辑搬到无 MC 依赖的类里。**
+2. **`Screen.rebuildWidgets()` 是 `final`**。`DnDoorConfigScreen` 第一版把重建方法叫 `rebuildWidgets`，编译报「无法覆盖 Screen 中的 rebuildWidgets()；被覆盖的方法为 final」→ 改名 `rebuildFields`。
+3. **`gradle.properties` 是 UTF-8 不是 GBK**。`read_text(encoding='gbk')` 报 `UnicodeDecodeError: 'gbk' codec can't decode byte 0xa7 in position 1250`。判断编码要先 `read_bytes()` 逐个 try，不要凭「Windows 上的 .properties 都是 GBK」想当然。
+4. **Minecraft 自带的 gson 2.10 里 `JsonPrimitive` 没有 `valueOf` 静态工厂**（那是独立 gson 才有的）。`JsonPrimitive.valueOf(true)` 编译期就报「找不到符号」→ 一律 `new JsonPrimitive(...)`。与 `JsonArray` 没有 `clear()`、`JsonObject` 没有 `isEmpty()` 是同一类坑。
+
+**不变量**：
+- 本模组**零界面前置库**。`grep -rn "client.modularui\|brachy\." --include=*.java src/main/java/` 必须零命中。
+- `DnTokens` 是**唯一色值来源**。任何界面类里再出现硬编码 ARGB 字面量都算回归（`DnUiTheme` 里那三个 `SCROLL_*` 私有常量是 B12-C 的收敛目标）。
+- 三条不变量（开关填充≠边框 / 语义色互异 / 对比度 AA+）由 `DnTokenTests` 守着，**改色必须让 8 例继续绿**。
+- 分组判据一律用 `feature.system() == group`，**不许用 `inSystem(group)`**——`WorldSystem.BOTH.includes()` 对任何功能都为 true。
+- 配置页仍是 **16 页**（B12-A 之后的数量），`PAGE_IDS` 与 `CfgSchemas.pageIds()` 必须一致。
+- 语言键 `zh_cn` / `en_us` 各 **1457** 条、键集一致。
+- `PROTOCOL` 保持 `dn6`、`mod_version` 保持 `0.6.0Beta`（用户 m00441 拍板「当前版本没公开，不用升级协议版本」）。

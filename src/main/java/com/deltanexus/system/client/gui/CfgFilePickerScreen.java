@@ -21,7 +21,9 @@ import net.minecraft.network.chat.Component;
  * {@code fileIds}（见 {@code S2CCfgSchemaPacket}），客户端拿这份清单画本界面，玩家点哪个就用哪个
  * 重新发一次请求。多花一个来回，换来「客户端不需要硬编码文件清单」。</p>
  *
- * <p><b>为什么自绘而不复用 ModularUI</b>：本界面出现在「编辑器之前」，而编辑器本身依赖 ModularUI。
+ * <p><b>为什么自绘</b>：本界面出现在「编辑器之前」——要先选文件才能知道编辑哪个，所以它不能
+ * 依赖编辑器里的任何状态。（B12-B 起编辑器也是自绘的 {@code DnConfigScreen}，这条理由从
+ * 「避免库依赖」变成了「保持职责单一」。）
  * 如果缺库，玩家连「有哪些文件」都看不到——自绘（与 {@link TerminalScreen} 同一套
  * {@link DnUiTheme} 画法）保证这一屏永远能开。</p>
  */

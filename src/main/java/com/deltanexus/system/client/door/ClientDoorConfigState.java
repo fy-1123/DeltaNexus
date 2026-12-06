@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 客户端门禁配置快照（0.6.0Beta B2，{@link com.deltanexus.system.client.modularui.DoorConfigScreen} 读它）。
+ * 客户端门禁配置快照（0.6.0Beta B2；B12-B 起由 {@link com.deltanexus.system.client.gui.DnDoorConfigScreen} 读取）。
  *
  * <p>只存「服务端最近一次下发的快照」。界面打开前由 {@code ClientConfigCommand#openDoor}
  * 先请求、收到包后写入这里，再打开界面 —— 与 {@code ClientLootConfigState} 同一套路。</p>

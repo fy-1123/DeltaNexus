@@ -3,7 +3,11 @@ package com.deltanexus.system.client.config;
 import com.deltanexus.system.client.dfs.ClientDfsWorkbenchState;
 import com.deltanexus.system.client.door.ClientDoorConfigState;
 import com.deltanexus.system.client.loot.ClientLootConfigState;
-import com.deltanexus.system.client.modularui.ModularUIRuntime;
+import com.deltanexus.system.client.gui.DnConfigScreen;
+import com.deltanexus.system.client.gui.DnDfsWorkbenchScreen;
+import com.deltanexus.system.client.gui.DnDoorConfigScreen;
+import com.deltanexus.system.client.gui.DnLootConfigScreen;
+import com.deltanexus.system.client.gui.DnWorldRuleScreen;
 import com.deltanexus.system.config.schema.CfgSchemas;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
@@ -23,16 +27,24 @@ import net.minecraft.network.chat.Component;
  *
  * <pre>
  * /dn config            打印可用配置页
- * /dn config world      打开「世界规则 17 个开关」页（需安装 ModularUI）
- * /dn config loot       打开「战利品表级配置」页（需安装 ModularUI + OP2）
- * /dn config door       打开「门禁配置」页（需安装 ModularUI + OP2）
- * /dn config dfs        打开「DFS 改枪台兑换规则」页（需安装 ModularUI + OP2）
- * /dn config edit &lt;页&gt; [文件]  打开通用配置编辑器（18 个配置页共用，需安装 ModularUI + OP2）
+ * /dn config world      打开「世界规则 15 个开关」页
+ * /dn config loot       打开「战利品表级配置」页
+ * /dn config door       打开「门禁配置」页
+ * /dn config dfs        打开「DFS 改枪台兑换规则」页
+ * /dn config edit &lt;页&gt; [文件]  打开通用配置编辑器（16 个配置页共用）
  * </pre>
  *
  * <p><b>通用配置编辑器（B7）</b>：{@code edit} 这一个子命令覆盖其余全部配置页——战局、爆破、战局全局、
- * 撤离点、战利品、世界规则、物品价值、弹甲、弹夹、解谜容器、交易、网格分类、升级树、全局 lore、
+ * 撤离点、战利品、世界规则、物品价值、解谜容器、交易、网格分类、升级树、全局 lore、
  * 安全箱限制、DFS、物品尺寸、工作台。加一页只需要在服务端加一份 schema，客户端不用改。</p>
+ *
+ * <p><b>★ B12-B（用户 m14724 第 3 条）：界面前缀全部换成 {@code Dn*} 原生界面。</b>
+ * 原来四个专用页与通用编辑器都靠 ModularUI 渲染，那个库只发 1.12.2 / 1.20.1 / 1.7.10 三个版本、
+ * 没有 1.21.x 与 NeoForge 构建，而且被声明成 {@code mandatory=true} 必需前置——
+ * 玩家为了改配置要多装一个 2.38 MB 的 mod，我们升 MC 大版本时还会被它拖住。
+ * 现在四个专用页是 {@link DnWorldRuleScreen} / {@link DnLootConfigScreen} /
+ * {@link DnDoorConfigScreen} / {@link DnDfsWorkbenchScreen}，通用编辑器是 {@link DnConfigScreen}，
+ * 全部自绘、共用 {@code DnConfigChrome} 一层绘制与命中逻辑。</p>
  *
  * <p><b>四入口永久保留</b>（{@code 0.6.0REBUILD-PLAN.md} §5 核心原则 2）：游戏内 / Web / 指令 / 文件
  * 四条路永远都能改同一份配置，谁也不取代谁。游戏内页的价值在于「位置参数一键取、跨文件引用给下拉、
@@ -81,7 +93,7 @@ public final class ClientConfigCommand {
     private static String pendingEditPage = "";
     private static String pendingEditFile = "";
 
-    /** 18 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
+    /** 16 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
     private static final String[] PAGE_IDS = {
             "raid", "bomb", "matchglobal", "extract", "loot", "worldrules", "value",
             "puzzle", "trade", "gridclass", "upgrade", "lore",
@@ -147,16 +159,12 @@ public final class ClientConfigCommand {
     /**
      * {@code /dn config edit <页> [文件]}：请求 schema + 当前值，收到后再打开通用编辑器。
      *
-     * <p>与其它页同一条链路（先请求、收到包、再开界面）：{@code GenericConfigScreen.buildUI}
-     * 由父构造器调用，那时还拿不到服务端数据，必须先把快照灌进 {@link ClientCfgState}。</p>
+     * <p>与其它页同一条链路（先请求、收到包、再开界面）：{@link DnConfigScreen} 构造时服务端快照
+     * 还没到，所以必须先把快照灌进 {@link ClientCfgState}，再由 {@code tick()} 发现版本变化后建行。</p>
      */
     private static int openEdit(CommandSourceStack source, String page, String file) {
         if (Minecraft.getInstance().player == null) {
             source.sendFailure(Component.translatable("msg.dn.config.no_player"));
-            return 0;
-        }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
             return 0;
         }
         String id = page == null ? "" : page.trim().toLowerCase(java.util.Locale.ROOT);
@@ -178,25 +186,18 @@ public final class ClientConfigCommand {
             source.sendFailure(Component.translatable("msg.dn.config.no_player"));
             return 0;
         }
-        if (!ModularUIRuntime.openWorldRuleConfig()) {
-            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
-            return 0;
-        }
+        DnWorldRuleScreen.open();
         return 1;
     }
 
     /**
      * {@code /dn config loot}：请求表清单，收到后再打开战利品配置页。
      *
-     * <p>先判本地玩家与 ModularUI，再发请求——库缺失时不必白跑一趟网络往返。</p>
+     * <p>先判本地玩家，再发请求——没有玩家时不必白跑一趟网络往返。</p>
      */
     private static int openLoot(CommandSourceStack source) {
         if (Minecraft.getInstance().player == null) {
             source.sendFailure(Component.translatable("msg.dn.config.no_player"));
-            return 0;
-        }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
             return 0;
         }
         PacketHandler.sendToServer(new C2SLootConfigRequestPacket());
@@ -216,10 +217,6 @@ public final class ClientConfigCommand {
             source.sendFailure(Component.translatable("msg.dn.config.no_player"));
             return 0;
         }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
-            return 0;
-        }
         PacketHandler.sendToServer(new C2SDoorConfigRequestPacket());
         pendingDoorDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
         return 1;
@@ -234,10 +231,6 @@ public final class ClientConfigCommand {
     private static int openDfs(CommandSourceStack source) {
         if (Minecraft.getInstance().player == null) {
             source.sendFailure(Component.translatable("msg.dn.config.no_player"));
-            return 0;
-        }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            source.sendFailure(Component.translatable("msg.dn.config.modularui_missing"));
             return 0;
         }
         PacketHandler.sendToServer(new C2SDfsWorkbenchConfigRequestPacket());
@@ -257,11 +250,6 @@ public final class ClientConfigCommand {
      */
     public static void openLootFor(String tableId) {
         if (Minecraft.getInstance().player == null) {
-            return;
-        }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            Minecraft.getInstance().player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
             return;
         }
         pendingLootTable = tableId == null ? "" : tableId.trim();
@@ -336,13 +324,10 @@ public final class ClientConfigCommand {
             // 放在这里而不是 TerminalScreen 里：自动首播与手动重播共用同一条链路。
             com.deltanexus.system.client.config.TutorialState.start();
             com.deltanexus.system.client.gui.TutorialScreen.open(
-                    () -> ModularUIRuntime.openGenericConfig(page, file));
+                    () -> DnConfigScreen.open(page, file));
             return;
         }
-        if (!ModularUIRuntime.openGenericConfig(page, file)) {
-            Minecraft.getInstance().player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
-        }
+        DnConfigScreen.open(page, file);
     }
 
     /** 战利品页：清单已到（或等超时）就开界面。 */
@@ -361,10 +346,7 @@ public final class ClientConfigCommand {
         }
         String wanted = pendingLootTable;
         pendingLootTable = "";
-        if (!ModularUIRuntime.openLootConfig(wanted)) {
-            Minecraft.getInstance().player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
-        }
+        DnLootConfigScreen.open(wanted);
     }
 
     /**
@@ -386,10 +368,7 @@ public final class ClientConfigCommand {
         if (Minecraft.getInstance().player == null) {
             return;
         }
-        if (!ModularUIRuntime.openDoorConfig()) {
-            Minecraft.getInstance().player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
-        }
+        DnDoorConfigScreen.open();
     }
 
     /**
@@ -411,10 +390,7 @@ public final class ClientConfigCommand {
         if (Minecraft.getInstance().player == null) {
             return;
         }
-        if (!ModularUIRuntime.openDfsWorkbenchConfig()) {
-            Minecraft.getInstance().player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
-        }
+        DnDfsWorkbenchScreen.open();
     }
 
     // ------------------------------------------------------------------
@@ -422,20 +398,17 @@ public final class ClientConfigCommand {
     //
     // 终端界面里没有 CommandSourceStack，拿不到 sendFailure 的通道，所以这里重写一组
     // 「只返回成败、失败走动作栏提示」的包装。逻辑与上面的 private 版本逐条对应：
-    // 判本地玩家 → 判 ModularUI → 发同一个请求包 + 同一个 deadline。
+    // 判本地玩家 → 发同一个请求包 + 同一个 deadline（或直接开界面）。
     // 不直接复用 private 版本是因为它们要 CommandSourceStack 才能报错，
     // 而伪造一个 source 会在权限与坐标上引入假数据（终端是纯客户端界面，没有这些）。
     // ------------------------------------------------------------------
 
-    /** 打开「世界规则 17 个开关」页；ModularUI 缺失时动作栏提示并返回 false。 */
+    /** 打开「世界规则 15 个开关」页。 */
     public static boolean openWorldPage() {
         if (!readyForConfig()) {
             return false;
         }
-        if (!ModularUIRuntime.openWorldRuleConfig()) {
-            warnModularUIMissing();
-            return false;
-        }
+        DnWorldRuleScreen.open();
         return true;
     }
 
@@ -480,7 +453,7 @@ public final class ClientConfigCommand {
         return openGenericPage("raid", "");
     }
 
-    /** 打开通用配置编辑器的指定页（页 id 必须是 18 页之一）。 */
+    /** 打开通用配置编辑器的指定页（页 id 必须是 16 页之一）。 */
     public static boolean openGenericPage(String page, String file) {
         if (!readyForConfig()) {
             return false;
@@ -518,26 +491,9 @@ public final class ClientConfigCommand {
         return openDefaultPage();
     }
 
-    /** 本地玩家存在且 ModularUI 已加载。 */
+    /** 本地玩家存在（B12-B 起不再判库：界面全是自绘的，没有可选前置）。 */
     private static boolean readyForConfig() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
-            return false;
-        }
-        if (!ModularUIRuntime.modularUILoaded()) {
-            warnModularUIMissing();
-            return false;
-        }
-        return true;
-    }
-
-    /** 动作栏提示「需要安装 ModularUI」。 */
-    private static void warnModularUIMissing() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            mc.player.displayClientMessage(
-                    Component.translatable("msg.dn.config.modularui_missing"), false);
-        }
+        return Minecraft.getInstance().player != null;
     }
 
     /** 断线 / 切服时清掉待打开状态（由客户端断线事件调用）。 */

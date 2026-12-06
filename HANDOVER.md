@@ -104,7 +104,7 @@
 | Java | 17（toolchain） |
 | Gradle | 8.8（wrapper），ForgeGradle 6.x |
 | 兼容目标 | Mohist 混合服务端（Vault/PlayerPoints 经 Bukkit API 反射访问） |
-| UI 前置库 | **ModularUI 3.3.1**（**必需前置**，W18 起 `mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`；LGPL-3.0；只用于游戏内配置页。客户端缺库/版本过低启动失败属预期，专用服务端与 GameTestServer 不需要装库） |
+| UI 前置库 | **无**（★ B12-B 起，用户 m14724 第 3 条）。W16–W18 曾用 ModularUI 3.3.1 作必需前置（`mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`），B12-B 整块删除，改成自绘的 `client/gui/DnTokens` 设计令牌 + `DnConfigChrome` 共用绘制层 + 五个 `Dn*` 配置界面。**现在本模组零界面前置库，客户端不需要额外装任何 mod**；理由见 `docs/DECISIONS.md` D-69（上游只发 1.12.2 / 1.20.1 / 1.7.10 三个版本、无 1.21.x 与 NeoForge，会卡住大版本升级） |
 
 构建：`gradlew.bat build` → 产物 `build/libs/deltanexus-0.6.0Beta.jar`
 
@@ -164,15 +164,13 @@ src/main/java/com/deltanexus/system/
 │   │   └── ClientPuzzleScreens.java / PuzzleContainerScreen.java
 │   ├── worldrule/                 # ★ 0.6.0Beta：世界功能开关客户端快照
 │   │   └── ClientWorldRuleState.java  # S2CWorldRulesPacket 位图 → 本地功能开关（未知维度回退默认）
-│   ├── modularui/                 # ★ W16：游戏内配置页（W18 起 ModularUI 为必需前置，side=CLIENT）
-│   │   ├── ModularUIRuntime.java  # 探测 `modularui` 是否加载 + 打开入口（**不含任何 brachy.* 引用**，未装库也能加载）
-│   │   ├── ModularUIBridge.java   # 唯一引用 ModularUI 的桥接类（`ClientGUI.open(new WorldRuleConfigScreen())`）
-│   │   ├── DnModularTheme.java    # ★ W17：`dn` 主题（Java 侧注册，颜色全部取自 DnUiTheme）
-│   │   ├── WorldRuleConfigScreen.java # 世界规则 15 开关页（CustomModularScreen + ListWidget + ToggleButton；最后一位 manufacture 为 B6 新增，B12-A 删掉 ballistic/bullet 后成为第 15 位）
-│   │   ├── LootConfigScreen.java     # W19：战利品表配置页（表 id 下拉 + 容器标题 + 搜空冷却 + 全服共享）
-│   │   ├── DoorConfigScreen.java     # B2：门禁配置页（门列表 + 卡列表两个页签；`KindDropdown` 必须钉死两个类型参数）
-│   │   ├── DfsWorkbenchConfigScreen.java  # DFS：改枪台兑换规则页（总开关立即提交 + 三数值草稿 + 恢复原版）
-│   │   └── GenericConfigScreen.java    # ★ B7：通用配置页渲染器（16 页共用，B12-A 删掉弹甲/弹夹两页；BOOL/INT/DOUBLE/STRING/ENUM/OBJECT/LIST/MAP 八种控件映射）
+│   ├── gui/DnTokens.java          # ★ B12-B：设计令牌唯一真源（三级背景 + 描边三档 + 单金 ACCENT + 文字四级 + 语义色五档 + 品质五档 + 开关/槽位/滚动条 + 几何常量 + scrim/withAlpha/mix；**零 MC import**，所以能在 GameTest 里跑）
+│   ├── gui/DnConfigChrome.java    # ★ B12-B：五个配置界面共用的绘制/命中层（panel/title/hint/button/dangerButton/toggle/tabs/tabHit/scrollbar/ellipsize/text）
+│   ├── gui/DnConfigScreen.java    # ★ B12-B：通用配置页渲染器（1,074 行，替掉 GenericConfigScreen；行模型 Row 八种行类型 + enableScissor 滚动 + 原版 EditBox 输入 + 数组/字典增删 + 枚举循环 + 候选值下拉 + 未设置标记）
+│   ├── gui/DnWorldRuleScreen.java # ★ B12-B：世界规则 15 开关页（★ 分组判据必须用 feature.system() == group，不能用 inSystem()——BOTH.includes() 对任何功能都为 true，会让 15 个开关各出现三遍）
+│   ├── gui/DnLootConfigScreen.java # ★ B12-B：战利品表配置页（两页签「表设置 / 条目树」+ 自绘模态浮层；LootEntryDraft 的字段集合随节点类型变）
+│   ├── gui/DnDoorConfigScreen.java # ★ B12-B：门禁配置页（两页签 + 瞄准门登记；★ 方法名不能叫 rebuildWidgets——Screen 里是 final）
+│   ├── gui/DnDfsWorkbenchScreen.java # ★ B12-B：DFS 改枪台兑换规则页（开关立即提交 + 三数值草稿 + 恢复原版）
 │   ├── config/                    # ★ W16：游戏内配置入口（客户端指令）
 │   │   ├── ClientConfigCommand.java   # /dn config [world|loot|door|dfs|edit <页> [文件]]（全部走「先请求后开界面」+ 2 秒超时兜底）
 │   │   └── ClientCfgState.java    # ★ B7：通用配置页快照（`received` + `version` + `matches(page,file)` 防快速切页旧回执盖新页）
@@ -422,7 +420,7 @@ src/main/java/com/deltanexus/system/
 | 门禁（B2） | 坐标表登记的门 + 卡（`permanent` 永久 / `once` 一次性 / `durable` 耐久）+ 钥匙包容器物品（9 格，`key_pack`）。卡为空 = 只有管理员能开；`once` 门只看第 ③④ 级一次性卡。**不受管的门绝不 cancel 事件**，交还原版；门开关一律走 `DoorBlock.setOpen`（自带幂等 + 音效 + `gameEvent`），坐标一律存下半块。配置 `saves/<世界>/deltanexus/doors.json`；指令 `/dn door`（OP2）；游戏内页 `/dn config door`；**红石会覆盖门禁开的门，受管门不要接红石** |
 | ~~子弹分级 / 混合弹夹 / 弹甲（W6/W7/W10/W11/W13）~~ | **B12-A 整块删除**（用户 m14724）：9,594 行 / 37 个类 / 5 个包；伤害交回 TACZ 自己的结算，未装 TACZ 时护甲退回原版数值。详见 `docs/CHANGELOG-0.6.0.md` 的 B12-A 段 |
 | 统一 HUD（W7） | 战局 / 撤离点分页 / 维度昼夜天气 / 子弹等级单面板，四角锚点 + 偏移 + 元素开关；**仅开局（RUNNING）后显示**；`/dn hud` 编辑器；旧三块 HUD 自动让位（`config/deltanexus/core/hud.json`） |
-| 游戏内配置页（W16/W18/W19/B2/DFS） | UI 前置库（ModularUI 3.3.1）落地的**四页**：`/dn config world` 打开「世界规则 **17** 个开关」（B6 加 `manufacture`），按通用/搜打撤/爆破分组逐项开关、点击即时生效（C2S 回写 → 服务端 setDimension/save/invalidate/sendToAll），改的是**当前维度**；**W19 新增 `/dn config loot`**（表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新），数据流是「先请求后开界面」（`C2SLootConfigRequestPacket` → `S2CLootTablesPacket` → `ClientLootConfigState` → `ClientConfigCommand.tick()` 2 秒内等包再开），写回 `C2SSetLootTableFieldsPacket` → `LootConfig.updateTableFields`。**W19 UI 重做后条目编辑也进了游戏内**：`LootConfigScreen` 拆「表级字段 / 掉落条目」两页签，条目树按表懒加载（`C2SLootTableDetailRequestPacket` → `S2CLootTableDetailPacket` 下发 `loot_list` JSON），界面用 `LootTreeEdit` 改树、整棵写回 `C2SSetLootTableLootListPacket` → `LootConfig.updateTableLootList`，单节点编辑用 `Dialog` 二级面板。**游戏内页仍不能新建表**。**W18 起 ModularUI 为必需前置**（`mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`）：客户端缺库/版本过低启动失败，不再静默降级；服务端与 GameTestServer 不装库仍可跑，此时入口回一条提示并指引 `/dn world`。**B2 新增 `/dn config door`**（门禁：门列表页签 + 卡列表页签，写操作合成一个 `C2SDoorEditPacket` 用 action 区分；加门坐标由服务端自己射线取，客户端不传）。**DFS 新增 `/dn config dfs`**（DFS 改枪台兑换规则：总开关 + 兑换比 + 最多降低 + 最多提升，总开关改动立即提交、三个数值走草稿再保存，另有「恢复原版」）。**W17 起配色统一到仓库色系**（`client/modularui/DnModularTheme` 以 Java 侧注册 `dn` 主题，颜色全部引用 `DnUiTheme`；W18 修勾选框「整块纯金连成一片黄」事故，开态改暗金底 + 金框）。**B7 新增第五页（通用页）`/dn config edit <页> [文件]`**：一套 schema 驱动的表单渲染器覆盖**全部 16 个配置页**（战局 / 爆破 / 战局全局 / 撤离点 / 战利品 / 世界规则 / 物品价值 / 解谜容器 / 交易行 / 物品分类 / 升级树 / 全局 lore / 安全箱限制 / DFS / 物品尺寸 / 工作台；B12-A 删掉弹甲 / 弹夹两页，18 → 16），**键路径覆盖率 100%**；保存只发 diff，服务端按 schema 白名单二次过滤 + 各模块 `fromJson` 往返校验（两道闸）。四页专用界面保留（它们有专用交互，如战利品页签树、门禁「加准星所指」、DFS「恢复原版」），通用页负责剩下 14 类 + 专用页没覆盖到的字段 |
+| 游戏内配置页（W16/W18/W19/B2/DFS/**B12-B**） | **B12-B 起全部自绘、零界面前置库**。**四页**：`/dn config world` 打开「世界规则 **15** 个开关」（B6 加 `manufacture`；B12-A 删掉 `ballistic` / `bullet` 两位），按通用/搜打撤/爆破分组逐项开关、点击即时生效（C2S 回写 → 服务端 setDimension/save/invalidate/sendToAll），改的是**当前维度**；**W19 新增 `/dn config loot`**（表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新），数据流是「先请求后开界面」（`C2SLootConfigRequestPacket` → `S2CLootTablesPacket` → `ClientLootConfigState` → `ClientConfigCommand.tick()` 2 秒内等包再开），写回 `C2SSetLootTableFieldsPacket` → `LootConfig.updateTableFields`。**W19 UI 重做后条目编辑也进了游戏内**：`LootConfigScreen` 拆「表级字段 / 掉落条目」两页签，条目树按表懒加载（`C2SLootTableDetailRequestPacket` → `S2CLootTableDetailPacket` 下发 `loot_list` JSON），界面用 `LootTreeEdit` 改树、整棵写回 `C2SSetLootTableLootListPacket` → `LootConfig.updateTableLootList`，单节点编辑用 `Dialog` 二级面板。**游戏内页仍不能新建表**。~~**W18 起 ModularUI 为必需前置**~~ **B12-B 已整块移除，客户端不需要装任何界面前置库**（入口不再有「缺库降级」分支，`msg.dn.config.modularui_missing` 这个语言键也删了）。**B2 新增 `/dn config door`**（门禁：门列表页签 + 卡列表页签，写操作合成一个 `C2SDoorEditPacket` 用 action 区分；加门坐标由服务端自己射线取，客户端不传）。**DFS 新增 `/dn config dfs`**（DFS 改枪台兑换规则：总开关 + 兑换比 + 最多降低 + 最多提升，总开关改动立即提交、三个数值走草稿再保存，另有「恢复原版」）。**B12-B 起配色统一到 `DnTokens` 设计令牌**（暗底 + 单金 `ACCENT = 0xFFE2A94F` + 1px 冷灰描边 + 三级背景；`DnUiTheme` / `DnPanelTheme` 的常量都成了它的别名。W18 那条「勾选框整块纯金连成一片黄」的教训升级成 `DnTokens.TOGGLE_ON_BG != TOGGLE_ON_EDGE`，由 `DnTokenTests.toggleFillDiffersFromEdge` 守着）。**B7 新增第五页（通用页）`/dn config edit <页> [文件]`**：一套 schema 驱动的表单渲染器覆盖**全部 16 个配置页**（战局 / 爆破 / 战局全局 / 撤离点 / 战利品 / 世界规则 / 物品价值 / 解谜容器 / 交易行 / 物品分类 / 升级树 / 全局 lore / 安全箱限制 / DFS / 物品尺寸 / 工作台；B12-A 删掉弹甲 / 弹夹两页，18 → 16），**键路径覆盖率 100%**；保存只发 diff，服务端按 schema 白名单二次过滤 + 各模块 `fromJson` 往返校验（两道闸）。四页专用界面保留（它们有专用交互，如战利品页签树、门禁「加准星所指」、DFS「恢复原版」），通用页负责剩下 14 类 + 专用页没覆盖到的字段 |
 
 ---
 
@@ -507,7 +505,7 @@ hud [toggle <元素>|anchor <锚点>|offset <x> <y>|page <n> <秒>|info|reload|s
                                       HUD 布局（W7 客户端命令，元素 raid_info/extract_points；B12-A 删掉 bullet_tier）
 raid perm <战局id> list|set <类型> <allow|deny|inherit>|reset
                                       战局内禁用权限的战局级覆盖（B3，OP4）：inherit = 删除这一位跟随全局
-config [world|loot|door|dfs]          客户端指令（W16）：无参列出可用配置页（B6 起末尾多一行「四入口都能改同一份配置」的引导）；world 打开「世界规则 15 个开关」界面、loot 打开「战利品表配置」（W19）、door 打开「门禁配置」（B2）、dfs 打开「DFS 改枪台兑换规则」——均需安装 ModularUI
+config [world|loot|door|dfs]          客户端指令（W16；B12-B 起自绘、无前置库）：无参列出可用配置页（B6 起末尾多一行「四入口都能改同一份配置」的引导）；world 打开「世界规则 15 个开关」界面、loot 打开「战利品表配置」（W19）、door 打开「门禁配置」（B2）、dfs 打开「DFS 改枪台兑换规则」——均需安装 ModularUI
 dfs workbench info|enabled <bool>|gain <0~1024>|sacrifice <-2~1000>|improve <-2~1000>|reset
                                       DFS 改枪台兑换规则（OP2）：查看 / 总开关 / 兑换比 / 最多降低 / 最多提升 / 恢复原版；改完立即生效
 help                                  指令总览（/dn <指令  help 查看详情）
@@ -878,7 +876,7 @@ help                                  指令总览（/dn <指令  help 查看详
     - **B1 验收修复轮（m00976）三条不可回退的约定**：①**绑定动作写在 `RightClickBlock` 事件**（`LootContainerEvents.onRightClickBlock` → `LootBinderItem.useOnBlock`），成功才 `setCanceled`。原版 `ServerPlayerGameMode#useItemOn` 顺序是 `RightClickBlock(41)` → `onItemUseFirst(128)` → `BlockState#use(259，箱子在此 openMenu)` → `useOn(349)`；任何把绑定挪回 `useOn`/`onItemUseFirst` 的改动都会让「手持绑定器右键箱子变成开箱子」复发。物品侧两个回调只做客户端消费（`level.isClientSide ? SUCCESS : PASS`），服务端必须返回 `PASS`，否则不可绑定方块的提示会重复两次。②**揭示出的物品要服务端留存**：~~`LootSearchService.REVEALED_ITEMS`（「containerId\|playerId」→ 槽位物品快照）+ `replayReveals`，`openLootMenu` 打开时补发；客户端 `DnContainerScreen.drawRevealedSlot` 负责画。`DnContainerScreen.removed()` 会 `ClientLootSearchState.clear()`~~ —— **⚠ W21 已被推翻**：物品现在真实留在 `LootContainerMenu` 的 `SimpleContainer` 里（服务端 `ServerPlayer` 每 tick 自动 `broadcastChanges`），不需要「留存 + 补发」也不需要客户端画；关界面走 `pause` 而不是 `clear`。**不可回退的那条仍然成立**：真物品必须在服务端容器里、不能只在客户端内存里。③**表 id 参数必须挂 `suggests`**：`LootCommand.TABLE_ID_SUGGESTIONS` 已挂到 `loot bind` / `loot binder` / `loot table info`；新增带表 id 的子指令也要挂。
     - **`PacketHandler.sendToPlayer` 有空连接判断**：GameTest 的 mock 玩家没有 `connection`，直接 `CHANNEL.send` 会 NPE；无连接时静默跳过。新增发包点时不要绕过这个门面。
 
-27. **W16 注意事项（UI 前置库 ModularUI / 游戏内配置页）**：
+27. ~~**W16 注意事项（UI 前置库 ModularUI / 游戏内配置页）**~~ **B12-B 起整条失效（库已删），仅留作沿革**——当前实现见 `client/gui/Dn*` 与 `docs/DECISIONS.md` D-69：
     - **必须用 `-dev.jar` 编译**：`libs/modularui-mc1.20.1-3.3.1-dev.jar`（official 映射）。生产 jar 的 `ModularScreen` 是 SRG 名 `m_88315_`，用它编译 `extends CustomModularScreen` 会报「未实现 `render(GuiGraphics,int,int,float)`」。两个 jar 都在 `libs/`（`.gitignore` 忽略，不入库）。
     - **`build/check-javac.py` 的 extra 列表必须含该 dev jar**，否则类型检查看不到库；新增第三方编译期 jar 时同步这个列表。
     - **分层不许破**：`client/modularui/ModularUIRuntime` 里**不能出现任何 `brachy.*` 引用**（它要在未装库的环境被类加载）；所有 ModularUI 类型只能出现在 `ModularUIBridge` 与被 Bridge 打开的 Screen 里。加新配置页按「Bridge 加 openXxx / Runtime 加入口 / ClientConfigCommand 挂节点」三步走。
@@ -927,7 +925,7 @@ gradlew.bat build
 
 仅编译（快速校验）：`gradlew.bat compileJava`；编译测试源：`gradlew.bat compileTestJava`。
 
-⚠️ **第三方编译期 jar 走 `libs/` + `compileOnly files(...)`**：TACZ（`libs/tacz-1.20.1-1.1.8-hotfix.jar`）与 ModularUI（`libs/modularui-mc1.20.1-3.3.1-dev.jar`）都这样接（ForgeGradle 的 `fg.deobf(files(...))` 不接受 `files(...)` 依赖）。`libs/` 被 `.gitignore` 忽略——换机/新克隆后需手动放回这两个 jar，否则 `compileJava` 与 `python build/check-javac.py` 都会因缺库失败。
+⚠️ **第三方编译期 jar 走 `libs/` + `compileOnly files(...)`**：★ **B12-B 起本模组只剩 Rhino 一个编译期外部 jar**（`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`，Web 编辑器的 JS 引擎）——TACZ 依赖在 B12-A 删除、ModularUI 依赖在 B12-B 删除，`libs/tacz-1.20.1-1.1.8-hotfix.jar` 与 `libs/modularui-mc1.20.1-3.3.1-dev.jar` 都还在磁盘上但已无任何构建引用（`build/check-javac.py` 的 `EXTRA_JARS` 只剩两项）。`libs/` 被 `.gitignore` 忽略——换机/新克隆后 Rhino 那个 jar 必须放回，否则 `compileJava` 与 `python build/check-javac.py` 都会因缺库失败。
 
 开发运行：`gradlew.bat runClient` / `runServer`（工作目录 `run/`）。
 

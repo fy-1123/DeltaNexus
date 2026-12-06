@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * 一个配置字段的描述（0.6.0Beta B7，schema 驱动的游戏内配置编辑器）。
  *
- * <p>这是<b>纯数据</b>：不引用任何 Minecraft / ModularUI 类型，服务端构造、客户端渲染，
+ * <p>这是<b>纯数据</b>：不引用任何 Minecraft / 界面库类型，服务端构造、客户端渲染，
  * 也能在专用服务端的 GameTest 里直接构造断言。</p>
  *
  * <p><b>路径约定</b>：{@link #path()} 是相对配置文件根的 JSON 点路径，数组下标用 {@code [n]}，
