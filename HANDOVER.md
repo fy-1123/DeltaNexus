@@ -59,6 +59,9 @@
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
 | 0.6.0Beta（B11 第 5 条：DFS 联动——运行期 `Proxy` 实现 `IConfigProvider` 挂「三角联结」页签 / Mixin 接管「行前战备」按钮 / `raid_enabled` 总开关） | m08885 |
+| 0.6.0Beta（B12-C：四个高频界面按设计令牌重画——`DnConfigChrome` 补 `headerBar`/`titleInBar`/`listRow`/`sectionHeader`，终端/队伍/大厅/战备全部改走共用 chrome 与 `DnTokens`；修掉终端「弹匣」死按钮；新增 `build/check-ui-tokens.py` 颜色字面量守卫） | m16874 |
+| 0.6.0Beta（B12-B：移除 ModularUI + 设计令牌——`DnTokens` 成为唯一真源、`DnUiTheme`/`DnPanelTheme` 常量改成它的别名、两套色系合流到单金；五个原生配置界面替掉 8 个 ModularUI 文件；客户端不再需要任何界面前置库） | m14724 |
+| 0.6.0Beta（B12-A：砍掉子弹分级与弹甲系统——9,594 行 / 37 个类 / 5 个包整块删除，伤害交回 TACZ；世界规则 17 → 15 位、配置页 18 → 16、语言键 1511 → 1455） | m14724 |
 | 0.6.0Beta（B11-5e：接管可进入地区——DFS 的「无目标」入口改成打开我们的战局大厅，推翻「禁用 + 纯色底」旧拍板；`home_disabled` 改名 `home_takeover` 且默认 `true`；保存起装后反射回 DFS 开始游戏页（`lastSelectedTab = 0`，不是 `openToOperator` 的 2 / `openToLogistics` 的 5）；战备界面不透明底 + 底部按钮几何修正 + 装备区下移） | m13853 |
 | 0.6.0Beta（B11-5d：崩服修复——`DfsHomeMixin` 把 `m_6050_`（滚轮）当成 `mouseClicked`，回调描述符 `(DDI...)` 与实际 `(DDD...)` 不匹配导致 APPLY 阶段致命异常；改成 `init` RETURN 后清空控件列表） | m13281 |
 | 0.6.0Beta（B11-5c：战备界面改造——UI 错位修复 / 四个装备槽（头盔·护甲走原版装备位，胸挂·背包走 `GearKind`）/ 中间玩家模型 / 交易行按选中槽位过滤 / 买装直接落到盔甲位） | m12796 |
@@ -165,7 +168,7 @@ src/main/java/com/deltanexus/system/
 │   ├── worldrule/                 # ★ 0.6.0Beta：世界功能开关客户端快照
 │   │   └── ClientWorldRuleState.java  # S2CWorldRulesPacket 位图 → 本地功能开关（未知维度回退默认）
 │   ├── gui/DnTokens.java          # ★ B12-B：设计令牌唯一真源（三级背景 + 描边三档 + 单金 ACCENT + 文字四级 + 语义色五档 + 品质五档 + 开关/槽位/滚动条 + 几何常量 + scrim/withAlpha/mix；**零 MC import**，所以能在 GameTest 里跑）
-│   ├── gui/DnConfigChrome.java    # ★ B12-B：五个配置界面共用的绘制/命中层（panel/title/hint/button/dangerButton/toggle/tabs/tabHit/scrollbar/ellipsize/text）
+│   ├── gui/DnConfigChrome.java    # ★ B12-B/B12-C：**九个界面共用的绘制/命中层**（panel/title/hint/button/dangerButton/toggle/tabs/tabHit/scrollbar/ellipsize/text + B12-C 补的 headerBar/titleInBar/listRow/sectionHeader 与 HEADER_BAR_H/SECTION_H 常量）
 │   ├── gui/DnConfigScreen.java    # ★ B12-B：通用配置页渲染器（1,074 行，替掉 GenericConfigScreen；行模型 Row 八种行类型 + enableScissor 滚动 + 原版 EditBox 输入 + 数组/字典增删 + 枚举循环 + 候选值下拉 + 未设置标记）
 │   ├── gui/DnWorldRuleScreen.java # ★ B12-B：世界规则 15 开关页（★ 分组判据必须用 feature.system() == group，不能用 inSystem()——BOTH.includes() 对任何功能都为 true，会让 15 个开关各出现三遍）
 │   ├── gui/DnLootConfigScreen.java # ★ B12-B：战利品表配置页（两页签「表设置 / 条目树」+ 自绘模态浮层；LootEntryDraft 的字段集合随节点类型变）
@@ -505,7 +508,7 @@ hud [toggle <元素>|anchor <锚点>|offset <x> <y>|page <n> <秒>|info|reload|s
                                       HUD 布局（W7 客户端命令，元素 raid_info/extract_points；B12-A 删掉 bullet_tier）
 raid perm <战局id> list|set <类型> <allow|deny|inherit>|reset
                                       战局内禁用权限的战局级覆盖（B3，OP4）：inherit = 删除这一位跟随全局
-config [world|loot|door|dfs]          客户端指令（W16；B12-B 起自绘、无前置库）：无参列出可用配置页（B6 起末尾多一行「四入口都能改同一份配置」的引导）；world 打开「世界规则 15 个开关」界面、loot 打开「战利品表配置」（W19）、door 打开「门禁配置」（B2）、dfs 打开「DFS 改枪台兑换规则」——均需安装 ModularUI
+config [world|loot|door|dfs]          客户端指令（W16；B12-B 起自绘、无前置库）：无参列出可用配置页（B6 起末尾多一行「四入口都能改同一份配置」的引导）；world 打开「世界规则 15 个开关」界面、loot 打开「战利品表配置」（W19）、door 打开「门禁配置」（B2）、dfs 打开「DFS 改枪台兑换规则」——B12-B 起全部自绘，不需要任何界面前置库
 dfs workbench info|enabled <bool>|gain <0~1024>|sacrifice <-2~1000>|improve <-2~1000>|reset
                                       DFS 改枪台兑换规则（OP2）：查看 / 总开关 / 兑换比 / 最多降低 / 最多提升 / 恢复原版；改完立即生效
 help                                  指令总览（/dn <指令  help 查看详情）
@@ -532,7 +535,7 @@ help                                  指令总览（/dn <指令  help 查看详
 | global_lore.json | config/deltanexus/core/ | ★ 0.5.1Beta：全局物品 lore 规则（`version:1` + `rules[]`：id/enabled/item/match_mode/nbt/match_keys/lore，命中后追加说明行，热加载） |
 | lock_demo.json | config/deltanexus/ | ★ 0.6.0Beta：保险箱密码锁盘面（`title` + `password` 明文 + `columns/rows/target_row/hint/rows_per_second/speed_gain_per_column/perfect_tolerance_rows/hit_window_rows/max_misses/miss_cooldown_ms/auto_unlock_seconds/alphabet`）；首次打开自动生成带 `_comment`/`_hint` 的默认文件；**读取失败只回退默认值并写日志，不崩界面** |
 | decrypt_demo.json | config/deltanexus/ | ★ 0.6.0Beta：电脑解密盘面（`title/digits/auto_crack_seconds/max_misses`）；**密码本身每次打开随机生成、不落盘**；首次打开自动生成带 `_comment`/`_hint` 的默认文件；读取失败只回退默认值并写日志 |
-| world_rules.json | config/deltanexus/ | ★ 0.6.0Beta（W1-B）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>`（单项覆盖）；功能 id 见 `WorldFeature`（**15 项**，最后一位 `manufacture` 为 B6 新增：warehouse/trade/workbench/special/safe_box/gear/lore/grid/raid/bomb/loot/extract/loot_search/container/manufacture；B12-A 删掉 `ballistic` / `bullet`，17 → 15）；损坏回退默认，`/dn world set` 即时生效；**W16 起可在游戏内 `/dn config world` 可视化开关（需装 ModularUI）** |
+| world_rules.json | config/deltanexus/ | ★ 0.6.0Beta（W1-B）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>`（单项覆盖）；功能 id 见 `WorldFeature`（**15 项**，最后一位 `manufacture` 为 B6 新增：warehouse/trade/workbench/special/safe_box/gear/lore/grid/raid/bomb/loot/extract/loot_search/container/manufacture；B12-A 删掉 `ballistic` / `bullet`，17 → 15）；损坏回退默认，`/dn world set` 即时生效；**W16 起可在游戏内 `/dn config world` 可视化开关（B12-B 起自绘，不需要前置库）** |
 | match/global.json | config/deltanexus/match/ | ★ 0.6.0Beta（W2-A，B3 扩第 5 组）：战局全局规则——`raid`（allow_manual_leave / reset_skills_on_start / max_concurrent_instances）、`bomb`（allow_mid_leave / reset_skill_cd_per_round）、`death_box`（enabled / block / contents / owner_only / owner_only_seconds / despawn_seconds / marker_glow / fallback）、**`match_permissions`（B3：九类战局内禁用权限的全局默认，九键全量，缺键回落出厂）**；`/dn reload` 热重载，也可 `/dn perm match` 或 Web「战局·全局」页改 |
 | match/raids/<id>.json | config/deltanexus/match/ | ★ 0.6.0Beta（W2-A，B3/B4 扩）：摸金战局定义——display_name / enabled / dimension / spawns[]（权重出生点）/ **spawn_strategy（B4：random 缺省 / sequential / team）**/ extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value{min,max} / team{...} / multi_open / inventory / hooks{on_join,on_start,on_extract,on_death,on_end}；缺文件自动生成 `raids/example.json`（`enabled:false`，不会凭空开战局） |
 | value/item_values.json | config/deltanexus/value/ | ★ 0.6.0Beta（W2-C，W3-C 扩展）：物品价值——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低，默认启用、ratio=0.5） |
@@ -794,6 +797,8 @@ help                                  指令总览（/dn <指令  help 查看详
     不要再用 JS `Number()` 直接处理（会丢精度）。
 
 ### 客户端界面配色（两套主题的色板）
+
+★ **B12-B / B12-C 补记（当前实现在这里，上面那张表只剩沿革价值）**：颜色现在只有一个真源 `client/gui/DnTokens`（暗底 `BG_BASE = 0xF00C0E14` + 单金 `ACCENT = 0xFFE2A94F` + 1px 冷灰描边 `BORDER = 0xFF2E3440` + 三级背景 + 文字四级 + 语义色五档 + 品质五档）；`DnUiTheme` / `DnPanelTheme` 的常量**全部是它的别名**，两套色系（原来一套冷蓝金、一套青蓝）已合流。**九个界面共用 `DnConfigChrome` 画面板/标题带/列表行/按钮/开关/页签/滚动条**——五个配置页（B12-B）+ 终端/队伍/大厅/战备（B12-C）。`build/check-ui-tokens.py` 守着「已迁移文件零手写色值、全目录字面量只减不增」，**新界面不许再写裸 `0x…` 色值**。
 
 ★ 0.6.0Beta 补记：此前两套主题的颜色只以常量形式散落在 `DnPanelTheme` / `DnUiTheme` 里，
 `DnPanelTheme.drawButton` 内部还夹着 6 个裸字面量；写密码锁界面时又出现「底色凭手感挑一个纯黑」

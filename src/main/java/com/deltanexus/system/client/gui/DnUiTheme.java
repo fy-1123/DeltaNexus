@@ -113,9 +113,9 @@ public final class DnUiTheme {
                                 Component title, int titleColor) {
         drawPanelShell(gg, x, y, w, h);
         gg.fill(x + 3, y + 3, x + w - 3, y + 24, HEADER_BACKGROUND);
-        gg.fill(x + 3, y + 24, x + w - 3, y + 25, -15263459);
-        gg.fill(x + 6, y + 6, x + w - 6, y + 10, 0x18FFFFFF);
-        gg.fill(x + 6, y + 20, x + w - 6, y + 21, -12631220);
+        gg.fill(x + 3, y + 24, x + w - 3, y + 25, DnTokens.BORDER_FAINT);
+        gg.fill(x + 6, y + 6, x + w - 6, y + 10, DnTokens.HIGHLIGHT);
+        gg.fill(x + 6, y + 20, x + w - 6, y + 21, DnTokens.BORDER_STRONG);
         drawStringWithShadow(gg, font, title, x + 11, y + 8, titleColor);
     }
 

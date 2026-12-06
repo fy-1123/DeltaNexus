@@ -410,7 +410,8 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
         int x = this.panelX + (PANEL_W - DIALOG_W) / 2;
         int y = this.panelY + (PANEL_H - DIALOG_H) / 2;
         // 先压暗整块面板，浮层才有「在前面」的观感。
-        gg.fill(this.panelX, this.panelY, this.panelX + PANEL_W, this.panelY + PANEL_H, 0xB0060910);
+        gg.fill(this.panelX, this.panelY, this.panelX + PANEL_W, this.panelY + PANEL_H,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0xB0));
         DnConfigChrome.panel(gg, x, y, DIALOG_W, DIALOG_H);
         DnConfigChrome.title(gg, this.font, x + PAD, y + 6, DIALOG_W - PAD * 2,
                 Component.translatable("msg.dn.config.loot.edit.title"));

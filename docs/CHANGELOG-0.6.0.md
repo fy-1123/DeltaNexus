@@ -321,6 +321,46 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B12-C — 四个高频界面按设计令牌重画（用户 m16874，2026-12-06）
+
+**用户原话**：「B12-C」（承接 B12-B 汇报里点明的下一批：战局大厅 / 队伍 / 终端 / 战备四个高频界面按 `DnTokens` 新语言重画）。
+
+**为什么做**：B12-B 建了 `DnTokens` 与 `DnConfigChrome`，但只用在五个配置界面上。四个高频界面还是各自为政——同一屏里能同时出现 `DnUiTheme.drawPanel` 的面板、`DnPanelTheme.drawButton` 的按钮、自绘 `gg.fill` 的行，标题带高度有 20/22/24/26 四种值，选中态一处在暗金、一处深绿。tacz_armory 报告 §6 第 1 条点名的「四套绘制层并存、同一色值六处各写一遍」正是这个形状。
+
+**玩家可感知变化（7 条）**
+1. **终端（P 键）**：标题带变成「暗底 + 左侧 2px 金条」，四个分组标题各带一根金色短竖条，按钮统一成「暗底 + 1px 冷灰描边、悬停变金边」。面板整体宽了 8px、按钮高了 2px（`BTN_W` 90→92、`BTN_H` 16→18、`GAP` 4→5）。
+2. **终端少了一个死按钮**：原来的「弹匣」入口点了毫无反应——它在 B12-A 已随配置页一起删除，但入口清单漏删，`openGenericPage` 的页名校验静默拒绝。现在这一项没了。
+3. **队伍（G 键）**：选中行从**深绿底**（`0xFF2E4A2E`，全模组唯一一处绿）改成「暗金底 + 左侧金条」；「解散」「离开」「拒绝」三个破坏性操作改用危险红按钮，hover 时红底白字。
+4. **大厅（M 键）**：选中行不再描整圈金框（一列六行里描一圈比内容还抢眼），改成「暗金底 + 左侧 2px 金条」；自己所在那一行的名字是亮金；错误行从警示黄改成危险红（错误和警告本来就是两件事）。
+5. **战备界面**：面板底不再透出樱花树/草地（改走 `DnConfigChrome.panel` 的不透明底）；标题带从手画的 18px 变成统一的 24px，弹窗内容整体下移 4px；右侧交易面板的分类按钮与商品行**第一次有了悬停反馈**（B11-5c 时它们拿不到面板坐标，所以点上去没变化）。
+6. **四个界面的按钮终于长得一样了**：暗底、1px 冷灰描边、悬停金边、禁用压暗——以前同一个屏里能出现两三种按钮样式。
+7. **弹窗压暗层统一**：战备的购买确认弹窗与战利品条目编辑浮层都用 `withAlpha(BG_BASE, 0xA0/B0)`，不再是两处不同的黑色。
+
+**内部改动（10 条）**
+1. `client/gui/DnConfigChrome` 261 → 333 行：新增 `HEADER_BAR_H = 24` / `SECTION_H = 14` 常量与 `headerBar` / `titleInBar` / `listRow` / `sectionHeader` 四个方法。
+2. `TerminalScreen` 整文件重写（345 行）：删 4 个颜色字面量、删「弹匣」入口、命中全部改 `DnConfigChrome.inRect`。
+3. `PartyScreen` 整文件重写（556 行）：删 5 个颜色字面量、新增 `bottomBtnW()` / `bottomBtnX()` / `pendingApproveX()` 三个「绘制与命中共用」方法。
+4. `MatchLobbyScreen`（753 → 769 行）：面板/标题/分组/行/按钮/滚动条全部换 chrome；列偏移收进 8 个常量（`COL_TEXT` / `COL_NAME_W` / `COL_TEAM` / `COL_TEAM_W` / `COL_SELF` / `COL_STATUS` / `COL_PLAYERS` / `COL_TIME_INSET`）。
+5. `LoadoutScreen`（782 → 788 行）：面板底改走 `DnConfigChrome.panel`、底部三按钮与确认弹窗换 chrome、`renderLabels` 里算出 `hx/hy` 面板坐标供悬停判断、`DnUiTheme.inRect` 9 处换 `DnConfigChrome.inRect`。
+6. **新增 `build/check-ui-tokens.py`**：12 个已迁移文件禁止 8 位 ARGB 字面量与负数色值（剥注释后判）、全目录总数 83 为基线只减不增、`DnTokens` 豁免。
+7. `DnUiTheme.drawPanel` 三处字面量换 token（`0x18FFFFFF` → `HIGHLIGHT`、`-15263459` → `BORDER_FAINT`、`-12631220` → `BORDER_STRONG`）。
+8. `DnLootConfigScreen` 弹窗压暗 `0xB0060910` → `withAlpha(BG_BASE, 0xB0)`。
+9. `PartyScreen` 的两个计数文案改用 `.append(...)`（原键没有 `%s`，参数被静默丢弃）。
+10. `docs/STATUS.md` §3zj / `docs/DECISIONS.md` D-70 / 本段 / `AGENTS.md` 批次表 / `docs/0.6.0REBUILD-PLAN.md` §8 / `README.md` / `HANDOVER.md` / `docs/V0.6-FULL-CHANGES.md` 同步。
+
+**验证**
+- `rm -rf build/classes/java/main && python build/check-javac.py` → `FILES=493 EXIT=0 ERRORS=0 WARNINGS=0`（纯重画、无类增删）。
+- `mc_gradle runGameTestServer` → `All 483 required tests passed :)`（2026-12-06 17:48:13；用例数与 B12-B 相同——本批没碰服务端逻辑）。
+- `python build/check-ui-tokens.py` → `UI TOKEN CHECK: PASS`（83 = 基线）。
+- `mc_gradle build` → jar 4,044,947 B / 1534 条目（比 B12-B 多 800 B，类数与条目数都不变）。
+- 语言键仍 1457-1457（**本批未增删任何文案**）；注册项仍 87；协议仍 `dn6`。
+
+**未做 / 风险**
+1. **四个界面一帧都没被眼睛看过**——纯绘制层改动，GameTest 覆盖不到任何像素。验收判据写在 `docs/STATUS.md` §5 首条。
+2. `TerminalScreen` 面板变宽 8px，**极小窗口（320×240 之类）下可能横向溢出**（`panelY()` 有纵向兜底，横向没有）。
+3. `WarehouseScreen`(25) / `WorkbenchScreen`(17) 等 10 个界面还没迁移，颜色字面量仍在——守卫的「只减不增」基线允许它们存在，下一批要迁时先加进 `MIGRATED` 清单再改到零命中。
+
+
 ### B12-B — 重构 UI 设计 + 移除 ModularUI（用户 m14724，2026-12-06）
 
 **用户原话（逐字，与 B12-A 同一条消息的第 2、3 条）**：「砍掉 子弹分级与弹甲 系统，我们不需要了，别人实现的更好，重构UI设计 @C:\CodeSpace\TEMP\tacz_armory_ui_report.md 并且思考modularui是不是必要的，后续会不会阻碍我们发展」

@@ -23,6 +23,18 @@ import net.minecraft.network.chat.Component;
  */
 public final class DnConfigChrome {
 
+    /**
+     * 面板顶部标题带高度（B12-C 起四个高频界面共用）。
+     *
+     * <p>终端 / 队伍 / 大厅 / 战备原来各自用 {@code DnUiTheme.drawPanel} 或
+     * {@code drawPanelShell} + 手画分隔线，宽度和颜色都不一致。收成一条后，
+     * 「标题带 24px」成为共同节奏。</p>
+     */
+    public static final int HEADER_BAR_H = 24;
+
+    /** 面板内部的分组标题行高（「战局」「成员」「待审批」）。 */
+    public static final int SECTION_H = 14;
+
     private DnConfigChrome() {
     }
 
@@ -59,6 +71,66 @@ public final class DnConfigChrome {
     /** 画一行说明文字（弱色，超宽截断）。 */
     public static void hint(GuiGraphics gg, Font font, int x, int y, int w, Component text) {
         gg.drawString(font, ellipsize(font, text.getString(), w), x, y, DnTokens.TEXT_FAINT, false);
+    }
+
+    /** 画面板顶部标题带（不含文字，文字由调用方用 {@link #titleInBar} 画）。 */
+    public static void headerBar(GuiGraphics gg, int x, int y, int w, int h) {
+        gg.fill(x, y, x + w, y + h, DnTokens.BG_HEADER);
+        gg.fill(x, y + h - 1, x + w, y + h, DnTokens.BORDER_FAINT);
+    }
+
+    /**
+     * 在标题带里画标题（左侧 2px 金色竖条 + 金色文字）。
+     *
+     * @return 标题文字实际占用的右边界（调用方接着画右侧状态字要用）
+     */
+    public static int titleInBar(GuiGraphics gg, Font font, int x, int y, int w, int h, Component text) {
+        gg.fill(x, y + 4, x + 2, y + h - 5, DnTokens.ACCENT);
+        int tx = x + 8;
+        String label = ellipsize(font, text.getString(), w - 12);
+        int ty = y + (h - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, tx, ty, DnTokens.ACCENT, false);
+        return tx + font.width(label);
+    }
+
+    /**
+     * 画一行列表行（默认卡片底 / 悬停提亮 / 选中暗金 + 左侧 2px 金条）。
+     *
+     * <p><b>为什么不用整圈描边</b>：一列十几行每行都描一圈，视觉上会变成表格栅格，
+     * 比内容本身更抢眼（tacz_armory 报告 §6 点名的「面板套面板」）。这里只用底色区分层次，
+     * 底部一根发丝线负责分隔，选中态靠左侧金条 + 暗金底一眼可辨。</p>
+     *
+     * @param selected 选中行（{@code ACCENT_DIM} 底 + 左侧金条）；优先级高于 {@code hovered}
+     */
+    public static void listRow(GuiGraphics gg, int x, int y, int w, int h,
+                               boolean hovered, boolean selected) {
+        int bg = selected ? DnTokens.ACCENT_DIM
+                : hovered ? DnTokens.BG_RAISED_HOVER : DnTokens.BG_RAISED;
+        gg.fill(x, y, x + w, y + h, bg);
+        if (selected) {
+            gg.fill(x, y, x + 2, y + h, DnTokens.ACCENT);
+        }
+        gg.fill(x, y + h - 1, x + w, y + h, DnTokens.BORDER_FAINT);
+    }
+
+    /**
+     * 画一个分组标题（左侧 2px 金色短竖条 + 次级文字），返回下一行的 y。
+     *
+     * <p>与 {@link #titleInBar} 的区别：这个是<b>面板内部</b>的分组（「战局」「成员」「待审批」），
+     * 高度只有 {@value #SECTION_H}px，右侧补一根发丝线把剩余宽度填满。</p>
+     */
+    public static int sectionHeader(GuiGraphics gg, Font font, int x, int y, int w, Component text) {
+        gg.fill(x, y + 2, x + 2, y + SECTION_H - 3, DnTokens.ACCENT);
+        int tx = x + 7;
+        String label = ellipsize(font, text.getString(), w - 10);
+        int ty = y + (SECTION_H - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, tx, ty, DnTokens.TEXT_SECONDARY, false);
+        int lineX = tx + font.width(label) + 6;
+        if (lineX < x + w) {
+            int lineY = ty + font.lineHeight / 2;
+            gg.fill(lineX, lineY, x + w, lineY + 1, DnTokens.BORDER_FAINT);
+        }
+        return y + SECTION_H;
     }
 
     // ================================================================ 按钮

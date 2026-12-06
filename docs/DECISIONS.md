@@ -1231,3 +1231,34 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 - 配置页仍是 **16 页**（B12-A 之后的数量），`PAGE_IDS` 与 `CfgSchemas.pageIds()` 必须一致。
 - 语言键 `zh_cn` / `en_us` 各 **1457** 条、键集一致。
 - `PROTOCOL` 保持 `dn6`、`mod_version` 保持 `0.6.0Beta`（用户 m00441 拍板「当前版本没公开，不用升级协议版本」）。
+
+## D-70 四个高频界面收进同一套 chrome，而不是各改各的（用户 m16874「B12-C」，2026-12-06）
+
+**背景**：B12-B 建了 `DnTokens`（设计令牌唯一真源）与 `DnConfigChrome`（共用绘制层），但只用在五个配置界面上。战局大厅 / 队伍 / 终端 / 战备这四个**玩家最常开的界面**还是各自为政——`TerminalScreen` 自绘按钮、`PartyScreen` 自绘行 + `DnPanelTheme.drawButton`、`MatchLobbyScreen` 全走 `DnUiTheme`、`LoadoutScreen` 全走 `AbstractContainerScreen` 的默认绘制 + 手画面板底。标题带高度有 20/22/24/26 四种值，同一屏里能同时出现两三种按钮样式。这正是 `C:\CodeSpace\TEMP\tacz_armory_ui_report.md` §6 第 1 条点名的形状：它的 7 套主题类里 14 个色值跨类重复、金色在 6 处各写一遍、338 个硬编码 ARGB 散落 1,967 处。
+
+**结论：四个界面全部改走 `DnConfigChrome` + `DnTokens`，`DnConfigChrome` 补四项能力（`HEADER_BAR_H` / `SECTION_H` / `headerBar` / `titleInBar` / `listRow` / `sectionHeader`），不新建第四套主题类。**
+
+**为什么不是「各改各的颜色」**：只换色值不动绘制层，等于把「四套绘制层」变成「四套长得像的绘制层」——下次要调按钮内边距、要加悬停动效、要让禁用态更明显，还是得改四处。抽 chrome 之后「怎么画」只有一份，四个界面只说「这里有个按钮」「这行被选中了」。
+
+**为什么 `listRow` 刻意不描整圈边框**：一列十几行每行描一圈 1px 边，视觉上会变成表格栅格，比行里的文字更抢眼；而且悬停时整圈变色会让列表在鼠标移动时不停闪。所以只保留：选中 = 暗金底 + 左侧 2px 金条；悬停 = 提亮一档底色；底部 1px 发丝线分隔。**左侧竖条是这个设计系统里表达「选中/强调」的唯一手段**（配置页的页签选中、分组标题、`titleInBar` 的标题前缀用的都是它）。
+
+**为什么抽 `HEADER_BAR_H` 常量而不是让各界面自己算**：四个界面的标题带一旦高度不同，同一个人从终端切到大厅再切到队伍，会看到标题文字在垂直方向上跳三下。这类「同一套 UI 里同一个东西大小不一」的不适感很难被玩家说清楚，但一定被感知到。
+
+**为什么加 `build/check-ui-tokens.py` 而不是只靠约定**：tacz_armory 那份报告已经证明「大家记得用 token」是守不住的——它自己的作者显然是懂设计的（有 `UiBaseline` 这种命名），依然写出了 338 个硬编码色值。守卫三条判据：① 12 个已迁移文件**剥掉注释后**禁止 8 位 ARGB 字面量与负数色值；② 全目录字面量总数 83 为基线、只减不增；③ `DnTokens` 自己豁免（它就是真源）。**它第一次跑就抓到三处真违规**——`DnUiTheme.drawPanel` 的 `0x18FFFFFF`（→ `HIGHLIGHT`）与 `-15263459` / `-12631220`（→ `BORDER_FAINT` / `BORDER_STRONG`）、`DnLootConfigScreen` 弹窗压暗 `0xB0060910`（→ `withAlpha(BG_BASE, 0xB0)`）。负数色值是 `gg.fill(..., -N)` 这种写法，肉眼极难发现，正则必须同时覆盖两种形式。
+
+**★ 踩坑一：删配置页要同时搜三处**。B12-A 删掉 `magazines`（弹匣）页时改了 `CfgSchemas.pageIds()` 与 `ClientConfigCommand.PAGE_IDS` 两处，**漏了 `TerminalScreen` 的入口清单**。后果是终端里那个「弹匣」按钮点了毫无反应——`openGenericPage` 的页名校验静默拒绝，不报错、不提示、不抛异常。**前两处是断言（编译期/测试期能发现），第三处是按钮（只有玩家点下去才知道）**。以后删页必须 `grep -rn '"<pageId>"' src/main/java/` 全扫一遍。
+
+**★ 踩坑二：`Component.translatable(key, args...)` 传参前必须确认那个键的文案里真有占位符**。`gui.dn.party.members`（「成员」）与 `gui.dn.party.pending`（「待审批」）都没有 `%s`，写成 `Component.translatable(KEY_MEMBERS, size, maxSize)` 时参数被原版**静默丢弃**——界面上只剩「成员」两个字、人数消失，不报错、不警告、测试也测不到（语言键存在、数量也对）。改成 `.append("  " + size + "/" + maxSize)`。
+
+**★ 踩坑三：`DnConfigChrome.dangerButton` 只有 8 个参数**（`gg, font, x, y, w, h, Component label, boolean hovered`），没有 `active`；`button` 有 9 个（多一个 `active`）。第一次给 `dangerButton` 多传一个 `true` 报「无法应用」。
+
+**★ 踩坑四：`AbstractContainerScreen.renderLabels` 里拿不到面板坐标**。原版把**屏幕坐标**原样传进去，而 `renderLabels` 是在 `pushPose + translate(leftPos, topPos)` 之内调用的，写进去的坐标是面板相对坐标。要判悬停必须自己算 `hx = mouseX - leftPos` / `hy = mouseY - topPos`——B11-5c 时战备界面的分类按钮与商品行**没有悬停反馈**就是因为这个，B12-C 补上后它们第一次会亮。
+
+**不变量（后续改这四个界面必须守住）**
+- 四个界面的面板/标题带/列表行/按钮/开关/滚动条**一律走 `DnConfigChrome`**，不自己 `gg.fill` 面板底。
+- 颜色只从 `DnTokens` 取；`check-ui-tokens.py` 必须继续 `PASS`，基线 83 只减不增。
+- 「选中/强调」只用左侧 2px 竖条 + 暗金底，**不描整圈边框**。
+- `HEADER_BAR_H` / `SECTION_H` 是这四个界面与五个配置页的共同标题带高度，不许各写一份。
+- 删配置页要同时搜 `CfgSchemas.pageIds()` / `ClientConfigCommand.PAGE_IDS` / `TerminalScreen` 入口清单三处。
+- `Component.translatable(key, args...)` 传参前先确认文案里有占位符。
+- `PROTOCOL` 保持 `dn6`、`mod_version` 保持 `0.6.0Beta`。

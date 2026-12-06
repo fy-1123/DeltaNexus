@@ -13,21 +13,27 @@ import net.minecraft.client.gui.screens.controls.ControlsScreen;
 import net.minecraft.network.chat.Component;
 
 /**
- * 三角联结终端（B8 建立，B10 改版为<b>配置中心</b>）。
+ * 三角联结终端（B8 建立，B10 改版为<b>配置中心</b>，B12-C 按设计令牌重画）。
  *
  * <p><b>为什么有这个界面</b>（用户 m03783「都改成游戏内UI了，怎么入口还是要指令」）：
  * B7 把配置做成了游戏内可视化编辑器，但进入它的唯一方式是敲 {@code /dn config edit <页>}。
- * 本界面默认键 {@code P}，裸 {@code /dn} 也直接打开它——<b>指令从此是高级用户的快捷方式，不再是唯一入口</b>。</p>
+ * 本界面默认键 {@code P}，裸 {@code /dn} 也直接打开它——<b>指令从此是高级用户的快捷方式，不再是唯一入口</b>。
+ * （B12 起打开权限由服务端判 OP 2，见 {@code server/TerminalService}。）</p>
  *
  * <p><b>B10 改版</b>（用户 m04941「终端不用留功能的入口，他的重点是配置，能否精细化终端的配置功能」）：
  * 原来三段（功能 6 / 配置 5 / 辅助 3）里，<b>功能段整段删除</b>——仓库 / 工作台 / 特勤处 / 交易行 / 大厅
  * 本来就有按键和 {@code /dn admin open}，塞进终端只是让这一屏变杂。现在终端只做一件事：
- * 把<b>全部 18 个配置页</b>按「玩家想改什么」分成三组铺开，外加三枚辅助入口。</p>
+ * 把<b>全部配置页</b>按「玩家想改什么」分成三组铺开，外加三枚辅助入口。</p>
  *
- * <p><b>分组依据</b>：不是按代码包，而是按使用场景——
- * 战局（一局游戏怎么跑）、物品与数值（东西值多少钱、打多疼、占几格）、系统（全局开关与规则）。
- * 三个专用页（世界规则 / 战利品 / DFS）走各自写好的界面，其余 15 页进通用编辑器；
- * 对玩家是「点进去就是对的界面」，对代码是「没有第二份入口逻辑」。</p>
+ * <p><b>B12-C 重画</b>（用户 m16874）：原来这个类自带四个颜色字面量
+ * （{@code BACKDROP} / {@code BTN_BG} / {@code BTN_BG_HOVER} / {@code BTN_EDGE}），
+ * 与 {@link DnConfigChrome} 的画法各写一遍。现在颜色全部来自 {@link DnTokens}、
+ * 绘制全部走 {@link DnConfigChrome}，与另外三个高频界面（大厅 / 队伍 / 战备）共用同一套 chrome。</p>
+ *
+ * <p><b>★ 同时修掉一个死按钮</b>：B12-A 砍掉子弹分级与弹甲时，{@code magazines} 页从
+ * {@code CfgSchemas.pageIds()} 与 {@code ClientConfigCommand.PAGE_IDS} 一起删了，
+ * 但本类的入口清单漏删——点它会被 {@code openGenericPage} 的页名校验静默拒绝，
+ * 玩家看到的是「按了没反应」。重画时一并去掉。</p>
  *
  * <p><b>不做的事</b>：不缓存任何服务端数据、不发请求包——每个入口点下去就是它原本的入口
  * （本地开屏或它自己的请求包），所以权限、世界规则、战局判定全部沿用原路径，本界面不引入
@@ -38,43 +44,31 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
     /**
      * 网格列数。
      *
-     * <p>4 列 × 90px + 间距 + 内边距 = 384px 宽；面板高 222px。最紧的现实情形是 GUI 缩放 2 下的
+     * <p>4 列 × 92px + 3 × 5px 间距 + 2 × 8px 内边距 = 399px 宽。最紧的现实情形是 GUI 缩放 2 下的
      * 854×480 窗口（虚拟分辨率 427×240），两个方向都留了余量。</p>
      */
     private static final int COLS = 4;
 
     /** 单个入口按钮宽。 */
-    private static final int BTN_W = 90;
+    private static final int BTN_W = 92;
 
     /** 单个入口按钮高。 */
-    private static final int BTN_H = 16;
+    private static final int BTN_H = 18;
 
     /** 按钮间距。 */
-    private static final int GAP = 4;
+    private static final int GAP = 5;
 
     /** 面板内边距。 */
-    private static final int PAD = 6;
+    private static final int PAD = 8;
 
-    /** 分组标题占高（标题条 + 下间距）。 */
-    private static final int SECTION_H = 12;
+    /** 分组之间的额外间距（分组标题行本身由 {@link DnConfigChrome#SECTION_H} 决定）。 */
+    private static final int SECTION_GAP = 7;
 
-    /** 标题栏高度（与 {@link DnUiTheme#drawPanel} 的标题条一致）。 */
-    private static final int HEADER_H = 26;
+    /** 标题带高度（与 {@link DnConfigChrome#HEADER_BAR_H} 同值，本类只读它）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
 
     /** 底部留白。 */
-    private static final int FOOTER_H = 6;
-
-    /** 面板外遮罩。 */
-    private static final int BACKDROP = 0x99101014;
-
-    /** 入口按钮底色（常态）。 */
-    private static final int BTN_BG = 0xFF1B222B;
-
-    /** 入口按钮底色（悬停）。 */
-    private static final int BTN_BG_HOVER = 0xFF2A3644;
-
-    /** 入口按钮描边。 */
-    private static final int BTN_EDGE = 0xFF3C4A57;
+    private static final int FOOTER_H = 8;
 
     // ---------------- 语言键 ----------------
 
@@ -84,7 +78,7 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
     private static final String KEY_CAT_SYSTEM = "gui.dn.terminal.cat.system";
     private static final String KEY_CAT_ASSIST = "gui.dn.terminal.cat.assist";
 
-    /** 配置页标题键前缀（18 页全部已有，与通用编辑器共用同一套名字）。 */
+    /** 配置页标题键前缀（16 页全部已有，与通用编辑器共用同一套名字）。 */
     private static final String PAGE_KEY_PREFIX = "msg.dn.config.page.";
 
     /** 一个入口：显示名 + 点下去做什么。 */
@@ -119,7 +113,7 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
      * 一个通用配置页的入口。
      *
      * <p>fileId 传空串 = 「让服务端挑这一页的第一个文件」，服务端会在回包里带回来具体文件名，
-     * 客户端在 {@code ClientCfgState.matches} 与 {@code GenericConfigScreen#onUpdate} 里认下来。</p>
+     * 客户端在 {@code ClientCfgState.matches} 与 {@code DnConfigScreen#applySnapshot} 里认下来。</p>
      */
     private static Entry page(String pageId) {
         return new Entry(PAGE_KEY_PREFIX + pageId,
@@ -127,10 +121,10 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
     }
 
     /**
-     * 入口清单（B10：只做配置）。
+     * 入口清单（B10：只做配置；B12-C 对齐 16 页）。
      *
-     * <p>三个专用页用各自写好的界面（世界规则 17 个开关 / 战利品表 / DFS 兑换规则），
-     * 它们比通用表单更好用；其余 15 页进通用编辑器。两套入口最终都落到同一份配置上。</p>
+     * <p>三个专用页用各自写好的界面（世界规则 15 个开关 / 战利品表 / DFS 兑换规则），
+     * 它们比通用表单更好用；其余 13 页进通用编辑器。两套入口最终都落到同一份配置上。</p>
      */
     private static List<Section> buildSections() {
         List<Entry> match = new ArrayList<>();
@@ -142,7 +136,6 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         List<Entry> items = new ArrayList<>();
         items.add(page("loot"));
         items.add(page("value"));
-        items.add(page("magazines"));
         items.add(page("puzzle"));
         items.add(page("trade"));
         items.add(page("gridclass"));
@@ -196,9 +189,9 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
     private int panelHeight() {
         int body = 0;
         for (Section section : sections) {
-            body += SECTION_H + rowsOf(section) * BTN_H + (rowsOf(section) - 1) * GAP;
+            body += DnConfigChrome.SECTION_H + rowsOf(section) * BTN_H + (rowsOf(section) - 1) * GAP;
         }
-        body += GAP * (sections.size() - 1);
+        body += SECTION_GAP * (sections.size() - 1);
         return HEADER_H + PAD + body + FOOTER_H;
     }
 
@@ -222,7 +215,7 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         int y = panelY() + HEADER_H + PAD;
         int flat = 0;
         for (Section section : sections) {
-            y += SECTION_H;
+            y += DnConfigChrome.SECTION_H;
             int rows = rowsOf(section);
             for (int row = 0; row < rows; row++) {
                 for (int col = 0; col < COLS; col++) {
@@ -232,13 +225,13 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
                     }
                     int bx = x0 + col * (BTN_W + GAP);
                     int by = y + row * (BTN_H + GAP);
-                    if (DnUiTheme.inRect(mouseX, mouseY, bx, by, BTN_W, BTN_H)) {
+                    if (DnConfigChrome.inRect(mouseX, mouseY, bx, by, BTN_W, BTN_H)) {
                         return flat;
                     }
                     flat++;
                 }
             }
-            y += rows * BTN_H + (rows - 1) * GAP + GAP;
+            y += rows * BTN_H + (rows - 1) * GAP + SECTION_GAP;
         }
         return -1;
     }
@@ -269,8 +262,10 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         int h = panelHeight();
 
         // 压暗世界：本界面没有原版控件，全自绘（与 ToolSelectScreen 一致）
-        gg.fill(0, 0, this.width, this.height, BACKDROP);
-        DnUiTheme.drawPanel(gg, this.font, x, y, w, h, this.title);
+        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
+        DnConfigChrome.panel(gg, x, y, w, h);
+        DnConfigChrome.headerBar(gg, x, y, w, HEADER_H);
+        DnConfigChrome.titleInBar(gg, this.font, x, y, w, HEADER_H, this.title);
 
         this.hovered = buttonAt(mouseX, mouseY);
 
@@ -278,9 +273,9 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         int cursorY = y + HEADER_H + PAD;
         int flat = 0;
         for (Section section : sections) {
-            DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable(section.titleKey()),
-                    x0, cursorY + 3, w - PAD * 2, DnUiTheme.SECTION_TEXT);
-            cursorY += SECTION_H;
+            DnConfigChrome.sectionHeader(gg, this.font, x0, cursorY, w - PAD * 2,
+                    Component.translatable(section.titleKey()));
+            cursorY += DnConfigChrome.SECTION_H;
 
             int rows = rowsOf(section);
             for (int row = 0; row < rows; row++) {
@@ -293,18 +288,12 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
                     int bx = x0 + col * (BTN_W + GAP);
                     int by = cursorY + row * (BTN_H + GAP);
                     boolean hot = flat == this.hovered;
-                    gg.fill(bx, by, bx + BTN_W, by + BTN_H, hot ? BTN_BG_HOVER : BTN_BG);
-                    gg.renderOutline(bx, by, BTN_W, BTN_H,
-                            hot ? DnUiTheme.HOVER_BORDER : BTN_EDGE);
-                    String label = Component.translatable(entry.labelKey()).getString();
-                    DnUiTheme.drawStringWithShadow(gg, this.font,
-                            DnUiTheme.truncatePx(this.font, label, BTN_W - 10),
-                            bx + 5, by + (BTN_H - 8) / 2,
-                            hot ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+                    DnConfigChrome.button(gg, this.font, bx, by, BTN_W, BTN_H,
+                            Component.translatable(entry.labelKey()), hot, true);
                     flat++;
                 }
             }
-            cursorY += rows * BTN_H + (rows - 1) * GAP + GAP;
+            cursorY += rows * BTN_H + (rows - 1) * GAP + SECTION_GAP;
         }
     }
 
@@ -320,7 +309,7 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
         int flat = buttonAt(mouseX, mouseY);
         if (flat < 0) {
             // 点面板外 = 关闭（与 ToolSelectScreen 一致）
-            if (!DnUiTheme.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
+            if (!DnConfigChrome.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
                 onClose();
                 return true;
             }

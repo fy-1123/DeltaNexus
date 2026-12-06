@@ -43,10 +43,15 @@ import java.util.Locale;
  *       窗口判断不重复在客户端写一份；</li>
  * </ul>
  *
- * <p><b>风格</b>：完全沿用仓库的战术主题 {@link DnUiTheme}（面板外壳 / 战术标签条 /
- * 分组标签 / 硬投影文字），按钮面用 {@link DnPanelTheme#drawButton}——与
- * {@code WarehouseScreen}/{@code SafeLockScreen} 是同一组颜色，本类<b>不自带任何颜色字面量</b>。
- * 版面居中算法与 {@link SafeLockScreen} 一致：{@code panelX = (width - PANEL_W) / 2}。</p>
+ * <p><b>风格</b>（B12-C 重画，用户 m16874）：面板 / 标题带 / 分组标题 / 行 / 按钮 / 滚动条
+ * 全部走 {@link DnConfigChrome}，颜色全部来自 {@link DnTokens}——与终端（{@link TerminalScreen}）、
+ * 队伍（{@link PartyScreen}）、战备（{@link LoadoutScreen}）四个高频界面共用同一套 chrome。
+ * 本类依旧<b>不自带任何颜色字面量</b>。版面居中：{@code panelX = (width - PANEL_W) / 2}。</p>
+ *
+ * <p><b>B12-C 的两处可见改动</b>：① 选中行从「标题条底色 + 整圈金框」改成「暗金底 + 左侧 2px 金条」——
+ * 一列六行每行都描一圈金框会变成栅格，比内容本身更抢眼；② 列表列偏移收进常量
+ * （{@link #COL_TEAM} / {@link #COL_SELF} / {@link #COL_STATUS} / {@link #COL_PLAYERS}），
+ * 原来散在 {@code renderRow} 里的 {@code rowX + 128} 这类魔法数改一处就能挪整列。</p>
  *
  * <p><b>文案</b>：静态文案走 {@code Component.translatableWithFallback(键, 中文兜底)}，
  * 这样即使语言文件还没补上新键也不会渲染出裸键名；战局名称本身是配置字面量，不参与翻译。
@@ -77,6 +82,24 @@ public class MatchLobbyScreen extends Screen {
     private static final int BTN_LEAVE = 4;
     private static final int BTN_CLOSE = 5;
 
+    // ---------------- 列表列偏移（B12-C：从 renderRow 的魔法数收上来） ----------------
+    /** 行内文字左缩进（让出左侧选中金条）。 */
+    private static final int COL_TEXT = 8;
+    /** 名称列可用宽度。 */
+    private static final int COL_NAME_W = 116;
+    /** 队伍徽标 / 阻塞原因列。 */
+    private static final int COL_TEAM = 130;
+    /** 队伍徽标 / 阻塞原因列可用宽度。 */
+    private static final int COL_TEAM_W = 54;
+    /** 自己的准备状态列。 */
+    private static final int COL_SELF = 188;
+    /** 状态列。 */
+    private static final int COL_STATUS = 250;
+    /** 人数列。 */
+    private static final int COL_PLAYERS = 322;
+    /** 倒计时右侧留白。 */
+    private static final int COL_TIME_INSET = 8;
+
     // ---------------- 版面（init 时计算） ----------------
     private int panelX, panelY;
     private int listX, listY, listH;
@@ -104,6 +127,9 @@ public class MatchLobbyScreen extends Screen {
 
     /** 大厅开着时的自动刷新间隔（毫秒）。取 2 秒：比人眼察觉的「卡住」短，又不至于刷爆带宽。 */
     private static final long AUTO_REFRESH_MS = 2000L;
+
+    /** 标题带高度（B12-C 起四个高频界面共用，见 {@link DnConfigChrome#HEADER_BAR_H}）。 */
+    private static final int HEADER_BAR_H = DnConfigChrome.HEADER_BAR_H;
 
     /** 标题（自己存一份，不依赖 {@code Screen} 内部字段的可见性）。 */
     private final Component titleText;
@@ -207,16 +233,14 @@ public class MatchLobbyScreen extends Screen {
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         renderBackground(gg);
 
-        DnUiTheme.drawPanelShell(gg, panelX, panelY, PANEL_W, PANEL_H);
-
-        // 标题：仓库同款战术标签条；右端放「自己所在战局」状态。
-        DnUiTheme.drawTacticalLabel(gg, font, this.titleText, panelX + 9, panelY + 7, PANEL_W - 200);
+        DnConfigChrome.panel(gg, panelX, panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.headerBar(gg, panelX, panelY, PANEL_W, HEADER_BAR_H);
+        DnConfigChrome.titleInBar(gg, font, panelX, panelY, PANEL_W, HEADER_BAR_H, this.titleText);
+        // 右端放「自己所在战局」状态（标题带内右对齐）。
         renderSelfStatus(gg);
-        // 标题条分隔线（立体暗边，与 drawPanel 的标题条同语义）。
-        gg.fill(panelX + 3, panelY + 20, panelX + PANEL_W - 3, panelY + 21, DnUiTheme.EDGE_DARK);
 
-        DnUiTheme.drawSectionLabel(gg, font, Component.translatable("gui.dn.match.section.list"),
-                listX + 3, panelY + 30, 120, DnUiTheme.SECTION_TEXT);
+        DnConfigChrome.sectionHeader(gg, font, listX, panelY + 28, LIST_W,
+                Component.translatable("gui.dn.match.section.list"));
 
         List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
         clampSelection(entries);
@@ -252,14 +276,14 @@ public class MatchLobbyScreen extends Screen {
                     selfMatchDisplayName(),
                     Component.translatable(ClientMatchState.ready()
                             ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off"));
-            color = DnUiTheme.HOVER_BORDER;
+            color = DnTokens.ACCENT;
         } else {
             text = Component.translatable("gui.dn.match.self_none");
-            color = DnUiTheme.TEXT_MUTED;
+            color = DnTokens.TEXT_FAINT;
         }
-        String label = DnUiTheme.truncatePx(font, text.getString(), PANEL_W - 210);
-        DnUiTheme.drawStringWithShadow(gg, font, label,
-                panelX + PANEL_W - 9 - font.width(label), panelY + 7, color);
+        String label = DnConfigChrome.ellipsize(font, text.getString(), PANEL_W - 210);
+        int ty = panelY + (HEADER_BAR_H - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, panelX + PANEL_W - 9 - font.width(label), ty, color, false);
     }
 
     /**
@@ -285,11 +309,12 @@ public class MatchLobbyScreen extends Screen {
     /** 战局列表：空列表画提示；否则逐行 +（超长时）右侧滚动条。 */
     private void renderList(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
         if (entries.isEmpty()) {
-            DnUiTheme.drawEmptyBlock(gg, font, Component.translatable("gui.dn.match.empty"),
-                    listX + 4, listY + 40, LIST_W - 8);
+            String empty = Component.translatable("gui.dn.match.empty").getString();
+            gg.drawString(font, empty, listX + (LIST_W - font.width(empty)) / 2, listY + 40,
+                    DnTokens.TEXT_MUTED, false);
             String hint = Component.translatable("gui.dn.match.empty_hint").getString();
-            DnUiTheme.drawStringWithShadow(gg, font, hint,
-                    panelX + (PANEL_W - font.width(hint)) / 2, listY + 68, DnUiTheme.TEXT_MUTED);
+            gg.drawString(font, hint, listX + (LIST_W - font.width(hint)) / 2, listY + 56,
+                    DnTokens.TEXT_FAINT, false);
             return;
         }
 
@@ -307,9 +332,8 @@ public class MatchLobbyScreen extends Screen {
         gg.disableScissor();
 
         if (maxScroll > 0) {
-            int thumbH = DnUiTheme.thumbHeight(listH, entries.size() * ROW_H, 16);
-            int thumbY = DnUiTheme.thumbY(listY, listH, thumbH, scrollRow, maxScroll);
-            DnUiTheme.drawScrollbar(gg, listX + LIST_W - 4, listY, listY + listH, thumbY, thumbH, false);
+            DnConfigChrome.scrollbar(gg, listX + LIST_W - 4, listY, listH,
+                    entries.size() * ROW_H, scrollRow, false);
         }
     }
 
@@ -328,48 +352,44 @@ public class MatchLobbyScreen extends Screen {
         boolean hovered = index == hoveredRow;
         boolean self = ClientMatchState.hasSelf() && ClientMatchState.selfMatchId().equals(entry.id());
 
-        if (selected) {
-            gg.fill(rowX, rowY, rowX + LIST_W, rowY + ROW_H - 1, DnUiTheme.HEADER_BACKGROUND);
-            gg.renderOutline(rowX, rowY, LIST_W, ROW_H - 1, DnUiTheme.HOVER_BORDER);
-        } else if (hovered || self) {
-            gg.fill(rowX, rowY, rowX + LIST_W, rowY + ROW_H - 1, DnUiTheme.SLOT_BACKGROUND);
-        }
+        DnConfigChrome.listRow(gg, rowX, rowY, LIST_W, ROW_H - 1, hovered, selected || self);
 
-        int textY = rowY + (ROW_H - 8) / 2;
+        int textY = rowY + (ROW_H - font.lineHeight) / 2 + 1;
 
         // 名称：服务端已把旧翻译键（match.* / *.name）回退成 id，这里直接画字面量。
-        String name = DnUiTheme.truncatePx(font, entry.displayName(), 118);
-        DnUiTheme.drawStringWithShadow(gg, font, name, rowX + 6, textY,
-                self ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+        String name = DnConfigChrome.ellipsize(font, entry.displayName(), COL_NAME_W);
+        gg.drawString(font, name, rowX + COL_TEXT, textY,
+                self ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY, false);
 
         // 队伍徽标 / 阻塞原因（二选一）。
         String blockKey = blockReasonKey(entry);
         if (!blockKey.isEmpty()) {
-            // 这一格只有 58px 宽（128→186），文案必须截断，否则会压到后面的准备状态列。
-            String text = DnUiTheme.truncatePx(font,
-                    Component.translatable(blockKey).getString(), 56);
-            DnUiTheme.drawStringWithShadow(gg, font, text,
-                    rowX + 128, textY, DnUiTheme.TEXT_WARNING);
+            // 这一格只有 54px 宽，文案必须截断，否则会压到后面的准备状态列。
+            String text = DnConfigChrome.ellipsize(font,
+                    Component.translatable(blockKey).getString(), COL_TEAM_W);
+            gg.drawString(font, text, rowX + COL_TEAM, textY, DnTokens.WARN, false);
         } else if (ClientPartyState.hasParty()) {
             int partySize = ClientPartyState.members().size();
             boolean fits = entry.teamSize() <= 0 || partySize >= entry.teamSize();
             boolean tooBig = entry.teamMaxSize() > 0 && partySize > entry.teamMaxSize();
-            DnUiTheme.drawStringWithShadow(gg, font,
+            String text = DnConfigChrome.ellipsize(font,
                     Component.translatable("gui.dn.match.row_party", partySize).getString(),
-                    rowX + 128, textY,
-                    fits && !tooBig ? DnUiTheme.TEXT_MUTED : DnUiTheme.TEXT_WARNING);
+                    COL_TEAM_W);
+            gg.drawString(font, text, rowX + COL_TEAM, textY,
+                    fits && !tooBig ? DnTokens.TEXT_FAINT : DnTokens.WARN, false);
         }
 
         if (self) {
             boolean isReady = ClientMatchState.ready();
-            DnUiTheme.drawStringWithShadow(gg, font,
-                    Component.translatable(isReady ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off"),
-                    rowX + 186, textY,
-                    isReady ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+            gg.drawString(font,
+                    Component.translatable(isReady ? "gui.dn.match.ready_on" : "gui.dn.match.ready_off")
+                            .getString(),
+                    rowX + COL_SELF, textY,
+                    isReady ? DnTokens.SUCCESS : DnTokens.TEXT_FAINT, false);
         }
 
-        DnUiTheme.drawStringWithShadow(gg, font, statusLabel(entry.status()).getString(),
-                rowX + 248, textY, statusColor(entry.status()));
+        gg.drawString(font, statusLabel(entry.status()).getString(),
+                rowX + COL_STATUS, textY, statusColor(entry.status()), false);
 
         // B11a：本图每队人数门槛（配了才显示）。玩家看到「3/8 · 队 4~8」就知道自己
         // 那支 8 人队进这道 4 人上限的图会被拒。
@@ -377,14 +397,13 @@ public class MatchLobbyScreen extends Screen {
         if (entry.hasTeamLimits()) {
             playersText = playersText + " · " + entry.teamSize() + "~" + entry.teamMaxSize();
         }
-        DnUiTheme.drawStringWithShadow(gg, font, playersText,
-                rowX + 320, textY, DnUiTheme.TEXT_MUTED);
+        gg.drawString(font, playersText, rowX + COL_PLAYERS, textY, DnTokens.TEXT_FAINT, false);
 
         String countdown = countdownText(entry.secondsLeft());
         int countdownColor = entry.secondsLeft() > 0 && entry.secondsLeft() <= 10
-                ? DnUiTheme.TEXT_WARNING : DnUiTheme.TEXT_MUTED;
-        DnUiTheme.drawStringWithShadow(gg, font, countdown,
-                rowX + LIST_W - 6 - font.width(countdown), textY, countdownColor);
+                ? DnTokens.WARN : DnTokens.TEXT_FAINT;
+        gg.drawString(font, countdown,
+                rowX + LIST_W - COL_TIME_INSET - font.width(countdown), textY, countdownColor, false);
     }
 
     /**
@@ -420,9 +439,9 @@ public class MatchLobbyScreen extends Screen {
         }
         // 准入价值失败时补上「当前 / 下限 ~ 上限」明细（回执里有服务端算好的三个数）。
         String full = error + valueDetailSuffix();
-        String label = DnUiTheme.truncatePx(font,
+        String label = DnConfigChrome.ellipsize(font,
                 Component.translatable("gui.dn.match.error", full).getString(), LIST_W);
-        DnUiTheme.drawStringWithShadow(gg, font, label, listX, btnY - 22, DnUiTheme.TEXT_WARNING);
+        gg.drawString(font, label, listX, btnY - 22, DnTokens.DANGER, false);
     }
 
     /**
@@ -433,16 +452,14 @@ public class MatchLobbyScreen extends Screen {
      */
     private void renderValueLine(GuiGraphics gg) {
         if (!ClientValueState.received()) {
-            DnUiTheme.drawStringWithShadow(gg, font,
-                    Component.translatable("gui.dn.match.value_none").getString(),
-                    listX, btnY - 11, DnUiTheme.TEXT_MUTED);
+            gg.drawString(font, Component.translatable("gui.dn.match.value_none").getString(),
+                    listX, btnY - 11, DnTokens.TEXT_FAINT, false);
             return;
         }
 
         ClientValueState.Value value = ClientValueState.value();
-        DnUiTheme.drawStringWithShadow(gg, font,
-                Component.translatable("gui.dn.match.value").getString(),
-                listX, btnY - 11, DnUiTheme.TEXT_MUTED);
+        gg.drawString(font, Component.translatable("gui.dn.match.value").getString(),
+                listX, btnY - 11, DnTokens.TEXT_FAINT, false);
 
         // W15 D5：服务端对「无实例/未开始」可能上报 0 或 Long.MAX_VALUE 表示「不限」，
         // 统一走 valueText(...) 渲染，Long.MAX_VALUE 显示 gui.dn.match.value_unlimited（不限），
@@ -450,9 +467,8 @@ public class MatchLobbyScreen extends Screen {
         String range = valueText(value.total())
                 + " / " + valueText(value.min())
                 + (value.max() > 0L ? " ~ " + valueText(value.max()) : "");
-        int color = value.allowed() ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_WARNING;
-        DnUiTheme.drawStringWithShadow(gg, font, range,
-                listX + LIST_W - font.width(range), btnY - 11, color);
+        int color = value.allowed() ? DnTokens.ACCENT : DnTokens.WARN;
+        gg.drawString(font, range, listX + LIST_W - font.width(range), btnY - 11, color, false);
     }
 
     /** 底部按钮行：刷新 / 战备 / 加入或开始 / 准备 / 离开 / 关闭。 */
@@ -480,11 +496,11 @@ public class MatchLobbyScreen extends Screen {
         drawButton(gg, BTN_CLOSE, Component.translatable("gui.dn.match.close"), true, mouseX, mouseY);
     }
 
-    /** 单个按钮：按钮面沿用 {@link DnPanelTheme#drawButton}（与仓库按钮同色）。 */
+    /** 单个按钮：按钮面走 {@link DnConfigChrome#button}（与终端 / 队伍 / 战备同色）。 */
     private void drawButton(GuiGraphics gg, int index, Component label, boolean active,
                             int mouseX, int mouseY) {
-        DnPanelTheme.drawButton(gg, font, buttonX(index), btnY, btnW, BTN_H,
-                label.getString(), DnUiTheme.TEXT_PRIMARY, active, mouseX, mouseY);
+        DnConfigChrome.button(gg, font, buttonX(index), btnY, btnW, BTN_H, label,
+                DnConfigChrome.inRect(mouseX, mouseY, buttonX(index), btnY, btnW, BTN_H), active);
     }
 
     // ------------------------------------------------------------------
@@ -505,7 +521,7 @@ public class MatchLobbyScreen extends Screen {
             return true;
         }
         for (int i = 0; i < BUTTON_COUNT; i++) {
-            if (DnUiTheme.inRect(mouseX, mouseY, buttonX(i), btnY, btnW, BTN_H)) {
+            if (DnConfigChrome.inRect(mouseX, mouseY, buttonX(i), btnY, btnW, BTN_H)) {
                 pressButton(i, entries);
                 return true;
             }
@@ -531,7 +547,7 @@ public class MatchLobbyScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
         int maxScroll = maxScroll(entries.size());
-        if (maxScroll > 0 && DnUiTheme.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
+        if (maxScroll > 0 && DnConfigChrome.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
             scrollRow = Math.max(0, Math.min(maxScroll, scrollRow - (int) Math.round(delta)));
             return true;
         }
@@ -631,7 +647,7 @@ public class MatchLobbyScreen extends Screen {
 
     /** 鼠标在列表内的行下标（已加上滚动偏移）；不在列表内 / 该行没有数据时返回 -1。 */
     private int rowIndexAt(double mouseX, double mouseY, int size) {
-        if (!DnUiTheme.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
+        if (!DnConfigChrome.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
             return -1;
         }
         int index = scrollRow + (int) ((mouseY - listY) / ROW_H);
@@ -695,15 +711,15 @@ public class MatchLobbyScreen extends Screen {
                 .getString();
     }
 
-    /** 状态文字颜色：进行中提示色、未开始强调色、已结束压暗。 */
+    /** 状态文字颜色：进行中用强调金、未开始用警示黄、已结束压暗。 */
     private static int statusColor(MatchStatus status) {
         if (status == null) {
-            return DnUiTheme.TEXT_MUTED;
+            return DnTokens.TEXT_FAINT;
         }
         return switch (status) {
-            case RUNNING -> DnUiTheme.HOVER_BORDER;
-            case NOT_STARTED -> DnUiTheme.TEXT_WARNING;
-            default -> DnUiTheme.TEXT_MUTED;
+            case RUNNING -> DnTokens.ACCENT;
+            case NOT_STARTED -> DnTokens.WARN;
+            default -> DnTokens.TEXT_FAINT;
         };
     }
 

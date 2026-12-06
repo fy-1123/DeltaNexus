@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 队伍界面（0.6.0Beta B11a，用户 m08885 第 2 条；默认键 G）。
+ * 队伍界面（0.6.0Beta B11a，用户 m08885 第 2 条；默认键 G；B12-C 按设计令牌重画）。
  *
  * <p>两种形态，由「我到底在不在队里」决定，不设页签：</p>
  * <ul>
@@ -24,7 +24,7 @@ import java.util.UUID;
  *       底部「申请加入」；另有「建队」按钮。选中的队满了就不给申请（按钮置灰）。</li>
  *   <li><b>已入队</b>：上半是成员列表（队长第一行，标「队长」；每个成员右边显示准备状态），
  *       中间是待审批申请（只有队长看得到「批准 / 拒绝」按钮），底部是动作行：
- *       队长 = 自动分队开关 / 转让 / 解散；队员 = 准备 / 离开。</li>
+ *       队长 = 自动分队开关 / 解散 / 关闭；队员 = 准备 / 离开 / 关闭。</li>
  * </ul>
  *
  * <p><b>为什么所有动作都只是发包</b>：谁能批、谁能踢、能不能建第二个队、队伍满没满，
@@ -34,6 +34,12 @@ import java.util.UUID;
  *
  * <p><b>刷新策略</b>：打开时查一次；每次动作后服务端会主动把新状态推给全队，
  * 所以界面不需要轮询。{@code R} 键可手动重拉（与大厅一致）。</p>
+ *
+ * <p><b>B12-C 重画</b>（用户 m16874）：原来本类自带五个颜色字面量，其中
+ * {@code ROW_BG_SELECTED = 0xFF2E4A2E} 是<b>深绿</b>——与本模组的单金强调色体系直接冲突
+ * （全模组只有它一处绿），而且绿在色相上离「危险红」比离「强调金」更远，选中态反而不醒目。
+ * 现在颜色全部来自 {@link DnTokens}、行与按钮全部走 {@link DnConfigChrome}：
+ * 选中 = 暗金底 + 左侧 2px 金条，与大厅 / 终端 / 配置编辑器一致。</p>
  */
 public final class PartyScreen extends Screen {
 
@@ -41,19 +47,17 @@ public final class PartyScreen extends Screen {
     private static final int PANEL_W = 400;
     private static final int PANEL_H = 300;
     private static final int PAD = 8;
-    private static final int HEADER_H = 26;
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
     private static final int ROW_H = 18;
     private static final int ROW_GAP = 2;
-    private static final int SECTION_H = 14;
+    private static final int SECTION_H = DnConfigChrome.SECTION_H;
     private static final int BTN_H = 20;
     private static final int BTN_GAP = 6;
     private static final int VISIBLE_ROWS = 5;
-
-    private static final int BACKDROP = 0x99101014;
-    private static final int ROW_BG = 0xFF1B222B;
-    private static final int ROW_BG_HOVER = 0xFF2A3644;
-    private static final int ROW_BG_SELECTED = 0xFF2E4A2E;
-    private static final int ROW_EDGE = 0xFF3C4A57;
+    /** 行内右侧留白（人数、状态字都从这里往回算）。 */
+    private static final int ROW_INSET = 8;
+    /** 行内文字左缩进（让出左侧选中金条）。 */
+    private static final int ROW_TEXT_X = 8;
 
     // ---------------- 语言键 ----------------
     private static final String KEY_TITLE = "gui.dn.party.title";
@@ -129,14 +133,26 @@ public final class PartyScreen extends Screen {
         return panelY() + PANEL_H - BTN_H - PAD;
     }
 
+    /** 底部三枚按钮的单枚宽度（绘制与命中共用）。 */
+    private int bottomBtnW() {
+        return (bodyW() - BTN_GAP * 2) / 3;
+    }
+
+    /** 第 {@code index} 枚底部按钮的左边界（绘制与命中共用）。 */
+    private int bottomBtnX(int index) {
+        return bodyX() + index * (bottomBtnW() + BTN_GAP);
+    }
+
     // ------------------------------------------------------------------
     // 渲染
     // ------------------------------------------------------------------
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, width, height, BACKDROP);
-        DnUiTheme.drawPanel(graphics, font, panelX(), panelY(), PANEL_W, PANEL_H,
+        graphics.fill(0, 0, width, height, DnTokens.SCRIM);
+        DnConfigChrome.panel(graphics, panelX(), panelY(), PANEL_W, PANEL_H);
+        DnConfigChrome.headerBar(graphics, panelX(), panelY(), PANEL_W, HEADER_H);
+        DnConfigChrome.titleInBar(graphics, font, panelX(), panelY(), PANEL_W, HEADER_H,
                 Component.translatable(KEY_TITLE));
 
         if (ClientPartyState.hasParty()) {
@@ -149,21 +165,17 @@ public final class PartyScreen extends Screen {
     /** 未入队：队伍列表 + 建队 / 申请 / 关闭。 */
     private void renderNoPartyView(GuiGraphics graphics, int mouseX, int mouseY) {
         int x = bodyX();
-        int y = panelY() + HEADER_H;
+        int y = panelY() + HEADER_H + PAD;
 
-        DnUiTheme.drawStringWithShadow(graphics, font,
-                Component.translatable(KEY_NO_PARTY).getString(), x, y, DnUiTheme.TEXT_MUTED);
+        // 两行引导语：第一行是「你现在没有队」，第二行才是「怎么进队」。
+        DnConfigChrome.hint(graphics, font, x, y, bodyW(), Component.translatable(KEY_NO_PARTY));
         y += SECTION_H;
-
-        String hint = Component.translatable(KEY_LIST_HINT).getString();
-        DnUiTheme.drawStringWithShadow(graphics, font,
-                DnUiTheme.truncatePx(font, hint, bodyW()), x, y, DnUiTheme.TEXT_MUTED);
+        DnConfigChrome.hint(graphics, font, x, y, bodyW(), Component.translatable(KEY_LIST_HINT));
         y += SECTION_H;
 
         List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
         if (entries.isEmpty()) {
-            DnUiTheme.drawStringWithShadow(graphics, font,
-                    Component.translatable(KEY_LIST_EMPTY).getString(), x, y, DnUiTheme.TEXT_WARNING);
+            DnConfigChrome.hint(graphics, font, x, y, bodyW(), Component.translatable(KEY_LIST_EMPTY));
         } else {
             int maxScroll = Math.max(0, entries.size() - VISIBLE_ROWS);
             listScroll = Math.max(0, Math.min(listScroll, maxScroll));
@@ -173,7 +185,7 @@ public final class PartyScreen extends Screen {
                 if (index >= entries.size()) {
                     break;
                 }
-                renderPartyRow(graphics, entries.get(index), index, x, y + i * (ROW_H + ROW_GAP),
+                renderPartyRow(graphics, entries.get(index), x, y + i * (ROW_H + ROW_GAP),
                         index == selectedParty, i == hoveredParty);
             }
         }
@@ -181,90 +193,90 @@ public final class PartyScreen extends Screen {
         // 底部按钮：建队 / 申请加入 / 关闭
         S2CPartyListPacket.Entry selected = selectedEntry(entries);
         boolean canApply = selected != null && selected.memberCount() < selected.maxSize();
-        int btnW = (bodyW() - BTN_GAP * 2) / 3;
-        DnPanelTheme.drawButton(graphics, font, x, btnY(), btnW, BTN_H,
-                Component.translatable(KEY_BTN_CREATE).getString(), DnUiTheme.TEXT_PRIMARY,
-                true, mouseX, mouseY);
-        DnPanelTheme.drawButton(graphics, font, x + btnW + BTN_GAP, btnY(), btnW, BTN_H,
-                Component.translatable(KEY_BTN_APPLY).getString(), DnUiTheme.TEXT_PRIMARY,
-                canApply, mouseX, mouseY);
-        DnPanelTheme.drawButton(graphics, font, x + (btnW + BTN_GAP) * 2, btnY(), btnW, BTN_H,
-                Component.translatable(KEY_BTN_CLOSE).getString(), DnUiTheme.TEXT_PRIMARY,
-                true, mouseX, mouseY);
+        int btnW = bottomBtnW();
+        DnConfigChrome.button(graphics, font, bottomBtnX(0), btnY(), btnW, BTN_H,
+                Component.translatable(KEY_BTN_CREATE), inBtn(mouseX, mouseY, 0), true);
+        DnConfigChrome.button(graphics, font, bottomBtnX(1), btnY(), btnW, BTN_H,
+                Component.translatable(KEY_BTN_APPLY), inBtn(mouseX, mouseY, 1), canApply);
+        DnConfigChrome.button(graphics, font, bottomBtnX(2), btnY(), btnW, BTN_H,
+                Component.translatable(KEY_BTN_CLOSE), inBtn(mouseX, mouseY, 2), true);
     }
 
     /** 队伍列表的一行：队长名 + 人数 + 自动分队标记。 */
-    private void renderPartyRow(GuiGraphics graphics, S2CPartyListPacket.Entry entry, int index,
+    private void renderPartyRow(GuiGraphics graphics, S2CPartyListPacket.Entry entry,
                                 int x, int y, boolean selected, boolean hovered) {
-        int bg = selected ? ROW_BG_SELECTED : (hovered ? ROW_BG_HOVER : ROW_BG);
-        graphics.fill(x, y, x + bodyW(), y + ROW_H, bg);
-        graphics.renderOutline(x, y, bodyW(), ROW_H, hovered ? DnUiTheme.HOVER_BORDER : ROW_EDGE);
+        DnConfigChrome.listRow(graphics, x, y, bodyW(), ROW_H, hovered, selected);
 
-        String name = entry.ownerName();
-        DnUiTheme.drawStringWithShadow(graphics, font,
-                DnUiTheme.truncatePx(font, name, bodyW() - 120), x + 4, y + 5,
-                selected ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+        int textY = y + (ROW_H - font.lineHeight) / 2 + 1;
+        String name = DnConfigChrome.ellipsize(font, entry.ownerName(), bodyW() - 130);
+        graphics.drawString(font, name, x + ROW_TEXT_X, textY,
+                selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY, false);
 
+        // 自动分队标记放在人数左边，两者都从右端往回排，互不覆盖。
+        int right = x + bodyW() - ROW_INSET;
         boolean full = entry.memberCount() >= entry.maxSize();
         String count = entry.memberCount() + "/" + entry.maxSize();
-        DnUiTheme.drawStringWithShadow(graphics, font, count,
-                x + bodyW() - 6 - font.width(count), y + 5,
-                full ? DnUiTheme.TEXT_WARNING : DnUiTheme.SECTION_TEXT);
+        int countX = right - font.width(count);
+        graphics.drawString(font, count, countX, textY,
+                full ? DnTokens.WARN : DnTokens.TEXT_SECONDARY, false);
 
         if (entry.autoAssign()) {
             String mark = Component.translatable(KEY_AUTO_ON).getString();
-            DnUiTheme.drawStringWithShadow(graphics, font, mark,
-                    x + bodyW() - 60 - font.width(mark), y + 5, DnUiTheme.TEXT_MUTED);
+            int markX = countX - 8 - font.width(mark);
+            if (markX > x + ROW_TEXT_X) {
+                graphics.drawString(font, mark, markX, textY, DnTokens.TEXT_FAINT, false);
+            }
         }
     }
 
     /** 已入队：成员 + 待审批 + 动作行。 */
     private void renderPartyView(GuiGraphics graphics, int mouseX, int mouseY) {
         int x = bodyX();
-        int y = panelY() + HEADER_H;
+        int y = panelY() + HEADER_H + PAD;
         UUID self = Minecraft.getInstance().player == null
                 ? null : Minecraft.getInstance().player.getUUID();
         boolean owner = ClientPartyState.isOwner(self);
 
         // --- 成员列表 ---
         List<S2CPartyStatePacket.Member> members = ClientPartyState.members();
-        String memberTitle = Component.translatable(KEY_MEMBERS).getString()
-                + "  " + members.size() + "/" + ClientPartyState.maxSize();
-        DnUiTheme.drawStringWithShadow(graphics, font, memberTitle, x, y, DnUiTheme.SECTION_TEXT);
-        y += SECTION_H;
+        // ★ 不能写成 translatable(KEY_MEMBERS, size, maxSize)：这两个语言键没有 %s 占位符，
+        // 多传的参数会被原版静默丢弃，界面上就只剩「成员」两个字、人数消失。
+        y = DnConfigChrome.sectionHeader(graphics, font, x, y, bodyW(),
+                Component.translatable(KEY_MEMBERS)
+                        .append("  " + members.size() + "/" + ClientPartyState.maxSize()));
 
         for (S2CPartyStatePacket.Member member : members) {
             boolean isOwnerRow = ClientPartyState.isOwner(member.uuid());
-            graphics.fill(x, y, x + bodyW(), y + ROW_H, ROW_BG);
-            graphics.renderOutline(x, y, bodyW(), ROW_H, ROW_EDGE);
+            DnConfigChrome.listRow(graphics, x, y, bodyW(), ROW_H, false, isOwnerRow);
+            int textY = y + (ROW_H - font.lineHeight) / 2 + 1;
 
             String name = isOwnerRow
                     ? member.name() + "  [" + Component.translatable(KEY_OWNER).getString() + "]"
                     : member.name();
-            int nameColor = member.online() ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED;
-            DnUiTheme.drawStringWithShadow(graphics, font,
-                    DnUiTheme.truncatePx(font, name, bodyW() - 120), x + 4, y + 5, nameColor);
+            int nameColor = member.online() ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_FAINT;
+            graphics.drawString(font, DnConfigChrome.ellipsize(font, name, bodyW() - 130),
+                    x + ROW_TEXT_X, textY, nameColor, false);
 
             // 右侧状态：离线 > 已准备 > 未准备（离线优先级最高——离线的成员准备状态没意义）
             String status;
             int statusColor;
             if (!member.online()) {
                 status = Component.translatable(KEY_OFFLINE).getString();
-                statusColor = DnUiTheme.TEXT_MUTED;
+                statusColor = DnTokens.TEXT_FAINT;
             } else if (isOwnerRow) {
                 // 队长不显示准备状态：队长的动作是「开始」，不是「准备」
                 status = "";
-                statusColor = DnUiTheme.TEXT_MUTED;
+                statusColor = DnTokens.TEXT_MUTED;
             } else if (member.ready()) {
                 status = Component.translatable(KEY_READY).getString();
-                statusColor = DnUiTheme.SECTION_TEXT;
+                statusColor = DnTokens.SUCCESS;
             } else {
                 status = Component.translatable(KEY_UNREADY).getString();
-                statusColor = DnUiTheme.TEXT_WARNING;
+                statusColor = DnTokens.WARN;
             }
             if (!status.isEmpty()) {
-                DnUiTheme.drawStringWithShadow(graphics, font, status,
-                        x + bodyW() - 6 - font.width(status), y + 5, statusColor);
+                graphics.drawString(font, status, x + bodyW() - ROW_INSET - font.width(status),
+                        textY, statusColor, false);
             }
             y += ROW_H + ROW_GAP;
         }
@@ -273,14 +285,12 @@ public final class PartyScreen extends Screen {
         if (owner) {
             y += 4;
             List<S2CPartyStatePacket.Pending> pending = ClientPartyState.pending();
-            String pendingTitle = Component.translatable(KEY_PENDING).getString()
-                    + "  " + pending.size();
-            DnUiTheme.drawStringWithShadow(graphics, font, pendingTitle, x, y, DnUiTheme.SECTION_TEXT);
-            y += SECTION_H;
+            y = DnConfigChrome.sectionHeader(graphics, font, x, y, bodyW(),
+                    Component.translatable(KEY_PENDING).append("  " + pending.size()));
 
             if (pending.isEmpty()) {
-                DnUiTheme.drawStringWithShadow(graphics, font,
-                        Component.translatable(KEY_NO_PENDING).getString(), x, y, DnUiTheme.TEXT_MUTED);
+                DnConfigChrome.hint(graphics, font, x, y, bodyW(),
+                        Component.translatable(KEY_NO_PENDING));
             } else {
                 // 待审批列表最多画到按钮行上方，超出部分靠滚轮
                 int room = Math.max(1, (btnY() - 4 - y) / (ROW_H + ROW_GAP));
@@ -303,57 +313,62 @@ public final class PartyScreen extends Screen {
     /** 一条待审批申请：名字 + 批准 / 拒绝。 */
     private void renderPendingRow(GuiGraphics graphics, S2CPartyStatePacket.Pending pending,
                                   int x, int y, int mouseX, int mouseY) {
-        graphics.fill(x, y, x + bodyW(), y + ROW_H, ROW_BG);
-        graphics.renderOutline(x, y, bodyW(), ROW_H, ROW_EDGE);
-
-        DnUiTheme.drawStringWithShadow(graphics, font,
-                DnUiTheme.truncatePx(font, pending.name(), bodyW() - 120), x + 4, y + 5,
-                DnUiTheme.TEXT_PRIMARY);
+        DnConfigChrome.listRow(graphics, x, y, bodyW(), ROW_H, false, false);
+        int textY = y + (ROW_H - font.lineHeight) / 2 + 1;
+        graphics.drawString(font, DnConfigChrome.ellipsize(font, pending.name(), bodyW() - 130),
+                x + ROW_TEXT_X, textY, DnTokens.TEXT_PRIMARY, false);
 
         int btnW = 48;
-        int approveX = x + bodyW() - btnW * 2 - 8;
-        boolean hoverApprove = DnUiTheme.inRect(mouseX, mouseY, approveX, y + 1, btnW, ROW_H - 2);
-        DnPanelTheme.drawButton(graphics, font, approveX, y + 1, btnW, ROW_H - 2,
-                Component.translatable(KEY_BTN_APPROVE).getString(), DnUiTheme.TEXT_PRIMARY,
-                true, hoverApprove ? (int) mouseX : -1, hoverApprove ? (int) mouseY : -1);
-        boolean hoverDeny = DnUiTheme.inRect(mouseX, mouseY, approveX + btnW + 4, y + 1,
-                btnW, ROW_H - 2);
-        DnPanelTheme.drawButton(graphics, font, approveX + btnW + 4, y + 1, btnW, ROW_H - 2,
-                Component.translatable(KEY_BTN_DENY).getString(), DnUiTheme.TEXT_WARNING,
-                true, hoverDeny ? (int) mouseX : -1, hoverDeny ? (int) mouseY : -1);
+        int btnH = ROW_H - 4;
+        int btnTop = y + 2;
+        int approveX = pendingApproveX(x);
+        DnConfigChrome.button(graphics, font, approveX, btnTop, btnW, btnH,
+                Component.translatable(KEY_BTN_APPROVE),
+                DnConfigChrome.inRect(mouseX, mouseY, approveX, btnTop, btnW, btnH), true);
+        int denyX = approveX + btnW + 4;
+        DnConfigChrome.dangerButton(graphics, font, denyX, btnTop, btnW, btnH,
+                Component.translatable(KEY_BTN_DENY),
+                DnConfigChrome.inRect(mouseX, mouseY, denyX, btnTop, btnW, btnH));
+    }
+
+    /** 待审批行里「批准」按钮的左边界（绘制与命中共用）。 */
+    private int pendingApproveX(int bodyLeft) {
+        return bodyLeft + bodyW() - 48 * 2 - 12;
     }
 
     /** 动作行：队长 = 自动分队 / 解散 / 关闭；队员 = 准备 / 离开 / 关闭。 */
     private void renderPartyButtons(GuiGraphics graphics, boolean owner, int mouseX, int mouseY) {
-        int x = bodyX();
-        int btnW = (bodyW() - BTN_GAP * 2) / 3;
+        int btnW = bottomBtnW();
+        int y = btnY();
 
         if (owner) {
             boolean auto = ClientPartyState.autoAssign();
-            DnPanelTheme.drawButton(graphics, font, x, btnY(), btnW, BTN_H,
-                    Component.translatable(KEY_BTN_AUTO).getString() + " "
-                            + Component.translatable(auto ? KEY_AUTO_ON : KEY_AUTO_OFF).getString(),
-                    DnUiTheme.TEXT_PRIMARY, true, mouseX, mouseY);
-            DnPanelTheme.drawButton(graphics, font, x + btnW + BTN_GAP, btnY(), btnW, BTN_H,
-                    Component.translatable(KEY_BTN_DISBAND).getString(), DnUiTheme.TEXT_WARNING,
-                    true, mouseX, mouseY);
-            DnPanelTheme.drawButton(graphics, font, x + (btnW + BTN_GAP) * 2, btnY(), btnW, BTN_H,
-                    Component.translatable(KEY_BTN_CLOSE).getString(), DnUiTheme.TEXT_PRIMARY,
-                    true, mouseX, mouseY);
+            DnConfigChrome.button(graphics, font, bottomBtnX(0), y, btnW, BTN_H,
+                    Component.translatable(KEY_BTN_AUTO)
+                            .append(" ")
+                            .append(Component.translatable(auto ? KEY_AUTO_ON : KEY_AUTO_OFF)),
+                    inBtn(mouseX, mouseY, 0), true);
+            DnConfigChrome.dangerButton(graphics, font, bottomBtnX(1), y, btnW, BTN_H,
+                    Component.translatable(KEY_BTN_DISBAND), inBtn(mouseX, mouseY, 1));
+            DnConfigChrome.button(graphics, font, bottomBtnX(2), y, btnW, BTN_H,
+                    Component.translatable(KEY_BTN_CLOSE), inBtn(mouseX, mouseY, 2), true);
         } else {
             UUID self = Minecraft.getInstance().player == null
                     ? null : Minecraft.getInstance().player.getUUID();
             boolean ready = ClientPartyState.isReady(self);
-            DnPanelTheme.drawButton(graphics, font, x, btnY(), btnW, BTN_H,
-                    Component.translatable(ready ? KEY_BTN_UNREADY : KEY_BTN_READY).getString(),
-                    DnUiTheme.TEXT_PRIMARY, true, mouseX, mouseY);
-            DnPanelTheme.drawButton(graphics, font, x + btnW + BTN_GAP, btnY(), btnW, BTN_H,
-                    Component.translatable(KEY_BTN_LEAVE).getString(), DnUiTheme.TEXT_WARNING,
-                    true, mouseX, mouseY);
-            DnPanelTheme.drawButton(graphics, font, x + (btnW + BTN_GAP) * 2, btnY(), btnW, BTN_H,
-                    Component.translatable(KEY_BTN_CLOSE).getString(), DnUiTheme.TEXT_PRIMARY,
-                    true, mouseX, mouseY);
+            DnConfigChrome.button(graphics, font, bottomBtnX(0), y, btnW, BTN_H,
+                    Component.translatable(ready ? KEY_BTN_UNREADY : KEY_BTN_READY),
+                    inBtn(mouseX, mouseY, 0), true);
+            DnConfigChrome.dangerButton(graphics, font, bottomBtnX(1), y, btnW, BTN_H,
+                    Component.translatable(KEY_BTN_LEAVE), inBtn(mouseX, mouseY, 1));
+            DnConfigChrome.button(graphics, font, bottomBtnX(2), y, btnW, BTN_H,
+                    Component.translatable(KEY_BTN_CLOSE), inBtn(mouseX, mouseY, 2), true);
         }
+    }
+
+    /** 底部第 {@code index} 枚按钮是否被悬停。 */
+    private boolean inBtn(double mouseX, double mouseY, int index) {
+        return DnConfigChrome.inRect(mouseX, mouseY, bottomBtnX(index), btnY(), bottomBtnW(), BTN_H);
     }
 
     // ------------------------------------------------------------------
@@ -397,32 +412,30 @@ public final class PartyScreen extends Screen {
 
     private boolean clickNoPartyView(double mouseX, double mouseY) {
         List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
-        int x = bodyX();
-        int y = panelY() + HEADER_H + SECTION_H * 2;
-        int row = rowAt(mouseX, mouseY, y, Math.min(VISIBLE_ROWS, Math.max(0, entries.size() - listScroll)));
+        int y = panelY() + HEADER_H + PAD + SECTION_H * 2;
+        int row = rowAt(mouseX, mouseY, y,
+                Math.min(VISIBLE_ROWS, Math.max(0, entries.size() - listScroll)));
         if (row >= 0) {
             selectedParty = listScroll + row;
             return true;
         }
-        int btnW = (bodyW() - BTN_GAP * 2) / 3;
-        if (DnUiTheme.inRect(mouseX, mouseY, x, btnY(), btnW, BTN_H)) {
+        if (inBtn(mouseX, mouseY, 0)) {
             send(C2SPartyActionPacket.simple(C2SPartyActionPacket.ACTION_CREATE));
             return true;
         }
-        if (DnUiTheme.inRect(mouseX, mouseY, x + btnW + BTN_GAP, btnY(), btnW, BTN_H)) {
+        if (inBtn(mouseX, mouseY, 1)) {
             S2CPartyListPacket.Entry selected = selectedEntry(entries);
             if (selected != null && selected.memberCount() < selected.maxSize()) {
                 send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_APPLY, selected.id()));
             }
             return true;
         }
-        if (DnUiTheme.inRect(mouseX, mouseY, x + (btnW + BTN_GAP) * 2, btnY(), btnW, BTN_H)) {
+        if (inBtn(mouseX, mouseY, 2)) {
             onClose();
             return true;
         }
         // 点面板外关闭
-        if (mouseX < panelX() || mouseX > panelX() + PANEL_W
-                || mouseY < panelY() || mouseY > panelY() + PANEL_H) {
+        if (!DnConfigChrome.inRect(mouseX, mouseY, panelX(), panelY(), PANEL_W, PANEL_H)) {
             onClose();
             return true;
         }
@@ -431,7 +444,7 @@ public final class PartyScreen extends Screen {
 
     private boolean clickPartyView(double mouseX, double mouseY) {
         int x = bodyX();
-        int y = panelY() + HEADER_H + SECTION_H;
+        int y = panelY() + HEADER_H + PAD + SECTION_H;
         UUID self = Minecraft.getInstance().player == null
                 ? null : Minecraft.getInstance().player.getUUID();
         boolean owner = ClientPartyState.isOwner(self);
@@ -443,21 +456,20 @@ public final class PartyScreen extends Screen {
             y += 4 + SECTION_H;
             List<S2CPartyStatePacket.Pending> pending = ClientPartyState.pending();
             int room = Math.max(1, (btnY() - 4 - y) / (ROW_H + ROW_GAP));
+            int btnH = ROW_H - 4;
+            int approveX = pendingApproveX(x);
             for (int i = 0; i < room; i++) {
                 int index = pendingScroll + i;
                 if (index >= pending.size()) {
                     break;
                 }
-                int rowY = y + i * (ROW_H + ROW_GAP);
-                int btnW = 48;
-                int approveX = x + bodyW() - btnW * 2 - 8;
-                if (DnUiTheme.inRect(mouseX, mouseY, approveX, rowY + 1, btnW, ROW_H - 2)) {
+                int rowY = y + i * (ROW_H + ROW_GAP) + 2;
+                if (DnConfigChrome.inRect(mouseX, mouseY, approveX, rowY, 48, btnH)) {
                     send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_APPROVE,
                             pending.get(index).uuid().toString()));
                     return true;
                 }
-                if (DnUiTheme.inRect(mouseX, mouseY, approveX + btnW + 4, rowY + 1,
-                        btnW, ROW_H - 2)) {
+                if (DnConfigChrome.inRect(mouseX, mouseY, approveX + 48 + 4, rowY, 48, btnH)) {
                     send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_DENY,
                             pending.get(index).uuid().toString()));
                     return true;
@@ -465,34 +477,32 @@ public final class PartyScreen extends Screen {
             }
         }
 
-        int btnW = (bodyW() - BTN_GAP * 2) / 3;
         if (owner) {
-            if (DnUiTheme.inRect(mouseX, mouseY, x, btnY(), btnW, BTN_H)) {
+            if (inBtn(mouseX, mouseY, 0)) {
                 send(C2SPartyActionPacket.flag(C2SPartyActionPacket.ACTION_SET_AUTO_ASSIGN,
                         !ClientPartyState.autoAssign()));
                 return true;
             }
-            if (DnUiTheme.inRect(mouseX, mouseY, x + btnW + BTN_GAP, btnY(), btnW, BTN_H)) {
+            if (inBtn(mouseX, mouseY, 1)) {
                 send(C2SPartyActionPacket.simple(C2SPartyActionPacket.ACTION_DISBAND));
                 return true;
             }
         } else {
-            if (DnUiTheme.inRect(mouseX, mouseY, x, btnY(), btnW, BTN_H)) {
+            if (inBtn(mouseX, mouseY, 0)) {
                 send(C2SPartyActionPacket.flag(C2SPartyActionPacket.ACTION_SET_READY,
                         !ClientPartyState.isReady(self)));
                 return true;
             }
-            if (DnUiTheme.inRect(mouseX, mouseY, x + btnW + BTN_GAP, btnY(), btnW, BTN_H)) {
+            if (inBtn(mouseX, mouseY, 1)) {
                 send(C2SPartyActionPacket.simple(C2SPartyActionPacket.ACTION_LEAVE));
                 return true;
             }
         }
-        if (DnUiTheme.inRect(mouseX, mouseY, x + (btnW + BTN_GAP) * 2, btnY(), btnW, BTN_H)) {
+        if (inBtn(mouseX, mouseY, 2)) {
             onClose();
             return true;
         }
-        if (mouseX < panelX() || mouseX > panelX() + PANEL_W
-                || mouseY < panelY() || mouseY > panelY() + PANEL_H) {
+        if (!DnConfigChrome.inRect(mouseX, mouseY, panelX(), panelY(), PANEL_W, PANEL_H)) {
             onClose();
             return true;
         }

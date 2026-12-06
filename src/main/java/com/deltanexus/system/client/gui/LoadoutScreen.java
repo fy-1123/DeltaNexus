@@ -93,16 +93,8 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private static final int MAX_QTY = 64;
     /** 玩家模型的绘制缩放（与原版背包界面同量级）。 */
     private static final int MODEL_SCALE = 48;
-    /**
-     * 面板实心底色。
-     *
-     * <p><b>为什么要在主题底之下再铺一层</b>（用户 m13850「还是有轻微错位」）：主题的
-     * {@code DnUiTheme.PANEL_BACKGROUND} 是 {@code 0x65} 透明度的半透明底——它本来是为
-     * 「面板下面还有一层更暗的世界遮罩」设计的。战备界面是全屏自绘 + {@code uiScale} 缩放，
-     * 遮罩只有 {@code 0x50}，于是樱花树、草地、天空全都透上来，看起来像「界面没画完」。
-     * 先铺一层不透明的近黑底、再叠主题色，就能保住家族配色又不透光。</p>
-     */
-    private static final int PANEL_SOLID = 0xF00E1017;
+    /** 标题带高度（与终端 / 队伍 / 大厅共用，见 {@link DnConfigChrome#HEADER_BAR_H}）。 */
+    private static final int HEADER_BAR_H = DnConfigChrome.HEADER_BAR_H;
 
     private int panelW;
     private int panelH;
@@ -173,22 +165,18 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
         int x = this.leftPos;
         int y = this.topPos;
-        // ★ 先铺不透明底再叠主题色：主题底只有 0x65 透明度，单用会透出世界（用户 m13850）
-        gg.fill(x, y, x + panelW, y + panelH, PANEL_SOLID);
-        gg.fill(x, y, x + panelW, y + panelH, DnUiTheme.PANEL_BACKGROUND);
-        gg.fill(x, y, x + 1, y + panelH, DnUiTheme.EDGE_LIGHT);
-        gg.fill(x + 4, y + 4, x + panelW - 4, y + 18, DnUiTheme.HEADER_BACKGROUND);
-        gg.fill(x + 4, y + 4, x + 5, y + 18, DnUiTheme.EDGE_DARK);
+        // B12-C：面板本体走共用 chrome（不透明底 + 1px 冷灰描边 + 顶部高光线），
+        // 标题带由 renderLabels 里的 headerBar/titleInBar 画——本方法只负责容器底与分栏线。
+        DnConfigChrome.panel(gg, x, y, panelW, panelH);
 
         // 左右分栏线
-        gg.fill(x + leftW + 2, y + 22, x + leftW + 3, y + panelH - 2, DnUiTheme.EDGE_DARK);
+        gg.fill(x + leftW + 2, y + 22, x + leftW + 3, y + panelH - 2, DnTokens.BORDER_FAINT);
 
         // 装备区底色：给模型一个落脚的地方，也让四个槽看起来是「围着人」而不是散在地上。
-        // 同样铺两层：SLOT_BACKGROUND 也是半透明的，单用会在不透明面板上留一块更亮的洞。
+        // 用不透明的 BG_SURFACE——半透明槽底叠在它上面才有层次，不会留一块更亮的洞。
         int ex = x + equipOrigin;
         int ey = y + LoadoutMenu.EQUIP_TOP;
-        gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, 0xFF12151E);
-        gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, DnUiTheme.SLOT_BACKGROUND);
+        gg.fill(ex - 3, ey - 3, ex + LoadoutMenu.EQUIP_W + 3, ey + LoadoutMenu.EQUIP_H, DnTokens.BG_SURFACE);
 
         // 玩家模型（画在槽位底之前：模型只占中间那一块，槽位不会盖到它）
         renderPlayerModel(gg, mouseX, mouseY);
@@ -247,49 +235,56 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         // ---- 标题（面板坐标；gg 已被原版 translate 到 leftPos/topPos）----
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                Component.translatable("gui.dn.loadout.title"), PAD, 7, DnUiTheme.TEXT_PRIMARY);
+        // ★ 原版把屏幕坐标的 mouseX/mouseY 原样传进来，自绘控件要面板坐标，这里先减一次。
+        int hx = mouseX - this.leftPos;
+        int hy = mouseY - this.topPos;
+        DnConfigChrome.headerBar(gg, 0, 0, panelW, HEADER_BAR_H);
+        DnConfigChrome.titleInBar(gg, this.font, 0, 0, panelW, HEADER_BAR_H,
+                Component.translatable("gui.dn.loadout.title"));
 
         // ---- 装备区：四个槽的标签 ----
         for (LoadoutSlot kind : LoadoutSlot.values()) {
             LoadoutEquipSlot slot = menu.equipSlot(kind);
-            DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable(kind.labelKey()),
-                    slot.x, slot.y - 11, 26, DnUiTheme.SECTION_TEXT);
+            // 装备槽标签只有 26px 可用宽度，走纯文字（sectionHeader 的金色短竖条会挤掉文字）。
+            gg.drawString(this.font, Component.translatable(kind.labelKey()).getString(),
+                    slot.x, slot.y - 11, DnTokens.TEXT_SECONDARY, false);
         }
 
         // ---- 两个装备网格的标题 ----
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.gear.rig"),
-                LoadoutMenu.RIG_X, LoadoutMenu.GEAR_TOP - 11, 80, DnUiTheme.SECTION_TEXT);
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.gear.backpack"),
-                LoadoutMenu.BACKPACK_X, LoadoutMenu.GEAR_TOP - 11, 80, DnUiTheme.SECTION_TEXT);
+        gg.drawString(this.font, Component.translatable("gui.dn.gear.rig").getString(),
+                LoadoutMenu.RIG_X, LoadoutMenu.GEAR_TOP - 11, DnTokens.TEXT_SECONDARY, false);
+        gg.drawString(this.font, Component.translatable("gui.dn.gear.backpack").getString(),
+                LoadoutMenu.BACKPACK_X, LoadoutMenu.GEAR_TOP - 11, DnTokens.TEXT_SECONDARY, false);
 
         // ---- 玩家区标题（组间距由 LoadoutMenu.GROUP_GAP 保证，不再压叠）----
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.pockets"),
-                LoadoutMenu.RIG_X, menu.playerTop() - 11, 60, DnUiTheme.SECTION_TEXT);
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.hotbar"),
-                LoadoutMenu.RIG_X, menu.hotbarY() - 11, 60, DnUiTheme.SECTION_TEXT);
+        gg.drawString(this.font, Component.translatable("gui.dn.loadout.pockets").getString(),
+                LoadoutMenu.RIG_X, menu.playerTop() - 11, DnTokens.TEXT_SECONDARY, false);
+        gg.drawString(this.font, Component.translatable("gui.dn.loadout.hotbar").getString(),
+                LoadoutMenu.RIG_X, menu.hotbarY() - 11, DnTokens.TEXT_SECONDARY, false);
 
         // ---- 右侧交易面板 ----
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.loadout.trade"),
-                tradeX + PAD, 22, TRADE_W - PAD * 2, DnUiTheme.SECTION_TEXT);
-        renderCategoryRow(gg);
+        DnConfigChrome.sectionHeader(gg, this.font, tradeX + PAD, 20, TRADE_W - PAD * 2,
+                Component.translatable("gui.dn.loadout.trade"));
+        renderCategoryRow(gg, hx, hy);
         renderFilterRow(gg);
-        renderGoods(gg);
+        renderGoods(gg, hx, hy);
 
         // ---- 底部状态行 ----
         if (!statusLine.isEmpty()) {
-            DnUiTheme.drawStringWithShadow(gg, this.font, statusLine,
-                    LoadoutMenu.RIG_X, panelH - BTN_H - PAD * 2 - 10, DnUiTheme.TEXT_WARNING);
+            gg.drawString(this.font,
+                    DnConfigChrome.ellipsize(this.font, statusLine, leftW - LoadoutMenu.RIG_X),
+                    LoadoutMenu.RIG_X, panelH - BTN_H - PAD * 2 - 10, DnTokens.WARN, false);
         }
     }
 
     /** 分类切换行（← 分类名 →）。 */
-    private void renderCategoryRow(GuiGraphics gg) {
+    private void renderCategoryRow(GuiGraphics gg, int hoverX, int hoverY) {
         List<SyncTradeCatalogPacket.Category> cats = TradeClientState.categories();
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
-        DnPanelTheme.drawButton(gg, this.font, x, 34, w, 16,
-                categoryLabel(cats), DnPanelTheme.TEXT_MAIN, !cats.isEmpty(), -1, -1);
+        DnConfigChrome.button(gg, font, x, 34, w, 16,
+                Component.literal(categoryLabel(cats)),
+                DnConfigChrome.inRect(hoverX, hoverY, x, 34, w, 16), !cats.isEmpty());
     }
 
     /**
@@ -305,8 +300,8 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
                 ? Component.translatable("gui.dn.loadout.filter.all").getString()
                 : Component.translatable("gui.dn.loadout.filter.only",
                         Component.translatable(selectedSlot.labelKey()).getString()).getString();
-        DnUiTheme.drawStringWithShadow(gg, this.font, DnUiTheme.truncatePx(this.font, text, w),
-                x, 56, selectedSlot == null ? DnUiTheme.TEXT_MUTED : DnUiTheme.SECTION_TEXT);
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, text, w), x, 56,
+                selectedSlot == null ? DnTokens.TEXT_FAINT : DnTokens.ACCENT, false);
     }
 
     private String categoryLabel(List<SyncTradeCatalogPacket.Category> cats) {
@@ -317,16 +312,17 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         return "< " + cats.get(idx).name + " >";
     }
 
-    /** 商品列表。 */
-    private void renderGoods(GuiGraphics gg) {
+    /** 商品列表。{@code hoverX/hoverY} 是面板坐标。 */
+    private void renderGoods(GuiGraphics gg, int hoverX, int hoverY) {
         List<SyncTradeCatalogPacket.Good> goods = visibleGoods();
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
         if (goods.isEmpty()) {
-            DnUiTheme.drawEmptyBlock(gg, this.font,
-                    Component.translatable(selectedSlot == null
-                            ? "gui.dn.loadout.trade.no_goods"
-                            : "gui.dn.loadout.trade.no_goods_slot"), x, GOODS_TOP, w);
+            String empty = Component.translatable(selectedSlot == null
+                    ? "gui.dn.loadout.trade.no_goods"
+                    : "gui.dn.loadout.trade.no_goods_slot").getString();
+            gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, empty, w),
+                    x, GOODS_TOP + 4, DnTokens.TEXT_FAINT, false);
             return;
         }
         int maxScroll = Math.max(0, goods.size() - VISIBLE_ROWS);
@@ -339,26 +335,27 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             SyncTradeCatalogPacket.Good g = goods.get(index);
             int y = GOODS_TOP + row * ROW_H;
             boolean usable = g.buyCode == 0;
-            gg.fill(x, y, x + w, y + ROW_H - 1, DnUiTheme.SLOT_BACKGROUND);
+            boolean hovered = DnConfigChrome.inRect(hoverX, hoverY, x, y, w, ROW_H - 1);
+            DnConfigChrome.listRow(gg, x, y, w, ROW_H - 1, hovered, false);
             ItemStack icon = itemStackOf(g);
             if (!icon.isEmpty()) {
                 gg.renderItem(icon, x + 1, y);
             }
-            String name = DnUiTheme.truncatePx(this.font, g.displayName, w - 58);
-            DnUiTheme.drawStringWithShadow(gg, this.font, name, x + 19, y + 5,
-                    usable ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED);
+            String name = DnConfigChrome.ellipsize(this.font, g.displayName, w - 58);
+            gg.drawString(this.font, name, x + 19, y + 5,
+                    usable ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_FAINT, false);
             String price = usable
                     ? FormatUtil.plain(g.buyPrice)
                     : Component.translatable("gui.dn.loadout.trade.locked").getString();
             int priceW = this.font.width(price);
-            DnUiTheme.drawStringWithShadow(gg, this.font, price, x + w - priceW - 2, y + 5,
-                    usable ? DnUiTheme.SECTION_TEXT : DnUiTheme.TEXT_MUTED);
+            gg.drawString(this.font, price, x + w - priceW - 2, y + 5,
+                    usable ? DnTokens.ACCENT : DnTokens.TEXT_FAINT, false);
         }
     }
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        gg.fill(0, 0, this.width, this.height, DnUiTheme.worldColor(DnUiTheme.WORLD_BACKGROUND));
+        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
         gg.pose().pushPose();
         gg.pose().scale(uiScale, uiScale, 1f);
         int sx = (int) (mouseX / uiScale);
@@ -441,12 +438,13 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         String apply = Component.translatable("gui.dn.loadout.btn_apply").getString();
         String save = Component.translatable("gui.dn.loadout.btn_save").getString();
         String close = Component.translatable("gui.dn.loadout.btn_close").getString();
-        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(0), y, w, BTN_H,
-                apply, hasSnapshot ? DnPanelTheme.TEXT_MAIN : DnPanelTheme.TEXT_DIM, hasSnapshot, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(1), y, w, BTN_H,
-                save, DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, this.leftPos + bottomButtonX(2), y, w, BTN_H,
-                close, DnPanelTheme.TEXT_MAIN, true, mouseX, mouseY);
+        for (int i = 0; i < 3; i++) {
+            int bx = this.leftPos + bottomButtonX(i);
+            boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, bx, y, w, BTN_H);
+            boolean active = i != 0 || hasSnapshot;
+            DnConfigChrome.button(gg, this.font, bx, y, w, BTN_H,
+                    Component.literal(i == 0 ? apply : i == 1 ? save : close), hovered, active);
+        }
     }
 
     /** 购买确认弹窗。{@code mouseX/mouseY} 是逻辑屏幕坐标。 */
@@ -454,38 +452,46 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         int x = this.leftPos + (panelW - CONFIRM_W) / 2;
         int y = this.topPos + (panelH - CONFIRM_H) / 2;
         // 先压暗整块面板，让弹窗成为唯一焦点
-        gg.fill(this.leftPos, this.topPos, this.leftPos + panelW, this.topPos + panelH, 0xA0000000);
-        DnUiTheme.drawPanel(gg, this.font, x, y, CONFIRM_W, CONFIRM_H,
+        gg.fill(this.leftPos, this.topPos, this.leftPos + panelW, this.topPos + panelH,
+                DnTokens.withAlpha(DnTokens.BG_BASE, 0xA0));
+        DnConfigChrome.panel(gg, x, y, CONFIRM_W, CONFIRM_H);
+        DnConfigChrome.headerBar(gg, x, y, CONFIRM_W, HEADER_BAR_H);
+        DnConfigChrome.titleInBar(gg, this.font, x, y, CONFIRM_W, HEADER_BAR_H,
                 Component.translatable("gui.dn.loadout.confirm.title"));
 
-        String name = DnUiTheme.truncatePx(this.font, pending.displayName, CONFIRM_W - PAD * 2);
-        DnUiTheme.drawStringWithShadow(gg, this.font, name, x + PAD, y + 26, DnUiTheme.TEXT_PRIMARY);
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                Component.translatable("gui.dn.loadout.confirm.unit", FormatUtil.plain(pending.buyPrice)),
-                x + PAD, y + 40, DnUiTheme.TEXT_MUTED);
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                Component.translatable("gui.dn.loadout.confirm.total",
-                        FormatUtil.plain(pending.buyPrice * pendingQty)),
-                x + PAD, y + 52, DnUiTheme.SECTION_TEXT);
+        String name = DnConfigChrome.ellipsize(this.font, pending.displayName, CONFIRM_W - PAD * 2);
+        gg.drawString(this.font, name, x + PAD, y + 30, DnTokens.TEXT_PRIMARY, false);
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font, Component.translatable(
+                        "gui.dn.loadout.confirm.unit", FormatUtil.plain(pending.buyPrice)).getString(),
+                        CONFIRM_W - PAD * 2),
+                x + PAD, y + 44, DnTokens.TEXT_FAINT, false);
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font, Component.translatable(
+                        "gui.dn.loadout.confirm.total",
+                        FormatUtil.plain(pending.buyPrice * pendingQty)).getString(),
+                        CONFIRM_W - PAD * 2),
+                x + PAD, y + 56, DnTokens.ACCENT, false);
 
         // 数量行：- N +
-        int qtyY = y + 66;
-        DnPanelTheme.drawButton(gg, this.font, x + PAD, qtyY, 16, 14, "-",
-                DnPanelTheme.TEXT_MAIN, pendingQty > 1, mouseX, mouseY);
-        DnUiTheme.drawStringWithShadow(gg, this.font, Integer.toString(pendingQty),
-                x + PAD + 22, qtyY + 3, DnUiTheme.TEXT_PRIMARY);
-        DnPanelTheme.drawButton(gg, this.font, x + PAD + 44, qtyY, 16, 14, "+",
-                DnPanelTheme.TEXT_MAIN, pendingQty < buyLimit(), mouseX, mouseY);
+        int qtyY = y + 70;
+        DnConfigChrome.button(gg, this.font, x + PAD, qtyY, 16, 14, Component.literal("-"),
+                DnConfigChrome.inRect(mouseX, mouseY, x + PAD, qtyY, 16, 14), pendingQty > 1);
+        gg.drawString(this.font, Integer.toString(pendingQty),
+                x + PAD + 22, qtyY + 3, DnTokens.TEXT_PRIMARY, false);
+        DnConfigChrome.button(gg, this.font, x + PAD + 44, qtyY, 16, 14, Component.literal("+"),
+                DnConfigChrome.inRect(mouseX, mouseY, x + PAD + 44, qtyY, 16, 14),
+                pendingQty < buyLimit());
 
-        // 确认 / 取消
+        // 确认 / 取消（取消走危险色，确认走强调金——与大厅「解散 / 离开」同一套语义）
         int btnW = (CONFIRM_W - PAD * 3) / 2;
         int btnY = y + CONFIRM_H - 22;
-        DnPanelTheme.drawButton(gg, this.font, x + PAD, btnY, btnW, 16,
-                Component.translatable("gui.dn.loadout.confirm.ok").getString(),
-                DnPanelTheme.TEXT_GREEN, true, mouseX, mouseY);
-        DnPanelTheme.drawButton(gg, this.font, x + PAD * 2 + btnW, btnY, btnW, 16,
-                Component.translatable("gui.dn.loadout.confirm.cancel").getString(),
-                DnPanelTheme.TEXT_RED, true, mouseX, mouseY);
+        DnConfigChrome.button(gg, this.font, x + PAD, btnY, btnW, 16,
+                Component.translatable("gui.dn.loadout.confirm.ok"),
+                DnConfigChrome.inRect(mouseX, mouseY, x + PAD, btnY, btnW, 16), true);
+        DnConfigChrome.dangerButton(gg, this.font, x + PAD * 2 + btnW, btnY, btnW, 16,
+                Component.translatable("gui.dn.loadout.confirm.cancel"),
+                DnConfigChrome.inRect(mouseX, mouseY, x + PAD * 2 + btnW, btnY, btnW, 16));
     }
 
     /** 原版槽位高亮置空（改用统一的悬停金框）。 */
@@ -570,7 +576,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         if (my < y || my >= y + BTN_H) {
             return false;
         }
-        if (DnUiTheme.inRect(mx, my, bottomButtonX(0), y, w, BTN_H)) {
+        if (DnConfigChrome.inRect(mx, my, bottomButtonX(0), y, w, BTN_H)) {
             if (!ClientLoadoutState.hasSnapshot()) {
                 statusLine = Component.translatable("gui.dn.loadout.hint.no_snapshot").getString();
                 return true;
@@ -578,7 +584,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             PacketHandler.sendToServer(new C2SLoadoutApplyPacket());
             return true;
         }
-        if (DnUiTheme.inRect(mx, my, bottomButtonX(1), y, w, BTN_H)) {
+        if (DnConfigChrome.inRect(mx, my, bottomButtonX(1), y, w, BTN_H)) {
             PacketHandler.sendToServer(new C2SLoadoutSavePacket());
             // ★ 用户 m13853：「点击保存起装之后应该返回 dfs 开始游戏界面」。
             // 回 DFS 的动作挂在服务端回执上（见 tick），这里只记一个「等回执」的意图：
@@ -588,7 +594,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             statusLine = Component.translatable("gui.dn.loadout.hint.saving").getString();
             return true;
         }
-        if (DnUiTheme.inRect(mx, my, bottomButtonX(2), y, w, BTN_H)) {
+        if (DnConfigChrome.inRect(mx, my, bottomButtonX(2), y, w, BTN_H)) {
             onClose();
             return true;
         }
@@ -639,28 +645,28 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private boolean clickConfirm(double mx, double my) {
         int x = (panelW - CONFIRM_W) / 2;
         int y = (panelH - CONFIRM_H) / 2;
-        if (!DnUiTheme.inRect(mx, my, x, y, CONFIRM_W, CONFIRM_H)) {
+        if (!DnConfigChrome.inRect(mx, my, x, y, CONFIRM_W, CONFIRM_H)) {
             pending = null;
             return true;
         }
         int qtyY = y + 66;
-        if (DnUiTheme.inRect(mx, my, x + PAD, qtyY, 16, 14)) {
+        if (DnConfigChrome.inRect(mx, my, x + PAD, qtyY, 16, 14)) {
             pendingQty = Math.max(1, pendingQty - 1);
             return true;
         }
-        if (DnUiTheme.inRect(mx, my, x + PAD + 44, qtyY, 16, 14)) {
+        if (DnConfigChrome.inRect(mx, my, x + PAD + 44, qtyY, 16, 14)) {
             pendingQty = Math.min(buyLimit(), pendingQty + 1);
             return true;
         }
         int btnW = (CONFIRM_W - PAD * 3) / 2;
         int btnY = y + CONFIRM_H - 22;
-        if (DnUiTheme.inRect(mx, my, x + PAD, btnY, btnW, 16)) {
+        if (DnConfigChrome.inRect(mx, my, x + PAD, btnY, btnW, 16)) {
             PacketHandler.sendToServer(new C2SLoadoutBuyPacket(
                     pending.id, pendingQty, targetSlot()));
             pending = null;
             return true;
         }
-        if (DnUiTheme.inRect(mx, my, x + PAD * 2 + btnW, btnY, btnW, 16)) {
+        if (DnConfigChrome.inRect(mx, my, x + PAD * 2 + btnW, btnY, btnW, 16)) {
             pending = null;
             return true;
         }
@@ -673,7 +679,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         double sy = mouseY / uiScale - this.topPos;
         int x = tradeX + PAD;
         int w = TRADE_W - PAD * 2;
-        if (DnUiTheme.inRect(sx, sy, x, GOODS_TOP, w, VISIBLE_ROWS * ROW_H)) {
+        if (DnConfigChrome.inRect(sx, sy, x, GOODS_TOP, w, VISIBLE_ROWS * ROW_H)) {
             int maxScroll = Math.max(0, visibleGoods().size() - VISIBLE_ROWS);
             goodsScroll = Math.max(0, Math.min(goodsScroll - (int) Math.signum(delta), maxScroll));
             return true;
