@@ -17,10 +17,12 @@ import com.deltanexus.system.config.schema.CfgSchema;
 import com.deltanexus.system.config.schema.CfgSchemaDiff;
 import com.deltanexus.system.config.schema.CfgSchemaJson;
 import com.deltanexus.system.config.schema.CfgSchemaProvider;
+import com.deltanexus.system.config.scene.ConfigSceneService;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
 import com.deltanexus.system.network.packet.C2SCfgEditPacket;
 import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
+import com.deltanexus.system.network.packet.C2SConfigScenePacket;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -234,6 +236,35 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         panelX = (this.width - PANEL_W) / 2;
         panelY = (this.height - PANEL_H) / 2;
         rebuild();
+        syncScene();
+    }
+
+    /**
+     * 让世界里的高亮跟着「当前在编辑哪一页」走（B12-E）。
+     *
+     * <p><b>为什么由编辑器来发</b>：场景 id 的两个分量（页 id、文件名）只有编辑器知道。
+     * 让服务端去猜「你正在改哪个战局」是猜不准的——多文件页（raid / bomb）里文件名是玩家选的。</p>
+     *
+     * <p>只有三个页有世界空间含义：{@code extract}（全部撤离点）、
+     * {@code raid:<id>}（某个战局的出生点与撤离点）、{@code bomb:<id>}（某个爆破的攻防出生点与购买区）。
+     * 其余页发空串 = 清屏，避免「在改战利品表，屏幕上还飘着上一个战局的点」。</p>
+     */
+    private void syncScene() {
+        PacketHandler.sendToServer(new C2SConfigScenePacket(sceneId()));
+    }
+
+    /** 当前页对应的场景 id（空串 = 无）。 */
+    private String sceneId() {
+        if ("extract".equals(pageId)) {
+            return ConfigSceneService.SCENE_EXTRACT;
+        }
+        if ("raid".equals(pageId) && !fileId.isBlank()) {
+            return ConfigSceneService.SCENE_RAID_PREFIX + fileId;
+        }
+        if ("bomb".equals(pageId) && !fileId.isBlank()) {
+            return ConfigSceneService.SCENE_BOMB_PREFIX + fileId;
+        }
+        return "";
     }
 
     @Override
@@ -267,9 +298,10 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     : schema.fields().size() + " \u7ec4\u5b57\u6bb5") + " \u00b7 \u6539\u5b8c\u70b9\u300c\u4fdd\u5b58\u300d";
         }
         rebuild();
+        // 文件认下来了：场景 id 才完整（raid:<id> / bomb:<id> 都带文件名）。
+        // 第一次 init 时 fileId 还是空串，那时发出去的是「无场景」，这里补一次。
+        syncScene();
     }
-
-    // ================================================================ 建行
 
     /** 重建行列表与输入框。 */
     private void rebuild() {
@@ -539,6 +571,12 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     continue;
                 }
                 int rx = panelX + PAD + row.depth * INDENT;
+                // 这一行对应世界里的一个对象、且它正被选中：铺一条暗金底 + 左侧金条。
+                // 没有这条反馈，玩家点了行之后世界里高亮的那一堆框跟表单对不上号（B12-E）。
+                if (isSceneSelected(row)) {
+                    gg.fill(panelX + 2, ry, panelX + PANEL_W - 6, ry + row.h, DnTokens.ACCENT_DIM);
+                    gg.fill(panelX + 2, ry, panelX + 4, ry + row.h, DnTokens.ACCENT);
+                }
                 switch (row.kind) {
                     case K_GROUP -> DnUiTheme.drawStringWithShadow(gg, this.font,
                             row.text, rx, ry + 4, DnTokens.ACCENT);
@@ -640,6 +678,34 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             DnUiTheme.drawStringWithShadow(gg, this.font, Component.literal("*"),
                     labelX + lw + 2, ry + 4, DnTokens.TEXT_FAINT);
         }
+    }
+
+    /**
+     * 这一行是否对应「世界里正被选中的那个对象」。
+     *
+     * <p>用路径前缀判：行是叶子级（{@code extract_points[0].radius}），
+     * 对象是元素级（{@code extract_points[0]}），所以只判「行路径以对象路径开头」。</p>
+     *
+     * @param row 行
+     * @return 选中返回 true
+     */
+    private boolean isSceneSelected(Row row) {
+        int selected = com.deltanexus.system.client.scene.ClientConfigScene.selected();
+        if (selected < 0) {
+            return false;
+        }
+        String base = com.deltanexus.system.client.scene.ClientConfigScene.fieldOf(selected);
+        if (base == null || base.isEmpty()) {
+            return false;
+        }
+        String path = row.pathOverride;
+        if (path == null && row.field != null) {
+            path = row.field.path();
+        }
+        if (path == null) {
+            return false;
+        }
+        return path.equals(base) || path.startsWith(base + ".");
     }
 
     /** 状态行。 */
@@ -767,9 +833,34 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         return false;
     }
 
+    /**
+     * 把「点中的这一行」映射到世界里的一个对象（B12-E）。
+     *
+     * <p><b>为什么要按路径前缀匹配</b>：表单里的行路径是叶子级的
+     * （{@code extract_points[0].radius}），而世界对象是元素级的（{@code extract_points[0]}）。
+     * 服务端下发的 {@link com.deltanexus.system.client.scene.ClientConfigScene#objectOf(String)}
+     * 会先精确匹配、再按 {@code path + "."} 前缀回退，所以这里直接把行路径交出去即可。</p>
+     *
+     * @param row 被点中的行
+     */
+    private void selectSceneObject(Row row) {
+        String path = row.pathOverride;
+        if (path == null && row.field != null) {
+            path = row.field.path();
+        }
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        com.deltanexus.system.client.scene.ClientConfigScene.select(
+                com.deltanexus.system.client.scene.ClientConfigScene.objectOf(path));
+    }
+
     /** 单行命中。 */
     private boolean handleRowClick(Row row, int mx, int my, int ry) {
         int rx = panelX + PAD + row.depth * INDENT;
+        // 点行 = 在世界里高亮它对应的那个东西（B12-E）。放在所有分支之前：
+        // 「选中」和「按到按钮」是两件事，点空白处也该能选中，否则密集场景里选不中想要的点。
+        selectSceneObject(row);
         switch (row.kind) {
             case K_ADD -> {
                 if (DnUiTheme.inRect(mx, my, rx, ry, 72, BTN_H)) {
@@ -911,6 +1002,9 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public void onClose() {
+        // 关界面 = 离开配置态，世界里的高亮一并清掉；不清的话玩家关掉表单还会看到
+        // 一堆飘着的框，却没有任何东西能说明它们从哪儿来（B12-E）。
+        PacketHandler.sendToServer(new C2SConfigScenePacket(""));
         super.onClose();
     }
 

@@ -59,6 +59,7 @@
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
 | 0.6.0Beta（B11 第 5 条：DFS 联动——运行期 `Proxy` 实现 `IConfigProvider` 挂「三角联结」页签 / Mixin 接管「行前战备」按钮 / `raid_enabled` 总开关） | m08885 |
+| 0.6.0Beta（B12-E：配置场景——把配置里的世界空间对象（撤离点线框盒 / 出生点 / 刷兵点 / 炸弹安放点 / 购买区）画到世界上，点表单行点亮对应对象；`config/scene/ConfigSceneService` + 两个场景包 + `client/scene/` 渲染器） | m17407 |
 | 0.6.0Beta（B12-C：四个高频界面按设计令牌重画——`DnConfigChrome` 补 `headerBar`/`titleInBar`/`listRow`/`sectionHeader`，终端/队伍/大厅/战备全部改走共用 chrome 与 `DnTokens`；修掉终端「弹匣」死按钮；新增 `build/check-ui-tokens.py` 颜色字面量守卫） | m16874 |
 | 0.6.0Beta（B12-B：移除 ModularUI + 设计令牌——`DnTokens` 成为唯一真源、`DnUiTheme`/`DnPanelTheme` 常量改成它的别名、两套色系合流到单金；五个原生配置界面替掉 8 个 ModularUI 文件；客户端不再需要任何界面前置库） | m14724 |
 | 0.6.0Beta（B12-A：砍掉子弹分级与弹甲系统——9,594 行 / 37 个类 / 5 个包整块删除，伤害交回 TACZ；世界规则 17 → 15 位、配置页 18 → 16、语言键 1511 → 1455） | m14724 |
@@ -174,6 +175,8 @@ src/main/java/com/deltanexus/system/
 │   ├── gui/DnLootConfigScreen.java # ★ B12-B：战利品表配置页（两页签「表设置 / 条目树」+ 自绘模态浮层；LootEntryDraft 的字段集合随节点类型变）
 │   ├── gui/DnDoorConfigScreen.java # ★ B12-B：门禁配置页（两页签 + 瞄准门登记；★ 方法名不能叫 rebuildWidgets——Screen 里是 final）
 │   ├── gui/DnDfsWorkbenchScreen.java # ★ B12-B：DFS 改枪台兑换规则页（开关立即提交 + 三数值草稿 + 恢复原版）
+│   ├── scene/ClientConfigScene.java  # ★ B12-E：客户端场景状态（对象表 + 字段提示表 + 选中项；objectOf 先精确再按 path + "." 前缀回退，不做回退就点不亮任何东西）
+│   ├── scene/ConfigSceneRenderer.java # ★ B12-E：世界空间线框渲染（Stage.AFTER_PARTICLES——AFTER_TRANSLUCENT_BLOCKS 在 1.20.1 不会被每帧派发；圆柱要画顶面圆，否则分不清高度往哪边）
 │   ├── config/                    # ★ W16：游戏内配置入口（客户端指令）
 │   │   ├── ClientConfigCommand.java   # /dn config [world|loot|door|dfs|edit <页> [文件]]（全部走「先请求后开界面」+ 2 秒超时兜底）
 │   │   └── ClientCfgState.java    # ★ B7：通用配置页快照（`received` + `version` + `matches(page,file)` 防快速切页旧回执盖新页）
@@ -797,6 +800,8 @@ help                                  指令总览（/dn <指令  help 查看详
     不要再用 JS `Number()` 直接处理（会丢精度）。
 
 ### 客户端界面配色（设计令牌单一真源）
+
+**B12-E 起配置里的世界空间对象会画到世界上**（`config/scene/ConfigSceneService` → `S2CConfigScenePacket` → `client/scene/`）：`extract` / `raid:<id>` / `bomb:<id>` 三页进编辑器自动发场景 id、关界面发空串清屏；几何用「`shape` 一个字节 + 六个通用 `double`」（`SHAPE_POINT` / `BOX` / `CYLINDER` / `SPHERE`），以后加形状只要加一个常量。**★ `WorldObject` 的紧凑构造器必须夹住形状越界**——只在 `decode` 里夹等于假设服务端永不出错，而服务端算出越界形状照样会发出去，客户端 `switch` 落到 `default` 把它当点画，看上去能用、实际画错了还不报错（GameTest `unknownshapefallsback` 首跑就是这么红的）。**★ `FieldHint.objectIndex` 用 `+1` 编码**（`-1` 表示没有对应对象，而 `writeVarInt` 不支持负数）。
 
 **B12-D 起所有界面颜色都来自 `client/gui/DnTokens`，没有任何界面文件手写色值**（`build/check-ui-tokens.py` 零容忍守着，扫 `client/gui/` 全部 45 个文件、只豁免 `DnTokens.java` 自己）。
 

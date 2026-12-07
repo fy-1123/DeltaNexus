@@ -321,6 +321,38 @@
 - **修法**：`resolve` 拼上子目录；抽 `resolveFileDir(schema)` 让列目录与拼路径共用同一目录；新增 `effectiveFileId(pageId, fileId)` 统一「空 = 用第一个」的语义（`resolve` / `C2SCfgRequestPacket` / `C2SCfgEditPacket.snapshot` 三处共用，修掉「保存回执带空 fileId」）；`defaultFor` 补 `raid` / `bomb` 骨架分支且 `id` 取 `effectiveFileId`；新增只读探针 `resolveForTest(pageId, fileId)` 供回归断言。
 - **为什么三轮取证都没抓到**：`build/ProbeEditorView.java` 探针自己实现了正确的路径拼接，产品代码是错的 —— 探针一直在证明「文件读得出来」，而问题在「读的是哪个文件」。**探针复刻界面逻辑时必须逐行对照产品代码，不能只对「读值」不对「拼路径」。**
 
+### B12-E — 配置场景：把配置画到世界上（用户 m17407，2026-12-07）
+
+**用户原话**：「去学习别人是怎么做配置系统的，改进配置系统，让配置系统更方便，填表单之比写指令好一点点。」
+
+**为什么做（以及为什么前两版方案被否）**：第一版提的是「搜索 / 说明 tooltip / 恢复默认 / dirty 标记 / 范围提示」五项，用户 m17518 只回了一句「可是这不还是表单吗？」——那五项只是把表单做好用，没回答「为什么非要填表」。第二版提「把配置对象做成方块」，用户 m17561 又拦了一次：「不只是方块，有时候物品+HUD显示更适合」。最终落点：**载体跟着概念本身的性质走**，这一批先做「本来就在空间里的东西」（撤离点范围、出生点、购买区）。
+
+**玩家可感知的变化**：
+1. 打开 `/dn config edit extract` 时，世界里同时出现撤离点范围线框（绿），配的时候能看见框在哪、多大。
+2. 打开 `/dn config edit raid` 并选好战局文件后，世界里出现该战局的出生点（金十字）与它引用的撤离点。
+3. 打开 `/dn config edit bomb` 并选好爆破文件后，出现攻防双方出生点与购买区（琥珀框）。
+4. 点表单里任意一行，世界里对应的那个对象加粗并向上引一条竖线，表单里那一行铺暗金底 + 左侧金条。
+5. 几何非法（零厚度 box / 半径 0 圆柱 / 坐标为 NaN）的对象**画成红色**，一眼看出哪块得改。
+6. 关闭界面后世界里的线框全部消失（不会留下一堆无从解释的线）。
+7. 无 OP 2 的玩家打开配置页时收到「配置场景需要 OP 等级 2 才能查看」，世界里什么都不画。
+
+**内部改动**：
+1. 新增 `config/scene/ConfigSceneService`（服务端翻译层，纯函数 `build`）。
+2. 新增 `network/packet/C2SConfigScenePacket` / `S2CConfigScenePacket`（含 `WorldObject` / `FieldHint` 两个 record）。
+3. 新增 `client/scene/ClientConfigScene`（客户端状态 + 前缀匹配）与 `client/scene/ConfigSceneRenderer`（世界线框）。
+4. `DnConfigScreen` 三处接线（`init` / `applySnapshot` / `onClose`）+ `selectSceneObject` + `isSceneSelected` 行高亮。
+5. `PacketHandler` 注册两个包（87 → 89）。
+6. 语言键 +17（4 条提示 + 5 条对象类型名 + 5 条行说明 + 3 条按钮）。
+7. 新增 `test/ConfigSceneTests`（9 例）+ 两份结构模板。
+
+**验证**：`FILES=499 EXIT=0 ERRORS=0 WARNINGS=0` / `All 492 required tests passed :)`（2026-12-07 20:47:20）/ `UI TOKEN CHECK: PASS` / `LANG CHECK: PASS`（1474-1474）/ jar 4,076,933 B / 1548 条目 / 注册项 89。
+
+**未做风险**：
+1. 场景渲染一帧都没被眼睛看过（线宽、透明度、密集场景下的可读性全部未知）。
+2. `spawner` 场景的 `appendSpawner` / `appendSpawnerGroup` 写好了但编辑器侧没接线。
+3. 没有「在世界里拖框反写表单」——现在只有单向的「点表单行 → 世界高亮」。
+4. 物品与 HUD 两种载体没做（用户 m17561 点名的另一半）。
+
 ### B12-D — 界面颜色全部收进 DnTokens + 修掉文字重影（用户 m17177，2026-12-06）
 
 **用户原话**：「很好，没有太大问题，但是有时候有一些字看起来像2层字叠起来，继续改其他的」

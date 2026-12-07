@@ -17,9 +17,11 @@ import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
 import com.deltanexus.system.network.packet.C2SCfgEditPacket;
 import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
+import com.deltanexus.system.network.packet.C2SConfigScenePacket;
 import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SDoorEditPacket;
 import com.deltanexus.system.network.packet.S2CCfgSchemaPacket;
+import com.deltanexus.system.network.packet.S2CConfigScenePacket;
 import com.deltanexus.system.network.packet.S2CDoorConfigPacket;
 import com.deltanexus.system.network.packet.C2SDfsWorkbenchConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SSetDfsWorkbenchConfigPacket;
@@ -389,6 +391,13 @@ public final class PacketHandler {
         c2s(C2SCfgArrayPacket.class,
                 C2SCfgArrayPacket::encode, C2SCfgArrayPacket::decode,
                 C2SCfgArrayPacket::handle);
+        // B12-E：配置场景（把「配置里的世界空间对象」画到世界上，配的时候就能看见）
+        c2s(C2SConfigScenePacket.class,
+                C2SConfigScenePacket::encode, C2SConfigScenePacket::decode,
+                C2SConfigScenePacket::handle);
+        s2c(S2CConfigScenePacket.class,
+                S2CConfigScenePacket::encode, S2CConfigScenePacket::decode,
+                S2CConfigScenePacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

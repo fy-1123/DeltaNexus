@@ -146,6 +146,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.TerminalAccessTests.register();
         // 设计令牌不变量（用户 m14724 第 2 条：UI 重构，token 必须唯一真源）
         com.deltanexus.system.test.DnTokenTests.register();
+        // 配置场景（用户 m17407：配置要能在世界里看见，表单行 ↔ 世界对象的映射不能错位）
+        com.deltanexus.system.test.ConfigSceneTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
