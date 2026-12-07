@@ -115,7 +115,7 @@ public final class WorldRuleService {
     /**
      * 某系统组包含的功能（枚举序）。
      *
-     * <p>{@link WorldSystem#RAID}/{@link WorldSystem#BOMB} 组包含各自的专属功能 + 共用功能；
+     * <p>{@link WorldSystem#RAID} 组包含专属功能 + 共用功能；
      * {@link WorldSystem#BOTH} 组返回全部 16 个功能。供 Web 编辑器分组与命令提示使用。</p>
      *
      * @param system 系统组（{@code null} 视为 {@link WorldSystem#BOTH}）

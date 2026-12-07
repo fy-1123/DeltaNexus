@@ -123,13 +123,12 @@ public class TerminalScreen extends Screen implements DnScreenFeedback {
     /**
      * 入口清单（B10：只做配置；B12-C 对齐 16 页）。
      *
-     * <p>三个专用页用各自写好的界面（世界规则 15 个开关 / 战利品表 / DFS 兑换规则），
+     * <p>三个专用页用各自写好的界面（世界规则 14 个开关 / 战利品表 / DFS 兑换规则），
      * 它们比通用表单更好用；其余 13 页进通用编辑器。两套入口最终都落到同一份配置上。</p>
      */
     private static List<Section> buildSections() {
         List<Entry> match = new ArrayList<>();
         match.add(page("raid"));
-        match.add(page("bomb"));
         match.add(page("matchglobal"));
         match.add(page("extract"));
 

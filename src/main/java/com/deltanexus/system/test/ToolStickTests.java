@@ -2,7 +2,6 @@ package com.deltanexus.system.test;
 
 import java.util.List;
 
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.tool.ToolStickItem;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -19,8 +18,10 @@ import net.minecraft.world.item.Items;
  * 配置辅助物品（标记棒）的纯逻辑 / 配置测试（0.6.0Beta W12）。
  *
  * <p>覆盖：矩形区域点位网格、NBT 设定项的默认值与往返、点位组去重追加、
- * {@link BombDefinition} 的 {@code defuse_points} 往返（缺省空、追加不重复、写回保留）、
- * 9 个工具模式的 id 与「是否需要目标」。</p>
+ * 7 个工具模式的 id 与「是否需要目标」。</p>
+ *
+ * <p>★ B13-A 删爆破后：{@code BOMB_PLANT} / {@code BOMB_DEFUSE} 两个模式与
+ * {@code BombDefinition.defuse_points} 往返用例一并删除。</p>
  *
  * <p><b>纪律</b>：不 {@code new Item(...)} / {@code new Block(...)}（Forge 1.20.1 会在
  * GameTest 期撞上「Registry is already frozen」），物品一律用注册表里已有的
@@ -146,16 +147,16 @@ public final class ToolStickTests {
             check(helper, ToolStickItem.areaStepOf(stack) == 32, "步长 999 应夹到 32");
 
             // 目标 / 点位组 / 传送点 / 世界规则也走同一套 NBT 读写
-            tag.putString(ToolStickItem.TAG_TARGET, "bomb_a");
+            tag.putString(ToolStickItem.TAG_TARGET, "raid_a");
             tag.putString(ToolStickItem.TAG_GROUP, "site_a");
             tag.putString(ToolStickItem.TAG_RULE_DIM, "minecraft:overworld");
-            tag.putString(ToolStickItem.TAG_RULE_FEATURE, "bomb");
+            tag.putString(ToolStickItem.TAG_RULE_FEATURE, "raid");
             tag.putString(ToolStickItem.TAG_TELEPORT, "minecraft:overworld|1.0|2.0|3.0|site_a");
-            check(helper, "bomb_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_TARGET)),
+            check(helper, "raid_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_TARGET)),
                     "target 往返失败");
             check(helper, "site_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_GROUP)),
                     "group 往返失败");
-            check(helper, "bomb".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE)),
+            check(helper, "raid".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE)),
                     "rule feature 往返失败");
             helper.succeed();
         } catch (Exception e) {
@@ -167,7 +168,7 @@ public final class ToolStickTests {
     public void modeIdsAndTargets(GameTestHelper helper) {
         try {
             ToolStickItem.Mode[] modes = ToolStickItem.Mode.values();
-            check(helper, modes.length == 9, "应有 9 个工具模式，实际 " + modes.length);
+            check(helper, modes.length == 7, "应有 7 个工具模式，实际 " + modes.length);
             java.util.Set<String> ids = new java.util.HashSet<>();
             for (ToolStickItem.Mode mode : modes) {
                 check(helper, mode.id() != null && !mode.id().isBlank(), mode + ".id() 不应为空");
@@ -175,8 +176,8 @@ public final class ToolStickTests {
             }
             check(helper, ToolStickItem.Mode.EXTRACT.id().equals("extract_stick"),
                     "撤离点棒 id 应为 extract_stick");
-            check(helper, ToolStickItem.Mode.BOMB_DEFUSE.id().equals("bomb_defuse_stick"),
-                    "拆包点棒 id 应为 bomb_defuse_stick");
+            check(helper, ToolStickItem.Mode.RAID_SPAWN.id().equals("raid_spawn_stick"),
+                    "战局出生点棒 id 应为 raid_spawn_stick");
             check(helper, ToolStickItem.Mode.LOOT_ROLL.id().equals("loot_roll_stick"),
                     "试抽棒 id 应为 loot_roll_stick");
             check(helper, ToolStickItem.Mode.VALUE.id().equals("value_stick"),
@@ -190,8 +191,8 @@ public final class ToolStickTests {
             check(helper, ToolStickItem.Mode.WORLD_RULE.needsTarget(), "世界规则棒需要目标（维度+功能）");
             check(helper, ToolStickItem.Mode.TELEPORT.needsTarget(), "传送棒需要目标点位");
             check(helper, ToolStickItem.Mode.EXTRACT.needsTarget(), "撤离点棒需要目标");
-            check(helper, ToolStickItem.Mode.BOMB_PLANT.needsTarget(), "安放点棒需要目标");
-            check(helper, ToolStickItem.Mode.BOMB_DEFUSE.needsTarget(), "拆包点棒需要目标");
+            check(helper, ToolStickItem.Mode.RAID_SPAWN.needsTarget(), "战局出生点棒需要目标");
+            check(helper, ToolStickItem.Mode.SPAWNER_POINT.needsTarget(), "刷兵点棒需要目标");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("modeIdsAndTargets: " + e);
@@ -222,62 +223,13 @@ public final class ToolStickTests {
 
             // 字段存在但不是数组时要覆盖成数组，不能抛异常
             JsonObject broken = new JsonObject();
-            broken.addProperty("defuse_points", "oops");
-            ToolStickItem.withGroup(broken, "defuse_points", "site_c");
-            check(helper, broken.getAsJsonArray("defuse_points").size() == 1,
+            broken.addProperty("extract_points", "oops");
+            ToolStickItem.withGroup(broken, "extract_points", "site_c");
+            check(helper, broken.getAsJsonArray("extract_points").size() == 1,
                     "非数组字段应被覆盖成数组");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("withGroupAppendsOnce: " + e);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // BombDefinition.defuse_points 往返
-    // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void bombDefusePointsRoundTrip(GameTestHelper helper) {
-        try {
-            JsonObject json = BombDefinition.defaultJson("w12_defuse_test", true);
-            check(helper, json.has("defuse_points"), "默认 JSON 应含 defuse_points 空数组");
-            check(helper, json.getAsJsonArray("defuse_points").isEmpty(), "默认 defuse_points 应为空");
-
-            BombDefinition definition = BombDefinition.fromJson(json, "w12_defuse_test");
-            check(helper, definition != null, "默认 JSON 应能解析成 BombDefinition");
-            if (definition == null) {
-                return;
-            }
-            check(helper, definition.defusePointGroups().isEmpty(), "未配置时拆包点组应为空表");
-            check(helper, definition.plantPointGroups().isEmpty(), "未配置时下包点组应为空表");
-
-            ToolStickItem.withGroup(json, "defuse_points", "defuse_site");
-            BombDefinition rebuilt = BombDefinition.fromJson(json, "w12_defuse_test");
-            check(helper, rebuilt != null, "追加拆包组后应仍能解析");
-            if (rebuilt == null) {
-                return;
-            }
-            check(helper, rebuilt.defusePointGroups().size() == 1, "应读到 1 个拆包点组");
-            check(helper, "defuse_site".equals(rebuilt.defusePointGroups().get(0)),
-                    "拆包点组名应为 defuse_site，实际 " + rebuilt.defusePointGroups());
-
-            JsonObject written = rebuilt.toJson();
-            check(helper, written.has("defuse_points"), "toJson 应写出 defuse_points");
-            check(helper, written.getAsJsonArray("defuse_points").size() == 1,
-                    "toJson 的 defuse_points 应有 1 项");
-            check(helper, written.has("plant_points"), "toJson 仍应写出 plant_points（不缺省）");
-
-            // 兼容老配置：完全没有 defuse_points 字段 → 空表，不抛异常
-            JsonObject legacy = BombDefinition.defaultJson("w12_legacy_test", true);
-            legacy.remove("defuse_points");
-            BombDefinition old = BombDefinition.fromJson(legacy, "w12_legacy_test");
-            check(helper, old != null, "缺 defuse_points 的老配置应仍能解析");
-            if (old != null) {
-                check(helper, old.defusePointGroups().isEmpty(), "缺字段时拆包点组应为空表");
-            }
-            helper.succeed();
-        } catch (Exception e) {
-            helper.fail("bombDefusePointsRoundTrip: " + e);
         }
     }
 }

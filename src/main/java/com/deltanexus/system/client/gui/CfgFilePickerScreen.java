@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 /**
  * 配置文件选择界面（B10f，用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面」）。
  *
- * <p><b>为什么需要它</b>：{@code raid} / {@code bomb} 两页的文件是「一个目录下多份 json」。
+ * <p><b>为什么需要它</b>：{@code raid} 页的文件是「一个目录下多份 json」。
  * 之前从终端点进去时 {@code fileId} 传空串，服务端按 {@code listFileIds} 的<b>字母序</b>取第一个
  * ——于是永远打开 {@code example.json}（示例文件：1 个出生点、没有撤离点、hooks 全空），
  * 玩家看到满屏空值，以为「编辑器读不到」。真正的战局文件（如 {@code factory.json}）根本进不去。</p>

@@ -19,21 +19,21 @@ import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
 /**
- * {@code /dn tool ...}：发放「配置辅助物品」（W7 收尾，W14 扩展到 9 根标记棒）。
+ * {@code /dn tool ...}：发放「配置辅助物品」（W7 收尾，W14 扩展到 9 根标记棒，
+ * B13-A 删掉爆破的两根后共 7 根）。
  *
- * <p>9 根标记棒都写同一个物品基类 {@link ToolStickItem}，本类只负责把目标 id
+ * <p>7 根标记棒都写同一个物品基类 {@link ToolStickItem}，本类只负责把目标 id
  * 写进物品 NBT 并放进玩家背包。两种写法等价：</p>
  * <ul>
  *   <li>结构化快捷子指令（老写法，保留兼容）：
  *     {@code /dn tool extract <pointId>}、{@code /dn tool raid <raidId>}、
- *     {@code /dn tool spawner <spawner>}、{@code /dn tool bomb <spawner> <group>}、
- *     {@code /dn tool defuse <spawner> <group>}、{@code /dn tool loot <lootTable>}、
+ *     {@code /dn tool spawner <spawner>}、{@code /dn tool loot <lootTable>}、
  *     {@code /dn tool value}、{@code /dn tool rule <dimension> <feature>}、
  *     {@code /dn tool teleport <pointId>}；</li>
- *   <li>通用写法（9 种物品 id 全支持，带 Tab 补全）：
+ *   <li>通用写法（7 种物品 id 全支持，带 Tab 补全）：
  *     {@code /dn tool give <stick_id> [target] [group]}，{@code stick_id} 为
- *     {@code deltanexus:extract_stick} 等 9 种之一（可省略命名空间，也可写短名
- *     {@code extract}/{@code raid}/{@code spawner}/{@code bomb}）。</li>
+ *     {@code deltanexus:extract_stick} 等 7 种之一（可省略命名空间，也可写短名
+ *     {@code extract}/{@code raid}/{@code spawner}）。</li>
  * </ul>
  *
  * <p>仅 OP（权限 2+）可用；注册入口见 {@code CommandDN}。</p>
@@ -45,13 +45,11 @@ public final class ToolCommand {
     private static final String KEY_TARGET_MISSING = "msg.dn.tool.target.missing";
     private static final String KEY_STICK_UNKNOWN = "msg.dn.tool.stick.unknown";
 
-    /** 通用 {@code give} 的 9 种物品 id（与 {@link ToolItems} 一一对应）。 */
+    /** 通用 {@code give} 的 7 种物品 id（与 {@link ToolItems} 一一对应）。 */
     private static final List<String> STICK_IDS = List.of(
             "extract_stick",
             "raid_spawn_stick",
             "spawner_point_stick",
-            "bomb_plant_stick",
-            "bomb_defuse_stick",
             "loot_roll_stick",
             "value_stick",
             "world_rule_stick",
@@ -73,22 +71,6 @@ public final class ToolCommand {
                         .then(Commands.argument("raid_id", StringArgumentType.string())
                                 .executes(ctx -> give(ctx, ToolItems.RAID_SPAWN_STICK.get(),
                                         StringArgumentType.getString(ctx, "raid_id"), null))))
-                .then(Commands.literal("bomb")
-                        .then(Commands.argument("spawner", StringArgumentType.word())
-                                .then(Commands.argument("group", StringArgumentType.word())
-                                        .executes(ctx -> {
-                                            String group = StringArgumentType.getString(ctx, "group");
-                                            return give(ctx, ToolItems.BOMB_PLANT_STICK.get(),
-                                                    StringArgumentType.getString(ctx, "spawner"), group);
-                                        }))))
-                .then(Commands.literal("defuse")
-                        .then(Commands.argument("spawner", StringArgumentType.word())
-                                .then(Commands.argument("group", StringArgumentType.word())
-                                        .executes(ctx -> {
-                                            String group = StringArgumentType.getString(ctx, "group");
-                                            return give(ctx, ToolItems.BOMB_DEFUSE_STICK.get(),
-                                                    StringArgumentType.getString(ctx, "spawner"), group);
-                                        }))))
                 .then(Commands.literal("spawner")
                         .then(Commands.argument("spawner", StringArgumentType.word())
                                 .executes(ctx -> giveSpawner(ctx))))
@@ -245,8 +227,6 @@ public final class ToolCommand {
             case "extract" -> "extract_stick";
             case "raid" -> "raid_spawn_stick";
             case "spawner" -> "spawner_point_stick";
-            case "bomb", "plant" -> "bomb_plant_stick";
-            case "defuse" -> "bomb_defuse_stick";
             case "loot" -> "loot_roll_stick";
             case "value" -> "value_stick";
             case "rule" -> "world_rule_stick";
@@ -260,8 +240,6 @@ public final class ToolCommand {
             case "extract_stick" -> ToolItems.EXTRACT_STICK.get();
             case "raid_spawn_stick" -> ToolItems.RAID_SPAWN_STICK.get();
             case "spawner_point_stick" -> ToolItems.SPAWNER_POINT_STICK.get();
-            case "bomb_plant_stick" -> ToolItems.BOMB_PLANT_STICK.get();
-            case "bomb_defuse_stick" -> ToolItems.BOMB_DEFUSE_STICK.get();
             case "loot_roll_stick" -> ToolItems.LOOT_ROLL_STICK.get();
             case "value_stick" -> ToolItems.VALUE_STICK.get();
             case "world_rule_stick" -> ToolItems.WORLD_RULE_STICK.get();

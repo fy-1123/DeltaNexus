@@ -17,26 +17,17 @@ import java.util.List;
  */
 public final class PointMarkersTypes {
 
-    /** 出生点（战局出生点 / 爆破攻防出生点）。 */
+    /** 出生点（战局出生点）。 */
     public static final int TYPE_SPAWN = 0;
 
     /** 撤离点。 */
     public static final int TYPE_EXTRACT = 1;
 
-    /** C4 安放点（下包点）。 */
-    public static final int TYPE_BOMB_PLANT = 2;
-
-    /** C4 拆包点。 */
-    public static final int TYPE_BOMB_DEFUSE = 3;
-
-    /** 购买区中心。 */
-    public static final int TYPE_BUY_ZONE = 4;
-
     /** 刷兵点（{@code spawners.json} 里登记的散点）。 */
-    public static final int TYPE_SPAWNER = 5;
+    public static final int TYPE_SPAWNER = 2;
 
-    /** 类型数量（含 0）。 */
-    public static final int TYPE_COUNT = 6;
+    /** 类型数量（含 0）。B13-A 删掉爆破三类（下包 / 拆包 / 购买区）后剩三种。 */
+    public static final int TYPE_COUNT = 3;
 
     /** 单条标签最长字符数（与服务端的写法保持一致，避免截断出歧义）。 */
     public static final int MAX_LABEL = 96;
@@ -101,9 +92,6 @@ public final class PointMarkersTypes {
     public static int colorOf(int type) {
         return switch (type) {
             case TYPE_EXTRACT -> 0xFF4CAF50;      // 绿：撤离
-            case TYPE_BOMB_PLANT -> 0xFFE53935;   // 红：下包
-            case TYPE_BOMB_DEFUSE -> 0xFF42A5F5;  // 蓝：拆包
-            case TYPE_BUY_ZONE -> 0xFFFFB300;     // 琥珀：购买区
             case TYPE_SPAWNER -> 0xFF9E9E9E;      // 灰：刷兵点
             default -> 0xFFE3B653;                // 金（DnUiTheme.HOVER_BORDER）：出生点
         };
@@ -118,9 +106,6 @@ public final class PointMarkersTypes {
     public static String labelKeyOf(int type) {
         return switch (type) {
             case TYPE_EXTRACT -> "point.dn.type.extract";
-            case TYPE_BOMB_PLANT -> "point.dn.type.bomb_plant";
-            case TYPE_BOMB_DEFUSE -> "point.dn.type.bomb_defuse";
-            case TYPE_BUY_ZONE -> "point.dn.type.buy_zone";
             case TYPE_SPAWNER -> "point.dn.type.spawner";
             default -> "point.dn.type.spawn";
         };
@@ -130,14 +115,11 @@ public final class PointMarkersTypes {
      * 类型 → 短标签（客户端缺语言键时的兜底，纯 ASCII，避免依赖字体）。
      *
      * @param type 类型
-     * @return 例 {@code "SPAWN"} / {@code "EXT"} / {@code "C4"} / {@code "DF"} / {@code "BUY"} / {@code "Mob"}
+     * @return 例 {@code "SPAWN"} / {@code "EXT"} / {@code "Mob"}
      */
     public static String shortLabelOf(int type) {
         return switch (type) {
             case TYPE_EXTRACT -> "EXT";
-            case TYPE_BOMB_PLANT -> "C4";
-            case TYPE_BOMB_DEFUSE -> "DF";
-            case TYPE_BUY_ZONE -> "BUY";
             case TYPE_SPAWNER -> "Mob";
             default -> "SPAWN";
         };
@@ -226,9 +208,7 @@ public final class PointMarkersTypes {
     public static int priorityOf(int type) {
         return switch (type) {
             case TYPE_EXTRACT -> 0;
-            case TYPE_BOMB_PLANT, TYPE_BOMB_DEFUSE -> 1;
             case TYPE_SPAWN -> 2;
-            case TYPE_BUY_ZONE -> 3;
             default -> 4;
         };
     }

@@ -3,6 +3,7 @@ package com.deltanexus.system.match.core;
 import com.deltanexus.system.common.JsonReads;
 import com.google.gson.JsonObject;
 
+import javax.annotation.Nullable;
 import java.util.Objects;
 
 /**
@@ -35,10 +36,178 @@ public class MatchDefinition {
     private final float spawnYaw;
     private final float spawnPitch;
 
+    /** 战局物理范围（B13-C）；null = 没配。 */
+    @Nullable
+    private final Bounds bounds;
+
+    /**
+     * 战局的物理地图范围（B13-C，用户 m18615「管理员还需要配置战局的范围」+ m18653
+     * 「不是，战局的物理地图范围，长方体对角坐标」）。
+     *
+     * <p>语义：<b>源世界里那块已经建好的地</b>——管理员在世界里搭好一张图，然后用两个对角坐标
+     * 圈住它。多实例开启时，这个长方体被整块复制到模组自建的空维度里，每局占一格，
+     * 格子边界之间至少留 {@code match/global.json → world.min_spacing}（默认 1024）格。</p>
+     *
+     * <p>坐标在构造时<b>规范化成 min/max 顺序</b>（管理员把两个对角填反了不应该导致复制出空区域），
+     * 并把 {@code minY} 夹到 {@link #MIN_Y} 以上、{@code maxY} 夹到 {@link #MAX_Y} 以下——
+     * 世界高度之外没有方块，复制过去也只是浪费 tick 预算。</p>
+     *
+     * <p>{@code null} 表示「这个战局没有配范围」——此时多实例无法复制，只能留在源世界跑
+     * （{@link FixedMatchWorldProvider}）。</p>
+     *
+     * @param minX 长方体 X 最小角（含）
+     * @param minY 长方体 Y 最小角（含）
+     * @param minZ 长方体 Z 最小角（含）
+     * @param maxX 长方体 X 最大角（含）
+     * @param maxY 长方体 Y 最大角（含）
+     * @param maxZ 长方体 Z 最大角（含）
+     */
+    public record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+
+        /** 复制范围允许的最低 Y（世界底部）。 */
+        public static final int MIN_Y = -64;
+
+        /** 复制范围允许的最高 Y（世界顶部下方一格）。 */
+        public static final int MAX_Y = 319;
+
+        /** 单个战局复制范围的体积上限（方块数）——防止管理员手滑圈住整个世界把服务器拖死。 */
+        public static final long MAX_VOLUME = 8_000_000L;
+
+        /** 紧凑构造器：规范化 min/max 顺序并夹 Y 范围。 */
+        public Bounds {
+            int x1 = Math.min(minX, maxX);
+            int x2 = Math.max(minX, maxX);
+            int y1 = Math.min(minY, maxY);
+            int y2 = Math.max(minY, maxY);
+            int z1 = Math.min(minZ, maxZ);
+            int z2 = Math.max(minZ, maxZ);
+            minX = x1;
+            maxX = x2;
+            minY = Math.max(MIN_Y, y1);
+            maxY = Math.min(MAX_Y, y2);
+            minZ = z1;
+            maxZ = z2;
+        }
+
+        /** @return X 方向跨度（方块数，含两端）。 */
+        public int sizeX() {
+            return maxX - minX + 1;
+        }
+
+        /** @return Y 方向跨度（方块数，含两端）。 */
+        public int sizeY() {
+            return maxY - minY + 1;
+        }
+
+        /** @return Z 方向跨度（方块数，含两端）。 */
+        public int sizeZ() {
+            return maxZ - minZ + 1;
+        }
+
+        /** @return 总体积（方块数）；{@link #MAX_VOLUME} 之外的配置在解析期就会被拒。 */
+        public long volume() {
+            return (long) sizeX() * sizeY() * sizeZ();
+        }
+
+        /**
+         * 把源世界里的坐标映射到本实例格子内的坐标。
+         *
+         * @param x 源世界 X
+         * @param y 源世界 Y
+         * @param z 源世界 Z
+         * @param originX 本实例格子原点 X
+         * @param originZ 本实例格子原点 Z
+         * @return 目标坐标 {@code {x', y', z'}}（Y 不变，因为空维度的 Y 范围与源世界一致）
+         */
+        public int[] mapTo(int x, int y, int z, int originX, int originZ) {
+            return new int[]{originX + (x - minX), y, originZ + (z - minZ)};
+        }
+
+        /**
+         * @return 是否包含给定坐标
+         */
+        public boolean contains(int x, int y, int z) {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+        }
+
+        /**
+         * 从 JSON 解析范围。支持两种写法：
+         * <ul>
+         *   <li>{@code "bounds": {"min": [x,y,z], "max": [x,y,z]}}（推荐，与选区工具一致）</li>
+         *   <li>{@code "bounds": {"min_x": 0, "min_y": 0, ..., "max_z": 100}}（扁平，便于手改）</li>
+         * </ul>
+         *
+         * @param json 战局定义 JSON（可为 null）
+         * @return 解析出的范围；字段缺失、体积超限或体积为 0 时返回 null（不抛异常）
+         */
+        @Nullable
+        public static Bounds fromJson(@Nullable JsonObject json) {
+            if (json == null || !json.has("bounds") || !json.get("bounds").isJsonObject()) {
+                return null;
+            }
+            JsonObject bounds = json.getAsJsonObject("bounds");
+            int[] min = readTriple(bounds, "min");
+            int[] max = readTriple(bounds, "max");
+            if (min == null || max == null) {
+                // 回退扁平写法
+                if (!bounds.has("min_x") && !bounds.has("max_x")) {
+                    return null;
+                }
+                min = new int[]{JsonReads.intOr(bounds, "min_x", 0),
+                        JsonReads.intOr(bounds, "min_y", 0),
+                        JsonReads.intOr(bounds, "min_z", 0)};
+                max = new int[]{JsonReads.intOr(bounds, "max_x", 0),
+                        JsonReads.intOr(bounds, "max_y", 0),
+                        JsonReads.intOr(bounds, "max_z", 0)};
+            }
+            Bounds result = new Bounds(min[0], min[1], min[2], max[0], max[1], max[2]);
+            if (result.volume() <= 0L || result.volume() > MAX_VOLUME) {
+                return null;
+            }
+            return result;
+        }
+
+        /** @return {@code [x,y,z]}；字段缺失或长度不足时返回 null。 */
+        @Nullable
+        private static int[] readTriple(JsonObject parent, String key) {
+            if (!parent.has(key) || !parent.get(key).isJsonArray()) {
+                return null;
+            }
+            var array = parent.getAsJsonArray(key);
+            if (array.size() < 3) {
+                return null;
+            }
+            try {
+                return new int[]{array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt()};
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
+        /**
+         * @return 写回 JSON 用的对象。
+         *
+         * <p>★ 用六个扁平整数（{@code min_x} … {@code max_z}）而不是 {@code min}/{@code max}
+         * 两个数组：配置编辑器（{@code CfgSchemas.raid()} 的 {@code bounds} 组）按扁平键声明字段，
+         * 写出形状与 schema 不一致的话，编辑器里改一格就整批保存被拒。</p>
+         */
+        public JsonObject toJson() {
+            JsonObject json = new JsonObject();
+            json.addProperty("min_x", minX);
+            json.addProperty("min_y", minY);
+            json.addProperty("min_z", minZ);
+            json.addProperty("max_x", maxX);
+            json.addProperty("max_y", maxY);
+            json.addProperty("max_z", maxZ);
+            return json;
+        }
+    }
+
     private MatchDefinition(Builder builder) {
         this(builder.id, builder.displayNameKey, builder.type, builder.enabled, builder.dimension,
                 builder.minPlayers, builder.maxPlayers, builder.teamSize, builder.durationSeconds,
-                builder.spawnX, builder.spawnY, builder.spawnZ, builder.spawnYaw, builder.spawnPitch);
+                builder.spawnX, builder.spawnY, builder.spawnZ, builder.spawnYaw, builder.spawnPitch,
+                builder.bounds);
     }
 
     /**
@@ -59,12 +228,13 @@ public class MatchDefinition {
      * @param spawnZ          出生点 Z
      * @param spawnYaw        出生点 yaw
      * @param spawnPitch      出生点 pitch
+     * @param bounds          战局物理范围（可为 null，表示没有配范围、只能留在源世界）
      * @throws IllegalArgumentException id/type/dimension/人数/时长任一不合法时
      */
     protected MatchDefinition(String id, String displayNameKey, MatchType type, boolean enabled,
                               String dimension, int minPlayers, int maxPlayers, int teamSize,
                               long durationSeconds, double spawnX, double spawnY, double spawnZ,
-                              float spawnYaw, float spawnPitch) {
+                              float spawnYaw, float spawnPitch, @Nullable Bounds bounds) {
         validate(id, type, minPlayers, maxPlayers, durationSeconds, dimension);
         this.id = id.trim();
         String key = displayNameKey == null ? null : displayNameKey.trim();
@@ -81,6 +251,33 @@ public class MatchDefinition {
         this.spawnZ = spawnZ;
         this.spawnYaw = spawnYaw;
         this.spawnPitch = spawnPitch;
+        this.bounds = bounds;
+    }
+
+    /**
+     * 兼容重载：不带范围的老签名（B13-C 之前的子类调用点）。
+     *
+     * @param id              定义 id
+     * @param displayNameKey  展示名
+     * @param type            玩法类型
+     * @param enabled         是否允许加入
+     * @param dimension       传送目标维度
+     * @param minPlayers      最少人数
+     * @param maxPlayers      人数上限
+     * @param teamSize        每队人数
+     * @param durationSeconds 一局时长秒
+     * @param spawnX          出生点 X
+     * @param spawnY          出生点 Y
+     * @param spawnZ          出生点 Z
+     * @param spawnYaw        出生点 yaw
+     * @param spawnPitch      出生点 pitch
+     */
+    protected MatchDefinition(String id, String displayNameKey, MatchType type, boolean enabled,
+                              String dimension, int minPlayers, int maxPlayers, int teamSize,
+                              long durationSeconds, double spawnX, double spawnY, double spawnZ,
+                              float spawnYaw, float spawnPitch) {
+        this(id, displayNameKey, type, enabled, dimension, minPlayers, maxPlayers, teamSize,
+                durationSeconds, spawnX, spawnY, spawnZ, spawnYaw, spawnPitch, null);
     }
 
     /** 参数校验（Builder.build() 与全参构造器共用，错误文案保持一致）。 */
@@ -178,6 +375,14 @@ public class MatchDefinition {
     }
 
     /**
+     * @return 战局物理范围（B13-C）；{@code null} 表示这个战局没配范围，多实例无法复制它
+     */
+    @Nullable
+    public Bounds bounds() {
+        return bounds;
+    }
+
+    /**
      * 从 JSON 解析一条战局定义。
      *
      * <p>必填：{@code id}、{@code type}；其余字段有默认值（见下方注释）。{@code maxPlayers}
@@ -230,6 +435,7 @@ public class MatchDefinition {
                 .teamSize(teamSize)
                 .durationSeconds(durationSeconds)
                 .spawn(spawnX, spawnY, spawnZ, spawnYaw, spawnPitch)
+                .bounds(Bounds.fromJson(json))
                 .build();
     }
 
@@ -262,6 +468,10 @@ public class MatchDefinition {
         private double spawnZ = 0.5D;
         private float spawnYaw = 0.0F;
         private float spawnPitch = 0.0F;
+
+        /** 战局物理范围（B13-C）；null = 没配。 */
+        @Nullable
+        private Bounds bounds;
 
         private Builder(String id) {
             this.id = Objects.requireNonNull(id, "战局定义 id 不能为 null");
@@ -315,6 +525,17 @@ public class MatchDefinition {
             this.spawnZ = z;
             this.spawnYaw = yaw;
             this.spawnPitch = pitch;
+            return this;
+        }
+
+        /**
+         * 设置战局物理范围（B13-C）。
+         *
+         * @param value 长方体范围；{@code null} 表示这个战局没配范围
+         * @return this
+         */
+        public Builder bounds(@Nullable Bounds value) {
+            this.bounds = value;
             return this;
         }
 

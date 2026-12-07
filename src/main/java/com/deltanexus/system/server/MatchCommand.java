@@ -1,6 +1,7 @@
 package com.deltanexus.system.server;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.match.core.MatchDefinition;
 import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchRegistry;
@@ -120,6 +121,14 @@ public final class MatchCommand {
                                 .then(Commands.argument("field", StringArgumentType.word())
                                         .then(Commands.argument("value", StringArgumentType.greedyString())
                                                 .executes(MatchCommand::edit)))))
+                // B13-C（用户 m18615）：战局物理范围（源世界里那块已建好的地）的选区指令。
+                // 两个角都选完才写盘；clear 清空；show 只读。
+                .then(Commands.literal("bounds").requires(ADMIN)
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .then(Commands.literal("pos1").executes(MatchCommand::boundsPos1))
+                                .then(Commands.literal("pos2").executes(MatchCommand::boundsPos2))
+                                .then(Commands.literal("clear").executes(MatchCommand::boundsClear))
+                                .then(Commands.literal("show").executes(MatchCommand::boundsShow))))
                 // W13（反馈 #2）：搜打撤世界规则独立入口，与爆破分开
                 .then(WorldRuleCommand.worldNode(WorldSystem.RAID).requires(ADMIN))
                 // W12：撤离点管理从独立的 /dn extract 根并进 /dn raid extract ...
@@ -341,6 +350,157 @@ public final class MatchCommand {
         source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.edit.ok", id, field, value), false);
         log(source, "edit", "id=" + id + " field=" + field + " value=" + value);
         return 1;
+    }
+
+    // ------------------------------------------------------------------
+    // 战局范围（B13-C，用户 m18615）
+    // ------------------------------------------------------------------
+
+    /**
+     * 选区过程中暂存的第一角（键 = 玩家 UUID + 战局 id）。
+     *
+     * <p>只存在内存里、不进存档：管理员改一半掉线就作废，比把半个范围写进
+     * {@code raids/<id>.json} 安全得多。</p>
+     */
+    private static final Map<String, int[]> PENDING_CORNER = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * {@code /dn raid bounds <id> pos1} —— 把玩家当前所在方块记成第一个角。
+     *
+     * <p>用 {@code blockPosition()} 而不是精确坐标：范围是方块级的长方体，
+     * 带小数点的角写进配置只会让管理员以后看不懂。</p>
+     */
+    private static int boundsPos1(CommandContext<CommandSourceStack> ctx) {
+        if (!hasAdmin(ctx)) {
+            return 0;
+        }
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        if (MatchRegistry.definition(id) == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.not_found", id));
+            return 0;
+        }
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.bounds.need_player"));
+            return 0;
+        }
+        var pos = player.blockPosition();
+        PENDING_CORNER.put(cornerKey(player, id), new int[]{pos.getX(), pos.getY(), pos.getZ()});
+        source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.bounds.pos1",
+                id, pos.getX(), pos.getY(), pos.getZ()), false);
+        log(source, "bounds-pos1", "id=" + id + " at=" + pos.getX() + "," + pos.getY() + "," + pos.getZ());
+        return 1;
+    }
+
+    /**
+     * {@code /dn raid bounds <id> pos2} —— 记第二个角，两个角齐了就写盘。
+     *
+     * <p>写盘走 {@link MatchRegistry#save(MatchDefinition)}，与 {@code /dn raid edit}
+     * 同一条路（先 {@code toJson} 再整体重解析），所以范围写进去之后立刻生效。</p>
+     */
+    private static int boundsPos2(CommandContext<CommandSourceStack> ctx) {
+        if (!hasAdmin(ctx)) {
+            return 0;
+        }
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        RaidDefinition definition = MatchRegistry.definition(id);
+        if (definition == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.not_found", id));
+            return 0;
+        }
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.bounds.need_player"));
+            return 0;
+        }
+        String key = cornerKey(player, id);
+        int[] first = PENDING_CORNER.remove(key);
+        if (first == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.bounds.need_pos1", id));
+            return 0;
+        }
+        var pos = player.blockPosition();
+        MatchDefinition.Bounds bounds = new MatchDefinition.Bounds(
+                first[0], first[1], first[2], pos.getX(), pos.getY(), pos.getZ());
+        if (bounds.volume() > MatchDefinition.Bounds.MAX_VOLUME) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.bounds.too_big",
+                    bounds.volume(), MatchDefinition.Bounds.MAX_VOLUME));
+            return 0;
+        }
+        JsonObject json = definition.toJson();
+        json.add("bounds", bounds.toJson());
+        RaidDefinition updated = RaidDefinition.fromJson(json, definition.id());
+        if (updated == null || !MatchRegistry.save(updated)) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.edit.fail", id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.bounds.ok",
+                id, bounds.sizeX(), bounds.sizeY(), bounds.sizeZ(), bounds.volume()), false);
+        log(source, "bounds-pos2", "id=" + id + " size=" + bounds.sizeX() + "x" + bounds.sizeY()
+                + "x" + bounds.sizeZ());
+        return 1;
+    }
+
+    /**
+     * {@code /dn raid bounds <id> clear} —— 清掉范围（多实例就放不进空维度了）。
+     */
+    private static int boundsClear(CommandContext<CommandSourceStack> ctx) {
+        if (!hasAdmin(ctx)) {
+            return 0;
+        }
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        RaidDefinition definition = MatchRegistry.definition(id);
+        if (definition == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.not_found", id));
+            return 0;
+        }
+        JsonObject json = definition.toJson();
+        json.remove("bounds");
+        RaidDefinition updated = RaidDefinition.fromJson(json, definition.id());
+        if (updated == null || !MatchRegistry.save(updated)) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.edit.fail", id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.bounds.clear", id), false);
+        log(source, "bounds-clear", "id=" + id);
+        return 1;
+    }
+
+    /**
+     * {@code /dn raid bounds <id> show} —— 只读显示当前范围。
+     */
+    private static int boundsShow(CommandContext<CommandSourceStack> ctx) {
+        if (!hasAdmin(ctx)) {
+            return 0;
+        }
+        CommandSourceStack source = ctx.getSource();
+        String id = StringArgumentType.getString(ctx, "id");
+        RaidDefinition definition = MatchRegistry.definition(id);
+        if (definition == null) {
+            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.not_found", id));
+            return 0;
+        }
+        MatchDefinition.Bounds bounds = definition.bounds();
+        if (bounds == null) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.bounds.none", id), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.match.admin.raid.bounds.show",
+                id,
+                bounds.minX() + ", " + bounds.minY() + ", " + bounds.minZ(),
+                bounds.maxX() + ", " + bounds.maxY() + ", " + bounds.maxZ(),
+                bounds.sizeX(), bounds.sizeY(), bounds.sizeZ(), bounds.volume()), false);
+        return 1;
+    }
+
+    /**
+     * @return 选区暂存键（玩家 UUID + 战局 id，同一个管理员可以同时改多个战局）
+     */
+    private static String cornerKey(ServerPlayer player, String matchId) {
+        return player.getUUID() + "|" + matchId.trim();
     }
 
     // ------------------------------------------------------------------

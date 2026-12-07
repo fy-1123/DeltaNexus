@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>职责：玩家进出、准备状态、阶段流转、计时与快照生成。子类必须实现 {@link #type()}，
  * 可覆写 {@link #onTick(long)} / {@link #onPhaseChanged(MatchPhase, MatchPhase, long)}
- * 注入玩法（W2 的 Raid / Bomb 规则），以及 {@link #minValue()} / {@link #maxValue()} /
+ * 注入玩法（W2 的 Raid 规则），以及 {@link #minValue()} / {@link #maxValue()} /
  * {@link #prepareDurationMs()} / {@link #settleDurationMs()} 调整节奏与计分值。</p>
  *
  * <p>时间模型：所有时间都由外部 {@link #tick(long)} 驱动，本类<b>不</b>读系统时钟做业务判断
@@ -258,7 +258,10 @@ public abstract class MatchInstance {
                 }
             }
             case PREPARING -> {
-                if (t - phaseChangedAtMs >= prepareDurationMs()) {
+                // B13-C：多实例时地图是分帧复制过去的，光等够 prepareDurationMs 不够——
+                // 地还没铺完就开 RUNNING，玩家会掉进虚空。worldReady() 默认恒 true，
+                // 只有 VoidMatchWorldProvider 那条路径会真的拦住。
+                if (t - phaseChangedAtMs >= prepareDurationMs() && worldReady()) {
                     transition(MatchPhase.RUNNING, t);
                 }
             }
@@ -280,13 +283,29 @@ public abstract class MatchInstance {
     }
 
     /**
-     * 子类 tick 钩子（W2 在这里推进玩法逻辑，如缩圈、炸弹倒计时、物资刷新）。
+     * 子类 tick 钩子（W2 在这里推进玩法逻辑，如缩圈、物资刷新）。
      * 默认空实现；此时阶段已推进完毕。
      *
      * @param nowMs 本 tick 的有效时间戳
      */
     protected void onTick(long nowMs) {
         // 默认无玩法逻辑。
+    }
+
+    /**
+     * 世界是否已经准备好进入 RUNNING（B13-C）。
+     *
+     * <p>多实例开启时，{@code VoidMatchWorldProvider} 会把战局地图分帧复制到空维度里，
+     * 一块 128×128×64 的地要好几秒。如果只按 {@link #prepareDurationMs()} 计时就切 RUNNING，
+     * 玩家会被传送进还没铺好的虚空里。</p>
+     *
+     * <p>默认恒 true（固定世界路径不需要等），只有
+     * {@link com.deltanexus.system.match.world.VoidMatchWorldProvider} 那条路径返回真实状态。</p>
+     *
+     * @return true = 可以进 RUNNING
+     */
+    protected boolean worldReady() {
+        return true;
     }
 
     /**

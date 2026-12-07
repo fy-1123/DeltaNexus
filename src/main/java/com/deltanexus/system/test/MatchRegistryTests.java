@@ -118,10 +118,10 @@ public final class MatchRegistryTests {
             // 非法 JSON：应跳过
             Files.createDirectories(raids);
             Files.writeString(raids.resolve("broken.json"), "{not json", StandardCharsets.UTF_8);
-            // type 不是 raid：应跳过
-            JsonObject bomb = RaidDefinition.defaultJson("notraid", true);
-            bomb.addProperty("type", "bomb");
-            writeJson(raids.resolve("notraid.json"), bomb);
+            // type 不是 raid：应跳过（B13-A 删爆破后仍用已不存在的 "bomb" 当反例）
+            JsonObject notRaid = RaidDefinition.defaultJson("notraid", true);
+            notRaid.addProperty("type", "bomb");
+            writeJson(raids.resolve("notraid.json"), notRaid);
 
             MatchRegistry.loadFrom(base);
             if (MatchRegistry.byId("good").isEmpty()) {
@@ -186,8 +186,8 @@ public final class MatchRegistryTests {
                 helper.fail("非法 id 应拒绝");
                 return;
             }
-            if (MatchRegistry.create("bomb1", MatchType.BOMB)) {
-                helper.fail("当前不支持创建 BOMB 定义");
+            if (MatchRegistry.create("Bad Type", null)) {
+                helper.fail("null 类型应拒绝");
                 return;
             }
             if (!Files.exists(base.resolve(MatchRegistry.RAIDS_DIR).resolve("beta.json"))) {
@@ -404,8 +404,9 @@ public final class MatchRegistryTests {
                 helper.fail("raid 全局默认值不符：" + config.raid());
                 return;
             }
-            if (config.bomb().allowMidLeave() || !config.bomb().resetSkillCdPerRound()) {
-                helper.fail("bomb 全局默认值不符：" + config.bomb());
+            // B13-A：爆破那组全局规则已整组移除，旧 global.json 里的 "bomb" 段被静默忽略。
+            if (config.toString().contains("Bomb")) {
+                helper.fail("B13-A 后 MatchGlobalConfig 不应再有 Bomb 组：" + config);
                 return;
             }
             if (!config.deathBox().enabled() || !"minecraft:chest".equals(config.deathBox().block())
@@ -515,11 +516,10 @@ public final class MatchRegistryTests {
                     return;
                 }
             }
-            // 两个系统分表：RAID 的定义不会跑到 BOMB 大厅里
-            for (MatchLobbyEntry entry : MatchLobbyService.entries(MatchType.BOMB)) {
-                if (entry.type() != MatchType.BOMB
-                        || entry.id().equals("alpha") || entry.id().equals("beta")) {
-                    helper.fail("BOMB 大厅不应出现 RAID 定义：" + entry);
+            // B13-A：只剩一个系统，条目里的 type 必须全是 RAID
+            for (MatchLobbyEntry entry : MatchLobbyService.entries(null)) {
+                if (entry.type() != MatchType.RAID) {
+                    helper.fail("大厅条目 type 应全是 RAID：" + entry);
                     return;
                 }
             }
@@ -616,23 +616,24 @@ public final class MatchRegistryTests {
     }
 
     /**
-     * 需求①：{@code /dn raid} 与 {@code /dn bomb} 是独立根节点；{@code /dn match}、
+     * 需求①：{@code /dn raid} 是独立根节点；{@code /dn match}、
      * {@code /dn extract}、{@code /dn ballistic} 全部删除；撤离点管理挪到 {@code /dn raid extract ...}。
-     * B12-A（用户 m14724）起 {@code /dn bullet} 也随子弹分级系统一起删除。
+     * B12-A（用户 m14724）起 {@code /dn bullet} 也随子弹分级系统一起删除；
+     * B13-A（用户 m18615）起 {@code /dn bomb} 随爆破系统一起删除。
      *
      * <p>B8 变更（用户 m03783）：{@code /dn admin} 重新作为**管理指令统一入口**出现，是 4 个顶层
      * （{@code /dn} 终端 / {@code admin} / {@code config} / {@code help}）之一，用 {@code redirect}
      * 镜像旧节点而非复制节点树。所以本用例从「admin 必须不存在」改成「admin 必须存在且能重定向」。
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void w12CommandTreeRaidBombWithoutAdmin(GameTestHelper helper) {
+    public void w12CommandTreeRaidWithoutBomb(GameTestHelper helper) {
         var dispatcher = helper.getLevel().getServer().getCommands().getDispatcher();
         var dn = dispatcher.getRoot().getChild("dn");
         if (dn == null) {
             helper.fail("/dn 根指令应存在");
             return;
         }
-        String[] removed = {"match", "extract", "ballistic", "bullet"};
+        String[] removed = {"match", "extract", "ballistic", "bullet", "bomb"};
         for (String name : removed) {
             if (dn.getChild(name) != null) {
                 helper.fail("/dn " + name + " 应已删除（W12 拆系统 / 清理旧弹甲分级）");
@@ -646,9 +647,8 @@ public final class MatchRegistryTests {
             return;
         }
         var raid = dn.getChild("raid");
-        var bomb = dn.getChild("bomb");
-        if (raid == null || bomb == null) {
-            helper.fail("/dn raid 与 /dn bomb 都应是独立根节点");
+        if (raid == null) {
+            helper.fail("/dn raid 应是独立根节点");
             return;
         }
         var adminRaid = admin.getChild("raid");
@@ -667,12 +667,6 @@ public final class MatchRegistryTests {
         for (String child : new String[]{"list", "info", "create", "delete", "start", "stop", "reset", "edit"}) {
             if (raid.getChild(child) == null) {
                 helper.fail("/dn raid " + child + " 缺失");
-                return;
-            }
-        }
-        for (String child : new String[]{"list", "start", "stop", "reset", "edit"}) {
-            if (bomb.getChild(child) == null) {
-                helper.fail("/dn bomb " + child + " 缺失");
                 return;
             }
         }

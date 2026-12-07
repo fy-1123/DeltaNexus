@@ -292,8 +292,7 @@ public class C2SMatchJoinPacket {
     /**
      * 按定义自动开一局（B10c）。
      *
-     * <p>顺序：先试搜打撤（{@link MatchRegistry#start}），再试爆破（{@link BombCatalog#start}）。
-     * 两个系统的 id 命名空间共用，正常情况下只有一个能命中；都命中不了说明该 id 根本
+     * <p>B13-A 删爆破后只剩搜打撤（{@link MatchRegistry#start}）。命中不了说明该 id 根本
      * 没有 enabled 定义，返回 false 让调用方回 {@code not_found}。</p>
      *
      * <p>这里不校验权限：调用点已经过 {@code canUseFeatures} 与 {@code worldAllows(RAID)}。
@@ -308,11 +307,9 @@ public class C2SMatchJoinPacket {
     /**
      * 这个 id 是不是一个<b>搜打撤</b>战局（B11 第 5 条）。
      *
-     * <p>用来判断 DFS 联动页签的「搜打撤战局」总开关要不要管这一条：
-     * 爆破（bomb）不属于搜打撤，开关关掉时爆破照常可玩。</p>
+     * <p>用来判断 DFS 联动页签的「搜打撤战局」总开关要不要管这一条。</p>
      *
-     * <p>判定用「搜打撤定义表里有没有它」：两个系统的定义各在自己那张表里，
-     * id 命名空间共用但定义表分开。定义查不到时按「不是搜打撤」处理，
+     * <p>判定用「搜打撤定义表里有没有它」。定义查不到时按「不是搜打撤」处理，
      * 交给后面的 {@code REASON_NOT_FOUND} 报错——那种情况本来也进不去。</p>
      */
     private static boolean isRaidMatch(String matchId) {
@@ -324,18 +321,13 @@ public class C2SMatchJoinPacket {
         // （MatchRegistry.start 本身不拦 enabled —— 管理指令 /dn raid start 保留「手动强开」的能力。）
         com.deltanexus.system.match.raid.RaidDefinition raid =
                 com.deltanexus.system.match.core.MatchRegistry.definition(matchId);
-        com.deltanexus.system.match.bomb.BombDefinition bomb =
-                com.deltanexus.system.match.bomb.BombCatalog.definition(matchId);
         boolean raidEnabled = raid != null && raid.enabled();
-        boolean bombEnabled = bomb != null && bomb.enabled();
-        if (!raidEnabled && !bombEnabled) {
+        if (!raidEnabled) {
             DeltaNexus.LOGGER.info("[DN] 玩家 {} 请求加入 {}：没有 enabled 定义，不自动开局",
                     player.getGameProfile().getName(), matchId);
             return false;
         }
-        boolean started = raidEnabled
-                ? com.deltanexus.system.match.core.MatchRegistry.start(matchId, nowMs)
-                : com.deltanexus.system.match.bomb.BombCatalog.start(matchId, nowMs);
+        boolean started = com.deltanexus.system.match.core.MatchRegistry.start(matchId, nowMs);
         if (started) {
             DeltaNexus.LOGGER.info("[DN] 玩家 {} 加入时自动开局 {}",
                     player.getGameProfile().getName(), matchId);

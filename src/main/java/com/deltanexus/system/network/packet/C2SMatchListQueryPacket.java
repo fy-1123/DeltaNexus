@@ -12,7 +12,7 @@ import java.util.function.Supplier;
  * 客户端 -&gt; 服务端：请求某个系统的<b>大厅列表</b>（0.6.0Beta W12 拆系统改造）。
  *
  * <p>W12 起大厅按系统分表，所以查询必须带系统：{@code /dn raid} 查 RAID、
- * {@code /dn bomb} 查 BOMB。服务端直接回 {@link S2CMatchListPacket}（
+ * {@code /dn raid} 查 RAID。服务端直接回 {@link S2CMatchListPacket}（
  * {@code MatchLobbyService.entries(type)} 生成的只读快照：全部 enabled 定义 + 状态），
  * 不做分页/缓存——战局数量级远小于交易行，一次性下发即可。</p>
  *

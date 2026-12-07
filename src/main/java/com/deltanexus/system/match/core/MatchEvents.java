@@ -1,10 +1,10 @@
 package com.deltanexus.system.match.core;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.match.bomb.BombMatchInstance;
 import com.deltanexus.system.match.raid.DeathBoxService;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
+import com.deltanexus.system.match.world.VoidMatchWorldProvider;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.S2CMatchStatePacket;
 import com.deltanexus.system.value.ItemValueService;
@@ -104,11 +104,6 @@ public final class MatchEvents {
         if (player == null || instance == null) {
             return;
         }
-        if (instance instanceof BombMatchInstance bomb) {
-            // 0.6.0Beta（W4-C）：爆破局按队伍出生点传送 + 下发状态/商店 + 提示
-            com.deltanexus.system.match.bomb.BombService.afterJoin(player, bomb);
-            return;
-        }
         if (!(instance instanceof RaidMatchInstance raid)) {
             return;
         }
@@ -141,8 +136,6 @@ public final class MatchEvents {
         PENDING_EXIT.remove(player.getUUID());
         // 0.6.0Beta（W3-B）：清背包快照（撤离路径已先清，此处幂等；防死亡/掉线/终局残留）
         com.deltanexus.system.match.raid.RaidInventoryService.clear(player.getUUID());
-        // 0.6.0Beta（W4-C）：爆破局离开——清 HUD/商店限购并送回主世界（对非爆破玩家幂等）
-        com.deltanexus.system.match.bomb.BombService.afterLeave(player);
         teleportOut(player);
         PacketHandler.sendToPlayer(player, S2CMatchStatePacket.none());
     }
@@ -177,11 +170,6 @@ public final class MatchEvents {
             return;
         }
         MatchInstance instance = found.get();
-        if (instance instanceof BombMatchInstance) {
-            // 0.6.0Beta（W4-C）：爆破死亡——记死亡 / 打断拆包 / 跨队击杀奖励
-            com.deltanexus.system.match.bomb.BombService.onPlayerDeath(player, killer);
-            return;
-        }
         if (!(instance instanceof RaidMatchInstance raid)) {
             return;
         }
@@ -230,11 +218,6 @@ public final class MatchEvents {
             return;
         }
         Optional<MatchInstance> found = MatchManager.byPlayer(player.getUUID());
-        if (found.isPresent() && found.get() instanceof BombMatchInstance bomb) {
-            // 0.6.0Beta（W4-C）：爆破局重生——传回本队出生点并重新下发状态
-            com.deltanexus.system.match.bomb.BombService.afterJoin(player, bomb);
-            return;
-        }
         if (found.isEmpty() || !(found.get() instanceof RaidMatchInstance raid)) {
             return;
         }
@@ -250,11 +233,6 @@ public final class MatchEvents {
             return;
         }
         MatchManager.byPlayer(player.getUUID()).ifPresent(instance -> {
-            if (instance instanceof BombMatchInstance) {
-                // 0.6.0Beta（W4-C）：断线即离局，避免占用名额与残留进度
-                com.deltanexus.system.match.bomb.BombService.onPlayerLoggedOut(player);
-                return;
-            }
             if (instance.leave(player.getUUID())) {
                 DeltaNexus.LOGGER.info("[DN] 玩家 {} 登出，已移出战局 {}",
                         playerName(player), instance.id());
@@ -292,6 +270,9 @@ public final class MatchEvents {
         if (server == null) {
             return;
         }
+        // B13-C：推进空维度里的分帧复制任务。每 tick 只搬 blocks_per_tick 格，
+        // 所以这一句的开销是有上界的，不会因为管理员圈了一大块地就卡服。
+        VoidMatchWorldProvider.instance().tick(server);
         broadcastStartCountdown(server, nowMs);
         for (MatchInstance instance : MatchManager.instances()) {
             MatchPhase phase = instance.phase();
@@ -321,10 +302,6 @@ public final class MatchEvents {
                     }
                 }
                 DeltaNexus.LOGGER.info("[DN] 战局 {} 进入 RUNNING（统一传送 {} 人）", raid.id(), moved);
-            } else if (phase == MatchPhase.RUNNING && instance instanceof BombMatchInstance bomb) {
-                // B10d（用户 m06261「等对局开始后统一传送」）：爆破同理由——开局统一送进战场。
-                int moved = com.deltanexus.system.match.bomb.BombService.teleportAllToSpawn(server, bomb);
-                DeltaNexus.LOGGER.info("[DN] 爆破战局 {} 进入 RUNNING（统一传送 {} 人）", bomb.id(), moved);
             } else if (phase == MatchPhase.ENDED) {
                 if (instance instanceof RaidMatchInstance raid) {
                     dispatch(null, raid.hookCommandsOnEnd());
@@ -337,7 +314,7 @@ public final class MatchEvents {
                     }
                     // W13（反馈 #4）：玩家全部送回后再回收本局世界（动态维度）。
                     try {
-                        MatchWorldProvider.select().release(raid.definition());
+                        MatchWorldProvider.forDefinition(raid.definition()).release(raid.definition());
                     } catch (RuntimeException e) {
                         DeltaNexus.LOGGER.warn("[DN] 战局 {} 世界释放失败：{}", raid.id(), e.toString());
                     }
@@ -351,24 +328,6 @@ public final class MatchEvents {
                     MatchManager.unregister(raid.id());
                     LAST_PHASE.remove(raid.id());
                     DeltaNexus.LOGGER.info("[DN] 战局 {} 终局结算完毕，已回收", raid.id());
-                } else if (instance instanceof BombMatchInstance bomb) {
-                    // 0.6.0Beta（W4-C）：爆破终局回收（回合钩子/爆炸由 BombService tick 处理）
-                    for (UUID uuid : new ArrayList<>(bomb.playersView().keySet())) {
-                        bomb.leave(uuid);
-                        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
-                        if (online != null) {
-                            afterLeave(online);
-                        }
-                    }
-                    // W13（反馈 #4）：玩家全部送回后再回收本局世界（动态维度）。
-                    try {
-                        MatchWorldProvider.select().release(bomb.definition());
-                    } catch (RuntimeException e) {
-                        DeltaNexus.LOGGER.warn("[DN] 爆破战局 {} 世界释放失败：{}", bomb.id(), e.toString());
-                    }
-                    MatchManager.unregister(bomb.id());
-                    LAST_PHASE.remove(bomb.id());
-                    DeltaNexus.LOGGER.info("[DN] 爆破战局 {} 终局结算完毕，已回收", bomb.id());
                 }
             }
         }
@@ -459,14 +418,17 @@ public final class MatchEvents {
             return false;
         }
         // W13（反馈 #4）：动态维度接入后不能只按 definition.dimension() 查表。
-        ServerLevel level = MatchWorldProvider.select().level(player.getServer(), raid.definition());
+        MatchWorldProvider provider = MatchWorldProvider.forDefinition(raid.definition());
+        ServerLevel level = provider.level(player.getServer(), raid.definition());
         if (level == null) {
             level = resolveLevel(player, raid.definition().dimension());
         }
         if (level == null) {
             return false;
         }
-        player.teleportTo(level, spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch());
+        // B13-C：多实例时这一局被复制到空维度的格子里，源世界坐标要按格子原点平移。
+        double[] mapped = provider.mapSpawn(raid.definition(), spawn.x(), spawn.y(), spawn.z());
+        player.teleportTo(level, mapped[0], mapped[1], mapped[2], spawn.yaw(), spawn.pitch());
         return true;
     }
 

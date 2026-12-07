@@ -53,8 +53,8 @@ public class DeltaNexus {
         MOD_BUS = modBus;
         ModMenus.MENUS.register(modBus);
         com.deltanexus.system.grid.GridItems.ITEMS.register(modBus);
-        // 0.6.0Beta（W4-C）：爆破道具（C4 / 拆弹钳；无方块实体，倒计时在服务端逻辑里）
-        com.deltanexus.system.match.bomb.BombItems.register(modBus);
+        // ★ B13-A（用户 m18615「爆破也删了」）：C4 / 拆弹钳物品已随 match/bomb/ 整包删除，
+        // 这里原本有一行「爆破道具」注释，现无对应注册，删掉以免误读。
         // 0.6.0Beta（W5-C）：解谜容器（电脑 / 保险箱方块 + 方块实体 + 菜单）
         com.deltanexus.system.container.ContainerRegistry.register(modBus);
         // 0.6.0Beta（W7）：战利品绑定器物品（木棍贴图；右键把方块绑定到指定战利品表）
@@ -99,14 +99,12 @@ public class DeltaNexus {
         com.deltanexus.system.test.ExtractConfigTests.register();
         com.deltanexus.system.test.ExtractServiceTests.register();
         com.deltanexus.system.test.ValueCalculatorTests.register();
-        // 0.6.0Beta（W4）：爆破战局定义 / 回合状态机 / 世界侧服务
-        com.deltanexus.system.test.BombDefinitionTests.register();
-        com.deltanexus.system.test.BombMatchTests.register();
-        com.deltanexus.system.test.BombServiceTests.register();
+        // ★ B13-A：BombDefinitionTests / BombMatchTests / BombServiceTests 已随爆破删除。
         // 0.6.0Beta（W6-B）：DFS 软依赖反射桥降级语义
         com.deltanexus.system.test.DfsCompatTests.register();
-        // 0.6.0Beta（W12）：InfiniVerse 并发维度软依赖反射桥降级语义
-        com.deltanexus.system.test.InfiniverseCompatTests.register();
+        // ★ B13-B（用户 m18615「InfiniVerse移除依赖」）：InfiniverseCompatTests 随 InfiniVerseBridge 一起删除。
+        // 空维度改由模组自带 datapack 提供（data/deltanexus/dimension/matches.json），
+        // 不再需要任何第三方维度库；多实例的格子分配与分帧复制由 VoidMatchWorldProvider 负责。
         // 0.6.0Beta（W5-A/W5-B）：战利品数据层 / 战利品服务
         com.deltanexus.system.test.LootTests.register();
         com.deltanexus.system.test.LootServiceTests.register();
@@ -148,6 +146,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.DnTokenTests.register();
         // 配置场景（用户 m17407：配置要能在世界里看见，表单行 ↔ 世界对象的映射不能错位）
         com.deltanexus.system.test.ConfigSceneTests.register();
+        // 空维度多实例（用户 m18615：战局范围 + 边界间距 1024 + 复制分帧）
+        com.deltanexus.system.test.VoidMatchWorldProviderTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
@@ -172,8 +172,6 @@ public class DeltaNexus {
             // 少了这一步 /dn match raid list 会是空表、global.json 不生成；大厅里也不会出现任何战局定义。
             com.deltanexus.system.match.core.MatchGlobalConfig.writeDefaultIfMissing();
             com.deltanexus.system.match.core.MatchRegistry.loadAll();
-            // 0.6.0Beta（W4-A）：爆破战局定义装载（config/deltanexus/match/bomb/*.json）
-            com.deltanexus.system.match.bomb.BombCatalog.loadAll();
             // 0.6.0Beta：准入价值（模块五最小版）物品价值表默认文件 + 装载（W2-C）
             com.deltanexus.system.value.ItemValueConfig.get().writeDefaultIfMissing();
             com.deltanexus.system.value.ItemValueService.reload();
@@ -234,9 +232,7 @@ public class DeltaNexus {
             com.deltanexus.system.match.core.MatchEvents.onServerTick(server, now);
             // 0.6.0Beta（W3-B）：撤离点运行时（区域判定 / 连续停留计时 / 需求 / 自动结算 + HUD 推送）
             com.deltanexus.system.extract.ExtractService.tick(server, now);
-            // 0.6.0Beta（W4-C）：爆破世界侧（消费回合事件 / 下包拆包进度 / 状态推送）
-            // 必须放在 MatchManager.tickAll 之后：BombService 以 instance.lastKnownMs() 作为交互时间戳
-            com.deltanexus.system.match.bomb.BombService.tick(server, now);
+            // ★ B13-A：BombService.tick 已随爆破删除（原「爆破世界侧」注释）。
             // 0.6.0Beta（W5-B）：战利品搜索动画（进度节流同步 / 进度满自动揭示 / 超时清理）
             com.deltanexus.system.loot.LootSearchService.tick(now);
         }

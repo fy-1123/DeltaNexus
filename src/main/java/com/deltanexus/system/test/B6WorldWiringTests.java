@@ -52,23 +52,27 @@ public class B6WorldWiringTests {
      * 位图 {@code 1L << 14} = <b>16384</b>，{@code CONTAINER} 从 {@code values()[15]} 前移到
      * {@code values()[13]}。</p>
      *
+     * <p><b>B13-A（用户 m18615）</b>：再删掉 {@code BOMB} 一位后，总数 15 → <b>14</b>，
+     * {@code MANUFACTURE} 的 {@code ordinal} 14 → <b>13</b>，位图 {@code 1L << 13} = <b>8192</b>，
+     * {@code CONTAINER} 再前移到 {@code values()[12]}。</p>
+     *
      * <p>位序契约只在同一版本内有效（0.6.0 未发布），所以删中间位不需要迁移；但断言必须
-     * 跟着改，否则这条用例会红在「应有 17 个功能位，实际 15」。</p>
+     * 跟着改，否则这条用例会红在「应有 N 个功能位，实际 M」。</p>
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void manufactureIsLastBit(GameTestHelper helper) {
-        if (WorldFeature.values().length != 15) {
-            helper.fail("B12-A 后应有 15 个功能位，实际 " + WorldFeature.values().length);
+        if (WorldFeature.values().length != 14) {
+            helper.fail("B13-A 后应有 14 个功能位，实际 " + WorldFeature.values().length);
             return;
         }
-        if (WorldFeature.MANUFACTURE.ordinal() != 14) {
-            helper.fail("MANUFACTURE 必须是最后一位（ordinal 14），实际 " + WorldFeature.MANUFACTURE.ordinal());
+        if (WorldFeature.MANUFACTURE.ordinal() != 13) {
+            helper.fail("MANUFACTURE 必须是最后一位（ordinal 13），实际 " + WorldFeature.MANUFACTURE.ordinal());
             return;
         }
-        // 位图：1L << 14 不溢出，且与其余 14 位互不重叠
+        // 位图：1L << 13 不溢出，且与其余 13 位互不重叠
         long manufactureBit = 1L << WorldFeature.MANUFACTURE.ordinal();
-        if (manufactureBit != 16384L) {
-            helper.fail("1L << 14 应为 16384，实际 " + manufactureBit);
+        if (manufactureBit != 8192L) {
+            helper.fail("1L << 13 应为 8192，实际 " + manufactureBit);
             return;
         }
         Set<Long> bits = new HashSet<>();
@@ -88,8 +92,8 @@ public class B6WorldWiringTests {
             helper.fail("第 1 位必须仍是 WAREHOUSE（位序是位图契约，禁止重排）");
             return;
         }
-        if (WorldFeature.values()[13] != WorldFeature.CONTAINER) {
-            helper.fail("第 14 位必须仍是 CONTAINER，实际 " + WorldFeature.values()[13].id());
+        if (WorldFeature.values()[12] != WorldFeature.CONTAINER) {
+            helper.fail("第 13 位必须仍是 CONTAINER，实际 " + WorldFeature.values()[12].id());
             return;
         }
         if (WorldFeature.byId("manufacture") != WorldFeature.MANUFACTURE) {
@@ -300,8 +304,8 @@ public class B6WorldWiringTests {
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void toolSticksKeepIdsAndGetGroups(GameTestHelper helper) {
         var modes = com.deltanexus.system.tool.ToolStickItem.Mode.values();
-        if (modes.length != 9) {
-            helper.fail("标记棒应为 9 根（决策 6-6：保留 9 根、id 不变），实际 " + modes.length);
+        if (modes.length != 7) {
+            helper.fail("标记棒应为 7 根（B13-A 删掉安放/拆包两根后剩 7 根、id 不变），实际 " + modes.length);
             return;
         }
         // ① 每根棒都有分组；四组都被用到（否则创造页会出现空组）
@@ -314,13 +318,12 @@ public class B6WorldWiringTests {
             used.add(mode.group());
         }
         if (used.size() != com.deltanexus.system.tool.ToolGroup.values().length) {
-            helper.fail("应四组都有棒，实际只用到 " + used.size() + " 组");
+            helper.fail("应三组都有棒，实际只用到 " + used.size() + " 组");
             return;
         }
         // ② 枚举顺序与 id 是存档契约：顺序与 id 列表逐位核对
         String[] expected = {
                 "extract_stick", "raid_spawn_stick", "spawner_point_stick",
-                "bomb_plant_stick", "bomb_defuse_stick",
                 "loot_roll_stick", "value_stick",
                 "world_rule_stick", "teleport_stick"
         };

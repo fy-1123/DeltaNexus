@@ -371,56 +371,35 @@ public class WorldRuleTests {
                 return;
             }
         }
-        // 2) 两个专属组都含共用功能；专属功能只出现在自己组
+        // 2) B13-A 删爆破后只剩两个组：BOTH（全部功能）与 RAID（= 全部功能，因为
+        //    BOTH.includes() 对任何功能都成立）。所以 RAID 组必须等于全量组。
         List<WorldFeature> raid = WorldRuleService.featuresFor(WorldSystem.RAID);
-        List<WorldFeature> bomb = WorldRuleService.featuresFor(WorldSystem.BOMB);
         List<WorldFeature> all = WorldRuleService.featuresFor(WorldSystem.BOTH);
-        if (raid.size() == all.size() || bomb.size() == all.size()) {
-            helper.fail("RAID/BOMB 组不应等于全量组（应有对方专属功能被排除）");
+        if (WorldSystem.values().length != 2) {
+            helper.fail("B13-A 后 WorldSystem 应只剩 BOTH 与 RAID，实际 " + WorldSystem.values().length);
             return;
         }
         if (!raid.contains(WorldFeature.RAID) || !raid.contains(WorldFeature.EXTRACT)) {
             helper.fail("RAID 组应包含 RAID 与 EXTRACT");
             return;
         }
-        if (raid.contains(WorldFeature.BOMB)) {
-            helper.fail("RAID 组不应包含 BOMB 专属功能");
-            return;
-        }
-        if (!bomb.contains(WorldFeature.BOMB) || bomb.contains(WorldFeature.RAID)
-                || bomb.contains(WorldFeature.EXTRACT)) {
-            helper.fail("BOMB 组应只含 BOMB 与共用功能");
-            return;
-        }
         if (all.size() != WorldFeature.values().length) {
             helper.fail("BOTH 组应包含全部功能，实际 " + all.size());
             return;
         }
-        if (!raid.containsAll(WorldRuleService.featuresFor(WorldSystem.BOTH).stream()
-                .filter(feature -> feature.system() == WorldSystem.BOTH).toList())) {
-            helper.fail("RAID 组应包含全部共用功能");
+        if (raid.size() != all.size() || !raid.containsAll(all)) {
+            helper.fail("RAID 组应包含全部功能（BOTH.includes() 恒真），实际 " + raid.size());
             return;
         }
-        // 3) 分组位图仍是 64 位布局的子集，且两组并集 = 全量
+        // 3) 分组位图仍是 64 位布局的子集，且 RAID 组 = 全量
         long fullMask = WorldRuleService.maskOf(WorldSystem.BOTH);
         long raidMask = WorldRuleService.maskOf(WorldSystem.RAID);
-        long bombMask = WorldRuleService.maskOf(WorldSystem.BOMB);
-        if ((raidMask & ~fullMask) != 0L || (bombMask & ~fullMask) != 0L) {
+        if ((raidMask & ~fullMask) != 0L) {
             helper.fail("分组位图必须是全量位图的子集（64 位协议兼容）");
             return;
         }
-        if ((raidMask | bombMask) != fullMask) {
-            helper.fail("RAID ∪ BOMB 应覆盖全部功能位");
-            return;
-        }
-        long sharedMask = 0L;
-        for (WorldFeature feature : all) {
-            if (feature.system() == WorldSystem.BOTH) {
-                sharedMask |= 1L << feature.ordinal();
-            }
-        }
-        if ((raidMask & bombMask) != sharedMask) {
-            helper.fail("两组交集应仅为共用功能");
+        if (raidMask != fullMask) {
+            helper.fail("RAID 组位图应等于全量位图");
             return;
         }
         if (fullMask != S2CWorldRulesPacket.maskOf(Arrays.asList(WorldFeature.valuesCopy()))) {
@@ -527,12 +506,12 @@ public class WorldRuleTests {
             helper.fail("null level 下 RAID 组掩码应等于全开掩码");
             return;
         }
-        if (WorldRuleService.maskFor((net.minecraft.world.level.Level) null, WorldSystem.BOMB)
-                != WorldRuleService.maskOf(WorldSystem.BOMB)) {
-            helper.fail("null level 下 BOMB 组掩码应等于全开掩码");
+        if (WorldRuleService.maskFor((net.minecraft.world.level.Level) null, WorldSystem.BOTH)
+                != WorldRuleService.maskOf(WorldSystem.BOTH)) {
+            helper.fail("null level 下 BOTH 组掩码应等于全开掩码");
             return;
         }
-        if (!WorldRuleService.enabledFor((net.minecraft.world.level.Level) null, WorldSystem.BOMB)) {
+        if (!WorldRuleService.enabledFor((net.minecraft.world.level.Level) null, WorldSystem.BOTH)) {
             helper.fail("null level 下分组应视为开启");
             return;
         }
@@ -540,11 +519,10 @@ public class WorldRuleTests {
             helper.fail("null 分组应按 BOTH 处理且为开");
             return;
         }
-        // 与老 API 的关系：全量掩码 = 每组取并集（位序不变）
+        // 与老 API 的关系：RAID 组掩码就等于全量掩码（B13-A 后只剩一个玩法系统）
         long full = WorldRuleService.maskFor((net.minecraft.world.level.Level) null);
-        if ((WorldRuleService.maskFor((net.minecraft.world.level.Level) null, WorldSystem.RAID)
-                | WorldRuleService.maskFor((net.minecraft.world.level.Level) null, WorldSystem.BOMB)) != full) {
-            helper.fail("两组掩码并集应等于全量掩码");
+        if (WorldRuleService.maskFor((net.minecraft.world.level.Level) null, WorldSystem.RAID) != full) {
+            helper.fail("RAID 组掩码应等于全量掩码");
             return;
         }
         helper.succeed();

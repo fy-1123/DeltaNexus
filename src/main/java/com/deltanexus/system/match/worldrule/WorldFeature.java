@@ -13,10 +13,13 @@ import java.util.Locale;
  *
  * <p>注意：这不是新的维度/功能系统，只是「某个已有功能在当前维度是否允许」的开关表；各功能自己的 Service 仍负责实际逻辑。</p>
  *
- * <p>W12 起每个功能还带一个 {@link WorldSystem} 归属（{@link #system()}）：Web 编辑器按
- * 搜打撤 / 爆破两组展示，{@link WorldRuleService#featuresFor(WorldSystem)} 与
+ * <p>W12 起每个功能还带一个 {@link WorldSystem} 归属（{@link #system()}），
+ * {@link WorldRuleService#featuresFor(WorldSystem)} 与
  * {@link WorldRuleService#maskFor(net.minecraft.world.level.Level, WorldSystem)} 按组取值。
  * 归属<b>不参与</b>位图位序，64 位协议保持兼容。</p>
+ *
+ * <p>B13-A（用户 m18615）删掉 {@code BOMB} 位后共 14 位：{@code MANUFACTURE} 仍是最后一位，
+ * 位图 {@code 1L << 13} = 8192，不溢出。</p>
  */
 public enum WorldFeature {
     /** 全球仓库（合成/存取）。 */
@@ -37,8 +40,6 @@ public enum WorldFeature {
     GRID(WorldSystem.BOTH),
     /** 突袭（搜打撤）。 */
     RAID(WorldSystem.RAID),
-    /** 炸弹（爆破）。 */
-    BOMB(WorldSystem.BOMB),
     /** 战利品。 */
     LOOT(WorldSystem.BOTH),
     /** 撤离（搜打撤专属）。 */
@@ -48,7 +49,8 @@ public enum WorldFeature {
     /** 解谜容器（W5-C 电脑/保险箱）。 */
     CONTAINER(WorldSystem.BOTH),
     /**
-     * 制造（B6 新增；B12-A 删掉 BALLISTIC / BULLET 两位后成为第 15 位，{@code 1L << 14}，不溢出）。
+     * 制造（B6 新增；B12-A 删掉 BALLISTIC / BULLET、B13-A 再删掉 BOMB 后成为第 14 位，
+     * {@code 1L << 13} = 8192，不溢出）。
      *
      * <p>B6 之前制造界面借 {@code WORKBENCH} 的权限判定（{@code ManufacturingService#openManufacture}
      * 传的是 {@code DnGate.Feature.WORKBENCH}），所以管理员关掉工作台会连制造一起关、

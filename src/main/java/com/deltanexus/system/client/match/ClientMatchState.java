@@ -39,15 +39,12 @@ public final class ClientMatchState {
                              long carriedValue, long minValue, long maxValue) {
     }
 
-    /** RAID 大厅列表（永远非 null，元素非 null；W12 起按系统分表）。 */
+    /** RAID 大厅列表（永远非 null，元素非 null）。 */
     private static volatile List<MatchLobbyEntry> raidEntries = List.of();
-    /** BOMB 大厅列表（永远非 null，元素非 null；W12 起按系统分表）。 */
-    private static volatile List<MatchLobbyEntry> bombEntries = List.of();
     /** 是否收到过列表快照（区分「还没收到」与「已收到但为空」）。 */
     private static volatile boolean arrived = false;
-    /** 哪些系统收到过快照（按系统判断「首次打开要不要主动请求」）。 */
+    /** 该系统是否收到过快照（判断「首次打开要不要主动请求」）。 */
     private static volatile boolean raidArrived = false;
-    private static volatile boolean bombArrived = false;
 
     /** 自己所在战局 id；空串表示不在任何战局里。 */
     private static volatile String selfMatchId = "";
@@ -94,13 +91,8 @@ public final class ClientMatchState {
             }
             copy = List.copyOf(builder);
         }
-        if (type == MatchType.BOMB) {
-            bombEntries = copy;
-            bombArrived = true;
-        } else {
-            raidEntries = copy;
-            raidArrived = true;
-        }
+        raidEntries = copy;
+        raidArrived = true;
         arrived = true;
         // 新数据到手，旧失败原因已过期。
         lastError = "";
@@ -113,7 +105,7 @@ public final class ClientMatchState {
      * @return 条目列表
      */
     public static List<MatchLobbyEntry> entries(MatchType type) {
-        return type == MatchType.BOMB ? bombEntries : raidEntries;
+        return raidEntries;
     }
 
     /** RAID 系统的最近一次列表（兼容旧调用点）。 */
@@ -131,7 +123,7 @@ public final class ClientMatchState {
      * @return 该系统的快照是否到达过
      */
     public static boolean arrived(MatchType type) {
-        return type == MatchType.BOMB ? bombArrived : raidArrived;
+        return raidArrived;
     }
 
     // ------------------------------------------------------------------
@@ -279,10 +271,8 @@ public final class ClientMatchState {
     /** 断线 / 退服时整体清空（列表、自己、回执、错误）。 */
     public static void clear() {
         raidEntries = List.of();
-        bombEntries = List.of();
         arrived = false;
         raidArrived = false;
-        bombArrived = false;
         clearSelf();
         lastError = "";
     }

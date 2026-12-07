@@ -5,16 +5,17 @@ import java.util.Locale;
 /**
  * 战局玩法类型。
  *
- * <p>W1 只定义类型本身与 id 映射：raid=撤离/搜打撤，bomb=炸弹/爆破。具体规则由 W2 的
- * {@code MatchInstance} 子类实现，本类不承载任何玩法逻辑。</p>
+ * <p>W1 只定义类型本身与 id 映射：raid=撤离/搜打撤。具体规则由 {@code MatchInstance}
+ * 子类实现，本类不承载任何玩法逻辑。</p>
+ *
+ * <p>B13-A（用户 m18615「爆破也删了」）起只剩 {@link #RAID}：爆破系统整块删除，
+ * 位图/配置/指令/界面里所有 bomb 引用一并清掉。</p>
  *
  * <p>线程模型：枚举常量不可变，可被任意线程读取。</p>
  */
 public enum MatchType {
     /** 撤离/搜打撤。 */
-    RAID("raid"),
-    /** 炸弹/爆破。 */
-    BOMB("bomb");
+    RAID("raid");
 
     private final String id;
 

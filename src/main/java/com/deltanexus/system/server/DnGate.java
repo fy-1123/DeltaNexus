@@ -176,7 +176,7 @@ public final class DnGate {
      * 世界规则层（按 {@link WorldFeature} 直接判定）。
      *
      * <p>给不经过 {@link Feature} 枚举的模块用：{@code LORE} / {@code GRID} / {@code RAID} /
-     * {@code BOMB} / {@code EXTRACT} 这五位没有对应的 {@code canOpenXxx} 权限，
+     * {@code EXTRACT} 这几位没有对应的 {@code canOpenXxx} 权限，
      * 只要问「这个维度开没开」就够了。</p>
      *
      * @param feature 世界功能位

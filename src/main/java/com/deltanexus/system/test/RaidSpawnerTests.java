@@ -1,6 +1,5 @@
 package com.deltanexus.system.test;
 
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidSpawnerDriver;
 import com.deltanexus.system.match.raid.RaidSpawnerSession;
@@ -256,25 +255,6 @@ public class RaidSpawnerTests {
         RaidSpawnerSession session = new RaidSpawnerSession(null);
         helper.assertTrue(session.settings() != null, "null 配置回退为 NO_SPAWNER");
         helper.assertTrue(!session.active() && session.advance(5L, true) == 0, "null 配置永不刷");
-        helper.succeed();
-    }
-
-    // ------------------------------------------------------------------
-    // 3) 边界：爆破不接刷兵（任务明确要求）
-    // ------------------------------------------------------------------
-
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 200)
-    public void bomb_definition_has_no_spawner_fields(GameTestHelper helper) {
-        JsonObject json = BombDefinition.defaultJson("bomb_default", true);
-        helper.assertTrue(!json.has("spawner_enabled") && !json.has("spawner_groups")
-                        && !json.has("spawner_start_seconds") && !json.has("spawner_interval_seconds")
-                        && !json.has("spawner_max_alive") && !json.has("spawner_world"),
-                "爆破定义不应写出任何 spawner_* 字段（爆破不接刷兵）");
-        BombDefinition definition = BombDefinition.fromJson(json, "bomb_default");
-        helper.assertTrue(definition != null, "爆破默认 JSON 应能解析");
-        JsonObject out = definition.toJson();
-        helper.assertTrue(!out.has("spawner_enabled") && !out.has("spawner_groups"),
-                "爆破 toJson 不应出现 spawner_* 字段");
         helper.succeed();
     }
 

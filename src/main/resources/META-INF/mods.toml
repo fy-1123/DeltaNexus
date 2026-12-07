@@ -73,14 +73,13 @@ description='''三角联结（DeltaNexus）—— Minecraft 1.20.1 制造与仓�
     versionRange="[1.5,)"
     ordering="AFTER"
     side="BOTH"
-# 0.6.0Beta（W12）：Infiniverse（1.20.1-1.0.0.5，MIT）为动态维度/一局一维度的可选前置。
-# 未安装时 InfiniverseBridge.available()==false，MatchWorldProvider.select() 自动回落固定世界（只提示一次）。
-[[dependencies.${mod_id}]]
-    modId="infiniverse"
-    mandatory=false
-    versionRange="[1.0.0.5,2.0)"
-    ordering="AFTER"
-    side="BOTH"
+# ★ B13-B（用户 m18615「InfiniVerse移除依赖」）：Infiniverse 依赖块整块删除。
+# 它原来是 W12 引入的「动态维度/一局一维度」可选前置。删掉的理由与替代方案：
+# 空维度改由本模组自带的数据包提供（data/deltanexus/dimension/matches.json +
+# data/deltanexus/dimension_type/match_void.json）——原版 MinecraftServer#createLevels
+# 启动时会遍历 Registries.LEVEL_STEM 把 datapack 里的维度一并创建，不需要第三方库。
+# 多实例的格子分配（边界间至少 1024 格）与分帧复制在 match/world/VoidMatchWorldProvider。
+# 详见 docs/DECISIONS.md D-73。
 # ★ B12-B（用户 m14724 第 3 条）：ModularUI 依赖整块删除。
 # 它原来在这里是 mandatory=true + side="CLIENT" 的**必需前置**（W18 起）。删掉的理由：
 # 该库只发 1.12.2 / 1.20.1 / 1.7.10 三个版本，没有 1.21.x 与 NeoForge 构建，

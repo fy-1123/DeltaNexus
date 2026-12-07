@@ -10,8 +10,6 @@ import com.deltanexus.system.loot.LootBinding;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootRoll;
 import com.deltanexus.system.loot.LootTable;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
@@ -70,10 +68,6 @@ import java.util.List;
  *   <tr><td>{@link Mode#RAID_SPAWN}</td><td>战局</td><td>{@code match/raids/<id>.json} 的 {@code spawns}</td></tr>
  *   <tr><td>{@link Mode#SPAWNER_POINT}</td><td>刷兵器 + 录入模式</td>
  *       <td>{@code spawners.json} 的 {@code points}（支持矩形区域批量）</td></tr>
- *   <tr><td>{@link Mode#BOMB_PLANT}</td><td>爆破战局 + 点位组</td>
- *       <td>{@code spawners.json} + {@code bomb/<id>.json} 的 {@code plant_points}</td></tr>
- *   <tr><td>{@link Mode#BOMB_DEFUSE}</td><td>爆破战局 + 点位组</td>
- *       <td>{@code spawners.json} + {@code bomb/<id>.json} 的 {@code defuse_points}</td></tr>
  *   <tr><td>{@link Mode#LOOT_ROLL}</td><td>战利品表</td><td><b>只 roll 不发放</b>，聊天回显</td></tr>
  *   <tr><td>{@link Mode#VALUE}</td><td>无（右键即读）</td><td>无（回显价值）</td></tr>
  *   <tr><td>{@link Mode#WORLD_RULE}</td><td>维度 + 功能</td><td>{@code world_rules.json} 开关</td></tr>
@@ -99,10 +93,6 @@ public class ToolStickItem extends Item {
         RAID_SPAWN("raid_spawn_stick", ToolGroup.RAID),
         /** 刷兵点棒（搜打撤组）。 */
         SPAWNER_POINT("spawner_point_stick", ToolGroup.RAID),
-        /** 炸弹安放点棒（爆破组，写 {@code plant_points}）。 */
-        BOMB_PLANT("bomb_plant_stick", ToolGroup.BOMB),
-        /** 炸弹拆包点棒（爆破组，写 {@code defuse_points}）。 */
-        BOMB_DEFUSE("bomb_defuse_stick", ToolGroup.BOMB),
         /** 战利品试抽棒（战利品组）。 */
         LOOT_ROLL("loot_roll_stick", ToolGroup.LOOT),
         /** 价值棒（战利品组）。 */
@@ -133,7 +123,6 @@ public class ToolStickItem extends Item {
         /** @return 该模式右键时是否必须先有 NBT 目标 */
         public boolean needsTarget() {
             return this == EXTRACT || this == RAID_SPAWN || this == SPAWNER_POINT
-                    || this == BOMB_PLANT || this == BOMB_DEFUSE
                     || this == WORLD_RULE || this == TELEPORT;
         }
     }
@@ -212,11 +201,6 @@ public class ToolStickItem extends Item {
     private static final String KEY_SPAWNER_MISSING = "msg.dn.tool.spawner.missing";
     private static final String KEY_POINT_ADDED = "msg.dn.tool.point.added";
     private static final String KEY_POINT_AREA = "msg.dn.tool.point.area";
-    private static final String KEY_BOMB_ADDED = "msg.dn.tool.bomb.added";
-    private static final String KEY_BOMB_DEFUSE_ADDED = "msg.dn.tool.bomb.defuse.added";
-    private static final String KEY_BOMB_GROUP_MISSING = "msg.dn.tool.bomb.group.missing";
-    private static final String KEY_BOMB_DEF_MISSING = "msg.dn.tool.bomb.def.missing";
-    private static final String KEY_BOMB_DEF_WRITTEN = "msg.dn.tool.bomb.def.written";
     private static final String KEY_LOOT_MISSING = "msg.dn.tool.loot.missing";
     private static final String KEY_LOOT_DRY_RUN = "msg.dn.tool.loot.dry.run";
     private static final String KEY_LOOT_EMPTY = "msg.dn.tool.loot.empty";
@@ -322,8 +306,6 @@ public class ToolStickItem extends Item {
                 case EXTRACT -> useExtract(player, stack, pos, target, serverLevel);
                 case RAID_SPAWN -> useRaidSpawn(player, serverLevel, pos, target);
                 case SPAWNER_POINT -> useSpawnerPoint(player, stack, serverLevel, pos, target);
-                case BOMB_PLANT -> useBombPoint(player, stack, serverLevel, pos, target, false);
-                case BOMB_DEFUSE -> useBombPoint(player, stack, serverLevel, pos, target, true);
                 case LOOT_ROLL -> useLootRoll(player, stack, serverLevel, pos, target);
                 case VALUE -> showValue(player, stack, pos);
                 case WORLD_RULE -> useWorldRule(player, stack);
@@ -689,67 +671,13 @@ public class ToolStickItem extends Item {
         return point;
     }
 
-    // ------------------------------------------------------------------
-    // 炸弹安放点 / 拆包点：spawners.json + bomb/<id>.json 的 group 列表
-    // ------------------------------------------------------------------
-
-    private InteractionResult useBombPoint(ServerPlayer player, ItemStack stack, ServerLevel level,
-                                           BlockPos pos, String bombId, boolean defuse) {
-        BombDefinition definition = BombCatalog.byId(bombId).orElse(null);
-        if (definition == null) {
-            player.displayClientMessage(ToolText.fail(KEY_BOMB_DEF_MISSING,
-                    "找不到爆破战局 %s。", bombId), false);
-            return InteractionResult.FAIL;
-        }
-        String group = tagString(stack, TAG_GROUP);
-        if (group.isEmpty()) {
-            player.displayClientMessage(ToolText.fail(KEY_BOMB_GROUP_MISSING,
-                    "还没选点位组：手持右键重新选一次。"), false);
-            return InteractionResult.FAIL;
-        }
-        SpawnerWorldStore store = SpawnerManager.world(level);
-        String spawnerName = pickPointSpawner(store, group);
-        Spawner spawner = spawnerName == null ? null : store.get(spawnerName);
-        if (spawner == null) {
-            player.displayClientMessage(ToolText.fail(KEY_SPAWNER_NONE,
-                    "没有可写入的刷兵器（先在刷兵配置里建一个）。"), false);
-            return InteractionResult.FAIL;
-        }
-        String pointName = uniquePointName(store, defuse ? "defuse_" : "bomb_");
-        Spawner.SpawnerPoint point = newSpawnerPoint(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0D);
-        spawner.points.put(pointName, point);
-        List<String> points = store.groups().computeIfAbsent(group, key -> new ArrayList<>());
-        if (!points.contains(pointName)) {
-            points.add(pointName);
-        }
-        if (!saveStore(player, store)) {
-            return InteractionResult.FAIL;
-        }
-        // 把点位组登记进 bomb/<id>.json 的 plant_points / defuse_points
-        JsonObject updated = withGroup(definition.toJson(), defuse ? "defuse_points" : "plant_points", group);
-        BombDefinition rebuilt = BombDefinition.fromJson(updated, definition.id());
-        if (rebuilt == null || !BombCatalog.save(rebuilt)) {
-            player.displayClientMessage(ToolText.fail(KEY_BOMB_DEF_WRITTEN,
-                    "点位组 %s 写进战局 %s 失败。", group, bombId), false);
-            return InteractionResult.FAIL;
-        }
-        if (defuse) {
-            player.displayClientMessage(ToolText.ok(KEY_BOMB_DEFUSE_ADDED,
-                    "已给战局 %s 添加拆包点 %s（组 %s）", bombId, pointName, group), false);
-        } else {
-            player.displayClientMessage(ToolText.ok(KEY_BOMB_ADDED,
-                    "已给战局 %s 添加安放点 %s（组 %s）", bombId, pointName, group), false);
-        }
-        return InteractionResult.CONSUME;
-    }
-
     /**
      * 确保 JSON 的某个字符串数组字段包含 {@code group}（已存在则不重复添加）。
      *
      * <p>纯 Gson 操作，测试可直接断言「往返后列表内容不变 + 缺省字段补空数组」。</p>
      *
      * @param definitionJson 定义 JSON（就地修改并返回）
-     * @param key            {@code plant_points} / {@code defuse_points}
+     * @param key            字符串数组字段名（如 {@code extract_points}）
      * @param group          点位组名（空白直接返回）
      * @return 同一个 JSON 对象
      */
@@ -780,8 +708,7 @@ public class ToolStickItem extends Item {
     }
 
     /**
-     * 挑一个能承载该组点位的刷兵器：优先已在组里的点位所属刷兵器，其次名字带 {@code bomb} 的，
-     * 最后取任意一个。
+     * 挑一个能承载该组点位的刷兵器：优先已在组里的点位所属刷兵器，最后取任意一个。
      *
      * @param store 世界刷兵配置（null → null）
      * @param group 点位组名
@@ -797,11 +724,6 @@ public class ToolStickItem extends Item {
                 if (entry.getValue().points.containsKey(member)) {
                     return entry.getKey();
                 }
-            }
-        }
-        for (String name : store.spawnersMutable().keySet()) {
-            if (name.toLowerCase(java.util.Locale.ROOT).contains("bomb")) {
-                return name;
             }
         }
         return store.spawnersMutable().keySet().iterator().next();
@@ -1106,7 +1028,6 @@ public class ToolStickItem extends Item {
         return switch (mode.group()) {
             case RAID -> "搜打撤组";
             case LOOT -> "战利品组";
-            case BOMB -> "爆破组";
             case WORLD -> "世界组";
         };
     }
@@ -1117,8 +1038,6 @@ public class ToolStickItem extends Item {
             case EXTRACT -> "右键方块两次：圈出撤离点区域 / 右键空气：选择已有撤离点";
             case RAID_SPAWN -> "右键方块：追加战局出生点 / 右键空气：选择战局";
             case SPAWNER_POINT -> "右键方块：录入刷兵点 / 右键空气：选择刷兵器";
-            case BOMB_PLANT -> "右键方块：设置炸弹安放点 / 右键空气：选择爆破战局";
-            case BOMB_DEFUSE -> "右键方块：设置炸弹拆包点 / 右键空气：选择爆破战局";
             case LOOT_ROLL -> "右键方块：试抽战利品（只回显，不发放）/ 右键空气：选择战利品表";
             case VALUE -> "右键方块：估算方块价值 / 右键空气：估算手持物品价值";
             case WORLD_RULE -> "右键方块：切换该维度下选中的功能开关";

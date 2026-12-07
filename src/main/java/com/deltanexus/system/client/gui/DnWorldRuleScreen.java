@@ -18,7 +18,7 @@ import net.minecraft.network.chat.Component;
  * 游戏内世界功能开关页（B12-B，用户 m14724 第 3 条：移除 ModularUI）。
  *
  * <p><b>它是什么</b>：把 {@link WorldFeature} 的 15 位开关按
- * {@link WorldSystem} 分成「通用 / 搜打撤 / 爆破」三组列出来，点一下即时生效。
+ * {@link WorldSystem} 分成「通用 / 搜打撤」两组列出来（B13-A 删爆破后只剩两组），点一下即时生效。
  * 配置权威在服务端的 {@code world_rules.json}，本界面只读 {@link ClientWorldRuleState} 的位图、
  * 只发 {@code C2SSetWorldRulePacket}。</p>
  *
@@ -48,7 +48,7 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     private static final int GROUP_GAP = 6;
     private static final int STATUS_H = 16;
 
-    /** 面板高：标题 + 两行说明 + 三组（组头 + 组内行）+ 状态行 + 内边距。 */
+    /** 面板高：标题 + 两行说明 + 两组（组头 + 组内行）+ 状态行 + 内边距。 */
     private static final int PANEL_H = 320;
 
     // ================================================================ 状态
@@ -118,17 +118,17 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     }
 
     /**
-     * 按「通用 → 搜打撤 → 爆破」铺行。
+     * 按「通用 → 搜打撤」铺行（B13-A 删爆破后只剩两组）。
      *
      * <p>★ 组内顺序必须保持 {@link WorldFeature#values()} 的枚举序：位图位序即枚举序，
      * 界面顺序跟着走，管理员在界面上看到的相邻两项在文件里也相邻。</p>
      */
     private void buildRows() {
         this.rows.clear();
-        for (WorldSystem group : new WorldSystem[] {WorldSystem.BOTH, WorldSystem.RAID, WorldSystem.BOMB}) {
+        for (WorldSystem group : new WorldSystem[] {WorldSystem.BOTH, WorldSystem.RAID}) {
             List<WorldFeature> members = new ArrayList<>();
             for (WorldFeature feature : WorldFeature.values()) {
-                // BOTH 组收「归属为 BOTH」的功能；RAID/BOMB 组各收自己专属的。
+                // BOTH 组收「归属为 BOTH」的功能；RAID 组收自己专属的。
                 // 注意不能直接用 feature.inSystem(group)：inSystem(BOTH) 对任何功能都为真，
                 // 三个组会各列一遍全部 15 项（B7 首跑就是这么红的）。
                 if (feature.system() == group) {

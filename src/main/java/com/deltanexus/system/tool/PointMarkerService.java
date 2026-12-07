@@ -9,9 +9,6 @@ import java.util.Set;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
-import com.deltanexus.system.match.bomb.BombPlantPoints;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.network.PacketHandler;
@@ -27,7 +24,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * 点位显示系统的服务端逻辑（0.6.0Beta W12）。
@@ -38,10 +34,6 @@ import net.minecraft.world.phys.Vec3;
  *   <li>撤离点 —— {@code extract/points.json}（{@link ExtractConfig#points()}）；</li>
  *   <li>战局出生点 —— {@code match/raids/*.json} 的 {@code spawns}（{@link RaidDefinition#spawns()}，
  *       逐点 {@code dimension} 缺省跟随战局维度）；</li>
- *   <li>爆破出生点 / 购买区 / C4 下包点 / 拆包点 —— {@code match/bomb/*.json}
- *       （{@link BombDefinition#attacker()}、{@link BombDefinition#defender()}、
- *       {@link BombDefinition#plantPointGroups()}、{@link BombDefinition#defusePointGroups()}，
- *       点位组经 {@link BombPlantPoints#resolve} 展开）；</li>
  *   <li>刷兵点 —— 本世界的 {@code spawners.json}（{@link SpawnerWorldStore#spawnersMutable()}）。</li>
  * </ul>
  *
@@ -202,7 +194,7 @@ public final class PointMarkerService {
      * 保证「配置坏了一半」时另一半仍能显示。</p>
      *
      * @param level 服务端世界（null 返回空表）
-     * @return 点位列表（不可变，按 出生 → 撤离 → 爆破 → 刷兵 顺序，最多
+     * @return 点位列表（不可变，按 撤离 → 出生 → 刷兵 顺序，最多
      *         {@link PointMarkersPacket#MAX_MARKERS} 条）
      */
     public static List<MarkerPoint> collect(ServerLevel level) {
@@ -214,7 +206,6 @@ public final class PointMarkerService {
         try {
             addExtractPoints(level, dimension, out);
             addRaidSpawns(level, dimension, out);
-            addBombPoints(level, dimension, out);
             addSpawnerPoints(level, out);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 采集点位标记失败（已返回已采集的部分）：{}", e.toString());
@@ -268,63 +259,6 @@ public final class PointMarkerService {
                 }
                 out.add(PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWN,
                         spawn.x(), spawn.y() + 1.0D, spawn.z(), raid.id()));
-            }
-        }
-    }
-
-    /**
-     * 爆破点位：攻防出生点、购买区中心、下包点、拆包点。
-     *
-     * <p>下包点/拆包点来自 {@link BombDefinition#plantPointGroups()} 与
-     * {@link BombDefinition#defusePointGroups()}，用 {@link BombPlantPoints#resolve} 逐个组展开
-     * （逐组展开是为了保留「组名」当标签，比一次性展开后丢掉归属更有用）。</p>
-     */
-    private static void addBombPoints(ServerLevel level, String dimension, List<MarkerPoint> out) {
-        for (BombDefinition bomb : BombCatalog.all().values()) {
-            if (bomb == null || !dimension.equals(normalizeDimension(bomb.dimension()))) {
-                continue;
-            }
-            addTeamSpawns(bomb.attacker(), bomb.id(), out);
-            addTeamSpawns(bomb.defender(), bomb.id(), out);
-            BombDefinition.BuyZone zone = bomb.attacker() == null ? null : bomb.attacker().buyZone();
-            if (zone != null && zone.enabled()) {
-                out.add(PointMarkersTypes.of(PointMarkersTypes.TYPE_BUY_ZONE,
-                        (zone.minX() + zone.maxX()) / 2.0D,
-                        (zone.minY() + zone.maxY()) / 2.0D,
-                        (zone.minZ() + zone.maxZ()) / 2.0D,
-                        bomb.id() + ":buy"));
-            }
-            addGroups(level, bomb, bomb.plantPointGroups(), PointMarkersTypes.TYPE_BOMB_PLANT, out);
-            addGroups(level, bomb, bomb.defusePointGroups(), PointMarkersTypes.TYPE_BOMB_DEFUSE, out);
-        }
-    }
-
-    /** 一个队伍的出生点（攻/防共用标签 = 爆破局 id）。 */
-    private static void addTeamSpawns(BombDefinition.TeamSpawns team, String bombId, List<MarkerPoint> out) {
-        if (team == null) {
-            return;
-        }
-        for (BombDefinition.SpawnPoint spawn : team.spawns()) {
-            if (spawn == null) {
-                continue;
-            }
-            out.add(PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWN,
-                    spawn.x(), spawn.y() + 1.0D, spawn.z(), bombId));
-        }
-    }
-
-    /** 逐个组名展开点位，标签用组名。 */
-    private static void addGroups(ServerLevel level, BombDefinition bomb, List<String> groups, int type,
-                                 List<MarkerPoint> out) {
-        if (groups == null || groups.isEmpty()) {
-            return;
-        }
-        for (String group : groups) {
-            if (group == null || group.isBlank()) {
-                continue;
-            }
-            for (Vec3 pos : BombPlantPoints.resolve(level, List.of(group))) {
-                out.add(PointMarkersTypes.of(type, pos.x, pos.y + 1.0D, pos.z, group));
             }
         }
     }

@@ -31,9 +31,8 @@ import java.util.Set;
  *
  * <p>W13（反馈 #2）：搜打撤 / 爆破的世界规则入口分开，支持按系统分组查看与设置：</p>
  * <ul>
- *   <li>{@code /dn world ...}：全部功能，按「通用 / 搜打撤 / 爆破」分组展示；</li>
- *   <li>{@code /dn raid world ...}：只管理搜打撤系统（含通用功能）的世界规则；</li>
- *   <li>{@code /dn bomb world ...}：只管理爆破系统（含通用功能）的世界规则。</li>
+ *   <li>{@code /dn world ...}：全部功能，按「通用 / 搜打撤」分组展示；</li>
+ *   <li>{@code /dn raid world ...}：只管理搜打撤系统（含通用功能）的世界规则。</li>
  * </ul>
  *
  * <p>子命令：{@code list}、{@code set <dimension> <feature> <true|false>}、{@code reset <dimension>}、{@code help}。</p>
@@ -58,8 +57,8 @@ public final class WorldRuleCommand {
      * 按系统分组的 {@code world} 节点工厂（W13 反馈 #2）。
      *
      * @param scope 系统视图；{@link WorldSystem#BOTH} 为全部功能（不做限制），
-     *              {@link WorldSystem#RAID} / {@link WorldSystem#BOMB} 只展示与设置该系统功能
-     * @return 可直接挂到 {@code /dn}、{@code /dn raid}、{@code /dn bomb} 下的 {@code world} 节点
+     *              {@link WorldSystem#RAID} 只展示与设置该系统功能
+     * @return 可直接挂到 {@code /dn}、{@code /dn raid} 下的 {@code world} 节点
      */
     public static LiteralArgumentBuilder<CommandSourceStack> worldNode(WorldSystem scope) {
         WorldSystem system = scope == null ? WorldSystem.BOTH : scope;
@@ -110,13 +109,13 @@ public final class WorldRuleCommand {
             }
             return 1;
         }
-        // 全部视图：按「通用 / 搜打撤 / 爆破」三组分别展示，避免 16 个开关挤在一行。
-        for (WorldSystem owner : new WorldSystem[]{WorldSystem.BOTH, WorldSystem.RAID, WorldSystem.BOMB}) {
+        // 全部视图：按「通用 / 搜打撤」两组分别展示（B13-A 删爆破后只剩两组），避免 14 个开关挤在一行。
+        for (WorldSystem owner : new WorldSystem[]{WorldSystem.BOTH, WorldSystem.RAID}) {
             source.sendSuccess(() -> Component.translatable(
                     "msg.dn.world.list.group.default", systemLabel(owner), featuresOwnedBy(config, null, owner)), false);
         }
         for (String dimensionId : knownDimensions(source.getServer())) {
-            for (WorldSystem owner : new WorldSystem[]{WorldSystem.BOTH, WorldSystem.RAID, WorldSystem.BOMB}) {
+            for (WorldSystem owner : new WorldSystem[]{WorldSystem.BOTH, WorldSystem.RAID}) {
                 source.sendSuccess(() -> Component.translatable(
                         "msg.dn.world.list.group.dim",
                         dimensionId,
@@ -214,7 +213,7 @@ public final class WorldRuleCommand {
         return line;
     }
 
-    /** 只属于某个系统归属的功能行（用于全部视图的三组分组展示，BOTH 组只列通用功能）。 */
+    /** 只属于某个系统归属的功能行（用于全部视图的两组分组展示，BOTH 组只列通用功能）。 */
     private static Component featuresOwnedBy(WorldRuleConfig config, String dimensionId, WorldSystem owner) {
         MutableComponent line = Component.empty();
         boolean first = true;

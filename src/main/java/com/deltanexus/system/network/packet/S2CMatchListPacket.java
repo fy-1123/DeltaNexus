@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>载荷从 {@code MatchSummary}（只描述运行中实例）改成 {@link MatchLobbyEntry}
  *       （<b>全部 enabled 定义</b> + 当前状态），因此大厅能列出「未开始」的战局；</li>
- *   <li>新增 {@link #type} 字段：一个包只装一个系统（raid / bomb）的列表，客户端按系统分表缓存，
+ *   <li>新增 {@link #type} 字段：一个包只装一个系统的列表（B13-A 后只剩 raid），客户端按系统分表缓存，
  *       两个大厅彻底分开；</li>
  *   <li>新增 {@code displayName}（<b>配置字面量</b>，客户端不再翻译）与 {@code joinable}
  *       （服务端算好的「现在能不能加入」，避免客户端各写一套窗口判断）。</li>
@@ -51,7 +51,7 @@ public class S2CMatchListPacket {
     /** 不能加入的原因键最大长度（B11b）。 */
     public static final int MAX_REASON_LEN = 32;
 
-    /** 本包属于哪个系统（raid / bomb）。 */
+    /** 本包属于哪个系统（B13-A 后只剩 raid）。 */
     public final MatchType type;
 
     /** 该系统的全部 enabled 定义 + 状态（不可变，元素非 null，最多 {@value #MAX_ENTRIES} 条）。 */

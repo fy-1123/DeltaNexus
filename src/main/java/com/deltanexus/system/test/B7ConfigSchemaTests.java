@@ -57,8 +57,9 @@ public class B7ConfigSchemaTests {
     public void everyPageHasSchema(GameTestHelper helper) {
         List<String> ids = CfgSchemas.pageIds();
         // B12-A（用户 m14724）：ballistic / magazines 两页随子弹分级与弹甲系统一起删除，18 → 16。
-        if (ids.size() != 16) {
-            helper.fail("应有 16 个配置页，实际 " + ids.size());
+        // B13-A（用户 m18615）：bomb 页随爆破系统一起删除，16 → 15。
+        if (ids.size() != 15) {
+            helper.fail("应有 15 个配置页，实际 " + ids.size());
             return;
         }
         Set<String> seen = new HashSet<>();
@@ -439,7 +440,7 @@ public class B7ConfigSchemaTests {
      *
      * <p><b>这个 bug 真实发生过</b>（用户 m04939 截图）：{@code C2SCfgRequestPacket#handle}
      * 把空 fileId 换成该页第一个文件名后回包，客户端手里还是空串，严格比对永远不相等 →
-     * 多文件页（{@code raid} / {@code bomb}）界面卡在「正在读取…」并报「收到的快照不是当前页」，
+     * 多文件页（{@code raid}）界面卡在「正在读取…」并报「收到的快照不是当前页」，
      * 一个字段都不渲染；即使强行打开，保存时也会带着空 fileId 发出去被
      * {@code CfgSchemaProvider.resolve} 判成「配置文件路径不合法」。</p>
      *
@@ -471,7 +472,7 @@ public class B7ConfigSchemaTests {
             helper.fail("file 不匹配时必须为 false（防旧回执盖新页）");
             return;
         }
-        if (com.deltanexus.system.client.config.ClientCfgState.matches("bomb", "")) {
+        if (com.deltanexus.system.client.config.ClientCfgState.matches("extract", "")) {
             helper.fail("页 id 不匹配时必须为 false");
             return;
         }
@@ -990,7 +991,7 @@ public class B7ConfigSchemaTests {
      * B10g（用户 m07844「游戏内编辑器全是空的，我用网页端填才行」）：多文件页的路径必须走子目录。
      *
      * <p>事故现场：{@code CfgSchemaProvider.resolve} 把 {@code schema.file()} 的
-     * {@code "raids/"} / {@code "bomb/"} 当成「这页是不是多文件」的标记，拼路径时却把前缀扔了 ——
+     * {@code "raids/"} 当成「这页是不是多文件」的标记，拼路径时却把前缀扔了 ——
      * 于是 raid 页读写的是 {@code match/factory.json}，而真文件在 {@code match/raids/factory.json}。
      * 玩家一保存，编辑器就在 {@code match/} 下造出一个只含 {@code extract_points} 的错位文件，
      * 界面从此永远满屏「（未设置）」。</p>
@@ -1010,13 +1011,9 @@ public class B7ConfigSchemaTests {
                     text.endsWith("factory.json"));
         }
 
-        java.nio.file.Path bomb = CfgSchemaProvider.resolveForTest("bomb", "example");
-        check(helper, "bomb 页必须能解析出路径", bomb != null);
-        if (bomb != null) {
-            String text = bomb.toString().replace('\\', '/');
-            check(helper, "bomb 页路径必须落在 match/bomb/ 下，实际: " + text,
-                    text.contains("/match/bomb/"));
-        }
+        // B13-A 删爆破后 match/bomb/ 页已不存在：它必须解析不出路径
+        check(helper, "bomb 页已随 B13-A 删除，必须解析不出路径",
+                CfgSchemaProvider.resolveForTest("bomb", "example") == null);
 
         // 单文件页不受影响：file() 就是文件名本身，不该被多拼一层
         java.nio.file.Path extract = CfgSchemaProvider.resolveForTest("extract", "");

@@ -14,8 +14,10 @@ import java.nio.file.Path;
  * 摸金模块全局规则（0.6.0Beta W2-A），对应方案文档 §2.4
  * {@code config/deltanexus/match/global.json}。
  *
- * <p>由五组规则组成：战局（{@link Raid}）、爆破（{@link Bomb}）、死亡盒（{@link DeathBox}）、
+ * <p>由四组规则组成：战局（{@link Raid}）、死亡盒（{@link DeathBox}）、
  * 战局世界（{@link World}，动态维度开关）、战局内禁用权限（{@link MatchPermissions.Global}，B3）。
+ * （B13-A 删爆破后 {@code bomb} 组整体移除，旧 {@code global.json} 里的 {@code "bomb"} 段
+ * 会被静默忽略、下次写盘时消失。）
  * 与 W1 的 {@code GlobalLoreConfig} 同构：单例 + 懒加载 + 失败回落默认值 + 写盘前自动建目录。</p>
  *
  * <p><b>容错</b>：任何字段缺失/类型不符都取默认值并继续；配置文件损坏时整份回落默认值，
@@ -30,27 +32,24 @@ public final class MatchGlobalConfig {
     public static final String FILE_NAME = "global.json";
 
     private static final Raid DEFAULT_RAID = new Raid(false, true, 1);
-    private static final Bomb DEFAULT_BOMB = new Bomb(false, true);
     private static final DeathBox DEFAULT_DEATH_BOX =
             new DeathBox(true, "minecraft:chest", "all", false, 0, 0, true, "drop");
-    private static final World DEFAULT_WORLD = new World(true, "deltanexus:match_", true);
+    private static final World DEFAULT_WORLD = new World(true, "deltanexus:matches", 1024, 4096, true);
     private static final Party DEFAULT_PARTY = new Party(8, true);
     private static final MatchPermissions.Global DEFAULT_PERMISSIONS = MatchPermissions.Global.defaults();
 
     private static volatile MatchGlobalConfig instance;
 
     private final Raid raid;
-    private final Bomb bomb;
     private final DeathBox deathBox;
     private final World world;
     private final Party party;
     private final MatchPermissions.Global permissions;
     private final Path source;
 
-    private MatchGlobalConfig(Raid raid, Bomb bomb, DeathBox deathBox, World world, Party party,
+    private MatchGlobalConfig(Raid raid, DeathBox deathBox, World world, Party party,
                               MatchPermissions.Global permissions, Path source) {
         this.raid = raid == null ? DEFAULT_RAID : raid;
-        this.bomb = bomb == null ? DEFAULT_BOMB : bomb;
         this.deathBox = deathBox == null ? DEFAULT_DEATH_BOX : deathBox;
         this.world = world == null ? DEFAULT_WORLD : world;
         this.party = party == null ? DEFAULT_PARTY : party;
@@ -70,15 +69,6 @@ public final class MatchGlobalConfig {
      * @param maxConcurrentInstances     同一定义允许同时运行的实例数（0 表示不限制）
      */
     public record Raid(boolean allowManualLeave, boolean resetSkillsOnStart, int maxConcurrentInstances) {
-    }
-
-    /**
-     * 爆破全局规则。
-     *
-     * @param allowMidLeave            爆破中途是否允许中途离开
-     * @param resetSkillCdPerRound     每回合开始是否重置技能冷却
-     */
-    public record Bomb(boolean allowMidLeave, boolean resetSkillCdPerRound) {
     }
 
     /**
@@ -104,20 +94,31 @@ public final class MatchGlobalConfig {
     }
 
     /**
-     * 战局世界规则（0.6.0Beta W12，动态维度接入）。
+     * 战局世界规则（B13-B/C 重写，用户 m18615「InfiniVerse移除依赖，多实例方式改成这样，
+     * 管理员还需要配置战局的范围，开启多实例后，尝试把战局放到一个全空维度当中去拜访，
+     * 战局与战局之间至少将1024个距离」）。
      *
-     * <p>开关默认 <b>开启</b>：装了 Infiniverse 时战局按「一局一维度」并发；没装时
-     * {@link com.deltanexus.system.match.core.MatchWorldProvider#select()} 自动回落固定世界，
-     * 只在日志里提示一次。</p>
+     * <p><b>B13-B 起不再依赖 InfiniVerse</b>：空维度由本模组自己的数据包提供
+     * （{@code data/deltanexus/dimension/matches.json} + {@code data/deltanexus/dimension_type/match_void.json}），
+     * 服务端启动时 {@code MinecraftServer#createLevels} 会遍历 {@code Registries.LEVEL_STEM}
+     * 把它一并创建出来——这是原版 datapack 机制，不需要任何第三方库。</p>
      *
-     * @param dynamicDimensions       是否优先使用动态维度（需要 Infiniverse）
-     * @param dynamicDimensionPrefix  动态维度 id 前缀，形如 {@code deltanexus:match_}；
-     *                                最终维度 id = 前缀 + 规整后的战局定义 id
-     * @param releaseOnMatchEnd       战局结束是否提交维度卸载（false 表示保留维度复用，省重建开销）
+     * <p><b>多实例怎么摆</b>：每个战局在空维度里占一块矩形「格子」，格子大小 = 该战局的
+     * {@link MatchDefinition.Bounds} 尺寸（各局可以不同），格子与格子之间至少留
+     * {@code minSpacing} 格空地（默认 1024，用户 m18653 拍板「边界之间至少留 1024 格空地」）。
+     * 分配算法见 {@code VoidMatchWorldProvider}。</p>
+     *
+     * @param multiInstance     是否开启多实例（把战局复制到空维度）；false = 所有战局共用源世界里那块地
+     * @param voidDimension     空维度 id（必须与模组自带 datapack 里的 {@code data/<ns>/dimension/<path>.json} 对上）
+     * @param minSpacing        两个格子<b>边界之间</b>至少留多少格空地（夹 0–65536，默认 1024）
+     * @param blocksPerTick     复制时每 tick 最多处理多少方块（夹 64–262144，默认 4096；越小越不卡但准备越久）
+     * @param clearOnRelease    战局结束后是否把该格子清空（false 表示保留，下一局若尺寸相同可直接覆盖省时间）
      */
-    public record World(boolean dynamicDimensions,
-                        String dynamicDimensionPrefix,
-                        boolean releaseOnMatchEnd) {
+    public record World(boolean multiInstance,
+                        String voidDimension,
+                        int minSpacing,
+                        int blocksPerTick,
+                        boolean clearOnRelease) {
     }
 
     /**
@@ -175,17 +176,12 @@ public final class MatchGlobalConfig {
         return raid;
     }
 
-    /** @return 当前生效的爆破全局规则（不可变）。 */
-    public Bomb bomb() {
-        return bomb;
-    }
-
     /** @return 当前生效的死亡盒规则（不可变）。 */
     public DeathBox deathBox() {
         return deathBox;
     }
 
-    /** @return 当前生效的战局世界规则（动态维度开关，不可变）。 */
+    /** @return 当前生效的战局世界规则（多实例 / 空维度 / 格子间距，不可变）。 */
     public World world() {
         return world;
     }
@@ -206,7 +202,7 @@ public final class MatchGlobalConfig {
 
     /** @return 全部默认值（不读盘，供测试/管理命令展示）。 */
     public static MatchGlobalConfig defaults() {
-        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
+        return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                 DEFAULT_PERMISSIONS, standardPath());
     }
 
@@ -232,7 +228,7 @@ public final class MatchGlobalConfig {
             }
             Files.createDirectories(target.getParent());
             JsonConfigWriter.writeJsonNow(target,
-                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
+                    new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                             DEFAULT_PERMISSIONS, target).toJson());
         } catch (IOException | RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 无法写出摸金全局规则默认文件 {}：{}", target, e.toString());
@@ -272,13 +268,13 @@ public final class MatchGlobalConfig {
             }
             JsonObject json = JsonConfigWriter.readJson(file);
             if (json == null) {
-                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
+                return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                         DEFAULT_PERMISSIONS, file);
             }
             return fromJson(json, file);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金全局规则读取失败，使用默认值：{}", e.toString());
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                         DEFAULT_PERMISSIONS, file);
         }
     }
@@ -296,7 +292,7 @@ public final class MatchGlobalConfig {
      */
     public static MatchGlobalConfig fromJson(JsonObject json, Path source) {
         if (json == null) {
-            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_BOMB, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
+            return new MatchGlobalConfig(DEFAULT_RAID, DEFAULT_DEATH_BOX, DEFAULT_WORLD, DEFAULT_PARTY,
                     DEFAULT_PERMISSIONS, source);
         }
         JsonObject raidJson = objOrNull(json, "raid");
@@ -304,11 +300,6 @@ public final class MatchGlobalConfig {
                 boolOr(raidJson, "allow_manual_leave", DEFAULT_RAID.allowManualLeave()),
                 boolOr(raidJson, "reset_skills_on_start", DEFAULT_RAID.resetSkillsOnStart()),
                 clampInt(intOr(raidJson, "max_concurrent_instances", DEFAULT_RAID.maxConcurrentInstances()), 0, 1024));
-
-        JsonObject bombJson = objOrNull(json, "bomb");
-        Bomb bomb = new Bomb(
-                boolOr(bombJson, "allow_mid_leave", DEFAULT_BOMB.allowMidLeave()),
-                boolOr(bombJson, "reset_skill_cd_per_round", DEFAULT_BOMB.resetSkillCdPerRound()));
 
         JsonObject deathBoxJson = objOrNull(json, "death_box");
         String block = strOr(deathBoxJson, "block", DEFAULT_DEATH_BOX.block());
@@ -328,18 +319,23 @@ public final class MatchGlobalConfig {
                 boolOr(deathBoxJson, "marker_glow", DEFAULT_DEATH_BOX.markerGlow()),
                 fallback);
 
-        return new MatchGlobalConfig(raid, bomb, deathBox, parseWorld(json), parseParty(json),
+        return new MatchGlobalConfig(raid, deathBox, parseWorld(json), parseParty(json),
                 MatchPermissions.globalFromJson(objOrNull(json, MatchPermissions.JSON_KEY)), source);
     }
 
     /** 解析 {@code world} 子对象（缺失/类型不符取默认值）。 */
     private static World parseWorld(JsonObject json) {
         JsonObject worldJson = objOrNull(json, "world");
-        String prefix = strOr(worldJson, "dynamic_dimension_prefix", DEFAULT_WORLD.dynamicDimensionPrefix());
+        String voidDim = strOr(worldJson, "void_dimension", DEFAULT_WORLD.voidDimension());
+        if (voidDim.trim().isEmpty()) {
+            voidDim = DEFAULT_WORLD.voidDimension();
+        }
         return new World(
-                boolOr(worldJson, "dynamic_dimensions", DEFAULT_WORLD.dynamicDimensions()),
-                prefix,
-                boolOr(worldJson, "release_on_match_end", DEFAULT_WORLD.releaseOnMatchEnd()));
+                boolOr(worldJson, "multi_instance", DEFAULT_WORLD.multiInstance()),
+                voidDim,
+                clampInt(intOr(worldJson, "min_spacing", DEFAULT_WORLD.minSpacing()), 0, 65_536),
+                clampInt(intOr(worldJson, "blocks_per_tick", DEFAULT_WORLD.blocksPerTick()), 64, 262_144),
+                boolOr(worldJson, "clear_on_release", DEFAULT_WORLD.clearOnRelease()));
     }
 
     /**
@@ -365,11 +361,6 @@ public final class MatchGlobalConfig {
         raidJson.addProperty("max_concurrent_instances", raid.maxConcurrentInstances());
         json.add("raid", raidJson);
 
-        JsonObject bombJson = new JsonObject();
-        bombJson.addProperty("allow_mid_leave", bomb.allowMidLeave());
-        bombJson.addProperty("reset_skill_cd_per_round", bomb.resetSkillCdPerRound());
-        json.add("bomb", bombJson);
-
         JsonObject deathBoxJson = new JsonObject();
         deathBoxJson.addProperty("enabled", deathBox.enabled());
         deathBoxJson.addProperty("block", deathBox.block());
@@ -382,9 +373,11 @@ public final class MatchGlobalConfig {
         json.add("death_box", deathBoxJson);
 
         JsonObject worldJson = new JsonObject();
-        worldJson.addProperty("dynamic_dimensions", world.dynamicDimensions());
-        worldJson.addProperty("dynamic_dimension_prefix", world.dynamicDimensionPrefix());
-        worldJson.addProperty("release_on_match_end", world.releaseOnMatchEnd());
+        worldJson.addProperty("multi_instance", world.multiInstance());
+        worldJson.addProperty("void_dimension", world.voidDimension());
+        worldJson.addProperty("min_spacing", world.minSpacing());
+        worldJson.addProperty("blocks_per_tick", world.blocksPerTick());
+        worldJson.addProperty("clear_on_release", world.clearOnRelease());
         json.add("world", worldJson);
 
         // B11a（用户 m08885 第 2 条）：小队规则

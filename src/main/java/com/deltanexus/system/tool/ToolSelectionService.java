@@ -18,8 +18,6 @@ import com.deltanexus.system.extract.ExtractShape;
 import com.deltanexus.system.extract.ExtractTime;
 import com.deltanexus.system.loot.LootBinderItem;
 import com.deltanexus.system.loot.LootConfig;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.worldrule.WorldFeature;
@@ -84,12 +82,6 @@ public final class ToolSelectionService {
     /** 刷兵器选择界面标题。 */
     public static final String KEY_TITLE_SPAWNER = "gui.dn.tool.select.spawner";
 
-    /** 炸弹安放点第一步（刷兵器）标题。 */
-    public static final String KEY_TITLE_BOMB_SPAWNER = "gui.dn.tool.select.bomb.spawner";
-
-    /** 炸弹安放点第二步（点位组）标题。 */
-    public static final String KEY_TITLE_BOMB_GROUP = "gui.dn.tool.select.bomb.group";
-
     /** 选择成功（参数 = 选中的 id）。 */
     public static final String KEY_SELECTED = "msg.dn.tool.select.applied";
 
@@ -118,12 +110,6 @@ public final class ToolSelectionService {
 
     /** 刷兵点录入模式（单点 / 矩形区域）。 */
     public static final String KEY_TITLE_SPAWNER_MODE = "gui.dn.tool.select.spawner.mode";
-
-    /** 炸弹安放点棒第一步：选爆破战局。 */
-    public static final String KEY_TITLE_BOMB_DEF_PLANT = "gui.dn.tool.select.bomb.def.plant";
-
-    /** 炸弹拆包点棒第一步：选爆破战局。 */
-    public static final String KEY_TITLE_BOMB_DEF_DEFUSE = "gui.dn.tool.select.bomb.def.defuse";
 
     /** 世界规则棒第一步：选维度。 */
     public static final String KEY_TITLE_RULE_DIM = "gui.dn.tool.select.rule.dim";
@@ -199,8 +185,6 @@ public final class ToolSelectionService {
                 case EXTRACT -> openExtract(player, effective, stack);
                 case RAID_SPAWN -> openRaid(player, effective, stack);
                 case SPAWNER_POINT -> openSpawner(player, effective, stack);
-                case BOMB_PLANT -> openBombDefinition(player, effective, stack, false);
-                case BOMB_DEFUSE -> openBombDefinition(player, effective, stack, true);
                 case LOOT_ROLL -> openLootRoll(player, effective, stack);
                 case VALUE -> player.displayClientMessage(ToolText.info(KEY_VALUE_HINT,
                         "价值棒：对着物品/方块/掉落物右键查看价值。"), true);
@@ -295,27 +279,6 @@ public final class ToolSelectionService {
                 ToolStickItem.areaOf(stack) ? "area" : "single", options);
     }
 
-    /**
-     * 爆破战局第一步：选 {@code bomb/<id>.json} 里的战局 id。
-     *
-     * <p>W12 起安放点/拆包点都写进 {@link BombDefinition}（{@code plant_points} /
-     * {@code defuse_points}），所以第一步选的是<b>爆破战局</b>而不是刷兵器名；
-     * 点位最后落在哪个刷兵器由 {@link ToolStickItem#pickPointSpawner} 自动挑。</p>
-     *
-     * @param defuse true = 拆包点棒（选完写 {@code defuse_points}）
-     */
-    private static void openBombDefinition(ServerPlayer player, InteractionHand hand, ItemStack stack,
-                                           boolean defuse) {
-        List<Option> options = new ArrayList<>();
-        for (String id : sorted(BombCatalog.all().keySet())) {
-            BombDefinition definition = BombCatalog.all().get(id);
-            options.add(new Option(id, definition == null ? "" : definition.displayNameKey()));
-        }
-        send(player, defuse ? ToolSelectKinds.KIND_BOMB_DEF_DEFUSE : ToolSelectKinds.KIND_BOMB_DEF_PLANT,
-                hand.ordinal(), defuse ? KEY_TITLE_BOMB_DEF_DEFUSE : KEY_TITLE_BOMB_DEF_PLANT,
-                targetOf(stack), options);
-    }
-
     /** 世界规则第一步：维度（列出服务端当前已加载的所有维度）。 */
     private static void openRuleDimension(ServerPlayer player, InteractionHand hand, ItemStack stack) {
         List<Option> options = new ArrayList<>();
@@ -392,20 +355,6 @@ public final class ToolSelectionService {
                 targetOf(stack), spawnerOptions(store));
     }
 
-    /** 炸弹安放点/拆包点第二步：本世界已有点位组名（不新建组，只列已有组）。 */
-    private static void openBombGroup(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        SpawnerWorldStore store = storeOf(player);
-        List<Option> options = new ArrayList<>();
-        if (store != null) {
-            for (String group : sorted(store.groups().keySet())) {
-                options.add(new Option(group, ""));
-            }
-        }
-        String current = groupOf(stack);
-        send(player, S2CToolSelectOptionsPacket.KIND_BOMB_GROUP, hand.ordinal(),
-                KEY_TITLE_BOMB_GROUP, current, options);
-    }
-
     private static List<Option> spawnerOptions(SpawnerWorldStore store) {
         if (store == null) {
             return List.of();
@@ -446,14 +395,11 @@ public final class ToolSelectionService {
             case S2CToolSelectOptionsPacket.KIND_EXTRACT -> applyExtract(player, hand, stack, selected);
             case S2CToolSelectOptionsPacket.KIND_RAID -> applyRaid(player, stack, selected);
             case S2CToolSelectOptionsPacket.KIND_SPAWNER -> applySpawner(player, hand, stack, selected);
-            case S2CToolSelectOptionsPacket.KIND_BOMB_GROUP -> applyBombGroup(player, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_EDIT -> applyExtractEdit(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_SHAPE -> applyExtractShape(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_REQUIREMENT -> applyExtractRequirement(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_TIME -> applyExtractTime(player, hand, stack, selected);
             case ToolSelectKinds.KIND_SPAWNER_MODE -> applySpawnerMode(player, hand, stack, selected);
-            case ToolSelectKinds.KIND_BOMB_DEF_PLANT -> applyBombDefinition(player, hand, stack, selected, false);
-            case ToolSelectKinds.KIND_BOMB_DEF_DEFUSE -> applyBombDefinition(player, hand, stack, selected, true);
             case ToolSelectKinds.KIND_RULE_DIM -> applyRuleDimension(player, hand, stack, selected);
             case ToolSelectKinds.KIND_RULE_FEATURE -> applyRuleFeature(player, hand, stack, selected);
             case ToolSelectKinds.KIND_TELEPORT -> applyTeleport(player, stack, selected);
@@ -625,42 +571,6 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SPAWNER_MODE_SET,
                 area ? "录入模式：矩形区域（右键 A 再右键 B）" : "录入模式：单点（每右键一次加一个点）"), true);
-    }
-
-    /**
-     * 爆破战局第一步：写爆破战局 id，然后立刻推第二步（点位组）的选项。
-     *
-     * @param defuse true = 拆包点棒（写入 {@code defuse_points}），false = 安放点棒
-     */
-    private static void applyBombDefinition(ServerPlayer player, InteractionHand hand, ItemStack stack,
-                                            String bombId, boolean defuse) {
-        ToolStickItem.Mode expected = defuse ? ToolStickItem.Mode.BOMB_DEFUSE : ToolStickItem.Mode.BOMB_PLANT;
-        if (!isMode(stack, expected)) {
-            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
-            return;
-        }
-        BombDefinition definition = BombCatalog.byId(bombId).orElse(null);
-        if (definition == null) {
-            present(player, KEY_INVALID, bombId, ChatFormatting.RED);
-            return;
-        }
-        stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, bombId);
-        syncHand(player);
-        present(player, KEY_SELECTED, bombId, ChatFormatting.GREEN);
-        openBombGroup(player, hand, stack);
-    }
-
-    private static void applyBombGroup(ServerPlayer player, ItemStack stack, String groupName) {
-        if (!isMode(stack, ToolStickItem.Mode.BOMB_PLANT) && !isMode(stack, ToolStickItem.Mode.BOMB_DEFUSE)) {
-            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
-            return;
-        }
-        SpawnerWorldStore store = storeOf(player);
-        if (store == null || !store.groups().containsKey(groupName)) {
-            present(player, KEY_INVALID, groupName, ChatFormatting.RED);
-            return;
-        }
-        writeTag(player, stack, ToolStickItem.TAG_GROUP, groupName);
     }
 
     /** 世界规则第一步：写维度，然后推功能列表。 */

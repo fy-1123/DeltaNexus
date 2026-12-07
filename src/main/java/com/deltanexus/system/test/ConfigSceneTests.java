@@ -41,8 +41,8 @@ public final class ConfigSceneTests {
                 "撤离点场景 id 应是 extract");
         check(helper, "raid:".equals(ConfigSceneService.SCENE_RAID_PREFIX),
                 "战局场景前缀应是 raid:");
-        check(helper, "bomb:".equals(ConfigSceneService.SCENE_BOMB_PREFIX),
-                "爆破场景前缀应是 bomb:");
+        check(helper, "spawner".equals(ConfigSceneService.SCENE_SPAWNER),
+                "刷兵场景 id 应是 spawner");
         helper.succeed();
     }
 

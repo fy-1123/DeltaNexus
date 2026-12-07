@@ -10,8 +10,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractShape;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.network.PacketHandler;
@@ -43,7 +41,6 @@ import net.minecraft.server.level.ServerPlayer;
  * <ul>
  *   <li>{@code extract} —— 全部撤离点（含 box / cylinder 范围）；</li>
  *   <li>{@code raid:<战局id>} —— 某个战局的出生点、引用的撤离点、刷兵点；</li>
- *   <li>{@code bomb:<爆破id>} —— 某个爆破战局的双方出生点、购买区、安放/拆包点位组；</li>
  *   <li>{@code spawner} —— 全部刷兵点（跨战局）。</li>
  * </ul>
  *
@@ -62,9 +59,6 @@ public final class ConfigSceneService {
 
     /** 场景前缀：战局（{@code raid:<id>}）。 */
     public static final String SCENE_RAID_PREFIX = "raid:";
-
-    /** 场景前缀：爆破（{@code bomb:<id>}）。 */
-    public static final String SCENE_BOMB_PREFIX = "bomb:";
 
     /** 场景前缀：刷兵点（无参数）。 */
     public static final String SCENE_SPAWNER = "spawner";
@@ -92,12 +86,6 @@ public final class ConfigSceneService {
 
     /** 颜色：刷兵点（灰蓝）。 */
     public static final int COLOR_SPAWNER = 0xFF78909C;
-
-    /** 颜色：炸弹相关（红）。 */
-    public static final int COLOR_BOMB = 0xFFE53935;
-
-    /** 颜色：购买区（琥珀）。 */
-    public static final int COLOR_BUY = 0xFFFFB300;
 
     /** 每个玩家当前的场景 id（用于重登/切维度后重新推送）。 */
     private static final Map<UUID, String> CURRENT = new ConcurrentHashMap<>();
@@ -195,11 +183,6 @@ public final class ConfigSceneService {
                 player.sendSystemMessage(Component.translatable(KEY_NOT_FOUND, scene));
                 return S2CConfigScenePacket.empty();
             }
-        } else if (id.startsWith(SCENE_BOMB_PREFIX)) {
-            if (!appendBomb(builder, player, scene.substring(SCENE_BOMB_PREFIX.length()))) {
-                player.sendSystemMessage(Component.translatable(KEY_NOT_FOUND, scene));
-                return S2CConfigScenePacket.empty();
-            }
         } else if (SCENE_SPAWNER.equals(id)) {
             appendSpawner(builder, player);
         } else {
@@ -276,51 +259,6 @@ public final class ConfigSceneService {
             appendSpawnerGroup(builder, player, group);
         }
         return true;
-    }
-
-    /** 某个爆破战局：双方出生点、购买区、安放 / 拆包点位组。 */
-    private static boolean appendBomb(Builder builder, ServerPlayer player, String bombId) {
-        String wanted = bombId == null ? "" : bombId.trim();
-        if (wanted.isEmpty()) {
-            return false;
-        }
-        BombDefinition bomb = BombCatalog.byId(wanted).orElse(null);
-        if (bomb == null) {
-            return false;
-        }
-        appendBombTeam(builder, "attacker", bomb.attacker());
-        appendBombTeam(builder, "defender", bomb.defender());
-        for (String group : bomb.plantPointGroups()) {
-            appendSpawnerGroup(builder, player, group);
-        }
-        for (String group : bomb.defusePointGroups()) {
-            appendSpawnerGroup(builder, player, group);
-        }
-        return true;
-    }
-
-    private static void appendBombTeam(Builder builder, String prefix, BombDefinition.TeamSpawns team) {
-        if (team == null) {
-            return;
-        }
-        List<BombDefinition.SpawnPoint> spawns = team.spawns();
-        for (int i = 0; i < spawns.size(); i++) {
-            BombDefinition.SpawnPoint spawn = spawns.get(i);
-            if (spawn == null) {
-                continue;
-            }
-            String path = prefix + ".spawns[" + i + "]";
-            builder.addPoint(spawn.x(), spawn.y(), spawn.z(), path,
-                    "gui.dn.scene.note.spawn", 0, COLOR_SPAWN);
-            builder.hint(path, builder.size() - 1, "gui.dn.scene.hint.spawn");
-        }
-        BombDefinition.BuyZone zone = team.buyZone();
-        if (zone != null && zone.enabled()) {
-            builder.addBox(zone.minX(), zone.minY(), zone.minZ(),
-                    zone.maxX(), zone.maxY(), zone.maxZ(),
-                    prefix + ".buy_zone", "gui.dn.scene.note.buy_zone", 0, COLOR_BUY);
-            builder.hint(prefix + ".buy_zone", builder.size() - 1, "gui.dn.scene.hint.buy_zone");
-        }
     }
 
     /** 全部刷兵点（跨战局）。 */

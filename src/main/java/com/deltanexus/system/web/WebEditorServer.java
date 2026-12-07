@@ -26,8 +26,6 @@ import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.core.MatchGlobalConfig;
 import com.deltanexus.system.match.core.MatchPermissions;
 import com.deltanexus.system.match.core.MatchRegistry;
@@ -2435,8 +2433,7 @@ public final class WebEditorServer {
         ConfigPaths paths = ConfigPaths.standard();
         return switch (module) {
             case "match_raids" -> paths.dir(ConfigPaths.Module.MATCH).resolve("raids");
-            case "match_bomb" -> paths.dir(ConfigPaths.Module.MATCH).resolve("bomb");
-            // B3：战局全局规则（match/global.json）—— 与 raids/bomb 同目录，但列表只挑 .json 文件，
+            // B3：战局全局规则（match/global.json）—— 与 raids 同目录，但列表只挑 .json 文件，
             // 子目录不会混进来，所以沿用 MATCH 目录即可。
             case "match_global" -> paths.dir(ConfigPaths.Module.MATCH);
             case "extract" -> paths.dir(ConfigPaths.Module.EXTRACT);
@@ -2475,7 +2472,7 @@ public final class WebEditorServer {
             return false;
         }
         return switch (module) {
-            case "match_raids", "match_bomb", "match_global", "extract", "value",
+            case "match_raids", "match_global", "extract", "value",
                  "world_rules", "loot", "dfs", "door" -> true;
             default -> false;
         };
@@ -2485,7 +2482,6 @@ public final class WebEditorServer {
     private static String configModuleLabel(String module) {
         return switch (module) {
             case "match_raids" -> "战局·摸金";
-            case "match_bomb" -> "战局·爆破";
             case "match_global" -> "战局·全局";
             case "extract" -> "撤离点";
             case "value" -> "物品价值";
@@ -2503,7 +2499,6 @@ public final class WebEditorServer {
             switch (module) {
                 case "match_raids" -> MatchRegistry.writeDefaultExample();
                 case "match_global" -> MatchGlobalConfig.writeDefaultIfMissing();
-                case "match_bomb" -> BombCatalog.writeDefaultExample();
                 case "extract" -> ExtractConfig.writeDefaultIfMissing();
                 case "value" -> ItemValueConfig.writeDefaultIfMissing();
                 case "world_rules" -> WorldRuleConfig.get().writeDefaultIfMissing();
@@ -2751,7 +2746,6 @@ public final class WebEditorServer {
         switch (m) {
             case "match_raids" -> MatchRegistry.reload();
             case "match_global" -> MatchGlobalConfig.reload();
-            case "match_bomb" -> BombCatalog.reload();
             case "extract" -> ExtractConfig.reload();
             case "value" -> ItemValueConfig.reload();
             case "world_rules" -> {
@@ -2773,8 +2767,8 @@ public final class WebEditorServer {
      * 世界规则矩阵状态：功能列（含所属系统）+ 维度（现有 by_dimension + 已加载维度）+ 当前 JSON。
      *
      * <p>0.6.0Beta W13（反馈 #2）：{@code features} 从「纯 id 数组」升级为
-     * {@code [{id, system}]}，前端据此把世界规则页按「通用 / 搜打撤 / 爆破」分栏；
-     * {@code system} 取 {@code WorldFeature#system().name()}（{@code BOTH}/{@code RAID}/{@code BOMB}，
+     * {@code [{id, system}]}，前端据此把世界规则页按「通用 / 搜打撤」分栏；
+     * {@code system} 取 {@code WorldFeature#system().name()}（{@code BOTH}/{@code RAID}，
      * 前端统一转小写后分桶）。</p>
      */
     private static JsonObject configWorldRuleState() {
@@ -2826,21 +2820,6 @@ public final class WebEditorServer {
                             errors.add("spawn_strategy 取值无效: " + strategyElement
                                     + "（仅支持 random / sequential / team）");
                         }
-                    }
-                    try {
-                        definition.toJson();
-                    } catch (Exception e) {
-                        errors.add("toJson 往返失败: " + e);
-                    }
-                }
-            }
-            case "match_bomb" -> {
-                BombDefinition definition = BombDefinition.fromJson(json, id);
-                if (definition == null) {
-                    errors.add("BombDefinition 解析失败（必填字段缺失或类型错误）");
-                } else {
-                    if (!id.isEmpty() && !id.equals(definition.id())) {
-                        errors.add("定义 id 与文件名不一致: " + definition.id() + " ≠ " + id);
                     }
                     try {
                         definition.toJson();

@@ -1327,3 +1327,43 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 5. 几何非法必须画红（`FLAG_BROKEN` 优先级高于一切）。
 6. 渲染类不进 GameTest（专用服务端会 `RuntimeDistCleaner` 拦下）。
 
+
+## D-73 删爆破、移除 InfiniVerse、空维度多实例与转正式版（用户 m18615，2026-12-08）
+
+**背景**：用户 m18615 原话（逐字）「爆破也删了，InfiniVerse移除依赖，多实例方式改成这样，管理员还需要配置战局的范围，开启多实例后，尝试把战局放到一个全空维度当中去拜访，战局与战局之间至少将1024个距离，从这个版本其，模组不再使用beta状态，成为正式版」。四件事一次拍板，本批拆成 B13-A / B13-B / B13-C / B13-D 四段落地。
+
+**结论一：爆破整块删除，不是「关掉」**。和 B12-A 删子弹分级一样，这次也是纯减法而不是隐藏入口——留着代码就要跟着改世界规则位序、配置页、Web 页签、语言键、网络包，每一处都是长期负担。删掉之后 `MatchType` 只剩 `RAID`，`WorldFeature` 从 15 位降到 14 位，配置页 16 → 15，注册项 89 → 84。
+
+**★ 三处连锁必须一次改完**（和 B12-A 的教训同构）：① 世界规则位序（`WorldFeature` 枚举序就是位图位序，删中间项会让所有已存的 `world_rules.json` 位图错位——**0.6.0 未发布才敢删中间位，一旦发布过就只能末尾追加**）；② 配置页清单（`CfgSchemas.pageIds()` / `CfgSchemaProvider.byPage` 的 switch / `ClientConfigCommand.PAGE_IDS` / **`TerminalScreen` 入口清单**，四处）；③ 语言键成对删（删前跑 `build/b13-langdel.py` 逐个判定零引用，判定 `LIVE 0` 才删）。
+
+**★ 删配置页要搜四处，第四处最容易被忘**：B12-C 漏了 `TerminalScreen` 的入口清单，结果终端里留了个点不动的死按钮（点它被 `openGenericPage` 的页名校验静默拒绝，玩家看到「按了没反应」）。本批四处一起改。
+
+**结论二：InfiniVerse 依赖删掉，空维度用原版数据包**。原版 `MinecraftServer#createLevels` 启动时会遍历 `Registries.LEVEL_STEM`，把数据包里声明的维度一并创建——所以只要 jar 里有 `data/deltanexus/dimension/matches.json` + `dimension_type/match_void.json`，`server.getLevel(deltanexus:matches)` 就永远拿得到。**代价是这个维度随存档一起创建**，装了模组的每个存档都会多一个空维度，没有「按需创建」的原生途径。这个代价可以接受：一个空维度的 region 文件几乎不占空间，而依赖一个只发 1.20.1 的第三方维度库会在大版本升级时拖住我们（这正是 B12-B 删 ModularUI 的同一条理由）。
+
+**结论三：多实例用「整块复制 + 一维排布 + 分帧推进」**。
+
+- **为什么是复制而不是「在空维度里重新生成地形」**：管理员在源世界里搭的是手工地图，没有任何生成器能重现它。要一局一世界，只有复制这一条路。
+- **为什么一维排布（沿 X 轴）而不是二维装箱**：一维没有装箱失败的可能，且 `originX = Σ(前面所有格子的 sizeX + minSpacing)` 这个公式让管理员一眼能从坐标算出第 N 局在哪。二维打包省空间，但省下来的空间对这个场景毫无价值——空维度是无限的。
+- **为什么分帧**：一块 128×128×64 的地是 100 万格，一口气搬完服务器会卡好几秒。`prepare` 只登记任务并返回 true，真正搬运在 `tick` 里按 `world.blocks_per_tick`（默认 4096）推进，`isReady` 告诉 `MatchInstance` 的 PREPARING 阶段铺完了没有。
+- **`min_spacing` 的语义是「边界之间」不是「原点之间」**：`originX(n+1) = originX(n) + sizeX(n) + minSpacing`。用户原话「战局与战局之间至少将1024个距离」指的是两块地之间要能走通，不是两个角之间空 1024 格。
+
+**★ 本轮修掉一个会让老战局集体开不了局的真 bug（这是本批最重要的一条）**。`world.multi_instance` 默认 `true`（用户要「开启多实例」），而 `MatchRegistry.start` 原本用 `MatchWorldProvider.select()`——**它只看全局开关、不看这一局有没有配范围**。于是所有战局都被送进 `VoidMatchWorldProvider.prepare()`，而它遇到 `definition.bounds() == null` 直接 `return false` → `start` 拒绝开局。**升级上来的每一个老战局都会打不开**，而且报错信息是「准备失败」，没人会想到根因是「你没圈地」。
+
+修法是**在选择提供者时把「这一局的配置」也考虑进去**：新增 `MatchWorldProvider.forDefinition(@Nullable MatchDefinition)`——`definition == null` 退回 `select()`；`multiInstance() && definition.bounds() != null` 走空维度；否则走固定世界。五个调用点全部换过去：`MatchRegistry` 的 `prepare` / `release`、`MatchEvents` 的 ENDED 释放与 `teleportToSpawn`、`RaidMatchInstance.worldReady`。
+
+**★ `RaidMatchInstance.worldReady()` 那一处最隐蔽**：它原本问 `select()` 拿提供者，若拿到的不是空维度提供者就永远返回 `true`（「不需要准备」）。如果只改 `prepare` 不改它，配了 bounds 的战局会永远卡在「地没铺完」进不了 RUNNING——因为 `prepare` 走了空维度、`worldReady` 却还在问固定世界。
+
+**★ 教训（可复用）**：「全局开关」与「这一局的开关」是两个不同的东西。凡是「按全局配置选一个策略，再用这个策略处理某一个具体对象」的地方，都要检查这个策略对该对象是否成立。默认值改成「更激进的那一档」（multi_instance: true）时，必须同时保证「不满足条件的对象能优雅回落」，否则升级即炸。
+
+**结论四：版本号去掉 Beta 后缀，但不重置到 1.0.0**。用户说「从这个版本起，模组不再使用 beta 状态，成为正式版」，结合 m18420 拍板的版本号规则（每次改动代码末位 +1），落地是 `0.6.0Beta` → `0.6.1`。**不是 `1.0.0`**——那会同时改变「第几版」和「正式与否」两个维度，而用户只要求改后者。
+
+**不变量**：
+1. `WorldFeature` 的枚举序就是位图位序，**0.6.0 发布后禁止删中间位**，只能在末尾追加。
+2. 删配置页必须同时改四处：`CfgSchemas.pageIds()` / `CfgSchemaProvider.byPage` / `ClientConfigCommand.PAGE_IDS` / `TerminalScreen` 入口清单。
+3. `MatchWorldProvider.forDefinition` 是「按某一局选提供者」的唯一入口；`select()` 只用于「没有具体战局」的场景。
+4. 没配 `bounds` 的战局必须能正常开局（留在源世界），这是 `VoidMatchWorldProviderTests.providerIsChosenByBoundsPresence` 守的东西。
+5. `min_spacing` 永远按「边界之间」计算，不许改成原点间距。
+6. `prepare` 不许同步搬方块——只能登记任务，搬运全部在 `tick` 里推进。
+7. 空维度 id 必须与 jar 内 `data/deltanexus/dimension/matches.json` 的文件名一致（`world.void_dimension` 配错就是「维度不存在」，报错点离配置点很远）。
+8. 版本号去掉 `Beta` 后缀时**不重置主次版本号**。
+

@@ -5,7 +5,7 @@ package com.deltanexus.system.match.core;
  *
  * <p>W12 起 UI <b>不再把战局名当翻译键</b>：{@code display_name} 就是配置里的字面量，直接显示。
  * 但历史配置（W2/W4 的 {@code writeDefaultExample}）写的是旧翻译键——形如
- * {@code match.<id>}、{@code match.raid.<id>.name}、{@code match.bomb.<id>.name}——
+ * {@code match.<id>}、{@code match.raid.<id>.name}——
  * 这类值现在既翻译不出东西，又不能原样显示，所以统一<b>回退到战局 id</b>，避免列表里出现空白行。</p>
  *
  * <p>判定规则（需求④）：</p>

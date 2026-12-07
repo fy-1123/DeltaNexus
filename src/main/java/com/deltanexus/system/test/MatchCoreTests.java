@@ -17,6 +17,7 @@ import com.deltanexus.system.match.core.MatchWorldProvider;
 import com.deltanexus.system.network.packet.C2SMatchListQueryPacket;
 import com.deltanexus.system.network.packet.S2CMatchListPacket;
 import com.google.gson.JsonObject;
+import java.util.Arrays;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -176,9 +177,9 @@ public class MatchCoreTests {
         // 最小 JSON：只有 id + type，其余走默认值。
         JsonObject minimal = new JsonObject();
         minimal.addProperty("id", "min_1");
-        minimal.addProperty("type", "bomb");
+        minimal.addProperty("type", "raid");
         MatchDefinition defaults = MatchDefinition.fromJson(minimal);
-        if (defaults.type() != MatchType.BOMB || !defaults.enabled()) {
+        if (defaults.type() != MatchType.RAID || !defaults.enabled()) {
             helper.fail("默认 enabled/type 错误");
             return;
         }
@@ -244,13 +245,13 @@ public class MatchCoreTests {
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void match_definition_builder_validation(GameTestHelper helper) {
         MatchDefinition built = MatchDefinition.builder("built")
-                .type(MatchType.BOMB)
+                .type(MatchType.RAID)
                 .minPlayers(2)
                 .maxPlayers(4)
                 .durationSeconds(120L)
                 .spawn(10.0D, 70.0D, 10.0D, 90.0F, 0.0F)
                 .build();
-        if (built.type() != MatchType.BOMB || built.durationSeconds() != 120L) {
+        if (built.type() != MatchType.RAID || built.durationSeconds() != 120L) {
             helper.fail("builder 基础字段错误");
             return;
         }
@@ -284,12 +285,17 @@ public class MatchCoreTests {
     /** {@link MatchType} / {@link MatchPhase} 的稳定映射与安全回退。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void match_type_and_phase_mapping(GameTestHelper helper) {
-        if (!"raid".equals(MatchType.RAID.id()) || !"bomb".equals(MatchType.BOMB.id())) {
-            helper.fail("MatchType id 不稳定：" + MatchType.RAID.id() + "/" + MatchType.BOMB.id());
+        // B13-A 删爆破后只剩一个系统；反面判据：BOMB 必须已经解析不出来。
+        if (!"raid".equals(MatchType.RAID.id()) || MatchType.values().length != 1) {
+            helper.fail("MatchType 应只剩 raid，实际 " + Arrays.toString(MatchType.values()));
             return;
         }
-        if (MatchType.byId(" RAID ") != MatchType.RAID || MatchType.byId("Bomb") != MatchType.BOMB) {
+        if (MatchType.byId(" RAID ") != MatchType.RAID) {
             helper.fail("MatchType.byId 应大小写不敏感并 trim");
+            return;
+        }
+        if (MatchType.byId("bomb") != null) {
+            helper.fail("B13-A 后 MatchType.byId(\"bomb\") 必须返回 null");
             return;
         }
         if (MatchType.byId(null) != null || MatchType.byId("nope") != null || MatchType.byId("  ") != null) {
@@ -710,7 +716,7 @@ public class MatchCoreTests {
                 return;
             }
             TestMatch second = new TestMatch(def("b_match", MatchType.RAID, 1, 8), T0);
-            TestMatch first = new TestMatch(def("a_match", MatchType.BOMB, 1, 8), T0);
+            TestMatch first = new TestMatch(def("a_match", MatchType.RAID, 1, 8), T0);
             MatchManager.register(second);
             MatchManager.register(first);
             MatchManager.register(null);
@@ -808,7 +814,7 @@ public class MatchCoreTests {
         }
 
         // teamSize=2：奇数人数不可开（无法均分队伍）。
-        MatchDefinition teamDef = def("queue_team", MatchType.BOMB, 2, 8, 2, 60L, true);
+        MatchDefinition teamDef = def("queue_team", MatchType.RAID, 2, 8, 2, 60L, true);
         TestMatch team = new TestMatch(teamDef, T0);
         team.join(P1, T0);
         team.join(P2, T0);
@@ -949,7 +955,7 @@ public class MatchCoreTests {
         }
         // 旧翻译键一律回退 id
         String[] legacy = {
-                "match.factory", "match.raid.factory.name", "match.bomb.site.name",
+                "match.factory", "match.raid.factory.name", "match.site.name",
                 "match.", "something.name"
         };
         for (String key : legacy) {
@@ -1024,7 +1030,7 @@ public class MatchCoreTests {
         helper.succeed();
     }
 
-    /** W12③：列表包按系统分表往返（RAID / BOMB 各一份，含空列表与不限上限）。 */
+    /** W12③：列表包按系统分表往返（B13-A 后只剩 RAID，含空列表与不限上限）。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void w12_match_list_packet_roundtrip(GameTestHelper helper) {
         List<MatchLobbyEntry> entries = List.of(
@@ -1060,13 +1066,13 @@ public class MatchCoreTests {
         } finally {
             buffer.release();
         }
-        // 空列表 + BOMB 系统
+        // 空列表
         FriendlyByteBuf empty = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            S2CMatchListPacket.encode(new S2CMatchListPacket(MatchType.BOMB, List.of()), empty);
+            S2CMatchListPacket.encode(new S2CMatchListPacket(MatchType.RAID, List.of()), empty);
             S2CMatchListPacket decoded = S2CMatchListPacket.decode(empty);
-            if (decoded.type != MatchType.BOMB || !decoded.entries.isEmpty()) {
-                helper.fail("空 BOMB 列表包应能往返");
+            if (decoded.type != MatchType.RAID || !decoded.entries.isEmpty()) {
+                helper.fail("空列表包应能往返");
                 return;
             }
         } finally {
@@ -1075,8 +1081,8 @@ public class MatchCoreTests {
         // 查询包只带系统序号
         FriendlyByteBuf query = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            C2SMatchListQueryPacket.encode(new C2SMatchListQueryPacket(MatchType.BOMB), query);
-            if (C2SMatchListQueryPacket.decode(query).type != MatchType.BOMB) {
+            C2SMatchListQueryPacket.encode(new C2SMatchListQueryPacket(MatchType.RAID), query);
+            if (C2SMatchListQueryPacket.decode(query).type != MatchType.RAID) {
                 helper.fail("查询包系统往返失败");
                 return;
             }
@@ -1111,7 +1117,7 @@ public class MatchCoreTests {
     public void match_instances_snapshot_cache(GameTestHelper helper) {
         MatchManager.clear();
         try {
-            TestMatch a = new TestMatch(def("a_match", MatchType.BOMB, 1, 8), T0);
+            TestMatch a = new TestMatch(def("a_match", MatchType.RAID, 1, 8), T0);
             TestMatch b = new TestMatch(def("b_match", MatchType.RAID, 1, 8), T0);
             MatchManager.register(b);
             MatchManager.register(a);

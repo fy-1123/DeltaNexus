@@ -1,8 +1,6 @@
 package com.deltanexus.system.match.core;
 
 import com.deltanexus.system.compat.dfs.DfsLinkConfig;
-import com.deltanexus.system.match.bomb.BombCatalog;
-import com.deltanexus.system.match.bomb.BombDefinition;
 import com.deltanexus.system.match.party.PartyGate;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
@@ -20,7 +18,7 @@ import java.util.Optional;
  * 没开过的、正在跑的、刚打完的战局。</p>
  *
  * <p>两个系统彻底分表：raid 只读 {@link MatchRegistry}（{@code match/raids/*.json}），
- * bomb 只读 {@link BombCatalog}（{@code match/bomb/*.json}），互不串台。</p>
+ * 战局定义统一读 {@link MatchRegistry}（{@code match/raids/*.json}）。</p>
  *
  * <p>「能不能加入」（B10c 用户 m06735「无法进入」后重定义）：</p>
  * <ul>
@@ -65,20 +63,11 @@ public final class MatchLobbyService {
     public static List<MatchLobbyEntry> entries(MatchType type, long nowMs) {
         MatchType actual = type == null ? MatchType.RAID : type;
         List<MatchLobbyEntry> out = new ArrayList<>();
-        if (actual == MatchType.BOMB) {
-            for (BombDefinition definition : BombCatalog.all().values()) {
-                if (definition == null || !definition.enabled()) {
-                    continue;
-                }
-                out.add(entry(definition, actual, nowMs));
+        for (RaidDefinition definition : MatchRegistry.all().values()) {
+            if (definition == null || !definition.enabled()) {
+                continue;
             }
-        } else {
-            for (RaidDefinition definition : MatchRegistry.all().values()) {
-                if (definition == null || !definition.enabled()) {
-                    continue;
-                }
-                out.add(entry(definition, actual, nowMs));
-            }
+            out.add(entry(definition, actual, nowMs));
         }
         out.sort(BY_STATUS_THEN_ID);
         return List.copyOf(out);
@@ -117,7 +106,7 @@ public final class MatchLobbyService {
     }
 
     /**
-     * 中途加入窗口是否打开（raid 专属；bomb 没有该机制 → 恒 false）。
+     * 中途加入窗口是否打开。
      *
      * @param instance 战局实例（可空）
      * @param nowMs    当前时间戳
@@ -241,15 +230,12 @@ public final class MatchLobbyService {
     /**
      * 战局未创建时的准入价值下限：直接用定义里的配置值（W15 修复「大厅价值区间恒 0」）。
      *
-     * @param definition 战局定义（raid/bomb）
+     * @param definition 战局定义
      * @return 下限；未知定义类型按 0（不限）
      */
     private static long definitionMinValue(MatchDefinition definition) {
         if (definition instanceof RaidDefinition raid) {
             return raid.minValue();
-        }
-        if (definition instanceof BombDefinition bomb) {
-            return bomb.minValue();
         }
         return 0L;
     }
@@ -257,15 +243,12 @@ public final class MatchLobbyService {
     /**
      * 战局未创建时的准入价值上限：直接用定义里的配置值。
      *
-     * @param definition 战局定义（raid/bomb）
+     * @param definition 战局定义
      * @return 上限；未知定义类型按 {@link Long#MAX_VALUE}（不限）
      */
     private static long definitionMaxValue(MatchDefinition definition) {
         if (definition instanceof RaidDefinition raid) {
             return raid.maxValue();
-        }
-        if (definition instanceof BombDefinition bomb) {
-            return bomb.maxValue();
         }
         return Long.MAX_VALUE;
     }

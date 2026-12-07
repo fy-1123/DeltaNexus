@@ -5,6 +5,8 @@ import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchPlayerView;
 import com.deltanexus.system.match.core.MatchTeam;
 import com.deltanexus.system.match.core.MatchType;
+import com.deltanexus.system.match.core.MatchWorldProvider;
+import com.deltanexus.system.match.world.VoidMatchWorldProvider;
 
 import java.util.List;
 import java.util.Locale;
@@ -127,6 +129,23 @@ public class RaidMatchInstance extends MatchInstance {
     @Override
     protected void onTick(long nowMs) {
         tickExtras(nowMs);
+    }
+
+    /**
+     * 多实例时等地铺完（B13-C）。
+     *
+     * <p>只有「这一局真的走空维度多实例」（{@code world.multi_instance} 开着且配了 {@code bounds}）
+     * 时才可能返回 false。判定必须用 {@link MatchWorldProvider#forDefinition} 而不是全局的
+     * {@code select()}——否则没配范围的老战局会被永久卡在「地没铺完」。</p>
+     *
+     * @return true = 可以进 RUNNING
+     */
+    @Override
+    protected boolean worldReady() {
+        if (MatchWorldProvider.forDefinition(raid) instanceof VoidMatchWorldProvider) {
+            return VoidMatchWorldProvider.instance().isReady(raid);
+        }
+        return true;
     }
 
     @Override

@@ -360,9 +360,11 @@ public final class MatchRegistry {
                 DeltaNexus.LOGGER.warn("[DN] 战局 {} 已达多开上限 {}", definition.id(), maxConcurrent);
                 return false;
             }
-            // W13（反馈 #4）：开局前准备本局世界——InfiniVerse 可用时分配独立动态维度，否则固定世界。
+            // B13-C（用户 m18615）：开局前准备本局世界——多实例开启时把战局范围排进空维度的格子并起复制任务，
+            // 关闭时直接用战局定义里写死的固定维度。prepare 只登记不搬方块，真正的复制由
+            // MatchEvents.onServerTick 分帧推进（几万格一次性搬会卡死服务端）。
             try {
-                if (!MatchWorldProvider.select().prepare(definition)) {
+                if (!MatchWorldProvider.forDefinition(definition).prepare(definition)) {
                     DeltaNexus.LOGGER.warn("[DN] 战局 {} 世界准备失败，取消启动", definition.id());
                     return false;
                 }
@@ -401,7 +403,7 @@ public final class MatchRegistry {
             com.deltanexus.system.extract.ExtractService.clearLeversForRaid(instance.id());
             // W13（反馈 #4）：强制停止也释放本局世界（动态维度按配置回收）。
             try {
-                MatchWorldProvider.select().release(instance.definition());
+                MatchWorldProvider.forDefinition(instance.definition()).release(instance.definition());
             } catch (RuntimeException e) {
                 DeltaNexus.LOGGER.warn("[DN] 释放战局 {} 世界失败：{}", instance.id(), e.toString());
             }

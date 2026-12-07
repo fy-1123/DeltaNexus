@@ -32,17 +32,9 @@ public final class ToolItems {
     public static final RegistryObject<Item> RAID_SPAWN_STICK = ITEMS.register("raid_spawn_stick",
             () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.RAID_SPAWN));
 
-    /** 炸弹安放点标记棒。 */
-    public static final RegistryObject<Item> BOMB_PLANT_STICK = ITEMS.register("bomb_plant_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.BOMB_PLANT));
-
     /** 刷兵点标记棒。 */
     public static final RegistryObject<Item> SPAWNER_POINT_STICK = ITEMS.register("spawner_point_stick",
             () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.SPAWNER_POINT));
-
-    /** 炸弹拆包点标记棒（W12 新增：写 {@code bomb/<id>.json} 的 {@code defuse_points}）。 */
-    public static final RegistryObject<Item> BOMB_DEFUSE_STICK = ITEMS.register("bomb_defuse_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.BOMB_DEFUSE));
 
     /** 战利品试抽棒（W12 新增：只 roll 不发放，聊天回显）。 */
     public static final RegistryObject<Item> LOOT_ROLL_STICK = ITEMS.register("loot_roll_stick",

@@ -3,21 +3,18 @@ package com.deltanexus.system.match.worldrule;
 import java.util.Locale;
 
 /**
- * 世界功能所属系统（W12：搜打撤 / 爆破拆分）。
+ * 世界功能所属系统（W12 引入搜打撤/爆破拆分；B13-A 删掉爆破后只剩搜打撤与共用）。
  *
  * <p>用途：Web 编辑器的「世界规则」页按系统分两组展示，{@link WorldRuleService} 也提供
  * 按系统取位图的 API。位图位序仍由 {@link WorldFeature} 枚举序决定，本枚举<b>不参与</b>
  * 位图布局，因此 64 位协议完全兼容（{@code S2CWorldRulesPacket} 未改动）。</p>
  *
- * <p>{@link #BOTH} 表示两个系统共用的一般功能：在 RAID 组和 BOMB 组里都会被列出。</p>
+ * <p>{@link #BOTH} 表示与具体玩法无关的一般功能，在 RAID 组里会被列出。</p>
  */
 public enum WorldSystem {
 
     /** 搜打撤（raid）系统专属。 */
     RAID("raid"),
-
-    /** 爆破（bomb）系统专属。 */
-    BOMB("bomb"),
 
     /** 两个系统共用的一般功能。 */
     BOTH("both");

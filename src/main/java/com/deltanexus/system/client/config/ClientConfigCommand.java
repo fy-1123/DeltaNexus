@@ -27,7 +27,7 @@ import net.minecraft.network.chat.Component;
  *
  * <pre>
  * /dn config            打印可用配置页
- * /dn config world      打开「世界规则 15 个开关」页
+ * /dn config world      打开「世界规则 14 个开关」页
  * /dn config loot       打开「战利品表级配置」页
  * /dn config door       打开「门禁配置」页
  * /dn config dfs        打开「DFS 改枪台兑换规则」页
@@ -95,7 +95,7 @@ public final class ClientConfigCommand {
 
     /** 16 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
     private static final String[] PAGE_IDS = {
-            "raid", "bomb", "matchglobal", "extract", "loot", "worldrules", "value",
+            "raid", "matchglobal", "extract", "loot", "worldrules", "value",
             "puzzle", "trade", "gridclass", "upgrade", "lore",
             "safebox", "dfs", "sizes", "workbenches"
     };
@@ -294,7 +294,7 @@ public final class ClientConfigCommand {
         String page = pendingEditPage;
         String wantedFile = pendingEditFile;
         // B10f（用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面」）：
-        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid / bomb）里这个「第一个」
+        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid）里这个「第一个」
         // 是按字母序排的，永远落在 example.json 上——示例文件天生内容少（1 个出生点、
         // 没有撤离点、hooks 全空），玩家打开就是满屏空值，以为编辑器坏了。
         // 所以这里先分叉：fileId 为空且该页有多个文件时，先弹文件选择界面。
@@ -403,7 +403,7 @@ public final class ClientConfigCommand {
     // 而伪造一个 source 会在权限与坐标上引入假数据（终端是纯客户端界面，没有这些）。
     // ------------------------------------------------------------------
 
-    /** 打开「世界规则 15 个开关」页。 */
+    /** 打开「世界规则 14 个开关」页。 */
     public static boolean openWorldPage() {
         if (!readyForConfig()) {
             return false;

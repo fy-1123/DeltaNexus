@@ -16,16 +16,13 @@ import net.minecraft.network.chat.Component;
  * 配置辅助物品的「选择界面」（0.6.0Beta W9-B，客户端）。
  *
  * <p>数据完全由服务端下发（{@link S2CToolSelectOptionsPacket}）：绑定器的战利品表、
- * 撤离点标记棒的撤离点、战局棒的战局、刷兵点棒的刷兵器、炸弹安放点棒的两步
- * （刷兵器 → 点位组）。本界面只做三件事：画列表、滚轮滚动、点选回传
- * {@link C2SToolSelectPacket}。</p>
+ * 撤离点标记棒的撤离点、战局棒的战局、刷兵点棒的刷兵器。本界面只做三件事：
+ * 画列表、滚轮滚动、点选回传 {@link C2SToolSelectPacket}。</p>
  *
  * <p><b>交互</b>：</p>
  * <ul>
- *   <li>点一行 = 立刻回传服务端；除炸弹安放点第一步（{@code KIND_BOMB_SPAWNER}）外，
- *       点完即关闭界面（服务端返回的提示会以动作栏文字显示）；</li>
- *   <li>炸弹安放点第一步点完后界面<b>不</b>关：服务端会紧接着推第二步的选项，
- *       本界面被新的实例原地替换（列表变成点位组）；</li>
+ *   <li>点一行 = 立刻回传服务端；多步流程（撤离点编辑、世界规则维度 → 功能）点完
+ *       <b>不</b>关界面，服务端紧接着推下一批选项，本界面被新实例原地替换；</li>
  *   <li>滚轮滚动、Esc 关闭、点面板外关闭。</li>
  * </ul>
  *
@@ -297,11 +294,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     /**
      * 点选后界面是否应该继续开着（等服务端推下一批选项）。
      *
-     * <p>W12 起多步流程变多（撤离点 → 编辑菜单 → 形状/需求/时间、刷兵器 → 录入模式、
-     * 爆破战局 → 点位组、世界规则 维度 → 功能），但 {@code isIntermediate()} 只在
-     * {@code S2CToolSelectOptionsPacket} 里按 kind 判断，那边由主分支维护、本轮不改；
-     * 所以这里叠加 {@link ToolSelectKinds#isIntermediate(int)} 的同一份判定。
-     * 两步都对结果没影响（服务端推新列表时 {@code setScreen} 会直接换掉本界面），
+     * <p>多步流程（撤离点 → 编辑菜单 → 形状/需求/时间、刷兵器 → 录入模式、
+     * 世界规则 维度 → 功能）由 {@link ToolSelectKinds#isIntermediate(int)} 统一判定。
+     * 判错对结果没影响（服务端推新列表时 {@code setScreen} 会直接换掉本界面），
      * 只是避免「界面先关再开」闪一下。</p>
      *
      * @return 需要继续停留返回 true

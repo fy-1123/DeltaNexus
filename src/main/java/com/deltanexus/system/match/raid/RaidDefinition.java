@@ -207,11 +207,12 @@ public class RaidDefinition extends MatchDefinition {
                            long accessMin,
                            long accessMax,
                            MatchPermissions.Override permissions,
-                           SpawnStrategy spawnStrategy) {
+                           SpawnStrategy spawnStrategy,
+                           Bounds bounds) {
         super(id, displayNameKey, MatchType.RAID, enabled, dimension,
                 minPlayers, maxPlayers, teamSize, durationSeconds,
                 primarySpawn.x(), primarySpawn.y(), primarySpawn.z(),
-                primarySpawn.yaw(), primarySpawn.pitch());
+                primarySpawn.yaw(), primarySpawn.pitch(), bounds);
         this.spawns = spawns;
         this.extractPoints = extractPoints;
         this.teamExtractPoints = teamExtractPoints == null ? Map.of() : teamExtractPoints;
@@ -368,7 +369,8 @@ public class RaidDefinition extends MatchDefinition {
                     accessMin,
                     accessMax,
                     MatchPermissions.overrideFromJson(objOr(json, MatchPermissions.JSON_KEY)),
-                    SpawnStrategy.byIdOrDflt(strOr(json, "spawn_strategy", null)));
+                    SpawnStrategy.byIdOrDflt(strOr(json, "spawn_strategy", null)),
+                    Bounds.fromJson(json));
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 摸金战局定义解析失败，已跳过：{}", e.toString());
             return null;
@@ -495,6 +497,11 @@ public class RaidDefinition extends MatchDefinition {
         json.addProperty("display_name", displayNameKey());
         json.addProperty("enabled", enabled());
         json.addProperty("dimension", dimension());
+        // B13-C：战局物理范围（源世界里那块已建好的地）。没配就不写这个键，
+        // 管理员用 /dn raid bounds <id> pos1|pos2 选完才会出现。
+        if (bounds() != null) {
+            json.add("bounds", bounds().toJson());
+        }
 
         JsonArray spawnArray = new JsonArray();
         for (SpawnPoint point : spawns) {

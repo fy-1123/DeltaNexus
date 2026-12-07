@@ -15,7 +15,7 @@ import net.minecraftforge.network.NetworkEvent;
  * 客户端据此在世界上画出范围框、点位标记、连接线，配的时候就能看见。</p>
  *
  * <p><b>为什么是 C2S 而不是纯客户端算</b>：撤离点的几何来自 {@code extract/points.json}，
- * 刷兵点来自世界存档的 {@code spawners.json}，炸弹点来自 {@code match/bomb/*.json}——
+ * 刷兵点来自世界存档的 {@code spawners.json}，战局点来自 {@code match/raids/*.json}——
  * 全在服务端。客户端没有这些数据的副本，也不该为了画个框就把整份配置下发一遍。</p>
  *
  * <p><b>权限</b>：服务端收到后按 {@code PointMarkerService.REQUIRED_PERMISSION}（OP 2）判，
@@ -31,7 +31,7 @@ import net.minecraftforge.network.NetworkEvent;
  */
 public final class C2SConfigScenePacket {
 
-    /** 场景 id 最大长度（如 {@code "extract"} / {@code "raid:factory"} / {@code "bomb:c4"}）。 */
+    /** 场景 id 最大长度（如 {@code "extract"} / {@code "raid:factory"}）。 */
     public static final int MAX_SCENE = 64;
 
     /** 空场景 id = 离开配置场景（服务端回一条空场景，客户端清屏）。 */

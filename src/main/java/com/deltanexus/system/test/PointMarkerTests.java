@@ -161,7 +161,7 @@ public final class PointMarkerTests {
             List<MarkerPoint> points = List.of(
                     PointMarkersTypes.of(PointMarkersTypes.TYPE_EXTRACT, 0.0D, 64.0D, 0.0D, "near"),
                     PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWN, 3.0D, 64.0D, 4.0D, "edge"),
-                    PointMarkersTypes.of(PointMarkersTypes.TYPE_BOMB_PLANT, 20.0D, 64.0D, 0.0D, "far"));
+                    PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWNER, 20.0D, 64.0D, 0.0D, "far"));
 
             List<MarkerPoint> near = PointMarkersTypes.within(points, 0.0D, 64.0D, 0.0D, 5.0D);
             check(helper, near.size() == 2, "半径 5 应留下 2 个点位，实际 " + near.size());
@@ -178,8 +178,10 @@ public final class PointMarkerTests {
             List<MarkerPoint> extractOnly = PointMarkersTypes.ofType(points, PointMarkersTypes.TYPE_EXTRACT);
             check(helper, extractOnly.size() == 1, "按类型过滤应只剩 1 个撤离点");
             check(helper, extractOnly.get(0).type() == PointMarkersTypes.TYPE_EXTRACT, "类型应正确");
-            check(helper, PointMarkersTypes.ofType(points, PointMarkersTypes.TYPE_BUY_ZONE).isEmpty(),
-                    "没有该类型时应返回空表");
+            check(helper, PointMarkersTypes.ofType(points, PointMarkersTypes.TYPE_SPAWNER).size() == 1,
+                    "按类型过滤应只剩 1 个刷兵点");
+            check(helper, PointMarkersTypes.ofType(points, PointMarkersTypes.TYPE_COUNT).isEmpty(),
+                    "越界类型（TYPE_COUNT）应返回空表");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("filterByRadiusAndType: " + e);
@@ -255,7 +257,7 @@ public final class PointMarkerTests {
         try {
             List<MarkerPoint> points = List.of(
                     PointMarkersTypes.of(PointMarkersTypes.TYPE_EXTRACT, 12.5D, 64.0D - 1.5D, -30.25D, "extract_a"),
-                    PointMarkersTypes.of(PointMarkersTypes.TYPE_BOMB_DEFUSE, 0.0D, 0.0D, 0.0D, "defuse_site"));
+                    PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWNER, 0.0D, 0.0D, 0.0D, "spawner_site"));
             PointMarkersPacket packet = new PointMarkersPacket("minecraft:overworld", points);
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
             PointMarkersPacket.encode(packet, buf);
@@ -271,7 +273,7 @@ public final class PointMarkerTests {
             check(helper, "extract_a".equals(first.label()), "label 往返失败");
             check(helper, first.color() == PointMarkersTypes.colorOf(PointMarkersTypes.TYPE_EXTRACT),
                     "颜色往返失败");
-            check(helper, decoded.points().get(1).type() == PointMarkersTypes.TYPE_BOMB_DEFUSE,
+            check(helper, decoded.points().get(1).type() == PointMarkersTypes.TYPE_SPAWNER,
                     "第二个点类型往返失败");
             buf.release();
             helper.succeed();

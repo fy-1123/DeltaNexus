@@ -50,8 +50,6 @@ public final class ToolSelectTests {
                     ToolSelectKinds.KIND_EXTRACT_REQUIREMENT,
                     ToolSelectKinds.KIND_EXTRACT_TIME,
                     ToolSelectKinds.KIND_SPAWNER_MODE,
-                    ToolSelectKinds.KIND_BOMB_DEF_PLANT,
-                    ToolSelectKinds.KIND_BOMB_DEF_DEFUSE,
                     ToolSelectKinds.KIND_RULE_DIM,
                     ToolSelectKinds.KIND_RULE_FEATURE,
                     ToolSelectKinds.KIND_TELEPORT,
@@ -61,16 +59,15 @@ public final class ToolSelectTests {
                     "count() 应等于新增 kind 数量 " + kinds.length);
             java.util.Set<Integer> seen = new java.util.HashSet<>();
             for (int kind : kinds) {
-                check(helper, kind > S2CToolSelectOptionsPacket.KIND_BOMB_GROUP,
-                        "新 kind 必须大于 W11 的 KIND_BOMB_GROUP（避免与 PacketHandler 维护的旧 kind 撞车）："
-                                + kind);
+                check(helper, kind > S2CToolSelectOptionsPacket.KIND_RESERVED_5,
+                        "新 kind 必须大于 W11 的 5 号空洞（避免与旧 kind 撞车）：" + kind);
                 check(helper, ToolSelectKinds.isExtended(kind), "kind " + kind + " 应被识别为扩展 kind");
                 check(helper, seen.add(kind), "kind 重复：" + kind);
             }
             check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_LOOT_TABLE),
                     "W11 的 KIND_LOOT_TABLE 不应被当成扩展 kind");
-            check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_BOMB_GROUP),
-                    "W11 的 KIND_BOMB_GROUP 不应被当成扩展 kind");
+            check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_RESERVED_5),
+                    "W11 的 5 号空洞不应被当成扩展 kind");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("kindValuesAreDistinctAndExtended: " + e);
@@ -90,10 +87,6 @@ public final class ToolSelectTests {
                     "时间选完应回到编辑菜单");
             check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_RULE_DIM),
                     "世界规则棒选完维度还要选功能");
-            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_BOMB_DEF_PLANT),
-                    "安放点棒选完战局还要选点位组");
-            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_BOMB_DEF_DEFUSE),
-                    "拆包点棒选完战局还要选点位组");
 
             check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_SPAWNER_MODE),
                     "刷兵录入模式选完就结束（不需要再推列表）");
@@ -152,12 +145,12 @@ public final class ToolSelectTests {
     public void optionListConstruction(GameTestHelper helper) {
         try {
             List<Option> options = ToolSelectionService.idOptions(
-                    List.of("warehouse", "trade", "bomb"), "gui.dn.tool.feature.");
+                    List.of("warehouse", "trade", "gear"), "gui.dn.tool.feature.");
             check(helper, options.size() == 3, "应生成 3 个选项");
-            check(helper, "bomb".equals(options.get(0).id()), "选项应按 id 字典序排序，首项应为 bomb");
+            check(helper, "gear".equals(options.get(0).id()), "选项应按 id 字典序排序，首项应为 gear");
             check(helper, "trade".equals(options.get(1).id()), "第二项应为 trade");
             check(helper, "warehouse".equals(options.get(2).id()), "第三项应为 warehouse");
-            check(helper, "gui.dn.tool.feature.bomb".equals(options.get(0).labelKey()),
+            check(helper, "gui.dn.tool.feature.gear".equals(options.get(0).labelKey()),
                     "labelKey 应为 前缀 + id");
 
             List<Option> noPrefix = ToolSelectionService.idOptions(List.of("b", "a"), null);
@@ -198,7 +191,7 @@ public final class ToolSelectTests {
             check(helper, "shape".equals(decoded.options().get(0).id()), "选项 id 应往返");
             check(helper, "gui.dn.tool.option.shape".equals(decoded.options().get(0).labelKey()),
                     "选项 labelKey 应往返");
-            // W11 的中间步骤判定只认 KIND_BOMB_SPAWNER；扩展 kind 由 ToolSelectKinds 兜住
+            // B13-A 后 W11 那侧不再有中间步骤，全部由 ToolSelectKinds 兜住
             check(helper, !decoded.isIntermediate(), "旧包的 isIntermediate 不应误判扩展 kind");
             check(helper, ToolSelectKinds.isIntermediate(decoded.kind()),
                     "ToolSelectKinds 应把扩展 kind 认成中间步骤");

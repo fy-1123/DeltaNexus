@@ -30,7 +30,7 @@ public final class CfgSchemas {
 
     /** 页面 id → schema 工厂。顺序即游戏内 `/dn config` 菜单顺序。 */
     public static List<String> pageIds() {
-        return List.of("raid", "bomb", "matchglobal", "extract", "loot", "worldrules",
+        return List.of("raid", "matchglobal", "extract", "loot", "worldrules",
                 "value", "puzzle", "trade", "gridclass",
                 "upgrade", "lore", "safebox", "dfs", "sizes", "workbenches");
     }
@@ -48,8 +48,6 @@ public final class CfgSchemas {
         switch (pageId.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "raid":
                 return raid();
-            case "bomb":
-                return bomb();
             case "matchglobal":
                 return matchGlobal();
             case "extract":
@@ -174,6 +172,17 @@ public final class CfgSchemas {
                 CfgField.integer("queue_min_wait_seconds", "team.queue_min_wait_seconds",
                         "cfg.raid.team.queue_min_wait_seconds", "", 0, 600))));
 
+        // 战局物理范围（B13-C，用户 m18615）：源世界里那块已建好的地的长方体对角坐标。
+        // 六个整数而不是两个坐标对象：编辑器对「对象数组」的支持一直是最薄的一层，
+        // 而范围只需要 min/max 两组，摊平后每格都能直接改、也能被 CfgSchemaDiff 覆盖到。
+        fields.add(CfgField.object("bounds", "bounds", "cfg.raid.bounds", "cfg.raid.bounds.hint", List.of(
+                CfgField.integer("min_x", "bounds.min_x", "cfg.raid.bounds.min_x"),
+                CfgField.integer("min_y", "bounds.min_y", "cfg.raid.bounds.min_y"),
+                CfgField.integer("min_z", "bounds.min_z", "cfg.raid.bounds.min_z"),
+                CfgField.integer("max_x", "bounds.max_x", "cfg.raid.bounds.max_x"),
+                CfgField.integer("max_y", "bounds.max_y", "cfg.raid.bounds.max_y"),
+                CfgField.integer("max_z", "bounds.max_z", "cfg.raid.bounds.max_z"))));
+
         // 并发
         fields.add(CfgField.object("multi_open", "multi_open", "cfg.raid.multi_open", "", List.of(
                 CfgField.bool("enabled", "multi_open.enabled", "cfg.raid.multi_open.enabled"),
@@ -195,7 +204,7 @@ public final class CfgSchemas {
         // 一改，CfgJsonPath.valueOf(STRING, ...) 就会把 JsonArray 整个替换成 JsonPrimitive，
         // 而 RaidDefinition.stringList() 只认 isJsonArray()、类型不符静默返回空表，
         // roundTripProblem 也检查不出来 → 保存后钩子命令全部消失且没有任何提示。
-        // bomb() 页一直是对的（用 commandList），raid() 页漏跟。
+        // B13-A 删爆破后只剩 raid() 用得上 commandList。
         fields.add(CfgField.object("hooks", "hooks", "cfg.raid.hooks", "cfg.raid.hooks.hint", List.of(
                 commandList("on_join", "hooks.on_join", "cfg.raid.hooks.on_join"),
                 commandList("on_start", "hooks.on_start", "cfg.raid.hooks.on_start"),
@@ -204,116 +213,6 @@ public final class CfgSchemas {
                 commandList("on_end", "hooks.on_end", "cfg.raid.hooks.on_end"))));
 
         return CfgSchema.of("raid", "msg.dn.config.page.raid", "msg.dn.config.page.raid.desc", "MATCH", "raids/", fields);
-    }
-
-    // ================================================================ 爆破（match/bomb/*.json）
-
-    public static CfgSchema bomb() {
-        List<CfgField> fields = new ArrayList<>();
-        // 与 raid 同理：id 是外部引用键（商店、出生点、钩子都按 id 找），改它等于换一张图。
-        fields.add(CfgField.text("id", "id", "cfg.bomb.id", "cfg.bomb.id.hint"));
-        fields.add(CfgField.text("display_name", "display_name", "cfg.bomb.display_name"));
-        fields.add(CfgField.bool("enabled", "enabled", "cfg.bomb.enabled"));
-        fields.add(CfgField.text("dimension", "dimension", "cfg.bomb.dimension"));
-        fields.add(CfgField.integer("queue_min_wait_seconds", "queue_min_wait_seconds",
-                "cfg.bomb.queue_min_wait_seconds", "", 0, 600));
-        fields.add(CfgField.integer("prep_seconds", "prep_seconds", "cfg.bomb.prep_seconds", "", 0, 600));
-        fields.add(CfgField.integer("extra_buy_seconds", "extra_buy_seconds",
-                "cfg.bomb.extra_buy_seconds", "", 0, 600));
-        fields.add(CfgField.integer("round_seconds", "round_seconds", "cfg.bomb.round_seconds", "", 10, 3_600));
-        fields.add(CfgField.decimal("plant_seconds", "plant_seconds", "cfg.bomb.plant_seconds", "", 0.0D, 60.0D));
-        fields.add(CfgField.decimal("defuse_seconds", "defuse_seconds", "cfg.bomb.defuse_seconds", "", 0.0D, 120.0D));
-        fields.add(CfgField.decimal("defuse_pliers_seconds", "defuse_pliers_seconds",
-                "cfg.bomb.defuse_pliers_seconds", "", 0.0D, 120.0D));
-        fields.add(CfgField.integer("c4_fuse_seconds", "c4_fuse_seconds", "cfg.bomb.c4_fuse_seconds", "", 5, 300));
-        fields.add(CfgField.integer("duration_seconds", "duration_seconds", "cfg.bomb.duration_seconds",
-                "", 60, 86_400));
-
-        fields.add(CfgField.object("rounds", "rounds", "cfg.bomb.rounds", "", List.of(
-                CfgField.integer("max_rounds", "rounds.max_rounds", "cfg.bomb.rounds.max_rounds", "", 1, 99),
-                CfgField.integer("win_score", "rounds.win_score", "cfg.bomb.rounds.win_score", "", 1, 99))));
-
-        fields.add(CfgField.object("economy", "economy", "cfg.bomb.economy", "", List.of(
-                CfgField.integer("start_money", "economy.start_money", "cfg.bomb.economy.start_money", "", 0, null),
-                CfgField.integer("round_base", "economy.round_base", "cfg.bomb.economy.round_base", "", 0, null),
-                CfgField.integer("plant_reward", "economy.plant_reward", "cfg.bomb.economy.plant_reward", "", 0, null),
-                CfgField.integer("defuse_reward", "economy.defuse_reward", "cfg.bomb.economy.defuse_reward", "", 0, null),
-                CfgField.integer("kill_reward", "economy.kill_reward", "cfg.bomb.economy.kill_reward", "", 0, null),
-                CfgField.integer("team_wipe_reward", "economy.team_wipe_reward",
-                        "cfg.bomb.economy.team_wipe_reward", "", 0, null))));
-
-        // 双方出生点与购买区（B7：真实结构是 teams.attacker / teams.defender 两个同构块）
-        fields.add(CfgField.object("teams", "teams", "cfg.bomb.teams", "cfg.bomb.teams.hint", List.of(
-                teamBlock("attacker", "cfg.bomb.teams.attacker"),
-                teamBlock("defender", "cfg.bomb.teams.defender"))));
-
-        fields.add(CfgField.list("plant_points", "plant_points", "cfg.bomb.plant_points",
-                "cfg.bomb.plant_points.hint", CfgField.text(null, "plant_points[]", "")));
-
-        fields.add(CfgField.object("shop", "shop", "cfg.bomb.shop", "", List.of(
-                CfgField.bool("enabled", "shop.enabled", "cfg.bomb.shop.enabled"),
-                CfgField.list("entries", "shop.entries", "cfg.bomb.shop.entries",
-                        "cfg.bomb.shop.entries.hint",
-                        CfgField.object(null, "shop.entries[0]", "", "", List.of(
-                                CfgField.text("id", "shop.entries[0].id", "cfg.bomb.shop.entry.id"),
-                                CfgField.text("icon_item", "shop.entries[0].icon_item",
-                                        "cfg.bomb.shop.entry.icon_item"),
-                                CfgField.enums("kind", "shop.entries[0].kind", "cfg.bomb.shop.entry.kind",
-                                        "", "item", "ammo", "armor"),
-                                CfgField.text("payload", "shop.entries[0].payload",
-                                        "cfg.bomb.shop.entry.payload"),
-                                CfgField.integer("price", "shop.entries[0].price",
-                                        "cfg.bomb.shop.entry.price", "", 0, null),
-                                CfgField.integer("limit_per_round", "shop.entries[0].limit_per_round",
-                                        "cfg.bomb.shop.entry.limit_per_round", "", 0, null)))))));
-
-        // 回合钩子（都是指令列表，按原版数据包风格一次执行全部）
-        fields.add(CfgField.object("hooks", "hooks", "cfg.bomb.hooks", "cfg.bomb.hooks.hint", List.of(
-                commandList("on_round_start", "hooks.on_round_start", "cfg.bomb.hooks.on_round_start"),
-                commandList("on_plant", "hooks.on_plant", "cfg.bomb.hooks.on_plant"),
-                commandList("on_defuse", "hooks.on_defuse", "cfg.bomb.hooks.on_defuse"),
-                commandList("on_match_end", "hooks.on_match_end", "cfg.bomb.hooks.on_match_end"))));
-
-        return CfgSchema.of("bomb", "msg.dn.config.page.bomb", "msg.dn.config.page.bomb.desc", "MATCH", "bomb/", fields);
-    }
-
-    /**
-     * 一支队伍的出生点与购买区（{@code teams.attacker} / {@code teams.defender} 同构）。
-     *
-     * @param team  队伍 id（{@code attacker} / {@code defender}）
-     * @param label 这一组字段的标签键前缀
-     * @return 队伍字段树
-     */
-    private static CfgField teamBlock(String team, String label) {
-        String base = "teams." + team;
-        return CfgField.object(team, base, label + ".name", "", List.of(
-                CfgField.list("spawns", base + ".spawns", label + ".spawns", label + ".spawns.hint",
-                        CfgField.object(null, base + ".spawns[0]", "", "", spawnFields(base + ".spawns[0]"))),
-                CfgField.object("buy_zone", base + ".buy_zone", label + ".buy_zone", label + ".buy_zone.hint",
-                        List.of(
-                                CfgField.bool("enabled", base + ".buy_zone.enabled", label + ".buy_zone.enabled"),
-                                CfgField.decimal("min_x", base + ".buy_zone.min_x", label + ".buy_zone.min_x"),
-                                CfgField.decimal("min_y", base + ".buy_zone.min_y", label + ".buy_zone.min_y"),
-                                CfgField.decimal("min_z", base + ".buy_zone.min_z", label + ".buy_zone.min_z"),
-                                CfgField.decimal("max_x", base + ".buy_zone.max_x", label + ".buy_zone.max_x"),
-                                CfgField.decimal("max_y", base + ".buy_zone.max_y", label + ".buy_zone.max_y"),
-                                CfgField.decimal("max_z", base + ".buy_zone.max_z", label + ".buy_zone.max_z")))));
-    }
-
-    /**
-     * 一个出生点的六个字段（战局与爆破共用）。
-     *
-     * @param base 该出生点在 JSON 里的路径前缀（如 {@code spawns[0]}）
-     * @return 字段列表
-     */
-    private static List<CfgField> spawnFields(String base) {
-        return List.of(
-                CfgField.decimal("x", base + ".x", "cfg.spawn.x"),
-                CfgField.decimal("y", base + ".y", "cfg.spawn.y"),
-                CfgField.decimal("z", base + ".z", "cfg.spawn.z"),
-                CfgField.decimal("yaw", base + ".yaw", "cfg.spawn.yaw"),
-                CfgField.decimal("pitch", base + ".pitch", "cfg.spawn.pitch"),
-                CfgField.integer("weight", base + ".weight", "cfg.spawn.weight", "", 0, 10_000));
     }
 
     /**
@@ -340,12 +239,6 @@ public final class CfgSchemas {
                         "cfg.matchglobal.raid.reset_skills_on_start"),
                 CfgField.integer("max_concurrent_instances", "raid.max_concurrent_instances",
                         "cfg.matchglobal.raid.max_concurrent_instances", "", 1, 64))));
-
-        fields.add(CfgField.object("bomb", "bomb", "cfg.matchglobal.bomb", "", List.of(
-                CfgField.bool("allow_mid_leave", "bomb.allow_mid_leave",
-                        "cfg.matchglobal.bomb.allow_mid_leave"),
-                CfgField.bool("reset_skill_cd_per_round", "bomb.reset_skill_cd_per_round",
-                        "cfg.matchglobal.bomb.reset_skill_cd_per_round"))));
 
         fields.add(CfgField.object("death_box", "death_box", "cfg.matchglobal.death_box", "", List.of(
                 CfgField.bool("enabled", "death_box.enabled", "cfg.matchglobal.death_box.enabled"),
@@ -569,10 +462,10 @@ public final class CfgSchemas {
         List<CfgField> fields = new ArrayList<>();
         fields.add(CfgField.integer("version", "version", "cfg.worldrules.version", "", 1, 99));
 
-        // 默认值：全部功能位（B12-A 后 15 位），平铺。
+        // 默认值：全部功能位（B13-A 后 14 位），平铺。
         //
-        // 为什么不按 WorldSystem 分三组：WorldSystem.BOTH 的 includes() 对任何功能都返回 true
-        // （BOTH 组本来就该列出全部），于是三个组的开关加起来是 N + RAID + BOMB，永远 ≥ N，
+        // 为什么不按 WorldSystem 分组：WorldSystem.BOTH 的 includes() 对任何功能都返回 true
+        // （BOTH 组本来就该列出全部），于是各组的开关加起来永远 ≥ N，
         // 「分组漏项就回退平铺」的判据永远不成立，界面上只剩三个分组头、一个开关都没有
         // （B7 首跑就是这么红的）。要分组就得给每个开关挑唯一归属，而 BOTH 的语义恰恰是
         // 「两个系统都要有」——挑哪边都是错的。平铺全部位，配 world_rules.json 的

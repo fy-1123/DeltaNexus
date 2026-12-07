@@ -55,13 +55,9 @@ public final class KeyBindings {
     public static final KeyMapping OPEN_TRADE = new KeyMapping(
             "key.dn.open_trade", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
-    /** 打开搜打撤大厅（W15 起只开 {@code MatchType.RAID}，默认 M；爆破大厅改用 {@link #OPEN_BOMB_LOBBY}）。 */
+    /** 打开搜打撤大厅（W15 起只开 {@code MatchType.RAID}，默认 M）。 */
     public static final KeyMapping OPEN_MATCH_LOBBY = new KeyMapping(
             "key.dn.open_match_lobby", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, CATEGORY);
-
-    /** 打开爆破大厅（W15 D5：与搜打撤入口拆分，默认不绑定，键位分类同 {@link #OPEN_MATCH_LOBBY}）。 */
-    public static final KeyMapping OPEN_BOMB_LOBBY = new KeyMapping(
-            "key.dn.open_bomb_lobby", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
     /** 切换子弹等级（W7 模块四：背包内存在多种等级弹药时循环切换；W14 起默认不绑定）。 */
 
@@ -116,7 +112,6 @@ public final class KeyBindings {
         event.register(ROTATE_ITEM);
         event.register(OPEN_TRADE);
         event.register(OPEN_MATCH_LOBBY);
-        event.register(OPEN_BOMB_LOBBY);
         event.register(OPEN_HUD_EDITOR);
         // B8：主入口终端（P）
         event.register(OPEN_TERMINAL);
@@ -134,7 +129,7 @@ public final class KeyBindings {
         try {
             Minecraft mc = Minecraft.getInstance();
             for (KeyMapping ours : new KeyMapping[]{OPEN_WAREHOUSE, OPEN_WORKBENCH,
-                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY, OPEN_BOMB_LOBBY,
+                    OPEN_SPECIAL, ROTATE_ITEM, OPEN_TRADE, OPEN_MATCH_LOBBY,
                     OPEN_TERMINAL, OPEN_EXTRACT_LIST, OPEN_PARTY}) {
                 InputConstants.Key ourKey = ours.getKey();
                 // 未绑定的键位不参与冲突判定：两边都未绑定时 getKey() 都是 UNKNOWN(-1)，

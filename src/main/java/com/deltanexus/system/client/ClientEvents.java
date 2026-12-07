@@ -45,11 +45,6 @@ public final class ClientEvents {
                 com.deltanexus.system.client.gui.MatchLobbyScreen.open(
                         com.deltanexus.system.match.core.MatchType.RAID);
             }
-            if (KeyBindings.OPEN_BOMB_LOBBY.consumeClick()) {
-                // 爆破大厅（W15 D5：新增键位，默认未绑定；列表同样由服务端 S2C 下发）
-                com.deltanexus.system.client.gui.MatchLobbyScreen.open(
-                        com.deltanexus.system.match.core.MatchType.BOMB);
-            }
             if (KeyBindings.OPEN_HUD_EDITOR.consumeClick()) {
                 // 统一 HUD 布局编辑器（W7 模块二）：纯客户端界面，保存到 hud.json
                 net.minecraft.client.Minecraft.getInstance().setScreen(
@@ -81,7 +76,7 @@ public final class ClientEvents {
         }
     }
 
-    /** 客户端命令（W7：旧 /dnmatch、/dnextract、/dnlock、/dndecrypt、/dnbomb 全部并入 /dn 子指令）。 */
+    /** 客户端命令（W7：旧 /dnmatch、/dnextract、/dnlock、/dndecrypt 全部并入 /dn 子指令）。 */
     @SubscribeEvent
     public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
         DnClientCommands.register(event.getDispatcher());

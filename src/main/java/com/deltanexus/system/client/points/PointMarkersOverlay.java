@@ -149,7 +149,7 @@ public final class PointMarkersOverlay {
     /**
      * 点位数量摘要（调试/命令回显用）。
      *
-     * @return 例 {@code "12 (EXT 3, C4 2)"}
+     * @return 例 {@code "12 (EXT 3, Mob 2)"}
      */
     public static String summary() {
         List<MarkerPoint> points = ClientPointMarkers.markers();
@@ -157,15 +157,14 @@ public final class PointMarkersOverlay {
             return "0";
         }
         int extract = 0;
-        int bomb = 0;
+        int spawner = 0;
         for (MarkerPoint point : points) {
             if (point.type() == com.deltanexus.system.network.packet.PointMarkersTypes.TYPE_EXTRACT) {
                 extract++;
-            } else if (point.type() == com.deltanexus.system.network.packet.PointMarkersTypes.TYPE_BOMB_PLANT
-                    || point.type() == com.deltanexus.system.network.packet.PointMarkersTypes.TYPE_BOMB_DEFUSE) {
-                bomb++;
+            } else if (point.type() == com.deltanexus.system.network.packet.PointMarkersTypes.TYPE_SPAWNER) {
+                spawner++;
             }
         }
-        return String.format(Locale.ROOT, "%d (EXT %d, C4 %d)", points.size(), extract, bomb);
+        return String.format(Locale.ROOT, "%d (EXT %d, Mob %d)", points.size(), extract, spawner);
     }
 }

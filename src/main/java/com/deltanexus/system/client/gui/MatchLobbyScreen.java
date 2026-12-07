@@ -25,13 +25,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 战局大厅界面（0.6.0Beta W12：搜打撤 / 爆破共用一个界面骨架）。
+ * 战局大厅界面（0.6.0Beta W12）。
  *
- * <p><b>W15 D5 入口拆分</b>：界面内不再有页签，一次只显示一个系统——{@link #open(MatchType)}
- * 决定打开哪个：搜打撤大厅（{@code MatchType.RAID}）走 {@code M} 键 / {@code /dn raid}，
- * 爆破大厅（{@code MatchType.BOMB}）走独立的「爆破大厅」键位（默认未绑定）/ {@code /dn bomb}。
- * 标题仍按系统显示（{@code gui.dn.raid.title} / {@code gui.dn.bomb.title}）。服务端把
- * 「全部 enabled 定义 + 状态」下发到 {@link ClientMatchState}（按系统分表缓存），本界面只读缓存渲染。</p>
+ * <p><b>入口</b>：搜打撤大厅走 {@code M} 键 / {@code /dn raid}。B13-A 删爆破后只剩这一个系统，
+ * {@link #open(MatchType)} 的 {@code type} 参数保留（服务端列表查询仍按类型走，且未来加系统不必再改签名），
+ * 但界面只有「搜打撤大厅」一种标题。服务端把「全部 enabled 定义 + 状态」下发到
+ * {@link ClientMatchState}，本界面只读缓存渲染。</p>
  *
  * <p><b>与 W1 旧版的差异</b>：</p>
  * <ul>
@@ -105,7 +104,7 @@ public class MatchLobbyScreen extends Screen {
     private int listX, listY, listH;
     private int btnY, btnW;
 
-    /** 本界面显示的系统（RAID = 搜打撤大厅，BOMB = 爆破大厅；W15 起不再有页签切换）。 */
+    /** 本界面显示的系统（B13-A 删爆破后只剩 RAID；字段保留以兼容列表查询签名）。 */
     private MatchType type;
 
     /** 列表滚动到的首行下标（滚轮 / 列表超过 {@link #VISIBLE_ROWS} 行时用）。 */
@@ -166,9 +165,6 @@ public class MatchLobbyScreen extends Screen {
 
     /** 系统 → 大厅标题（新键 + 中文兜底，语言文件由 Lead 补）。 */
     private static Component titleOf(MatchType type) {
-        if (type == MatchType.BOMB) {
-            return Component.translatableWithFallback("gui.dn.bomb.title", "爆破大厅");
-        }
         return Component.translatableWithFallback("gui.dn.raid.title", "搜打撤大厅");
     }
 
@@ -724,7 +720,7 @@ public class MatchLobbyScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // 文案（GUI 与 /dn raid、/dn bomb 共用，新键统一回报给 Lead）
+    // 文案（GUI 与 /dn raid 共用，新键统一回报给 Lead）
     // ------------------------------------------------------------------
 
     /** 系统名（{@code RAID} → {@code gui.dn.match.type.raid}）。 */

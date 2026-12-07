@@ -22,11 +22,11 @@ import net.minecraftforge.network.NetworkEvent;
  *   <li>{@link #KIND_LOOT_TABLE}：战利品绑定器的表 id（写 {@code dn.loot_table}，终态）；</li>
  *   <li>{@link #KIND_EXTRACT}：撤离点 id（写 {@code dn.tool.target}，终态）；</li>
  *   <li>{@link #KIND_RAID}：战局 id（写 {@code dn.tool.target}，终态）；</li>
- *   <li>{@link #KIND_SPAWNER}：刷兵器名（写 {@code dn.tool.target}，终态）；</li>
- *   <li>{@link #KIND_BOMB_SPAWNER}：炸弹安放点棒的<b>第一步</b>（写 {@code dn.tool.target}，
- *       <b>非终态</b>：服务端随后会再推一条 {@link #KIND_BOMB_GROUP}）；</li>
- *   <li>{@link #KIND_BOMB_GROUP}：炸弹安放点棒的<b>第二步</b>（写 {@code dn.tool.group}，终态）。</li>
+ *   <li>{@link #KIND_SPAWNER}：刷兵器名（写 {@code dn.tool.target}，终态）。</li>
  * </ul>
+ *
+ * <p>★ B13-A 删爆破后 4 / 5 号（原 {@code KIND_BOMB_SPAWNER} / {@code KIND_BOMB_GROUP}）
+ * <b>刻意留空不补</b>：kind 是线上编码，挪号会让旧客户端把「选点位组」当成「选刷兵器」。</p>
  *
  * <p><b>文案</b>：本包只带语言键与配置 id，不带任何写死的显示文本——
  * {@code titleKey} 由客户端 {@code Component.translatable} 解析，
@@ -52,11 +52,11 @@ public final class S2CToolSelectOptionsPacket {
     /** 选择刷兵器名（刷兵点标记棒）。 */
     public static final int KIND_SPAWNER = 3;
 
-    /** 炸弹安放点棒第一步：选择刷兵器名。 */
-    public static final int KIND_BOMB_SPAWNER = 4;
+    /** 4 号：原「炸弹安放点第一步」，B13-A 删爆破后留空不补。 */
+    public static final int KIND_RESERVED_4 = 4;
 
-    /** 炸弹安放点棒第二步：选择点位组名。 */
-    public static final int KIND_BOMB_GROUP = 5;
+    /** 5 号：原「炸弹安放点第二步」，B13-A 删爆破后留空不补。 */
+    public static final int KIND_RESERVED_5 = 5;
 
     /** 单次下发的选项数量上限（防御畸形/恶意包，正常配置远小于该值）。 */
     public static final int MAX_OPTIONS = 512;
@@ -194,9 +194,14 @@ public final class S2CToolSelectOptionsPacket {
         return options.length;
     }
 
-    /** @return 该 kind 是否是「第一步」：点选后界面不关，等服务端推下一批选项 */
+    /**
+     * @return 该 kind 是否是「第一步」：点选后界面不关，等服务端推下一批选项
+     * @deprecated B13-A 删爆破后 W11 这一侧不再有任何中间步骤，判定全在
+     *         {@code ToolSelectKinds.isIntermediate(int)}；本方法恒 false，仅为兼容保留。
+     */
+    @Deprecated
     public boolean isIntermediate() {
-        return kind == KIND_BOMB_SPAWNER;
+        return false;
     }
 
     /** 客户端处理（专用服务器不加载本类：不 import 任何客户端类型，只在方法体里用全限定名）。 */

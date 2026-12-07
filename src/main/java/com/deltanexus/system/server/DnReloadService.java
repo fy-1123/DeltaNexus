@@ -50,10 +50,9 @@ public final class DnReloadService {
         // 世界规则（按维度开关）热加载，并重推给在线客户端
         com.deltanexus.system.match.worldrule.WorldRuleService.reload();
         com.deltanexus.system.match.worldrule.WorldRuleService.sendToAll(server);
-        // 战局全局规则 + 战局定义 + 爆破定义 + 准入价值表热加载
+        // 战局全局规则 + 战局定义 + 准入价值表热加载
         com.deltanexus.system.match.core.MatchGlobalConfig.reload();
         com.deltanexus.system.match.core.MatchRegistry.reload();
-        com.deltanexus.system.match.bomb.BombCatalog.reload();
         com.deltanexus.system.value.ItemValueService.reload();
         // 撤离点定义热加载 + 运行期追踪状态重置 + 交易行价格缓存失效
         com.deltanexus.system.extract.ExtractConfig.reload();
@@ -62,7 +61,6 @@ public final class DnReloadService {
         com.deltanexus.system.value.ItemValueService.invalidateTradeCache();
         // 战利品表热加载
         com.deltanexus.system.loot.LootConfig.reload();
-        // 分级子弹/弹匣配置
         // 解谜容器配置热加载
         com.deltanexus.system.container.PuzzleContainerConfig.reload();
         // DFS 改枪台兑换规则（兑换比 + 兑换上下限；Mixin 每次注入都读实时值，改完即生效）

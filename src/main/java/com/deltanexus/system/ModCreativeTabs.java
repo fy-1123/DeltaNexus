@@ -70,9 +70,6 @@ public final class ModCreativeTabs {
                         // 战利品组
                         accept(output, ToolItems.LOOT_ROLL_STICK);
                         accept(output, ToolItems.VALUE_STICK);
-                        // 爆破组
-                        accept(output, ToolItems.BOMB_PLANT_STICK);
-                        accept(output, ToolItems.BOMB_DEFUSE_STICK);
                         // 世界组
                         accept(output, ToolItems.WORLD_RULE_STICK);
                         accept(output, ToolItems.TELEPORT_STICK);

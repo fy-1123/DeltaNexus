@@ -1,7 +1,7 @@
 # 0.6.0Beta 更新内容总账（截至 W22）
 
 > 用途：回答「0.6.0 到底改了什么」。按批次列**玩家/管理员能感知的变化**，每条给可复核出处（行号）。
-> 最近更新：2026-11-29（P 键终端面板改为 OP 2 准入）。版本号仍 `0.6.0Beta`。
+> 最近更新：2026-12-08（B13 删爆破 + 移除 InfiniVerse + 空维度多实例 + 转正式版）。**版本号自 B13-D 起为 `0.6.1`（去掉 `Beta` 后缀，不再使用 beta 状态）**。
 >
 > 复核方式：`sed -n 'Np' <文件>`，例如 `sed -n '374p' README.md`。
 
@@ -9,7 +9,7 @@
 
 0.6.0Beta 不是一个「修 bug 的版本」，而是**一次玩法层的重建**：把 0.5.x 的「工具/配置集合」变成
 「搜打撤 + 爆破两套战局玩法」——战局内核、摸金战局、爆破战局、撤离点、战利品、弹甲分级、
-子弹分级、统一 HUD、Web 编辑器、游戏内配置页。代价是**大量旧入口/旧配置/旧界面被删除或改语义**，
+子弹分级、统一 HUD、Web 编辑器、游戏内配置页。**但这两套玩法最终只留下了一套**：子弹分级与弹甲在 B12-A 整块删除，爆破在 B13-A 整块删除，0.6.1 只有搜打撤。代价是**大量旧入口/旧配置/旧界面被删除或改语义**，
 这也是「感觉变了很多、又不满意」的来源（见 §4 风险清单）。
 
 ## 1. 按批次总表
@@ -516,6 +516,76 @@
 - **五个原生界面一帧都没被眼睛看过**（`check-javac` 与 GameTest 只证明「引用清干净了」）。验收判据六条见 `docs/STATUS.md` §5 首条，其中最关键的一条是：**客户端 `mods/` 里删掉 `modularui-mc1.20.1-3.3.1.jar` 之后仍能正常启动**。
 - **四个高频界面（战备 / 大厅 / 终端 / 队伍）尚未按新语言重画**——本轮只完成了令牌层与配置界面迁移，那四个界面的重画是下一批（B12-C）。
 - `DnConfigScreen` 的自由对象字段（`puzzle.containers.<block>.puzzle`、`by_dimension.<维度>` 这类 `<id>` 占位路径）仍是「新建条目后才能编辑」的旧行为，与 `GenericConfigScreen` 一致，未改善。
+
+### B13-A — 删掉爆破系统（用户 m18615「爆破也删了」，2026-12-08）
+
+**用户原话**（逐字，m18615 第 1 条）：「爆破也删了」。
+
+**为什么删**：和 B12-A 删子弹分级同一条逻辑——爆破这一套（下包 / 拆包 / 回合状态机 / 经济 / 商店 / 九件套道具 / 三类点位标记）在我们这里没有跑通过一局完整的手测，而它每一处都在增加长期负担：世界规则要留一个位、配置页要留一页、Web 要留一个页签、语言键要留几十条、网络包要留三个。留着不用的代码不是「以后再捡起来的资产」，是「每次改周边都得跟着改的负债」。
+
+**玩家能感知到的变化**：
+
+1. **爆破大厅入口没了**——`B` 键与 `/dn bomb` 全部消失，只剩搜打撤（`M` 键 / `/dn raid`）。
+2. **世界规则从 15 项变 14 项**——`/dn world list` 与 `/dn config world` 里都没有 `bomb` 那一行了；分组从「通用 / 搜打撤 / 爆破」三组变两组。
+3. **配置页从 16 页变 15 页**——终端里 `bomb` 那一格消失，`/dn config edit bomb` 报「未知配置页」。
+4. **Web 编辑器少一个页签**——`战局·爆破` 整页删除。
+5. **创造模式物品栏少九件道具**——C4 / 拆弹钳 / 安放点棒 / 拆包棒 / 购买区棒等。
+6. **三类点位标记消失**——原「下包点 / 拆包点 / 购买区」的标记类型删除，`PointMarkersTypes` 只剩三种。
+7. **配置里残留的 `bomb` 段被忽略**——`match/global.json` 的 `"bomb"` 组不再被读取，`match/bomb/*.json` 不再被加载（文件留在磁盘上不删，管理员可自行清理）。
+
+**内部改动**：`match/bomb/` 14 文件 + `client/bomb/` 2 文件 + `BombHudOverlay` + 3 个 `C2SBomb*Packet` + 3 个测试类（38 例）+ 爆破九件套物品 + `WorldFeature.BOMB` + `MatchType.BOMB` + `MatchGlobalConfig.Bomb` + 配置页 `bomb` + Web `sec-cfgbomb` 整段 + 67 条语言键。
+
+**验证**：`FILES=472 EXIT=0` / `All 455 required tests passed :)` / 语言键 1388-1388 / 注册项 84 / jar 3,909,431 B。
+
+**未做风险**：删完之后**战局界面没有重新走过一遍**——大厅里的按钮数量、列表列宽、空态文案都是按「只剩 RAID」改的，但一帧都没看过。
+
+### B13-B — 移除 InfiniVerse 依赖（用户 m18615「InfiniVerse移除依赖」，2026-12-08）
+
+**用户原话**（逐字，m18615 第 2 条）：「InfiniVerse移除依赖」。
+
+**为什么删**：InfiniVerse 是 W12 引入的「动态维度」库，用来做「一局一个维度」。但它和 ModularUI 是同一类问题——一个只服务我们某个具体需求、只发少数几个 MC 版本、却被声明成依赖的第三方库。B13-C 换成原版数据包维度之后，它就没有存在理由了。
+
+**玩家能感知到的变化**：
+
+1. **少装一个前置 mod**——`mods.toml` 里不再有 `infiniverse` 依赖块，没装它也能正常启动。
+2. **存档会多一个空维度**——`deltanexus:matches`（由 jar 内数据包声明），这是原版数据包维度的固有行为，没有「按需创建」的原生途径。
+
+**内部改动**：`compat/infiniverse/InfiniverseBridge` 删除、`mods.toml` 依赖块删除、`InfiniverseCompatTests`（6 例）删除、新增 `data/deltanexus/dimension/matches.json` 与 `data/deltanexus/dimension_type/match_void.json`。
+
+**为什么原版就够了**：`MinecraftServer#createLevels` 启动时会遍历 `Registries.LEVEL_STEM`，把数据包里声明的维度一并创建——之后 `server.getLevel(deltanexus:matches)` 永远拿得到。
+
+**未做风险**：装了旧 jar 的世界存档里 `deltanexus:matches` **从未生成过**（本批第一次引入），首次加载会不会卡、`level.dat` 会不会多记一笔都没实测。
+
+### B13-C — 空维度多实例 + 管理员配战局范围（用户 m18615，2026-12-08）
+
+**用户原话**（逐字，m18615 第 3 条）：「多实例方式改成这样，管理员还需要配置战局的范围，开启多实例后，尝试把战局放到一个全空维度当中去拜访，战局与战局之间至少将1024个距离」。
+
+**做法**：管理员在源世界里用 `/dn raid bounds pos1` / `pos2` 圈出一块长方体，开启多实例后，每一局把这块地**整块复制**到空维度 `deltanexus:matches` 里，每局占一格，**格子边界之间至少隔 1024 格**。
+
+**玩家能感知到的变化**：
+
+1. **同一张地图能同时开好几局**——以前所有战局共用源世界里那一块地，两局撞在一起；现在每局在自己的格子里，互不干扰。
+2. **管理员多了一条指令**——`/dn raid bounds pos1|pos2|show|clear|size|copy <源战局id>`，站到两个对角各敲一次就圈好了。
+3. **开局前会有「准备中」阶段**——一块 128×128×64 的地是 100 万格，分帧搬（每 tick 4096 格）大约要几十秒；准备阶段由 `MatchInstance` 的 PREPARING 兜着，玩家在大厅能看到倒计时。
+4. **没圈地的战局仍然能开**——会留在源世界里跑（这是本轮修的真 bug，见下）。
+
+**内部改动**：新增 `match/world/VoidMatchWorldProvider`（458 行）+ `match/world/` 包 + `MatchDefinition.Bounds`（`record Bounds(minX, minY, minZ, maxX, maxY, maxZ)`，紧凑构造器夹 `min > max`）+ `/dn raid bounds` 六个子命令 + `match/global.json` 的 `world` 组五个键（`multi_instance` 默认 **true** / `void_dimension` / `min_spacing` 默认 **1024** / `blocks_per_tick` 默认 **4096** / `clear_on_release` 默认 false）+ `VoidMatchWorldProviderTests`。
+
+**★ 本轮修掉一个会让老战局集体开不了局的真 bug**：`world.multi_instance` 默认 `true`，而 `MatchRegistry.start` 原本用 `MatchWorldProvider.select()`——**它只看全局开关、不看这一局有没有配范围**。于是所有战局都被送进 `VoidMatchWorldProvider.prepare()`，而它遇到 `definition.bounds() == null` 直接 `return false` → `start` 拒绝开局。**升级上来的每一个老战局都会打不开**，报错还是「准备失败」，没人会想到根因是「你没圈地」。修法：新增 `MatchWorldProvider.forDefinition(definition)`，五个调用点（`MatchRegistry` prepare/release、`MatchEvents` 释放与传送、`RaidMatchInstance.worldReady`）全部换过去。
+
+**★ `RaidMatchInstance.worldReady()` 那一处最隐蔽**：它原本问 `select()` 拿提供者，若拿到的不是空维度提供者就永远返回 `true`（「不需要准备」）。只改 `prepare` 不改它，配了 bounds 的战局会永远卡在「地没铺完」进不了 RUNNING。
+
+**未做风险**：① 复制**一帧都没被眼睛看过**——`CopyJob` 只有「起点终点计数正确」这类算术断言，真正搬方块、分帧推进、清场、跨局复用格子全部只有代码；② `/dn raid bounds` 六个子命令没在真机里点过。
+
+### B13-D — 转正式版（用户 m18615「从这个版本其，模组不再使用beta状态，成为正式版」，2026-12-08）
+
+**用户原话**（逐字，m18615 第 4 条）：「从这个版本其，模组不再使用beta状态，成为正式版」。
+
+**做法**：`gradle.properties` 的 `mod_version` 从 `0.6.0Beta` 改成 **`0.6.1`**。
+
+**★ 为什么不是 `1.0.0`**：版本号规则（用户 m18420 拍板）是「每次改动代码末位 +1」。用户这次说的「不再使用 beta 状态」指的是**去掉 `Beta` 后缀**，不是重置到 1.0.0——重置会同时改变「第几版」和「正式与否」两个维度，而用户只要求改后者。
+
+**玩家能感知到的变化**：模组列表里显示 `0.6.1` 而不是 `0.6.0Beta`；jar 文件名变成 `deltanexus-0.6.1.jar`。
 
 ### B12-A — 砍掉子弹分级与弹甲系统（用户 m14724，2026-12-06）
 

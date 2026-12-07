@@ -21,9 +21,9 @@
 | `docs/PLAN-W17.md` | W17（游戏内配置页配色统一到仓库色系：`dn` ModularUI 主题）方案与验证 |
 | `docs/PLAN-W18.md` | W18（ModularUI 转必需前置、勾选框配色事故、参考文档库登记、0.6.0 清单归档）方案与验证 |
 | `docs/CHANGELOG-0.6.0.md` | **0.6.0Beta 到底改了什么**：按**批次**（W1–W24、B1–B10g 共 31 段）列的玩家可感知变化总表 + 风险清单 + 用户原话。**历史的唯一总账**（README / HANDOVER / STATUS 都只保留最近几批并指向它） |
-| `docs/V0.6-FULL-CHANGES.md` | **0.6.0Beta 全量变更（按功能域）**：与 CHANGELOG 互补——CHANGELOG 按批次时间线，这份按**功能域**（配置基座 / 战局内核 / 外围系统 / 管理侧 / 新增清单 / 改动清单 / 删除清单 / 破坏性风险）。含与 0.5.1Beta 发布提交 `0eec160` 的逐项实测对照。**想知道「某功能现在长什么样、相比 0.5.1Beta 变了什么」看这份** |
-| `docs/CONFIG-TOOLS-INVENTORY.md` | **配置工具现状清单（2026-12-07 实测）**：五个入口（终端 / `/dn config` / `/dn admin` / Web / 9 根棒）各能改什么、16 个 schema 页的字段数与目标文件、4 个专用页、18 个 Web 页签、**七个没有游戏内编辑界面的配置文件**、编辑器缺的八项能力、9 根棒 + 17 种选择界面、缺口汇总。**要规划配置工具需求时先看这份** |
-| `docs/V0.6-OVERVIEW.html` | **0.6.0Beta 全景图（给人看的）**：单文件 HTML，不用技术名词，按「六大新系统 / 局内 / 场外 / 界面外观 / 管理员工具 / 联动 / 删掉了什么 / 版本号规则 / 未验证项」十节，每项可折叠。**要给非开发同学讲这一版加了什么时发这份**（浏览器直接打开，无外部依赖） |
+| `docs/V0.6-FULL-CHANGES.md` | **0.6.x 全量变更（按功能域，现 `0.6.1`）**：与 CHANGELOG 互补——CHANGELOG 按批次时间线，这份按**功能域**（配置基座 / 战局内核 / 外围系统 / 管理侧 / 新增清单 / 改动清单 / 删除清单 / 破坏性风险）。含与 0.5.1Beta 发布提交 `0eec160` 的逐项实测对照。**想知道「某功能现在长什么样、相比 0.5.1Beta 变了什么」看这份** |
+| `docs/CONFIG-TOOLS-INVENTORY.md` | **配置工具现状清单（2026-12-08 实测）**：五个入口（终端 / `/dn config` / `/dn admin` / Web / 7 根棒）各能改什么、15 个 schema 页的字段数与目标文件、4 个专用页、17 个 Web 页签、**七个没有游戏内编辑界面的配置文件**、编辑器缺的八项能力、7 根棒 + 9 种选择界面、缺口汇总。**要规划配置工具需求时先看这份** |
+| `docs/V0.6-OVERVIEW.html` | **0.6.x 全景图（给人看的，现 `0.6.1`）**：单文件 HTML，不用技术名词，按「六大新系统 / 局内 / 场外 / 界面外观 / 管理员工具 / 联动 / 删掉了什么 / 版本号规则 / 未验证项」十节，每项可折叠。**要给非开发同学讲这一版加了什么时发这份**（浏览器直接打开，无外部依赖） |
 | `docs/GUIDE-RAID-CONFIG.md` | **搜打撤完整配置教程**（面向使用者，1400+ 行）：12 个系统的必配/建议/可选分档、逐系统字段详解、从零建「废弃工厂」的完整实操、30 条自检清单、25 行排错表、字段速查附录。**改搜打撤相关配置前先看它** |
 | `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（需求文档）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）+ §5 已拍板决策表 + **§8 批次表（B1–B10g 全部已完成；B11 六条 + B11a + B11b + B11c + B11-5b + B11-5c + B11-5d + B11-5e 全部已完成）**。**开工前必读**，见 §0.6 |
 | `docs/LEAD-PROMPT.md` | **Lead 工作规范**：角色边界与做/派阈值、派活七要素与模板、三层验收、状态表八列、skills 路由、上下文纪律。**派活与验收一律按它执行** |
@@ -55,6 +55,7 @@
 | **B11b** | 加入逻辑改造（用户 m08885 第 3 条）：`PartyGate` 纯逻辑门槛（队长 / 全员准备 / 队太小 / 队太大 / 装不装得下）+ `C2SMatchJoinPacket.joinParty` 整队加入（全成功或全回滚）+ `MatchPlayerView.preferredTeamId` 与 `assignTeams()` 偏好段（★ 必须能把人从旧队搬出来）+ `MatchLobbyService.blockReason` 只填全图级原因 + 大厅 5 → 6 按钮与六列行 + `C2SLoadoutOpenPacket` 占位 | ✅ **已完成**（2026-11-19，待用户验收；`FILES=507` / `All 491 required tests passed :)` / jar 4,138,852 B / 语言键 1465-1465 / 注册项 86 → 87） |
 | **B11a** | 队伍系统骨架（用户 m08885 第 2 条第一批）：`match/party/Party` + `PartyManager`（会话级、不写盘、与 `MatchManager` 同构）+ 4 个队伍网络包（`C2SPartyActionPacket` / `C2SPartyListQueryPacket` / `S2CPartyStatePacket` / `S2CPartyListPacket`）+ `client/gui/PartyScreen`（按 **G** 打开）+ `ClientPartyState` + `match/global.json` 新增 `party` 组（`max_size` 默认 8 夹 1–64 / `auto_assign_on_join`）+ `MatchLobbyEntry` 11 → 14 字段（`blockReason` / `teamSize` / `teamMaxSize`）+ `PartyTests` 15 例 | ✅ **已完成**（2026-11-19，待用户验收；★ 测试抓出真 bug：队长转让时没把离队的原队长摘掉 → 转让后人数 2；注册项 82 → 86） |
 | **B11-5b** | B11 第 5 条补丁 + 配置编辑器补全（用户 m12193 五条反馈）：① 战备闪退（`LoadoutMenu.stillValid` 恒真）；② 撤离点图标换「常规撤离点」；③ `extract_points[1]` 报「未知配置项」（`CfgSchemaProvider.pathMatches` 放开下标段）+ 值域已知字段改下拉（`CfgField.suggest` / `CfgSuggests` / `DropdownWidget`）；④ 解释「自动分队 / 不自动」；⑤ **★ 行前战备点不了的真根因**（`shift = AFTER` 处 `cir.getReturnValue()` 恒 `null`，改自己复算命中区）+ 「禁用图一」管理员开关（`DfsLinkConfig.homeDisabled` + `DfsHomeMixin` 纯色底 + `DfsStartGameMixin` 拦入口 + `/dn dfs link home <bool>`） | ✅ **已完成**（2026-11-19，待用户验收；`FILES=523` / `All 506 required tests passed :)` / jar 4,203,913 B / 1583 → 1584 条目 / 语言键 1506-1506 / 注册项仍 91；决策 D-63）。**★ 三条注入点都挂 `require = 0`，失败时静默不生效——判据见 `docs/STATUS.md` §3zc 与 §5 待办首条** |
+| **B13** | 用户 m18615 四条一次做完：**B13-A 删爆破**（`match/bomb/` 14 类 + `client/bomb/` 2 类 + `BombHudOverlay` + 5 个 Bomb 包 + `BombCommand` + 3 个测试类 = **26 文件 8,267 行**；连带 `MatchType.BOMB` / `WorldSystem.BOMB` / `WorldFeature.BOMB` / 两根爆破棒 / `cfgbomb` Web 页 / `OPEN_BOMB_LOBBY` / `c4`+`pliers`）；**B13-B 移除 InfiniVerse**（`InfiniverseBridge` 567 行 + `DynamicMatchWorldProvider` 274 行 + `InfiniverseCompatTests` + `mods.toml` 依赖块，改用模组自带数据包维度）；**B13-C 空维度多实例**（`MatchDefinition.Bounds` 长方体对角坐标 + `VoidMatchWorldProvider` 458 行异步分帧复制 + 格子边界间 ≥1024 格 + `/dn raid bounds <id> pos1\|pos2\|clear\|show` + `MatchGlobalConfig.World` 五键）；**B13-D 转正式版 `0.6.1`**（去 `Beta` 后缀）。★ **`MatchWorldProvider.forDefinition` 按「这一局有没有 bounds」选世界**——只看全局 `multi_instance` 会让所有老战局集体开不了局（首跑 2 例红）；★ 只改 prepare 不改 `worldReady()` 会卡在「地没铺完」永远进不了 RUNNING；★ `PointMarkersTypes` 类型压缩成 0–2，`S2CToolSelectOptionsPacket` 的 4/5 是空洞刻意不补（kind 是线上编码）。详细结论见 `docs/STATUS.md` §3zm，决策 D-73 | ✅ **已完成**（2026-12-08，待用户验收）；`FILES=472` / `All 455 required tests passed :)` / `UI TOKEN CHECK: PASS` / 语言键 1388 / jar 3,909,431 B / 1502 条目 / 注册项 84 / 协议仍 `dn6`；jar 已装测试客户端 |
 | **B12-E** | 配置场景：把配置里的世界空间对象画到世界上（用户 m17407；方向经 m17518「可是这不还是表单吗？」与 m17561「不只是方块，有时候物品+HUD显示更适合」两次修正）：`config/scene/ConfigSceneService`（服务端纯函数 `build(player, scene)`，把场景 id 翻成 `WorldObject` + `FieldHint`）+ `C2S/S2CConfigScenePacket`（几何用「`shape` 一字节 + 六个通用 `double`」，`SHAPE_POINT`/`BOX`/`CYLINDER`/`SPHERE`）+ `client/scene/ClientConfigScene` + `ConfigSceneRenderer`（`Stage.AFTER_PARTICLES`，**`AFTER_TRANSLUCENT_BLOCKS` 在 1.20.1 根本不派发**）；`DnConfigScreen` 的 `init`/`applySnapshot`/`onClose` 三处 `syncScene()`，`extract`/`raid:<id>`/`bomb:<id>` 三页有场景、其余清屏；点行高亮（`objectOf` 先精确再按 `path + "."` 前缀回退）。★ **`WorldObject` 紧凑构造器必须夹形状越界**（首跑 GameTest 就是这条红：只在 `decode` 里夹 = 假设服务端永不出错）；★ **`FieldHint.objectIndex` 用 `+1` 编码**（`-1` = 无对象，`writeVarInt` 不支持负数）。★ 详细结论见 `docs/STATUS.md` §3zl，决策 D-72 | ✅ **已完成**（2026-12-07，待用户验收）；`FILES=499` / `All 492 required tests passed :)` / `UI TOKEN CHECK: PASS` / 语言键 1474 / jar 4,076,933 B / 1548 条目 / 注册项 87 → 89 / 协议仍 `dn6`；jar 已装测试客户端 |
 
 | **B12-D** | 界面颜色全部收进 `DnTokens` + 修掉文字重影（用户 m17177「有时候有一些字看起来像2层字叠起来，继续改其他的」）：① **重影根因是 `DnUiTheme.drawStringWithShadow` 把同一段字画了两遍**（不透明近黑 `TEXT_SHADOW` 错开 1px，中文笔画密 → 撑粗一倍），改用原版 `gg.drawString(font, text, x, y, color, true)`（25% 亮度、只画字形最右列与最下行），**修一个方法 70 处调用点全部受益**；② 剩余 15 个界面 88 处颜色字面量清零（`WarehouseScreen` 25 / `WorkbenchScreen` 17+18 …）；③ 顺带统一四处语义冲突（深绿选中 `0xFF2E4A2E` / 纯蓝 `0xFF2563EB` / 青蓝 `0xFF66CCFF` / 旧金 `0xFFE3B653`）；④ `build/check-ui-tokens.py` 从「基线 83」收紧成**零容忍**，并补上 **6 位 RGB** 判据（`0xFFAA00` 一路漏过去，没写 alpha 不等于不是颜色）。★ 复跑 GameTest 前必须清残留 `java.exe`（占 `run/` 的 `DirectoryLock`），**判据：日志 mtime 不是你刚跑的时间 = 读的是旧日志**。★ 详细结论见 `docs/STATUS.md` §3zk，决策 D-71 | ✅ **已完成**（2026-12-06，待用户验收）；`FILES=493` / `All 483 required tests passed :)` / `UI TOKEN CHECK: PASS` / jar 4,045,567 B / 1534 条目 / 语言键 1457 / 注册项 87 |
@@ -86,6 +87,7 @@
 7. 验收后 `git commit` 存档点（用户要求提交但不推送）。
 
 **版本号规则（用户 m18420 拍板，2026-12-07 起生效）**：**每次改动代码，`gradle.properties` 的 `mod_version` 末位 +1**——`0.6.0Beta` → `0.6.1Beta` → `0.6.2Beta` …，不再逐次征求授权。判据是「有没有动 `src/main/java` 或 `src/main/resources` 下会被打进 jar 的东西」：只改 `docs/`、注释、提交信息、测试脚本的轮次**不加**。升完必须同步三处：`docs/STATUS.md` §0 快照表的「版本」行、`README.md` 版本历史、`HANDOVER.md` 版本历史。
+**B13-D 起去掉 `Beta` 后缀**（用户 m18615「从这个版本起，模组不再使用 beta 状态，成为正式版」）：当前是 `0.6.1`，下一次改代码升成 `0.6.2`（不再写 `0.6.1Beta`）。**去后缀不等于升主次版本**——`0.6.1` 不是 `1.0.0`，玩法还在重建中。
 
 **本轮不动的东西**：协议 `PROTOCOL` 保持 `dn6`（用户 m00441 拍板「当前版本没公开，不用升级协议版本」）。
 
@@ -106,11 +108,11 @@
 
 ## 1. 项目概况
 
-- Minecraft **Forge 1.20.1**（47.x）模组，Java 17，Gradle 构建；版本号 **0.6.0Beta**（`gradle.properties:34`）。
-- **版本号规则**（用户 m18420，2026-12-07 起）：**每次改动代码，`mod_version` 末位 +1**（`0.6.0Beta` → `0.6.1Beta` → `0.6.2Beta`…），不再逐次征求授权。只改 `docs/`、注释、提交信息、`build/` 下脚本的轮次**不加**。详见 §0.6 末尾。
+- Minecraft **Forge 1.20.1**（47.x）模组，Java 17，Gradle 构建；版本号 **0.6.1**（`gradle.properties:34`；B13-D 起去 `Beta` 后缀）。
+- **版本号规则**（用户 m18420，2026-12-07 起）：**每次改动代码，`mod_version` 末位 +1**（`0.6.0Beta` → `0.6.1` → `0.6.2`…，B13-D 起去 `Beta` 后缀），不再逐次征求授权。只改 `docs/`、注释、提交信息、`build/` 下脚本的轮次**不加**。详见 §0.6 末尾。
 - 主要包：`src/main/java/com/deltanexus/system/`（功能模块）、`.../client/`（客户端 UI/HUD/键位）、`.../network/packet/`（C2S/S2C 包）、`.../test/`（GameTest）、`src/main/resources/assets/deltanexus/web/index.html`（Web 编辑器单页）。
-- 模块划分：match（战局：raid/bomb/core/world/worldrule）、extract（撤离点）、loot（战利品，只服务绑定容器）、container（解谜容器，电脑/保险箱已移除）、grid（网格背包）、warehouse/gear/trade/workbench/recipe/tree/class（仓储/装备/交易/工作台/配方/升级树/物品分类）、spawner（刷兵数据层，W13 起由 raid 的 `RaidSpawnerDriver` 调度）、compat（DFS/InfiniVerse 软依赖；**B12-A 起 TACZ 联动与子弹分级/弹甲整块删除**）、hud、web（Web 编辑器）、tool（9 种配置标记棒）。
-- **入口划分**：玩家/管理指令直接挂 `/dn` 根：`/dn raid ...`（搜打撤，含 `/dn raid world`、`/dn raid extract`）、`/dn bomb ...`（爆破，含 `/dn bomb world`）、`/dn world`（全部世界规则分组视图）、`/dn spawner ...`（B5 恢复的**运行入口**：list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒）。
+- 模块划分：match（战局：raid/core/world/worldrule；**B13-A 删掉 `bomb`**）、extract（撤离点）、loot（战利品，只服务绑定容器）、container（解谜容器，电脑/保险箱已移除）、grid（网格背包）、warehouse/gear/trade/workbench/recipe/tree/class（仓储/装备/交易/工作台/配方/升级树/物品分类）、spawner（刷兵数据层，W13 起由 raid 的 `RaidSpawnerDriver` 调度）、compat（只剩 DFS 软依赖；**B12-A 删 TACZ 联动与子弹分级/弹甲、B13-B 删 InfiniVerse**）、hud、web（Web 编辑器）、tool（7 种配置标记棒）。
+- **入口划分**：玩家/管理指令直接挂 `/dn` 根：`/dn raid ...`（搜打撤，含 `/dn raid world`、`/dn raid extract`、`/dn raid bounds`）、`/dn world`（全部世界规则分组视图）、`/dn spawner ...`（B5 恢复的**运行入口**：list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒）。（`/dn bomb ...` 整棵指令树随 B13-A 删除。）
 
 ## 2. 构建 / 测试（每轮只跑必要次数）
 
@@ -124,14 +126,14 @@ python build/check-javac.py
 # 全量 GameTest（每轮最多 1 次；约 2–3 分钟；基线随用例数变化）
 ./gradlew runGameTestServer --offline --console=plain > build/xx-gametest.log 2>&1
 
-# 打包（产出 build/libs/deltanexus-0.6.0Beta.jar）
+# 打包（产出 build/libs/deltanexus-0.6.1.jar）
 ./gradlew build --offline --console=plain > build/xx-build.log 2>&1
 ```
 
 - Windows 下 `pwsh` 的 `>` 重定向会写成 UTF-16：要么用 `2>&1 | Out-File -Encoding utf8`，要么让 Python 依次尝试 `utf-8-sig/utf-8/utf-16/gbk` 解码。
 - **`check-javac.py` 的额外 classpath**：脚本内 extra 列表硬编码**两个** jar（`build/relocated/deltanexus-rhino-0.6.0Beta-relocated.jar`、`libs/tacz-1.20.1-1.1.8-hotfix.jar`）——**B12-A 删 TACZ 编译期依赖、B12-B 删 ModularUI 后只剩这两个**（rhino 是 Web 编辑器的 JS 引擎，仍必需）。新增/更换第三方编译期 jar 时**必须同步这个列表**，否则类型检查看不到库（W16 踩过）。
 - **`runServer` 与 `runGameTestServer` 不能同时跑**：`run/` 世界目录有 `DirectoryLock`，前者不退出后者会报 `IOException: 另一个程序正在使用此文件`。验证完 Web 页面后**立刻 kill 后台 job**。
-- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 492 用例**（`run/logs/latest.log:200-201`，2026-12-06 17:16:16，B12-B 移除 ModularUI 后；475 → 483 = `DnTokenTests` 8 例。★ 首跑红 1 例 `dntokentests.worldscrimusestokenalpha`，报 `Attempted to load class net/minecraft/client/player/LocalPlayer for invalid dist DEDICATED_SERVER`——**GameTest 里不能调用客户端类的方法，只能引用它的 `static final` 常量**）。上一步：475（2026-12-06 16:10:56，B12-A 删子弹分级与弹甲后；510 → 475 = **只减不增**，减 `BulletTests` 26 例 + `BallisticTests` 9 例；首跑红 1 例 `b7configschematests.everypagehasschema`——「B7 应有 18 个配置页，实际 16」，改断言后复跑全绿）。上一步：510（2026-11-29 13:51，P 键终端面板 OP 2 后；508 + `TerminalAccessTests` 2 例 `requiresOpTwo` / `fakePlayerDenied`）。上一步：508（`run/logs/latest.log:207-208`，2026-11-21 07:38，B11-5e 后；507 + `DfsLinkTests` 新增 1 例 `homeTakeoverGatesOnRaid`，同批给 `bridgeDegradesWithoutDfs` 加了两条键名断言）。历史：506（2026-11-19 20:28:10，B11 第三条补全后；503 + `B7ConfigSchemaTests` 新增 3 例）；503（2026-11-19 20:18:04，B11 第 5 条补丁后；502 + `DfsLinkTests.switchesAreIndependent`）；502（2026-11-19 18:55:26，B11 第 5 条 DFS 联动后；497 + `DfsLinkTests` 新增 5 例）；497（2026-11-19 14:03:19，B11c 后；491 + `LoadoutTests` 6 例）；491（2026-11-19 12:45:37，B11b 后）；481（2026-11-19 09:16:12，B11a 队伍系统骨架后；466 + `PartyTests` 15 例）；466（2026-11-17 14:23:33，B11 第 1+6 条后）；462（2026-11-16 20:42:34，B10g 后）。**读 GameTest 失败原因必须用 `python build/gt-grep.py <关键字>`**——`run/logs/latest.log` 是 GBK，`grep` 直接跑中文会假阴性，`exit value 2/3` 也常常只是「用例红了」而不是「启动崩了」，失败名单在被截断的中间段（`required tests failed` 之后逐条列）。
+- GameTest 日志成功标志：`All N required tests passed :)`。**当前基线 455 用例**（`run/logs/latest.log:1111`，2026-12-08 00:11:30，B13 删爆破后；492 → 455 = 减爆破 38 例 + `VoidMatchWorldProviderTests` 1 例。★ 首跑红 2 例 `matchregistrytests.deleteunloadsdefinitionandstopsinstance` / `b10cnotstarteddefinitionisjoinable`——**真 bug**：`multiInstance` 默认 true 而 `select()` 只看全局，没配 bounds 的老战局全被送进 `VoidMatchWorldProvider.prepare()` 拒掉，修法是新增 `MatchWorldProvider.forDefinition`。上一步：492（2026-12-06 17:16:16，B12-B 移除 ModularUI 后；475 → 483 = `DnTokenTests` 8 例。★ 首跑红 1 例 `dntokentests.worldscrimusestokenalpha`，报 `Attempted to load class net/minecraft/client/player/LocalPlayer for invalid dist DEDICATED_SERVER`——**GameTest 里不能调用客户端类的方法，只能引用它的 `static final` 常量**）。上一步：475（2026-12-06 16:10:56，B12-A 删子弹分级与弹甲后；510 → 475 = **只减不增**，减 `BulletTests` 26 例 + `BallisticTests` 9 例；首跑红 1 例 `b7configschematests.everypagehasschema`——「B7 应有 18 个配置页，实际 16」，改断言后复跑全绿）。上一步：510（2026-11-29 13:51，P 键终端面板 OP 2 后；508 + `TerminalAccessTests` 2 例 `requiresOpTwo` / `fakePlayerDenied`）。上一步：508（`run/logs/latest.log:207-208`，2026-11-21 07:38，B11-5e 后；507 + `DfsLinkTests` 新增 1 例 `homeTakeoverGatesOnRaid`，同批给 `bridgeDegradesWithoutDfs` 加了两条键名断言）。历史：506（2026-11-19 20:28:10，B11 第三条补全后；503 + `B7ConfigSchemaTests` 新增 3 例）；503（2026-11-19 20:18:04，B11 第 5 条补丁后；502 + `DfsLinkTests.switchesAreIndependent`）；502（2026-11-19 18:55:26，B11 第 5 条 DFS 联动后；497 + `DfsLinkTests` 新增 5 例）；497（2026-11-19 14:03:19，B11c 后；491 + `LoadoutTests` 6 例）；491（2026-11-19 12:45:37，B11b 后）；481（2026-11-19 09:16:12，B11a 队伍系统骨架后；466 + `PartyTests` 15 例）；466（2026-11-17 14:23:33，B11 第 1+6 条后）；462（2026-11-16 20:42:34，B10g 后）。**读 GameTest 失败原因必须用 `python build/gt-grep.py <关键字>`**——`run/logs/latest.log` 是 GBK，`grep` 直接跑中文会假阴性，`exit value 2/3` 也常常只是「用例红了」而不是「启动崩了」，失败名单在被截断的中间段（`required tests failed` 之后逐条列）。
 - **新增测试类必须**：① 在 `DeltaNexus` 构造器测试注册块显式 `XxxTests.register()`；② 在 `src/main/resources/data/deltanexus/structures/<类名小写>.empty.snbt` 与 `run/gameteststructures/<类名小写>.empty.snbt` 各放一份结构模板，否则 `runGameTestServer` 启动即崩（W13 踩过）。
 
 ## 3. 硬性技术约束（踩过的坑）
@@ -162,13 +164,13 @@ python build/check-javac.py
 | 文件 | 读取类 |
 | --- | --- |
 | `permissions.json` / `global.json`（刷兵保护）/ `logging.json`（刷兵日志）/ `trade.json` / `trade-stock.json` | `server/PermissionManager`、`spawner/GlobalConfig`、`spawner/LogConfig`、`trade/TradeConfig` |
-| `world_rules.json`、`match/raids/*.json`、`match/global.json`、`match/bomb/*.json`、`extract/points.json`、`loot/tables.json`、`core/hud.json`、`web-editor.yml` | 见下方各模块 `*Config`（W14 起 `web-editor.yml` 新建默认 `enabled:false` + `127.0.0.1`） |
-| `world_rules.json`（**15** 个功能开关，按 `WorldFeature.system()` 分 通用/搜打撤/爆破 三组；最后一位 `manufacture` 为 B6 新增，B12-A 删掉 `ballistic` / `bullet` 两位后成为第 15 位） | `match/worldrule/WorldRuleConfig` |
+| `world_rules.json`、`match/raids/*.json`、`match/global.json`、`extract/points.json`、`loot/tables.json`、`core/hud.json`、`web-editor.yml` | 见下方各模块 `*Config`（W14 起 `web-editor.yml` 新建默认 `enabled:false` + `127.0.0.1`） |
+| `world_rules.json`（**14** 个功能开关，按 `WorldFeature.system()` 分 通用/搜打撤 两组；最后一位 `manufacture` 为 B6 新增，B12-A 删 `ballistic` / `bullet`、B13-A 删 `bomb` 后成为第 14 位） | `match/worldrule/WorldRuleConfig` |
 | `loot/tables.json`（**v4**，PhatLoots 语义；只有绑定容器会用它；表级 `display_name` / `reset_seconds` / `global` 可缺省，缺省时不写盘） | `loot/LootConfig` |
 | `extract/points.json` | `extract/ExtractConfig` |
-| `match/raids/*.json`（含 `spawner_enabled/spawner_world/spawner_start_seconds/spawner_interval_seconds/spawner_groups/spawner_max_alive`）、`match/bomb/*.json` | `match/core/MatchRegistry`、`match/bomb/BombCatalog` |
-| `match/global.json`（`world.dynamic_dimensions/dynamic_dimension_prefix/release_on_match_end` = InfiniVerse 动态维度） | `match/core/MatchGlobalConfig` |
-| `saves/<world>/deltanexus/spawners.json` + `pointgroups.json`（刷兵数据层，供 raid 刷兵/炸弹安放点/标记棒使用） | `spawner/SpawnerWorldStore` |
+| `match/raids/*.json`（含 `spawner_enabled/spawner_world/spawner_start_seconds/spawner_interval_seconds/spawner_groups/spawner_max_alive`，以及 **`bounds`** 长方体对角坐标） | `match/core/MatchRegistry` |
+| `match/global.json`（`world.multi_instance/void_dimension/min_spacing/blocks_per_tick/clear_on_release` = 空维度多实例；B13-B 删掉 InfiniVerse 三键） | `match/core/MatchGlobalConfig` |
+| `saves/<world>/deltanexus/spawners.json` + `pointgroups.json`（刷兵数据层，供 raid 刷兵与标记棒使用） | `spawner/SpawnerWorldStore` |
 | 战利品方块绑定 | **方块实体 capability**（`deltanexus:loot_binding`，B1 起；随方块 NBT 存盘，不写 config、不写世界存档 SavedData；旧 `deltanexus_loot_links.dat` 已废弃） |
 
 **旧文件自动清理**：**W19 起全部取消**——`BallisticConfig#cleanupLegacyFilesOnce` 已删，`ammo_tiers.json` / `armor_tiers.json` / `rules.json` 不再被删除也不被读取（0.6.0 未发布，旧文件按「大胆切割」原则直接不管）；`container/puzzle_containers.json` 里 `deltanexus:computer|safe` 旧条目仍在加载时过滤。
@@ -186,9 +188,9 @@ python build/check-javac.py
 ## 6. 交付前自检清单
 
 - [ ] `python build/check-javac.py` → EXIT=0（只有既有 deprecation 警告）。
-- [ ] 全量 GameTest `All N required tests passed`（当前基线 492）。
-- [ ] `build/libs/deltanexus-0.6.0Beta.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号仍为 0.6.0Beta。
-- [ ] `python build/check-ui-tokens.py` → `UI TOKEN CHECK: PASS`（B12-D 起**零容忍**：`client/gui/` 全部 45 个文件零颜色字面量，只豁免 `DnTokens.java`；8 位 ARGB / 6 位 RGB / 大负数色值三条都拦）。
+- [ ] 全量 GameTest `All N required tests passed`（当前基线 455）。
+- [ ] `build/libs/deltanexus-0.6.1.jar` 重新产出，`jar tf` 抽查新资源（模型/lang/Web 页），版本号与 `gradle.properties` 的 `mod_version` 一致（现 `0.6.1`）。
+- [ ] `python build/check-ui-tokens.py` → `UI TOKEN CHECK: PASS`（B12-D 起**零容忍**：`client/gui/` 全部 44 个文件零颜色字面量，只豁免 `DnTokens.java`；8 位 ARGB / 6 位 RGB / 大负数色值三条都拦）。
 - [ ] zh/en lang 键数相等（脚本断言；W22 类时长指令后 951/951），无界面裸键。
 - [ ] 文档计数（测试数、语言键数、功能 id 数）与实际一致。
 - [ ] 没有残留字样、没有残留已删除功能的指令/按键说明（历史行除外；`/dn spawner`、computer/safe 应只剩历史说明）。
@@ -198,9 +200,9 @@ python build/check-javac.py
 ## 7–12. W13–W18 完成摘要（已归档，详见台账）
 
 - 这六轮的完整摘要（来源用户原话、逐项改动、验证数字、未做项）已归档到对应台账，**本文件只留指针**，避免 AGENTS.md 超出工作区指令预算把最新批次挤出可见区。
-- **W13**（刷兵并入战局 / 世界规则按系统分组 / InfiniVerse 动态维度 / 子弹按弹种×等级 / 战局名字面量 / 旧资源清理）：`docs/PLAN-W13.md`。
+- **W13**（刷兵并入战局 / 世界规则按系统分组 / ~~InfiniVerse 动态维度~~（B13-B 已删）/ 子弹按弹种×等级 / 战局名字面量 / 旧资源清理）：`docs/PLAN-W13.md`。
 - **W14**（管理+玩家双视角审计 A 正确性 / B 体验两批）：`docs/PLAN-W14.md`，审计 `docs/REVIEW-0.6.0.md` / `docs/AUDIT-admin-web.md` / `docs/AUDIT-client-ux.md`。
-- **W15**（HUD 重做 / 战局与爆破入口拆分 / 撤离点队伍规则 / Web 拆分与引导 / 价值区间修复）：`docs/PLAN-W15.md`。
+- **W15**（HUD 重做 / 战局与~~爆破~~入口拆分 / 撤离点队伍规则 / Web 拆分与引导 / 价值区间修复）：`docs/PLAN-W15.md`。
 - **W16**（接入 ModularUI 3.3.1 + 游戏内世界规则开关页；**必须用 `-dev.jar` 编译**；`ModularUIRuntime` 不含 `brachy.*`、`ModularUIBridge` 是唯一引用点；配置页数据流「先请求后开界面」）：`docs/PLAN-W16.md`。
 - **W17**（`DnModularTheme` 用 Java 侧 `IThemeApi.registerTheme` 注册、父主题 `DEFAULT`；主题必须在 `FMLCommonSetupEvent` 里 `enqueueWork` 登记；每个 widget 要成对写 `:hover`；开关外观由界面显式 `background(...)`）：`docs/PLAN-W17.md`。
 - **W18**（ModularUI 转必需前置 `mandatory=true`/`side=CLIENT`/`[3.3,)`；勾选框「填充≠边框」事故 → §3 第 15 条与 `docs/DECISIONS.md` D-32；`docs/CHANGELOG-0.6.0.md` 建立）：`docs/PLAN-W18.md`。

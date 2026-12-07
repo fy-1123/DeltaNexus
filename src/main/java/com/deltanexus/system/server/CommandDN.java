@@ -38,7 +38,7 @@ import java.util.Map;
  *
  * <p>子指令：open / reload / export / setting / warehouse / info / workbench / recipe /
  * tree / data / safe / perm / feature / grid / class / web / trade / gear / lore / world /
- * raid / bomb / loot / door / dfs / spawner / tool / migrate / help。战局（{@code raid}）与爆破（{@code bomb}）
+ * raid / loot / door / dfs / spawner / tool / migrate / help。战局（{@code raid}）
  * 是独立根节点，撤离点管理挂在 {@code /dn raid extract ...}；W14 起 {@code /dn help <模块>}
  * 提供分组帮助，裸 {@code /dn} 与 {@code /dn help} 输出同一份总览。</p>
  */
@@ -180,7 +180,6 @@ public final class CommandDN {
         builder.suggest("lore", Component.literal("全局 lore"));
         builder.suggest("world", Component.literal("世界规则"));
         builder.suggest("raid", Component.literal("搜打撤战局"));
-        builder.suggest("bomb", Component.literal("爆破战局"));
         builder.suggest("loot", Component.literal("战利品表"));
         builder.suggest("door", Component.literal("门禁（受管门/卡）"));
         builder.suggest("dfs", Component.literal("DFS 改枪台兑换规则"));
@@ -796,9 +795,6 @@ public final class CommandDN {
                 // help 叶子由 CommandDN 补挂（W14：该组此前没有 help）
                 .then(MatchCommand.raidNode()
                         .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "raid"))))
-                // bomb（W12：爆破独立根节点；管理子命令 OP2，无参 /dn bomb 由客户端开大厅）
-                .then(BombCommand.bombNode()
-                        .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "bomb"))))
                 // loot（0.6.0Beta：战利品表管理，模块三 W5-A）
                 .then(com.deltanexus.system.server.LootCommand.lootNode()
                         .requires(s -> s.hasPermission(2))
@@ -872,7 +868,7 @@ public final class CommandDN {
     private static final String[] ADMIN_MIRROR = {
             "open", "setting", "warehouse", "info", "workbench", "recipe", "tree", "data",
             "safe", "perm", "feature", "grid", "class", "web", "trade", "gear", "lore",
-            "world", "raid", "bomb", "loot", "door", "dfs", "spawner", "tool",
+            "world", "raid", "loot", "door", "dfs", "spawner", "tool",
             "migrate", "reload", "export",
     };
 
@@ -2194,7 +2190,6 @@ public final class CommandDN {
             case "lore" -> "msg.dn.help.lore";
             case "world" -> "msg.dn.world.help";
             case "raid" -> "msg.dn.help.raid";
-            case "bomb" -> "msg.dn.help.bomb";
             case "loot" -> "msg.dn.help.loot";
             case "door" -> "msg.dn.help.door";
             case "dfs" -> "msg.dn.help.dfs";

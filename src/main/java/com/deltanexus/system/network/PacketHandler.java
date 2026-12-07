@@ -75,11 +75,6 @@ import com.deltanexus.system.network.packet.C2SMatchValueQueryPacket;
 import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
 import com.deltanexus.system.network.packet.S2CMatchResultPacket;
 import com.deltanexus.system.network.packet.S2CMatchValuePacket;
-import com.deltanexus.system.network.packet.S2CBombStatePacket;
-import com.deltanexus.system.network.packet.S2CBombShopPacket;
-import com.deltanexus.system.network.packet.C2SBombBuyPacket;
-import com.deltanexus.system.network.packet.C2SBombPlantPacket;
-import com.deltanexus.system.network.packet.C2SBombDefusePacket;
 import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
 import com.deltanexus.system.network.packet.S2CLootTablesPacket;
@@ -242,13 +237,6 @@ public final class PacketHandler {
         c2s(C2SExtractInteractPacket.class,
                 C2SExtractInteractPacket::encode, C2SExtractInteractPacket::decode,
                 C2SExtractInteractPacket::handle);
-        // 0.6.0Beta（W4-C/D）：爆破——购买 / 下包 / 拆包
-        c2s(C2SBombBuyPacket.class,
-                C2SBombBuyPacket::encode, C2SBombBuyPacket::decode, C2SBombBuyPacket::handle);
-        c2s(C2SBombPlantPacket.class,
-                C2SBombPlantPacket::encode, C2SBombPlantPacket::decode, C2SBombPlantPacket::handle);
-        c2s(C2SBombDefusePacket.class,
-                C2SBombDefusePacket::encode, C2SBombDefusePacket::decode, C2SBombDefusePacket::handle);
         // 服务端 -> 客户端
         s2c(OpenScreenPacket.class, OpenScreenPacket::encode, OpenScreenPacket::decode, OpenScreenPacket::handle);
         s2c(SyncWarehousePacket.class,
@@ -316,11 +304,6 @@ public final class PacketHandler {
         // 0.6.0Beta（W3-C）：准入价值回执
         s2c(S2CMatchValuePacket.class,
                 S2CMatchValuePacket::encode, S2CMatchValuePacket::decode, S2CMatchValuePacket::handle);
-        // 0.6.0Beta（W4-D）：爆破状态与商店目录
-        s2c(S2CBombStatePacket.class,
-                S2CBombStatePacket::encode, S2CBombStatePacket::decode, S2CBombStatePacket::handle);
-        s2c(S2CBombShopPacket.class,
-                S2CBombShopPacket::encode, S2CBombShopPacket::decode, S2CBombShopPacket::handle);
         // W7 模块四：子弹等级状态（选中等级 + 背包可用等级集合）
         // W10 需求①：压弹进度（总耗时毫秒；0 = 结束）
         // W11：配置辅助物品的右键选择界面（S2C 选项列表 / C2S 回传选择）

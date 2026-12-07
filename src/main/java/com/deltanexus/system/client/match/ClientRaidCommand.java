@@ -23,13 +23,11 @@ import java.util.List;
 /**
  * 客户端指令：{@code /dn raid ...}（0.6.0Beta W12，替代 W1 的 {@code /dn match ...}）。
  *
- * <p>W12 把 raid 与 bomb 拆成两个独立系统后，客户端指令也按系统分开：</p>
+ * <p>B13-A 删爆破后客户端只剩这一支：</p>
  * <ul>
  *   <li>{@code /dn raid}（无参）→ 打开<b>搜打撤大厅</b>；</li>
  *   <li>{@code /dn raid list} / {@code refresh} / {@code join <id>} / {@code ready [true|false]} /
- *       {@code leave} → 与大厅等价的纯文本操作（方便脚本 / 无鼠标场景）；</li>
- *   <li>{@code /dn bomb}（无参）与本类的 {@link #bombNode()} 提供，只负责打开<b>爆破大厅</b>；
- *       爆破的局内指令（shop / buy / plant / defuse）仍归 {@code ClientBombCommand}。</li>
+ *       {@code leave} → 与大厅等价的纯文本操作（方便脚本 / 无鼠标场景）。</li>
  * </ul>
  *
  * <p><b>注册方式</b>：服务端根节点 {@code /dn raid} 由 {@code RaidCommand} 注册（带管理子命令），
@@ -70,18 +68,6 @@ public final class ClientRaidCommand {
                 .then(Commands.literal("leave").executes(ClientRaidCommand::leave));
     }
 
-    /**
-     * 构建 {@code /dn bomb} 的<b>大厅入口</b>（客户端专用，无参打开爆破大厅）。
-     *
-     * <p>只挂 {@code executes}，子命令由 {@code ClientBombCommand} 负责；注册顺序上本节点先注册、
-     * 后者再把子命令合并进来，因此 {@code /dn bomb} 与 {@code /dn bomb shop} 可以共存。</p>
-     *
-     * @return Brigadier 节点
-     */
-    public static LiteralArgumentBuilder<CommandSourceStack> bombNode() {
-        return Commands.literal("bomb").executes(ctx -> openLobby(ctx, MatchType.BOMB));
-    }
-
     // ------------------------------------------------------------------
     // 动作
     // ------------------------------------------------------------------
@@ -89,7 +75,7 @@ public final class ClientRaidCommand {
     /** 打开指定系统的大厅（客户端线程安全：{@link MatchLobbyScreen#open(MatchType)} 内部 execute）。 */
     private static int openLobby(CommandContext<CommandSourceStack> ctx, MatchType type) {
         MatchLobbyScreen.open(type);
-        reply(ctx, Component.translatable(type == MatchType.BOMB ? "msg.dn.bomb.open" : "msg.dn.match.open"));
+        reply(ctx, Component.translatable("msg.dn.match.open"));
         return 1;
     }
 

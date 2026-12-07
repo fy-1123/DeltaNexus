@@ -1,7 +1,6 @@
 package com.deltanexus.system.match.core;
 
-import com.deltanexus.system.compat.infiniverse.InfiniverseBridge;
-import com.deltanexus.system.match.world.DynamicMatchWorldProvider;
+import com.deltanexus.system.match.world.VoidMatchWorldProvider;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,11 +11,11 @@ import javax.annotation.Nullable;
  * 战局世界提供者（可插拔的地图/维度适配层）。
  *
  * <p>边界：{@code match/core} 除本接口与 {@link FixedMatchWorldProvider} 外不依赖服务端世界类；
- * W2 需要多地图/动态复制地图时，实现本接口并在配置里换实现即可，{@code MatchInstance}
- * 不感知地图细节。</p>
+ * 多实例时由 {@link VoidMatchWorldProvider} 把战局复制到模组自带的空维度里，
+ * {@code MatchInstance} 不感知地图细节。</p>
  *
- * <p>调用时机约定（由 W2 的规则/管理器调用）：{@link #prepare} 在开局前（准备阶段进入 RUNNING
- * 之前）调用；{@link #teleport} 在玩家加入/开局时调用；{@link #reset} 在战局回收时调用以清理
+ * <p>调用时机约定：{@link #prepare} 在开局前（准备阶段进入 RUNNING 之前）调用；
+ * {@link #teleport} 在玩家加入/开局时调用；{@link #reset} 在战局回收时调用以清理
  * 战场状态；{@link #release} 在实例彻底销毁前调用。</p>
  *
  * <p>线程模型：约定在服务端主线程调用；实现方不要做长时间阻塞（传送/清理都是快操作）。</p>
@@ -24,32 +23,54 @@ import javax.annotation.Nullable;
 public interface MatchWorldProvider {
 
     /**
-     * 按当前配置选择默认实现（0.6.0Beta W12 动态维度接入点）。
+     * 按当前配置选择默认实现。
      *
-     * <p>选择规则：{@code match/global.json → world.dynamic_dimensions} 为 true
-     * <b>且</b> Infiniverse 可用（{@link InfiniverseBridge#available()}）→
-     * {@link DynamicMatchWorldProvider}（一局一维度，可并发）；否则回落
-     * {@link FixedMatchWorldProvider}（定义里写死的共享维度）。
-     * 开关默认 true，未安装 Infiniverse 时自动回落并只提示一次，不会让服务器起不来。</p>
+     * <p>选择规则：{@code match/global.json → world.multi_instance} 为 true 时用
+     * {@link VoidMatchWorldProvider}（把战局复制到模组自带空维度，一局一格），
+     * 否则用 {@link FixedMatchWorldProvider}（定义里写死的共享维度）。</p>
+     *
+     * <p><b>B13-B</b>：这里原来还有一层「装了 InfiniVerse 才开动态维度」的判定，
+     * 该依赖已整块删除——空维度现在由模组自己的数据包提供，原版机制就够了。</p>
      *
      * @return 可用的战局世界提供者单例（永不返回 null）
      */
     static MatchWorldProvider select() {
-        return select(MatchGlobalConfig.get().world().dynamicDimensions());
+        return select(MatchGlobalConfig.get().world().multiInstance());
     }
 
     /**
-     * 显式指定"是否优先动态维度"的选择逻辑（配置开关之外的测试/管理入口）。
+     * 显式指定「是否优先多实例」的选择逻辑（配置开关之外的测试/管理入口）。
      *
-     * @param preferDynamic 是否优先动态维度；false 时直接固定世界
-     * @return 动态维度可用且 {@code preferDynamic} 为 true 时返回动态实现，否则固定世界
+     * @param preferMultiInstance 是否优先多实例；false 时直接固定世界
+     * @return {@code preferMultiInstance} 为 true 时返回多实例实现，否则固定世界
      */
-    static MatchWorldProvider select(boolean preferDynamic) {
-        if (preferDynamic) {
-            if (InfiniverseBridge.available()) {
-                return DynamicMatchWorldProvider.instance();
-            }
-            InfiniverseBridge.logFallbackOnce();
+    static MatchWorldProvider select(boolean preferMultiInstance) {
+        return preferMultiInstance ? VoidMatchWorldProvider.instance() : FixedMatchWorldProvider.instance();
+    }
+
+    /**
+     * 按<b>具体这一局</b>选提供者（B13-C 修正，2026-12-08）。
+     *
+     * <p>{@link #select()} 只看全局开关 {@code world.multi_instance}，但「多实例」对一局能不能生效
+     * 还取决于它有没有配 {@code bounds}——没有范围的战局无从复制，强行走空维度只会让
+     * {@link VoidMatchWorldProvider#prepare} 返回 false、把开局整个否掉（老战局升级后集体开不了局）。</p>
+     *
+     * <p>所以凡是「针对某一局」的调用点（prepare / release / teleport / level / mapSpawn / 就绪判定）
+     * 都必须走这里，而不是 {@link #select()}：</p>
+     * <ul>
+     *   <li>开关开着 <b>且</b> 这一局配了 {@code bounds} → 空维度多实例；</li>
+     *   <li>否则 → 固定世界（定义里写死的共享维度），行为与 B13-C 之前完全一致。</li>
+     * </ul>
+     *
+     * @param definition 本局定义（可为 null，null 时退回 {@link #select()}）
+     * @return 该局应使用的提供者（永不返回 null）
+     */
+    static MatchWorldProvider forDefinition(@Nullable MatchDefinition definition) {
+        if (definition == null) {
+            return select();
+        }
+        if (MatchGlobalConfig.get().world().multiInstance() && definition.bounds() != null) {
+            return VoidMatchWorldProvider.instance();
         }
         return FixedMatchWorldProvider.instance();
     }
@@ -95,6 +116,23 @@ public interface MatchWorldProvider {
     @Nullable
     default ServerLevel level(@Nullable MinecraftServer server, @Nullable MatchDefinition definition) {
         return null;
+    }
+
+    /**
+     * 把「源世界里的坐标」映射成「本局实际所在世界里的坐标」（B13-C）。
+     *
+     * <p>固定世界路径下坐标原样返回（默认实现）。多实例路径下，战局被复制到空维度里的一块
+     * 格子上，源世界的 {@code (x, y, z)} 要按格子的原点平移——否则玩家会被送到空维度里
+     * 错误的位置（通常是 (0, y, 0) 附近的虚空）。</p>
+     *
+     * @param definition 本局定义（可为 null）
+     * @param x          源世界 X
+     * @param y          源世界 Y
+     * @param z          源世界 Z
+     * @return 映射后的 {@code {x, y, z}}
+     */
+    default double[] mapSpawn(@Nullable MatchDefinition definition, double x, double y, double z) {
+        return new double[]{x, y, z};
     }
 
     /**

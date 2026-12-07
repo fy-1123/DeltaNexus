@@ -12,7 +12,7 @@ package com.deltanexus.system.match.core;
  * {@code S2CMatchListPacket} 按此顺序编码。</p>
  *
  * @param id          战局定义 id（文件名主干，{@code [a-z0-9_-]{1,64}}）
- * @param type        所属系统（{@link MatchType#RAID} / {@link MatchType#BOMB}）
+ * @param type        所属系统（B13-A 删爆破后只剩 {@link MatchType#RAID}）
  * @param displayName 已解析的展示名（配置字面量；旧翻译键已回退为 id，见 {@link MatchNames}）
  * @param status      展示状态（未开始 / 进行中 / 已结束）
  * @param phase       内部阶段（客户端画准备/结算细节时用）

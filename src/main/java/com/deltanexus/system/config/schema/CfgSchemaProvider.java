@@ -120,7 +120,7 @@ public final class CfgSchemaProvider {
      * 打开编辑器之前是否必须先让玩家选一个文件。
      *
      * <p><b>为什么需要这个判断</b>（用户 m07554「能不能在编辑战局之前给个选择要编辑的战局的界面，
-     * 终端里面战局的各项还是空」）：多文件页面（{@code raid} / {@code bomb}）在没指定文件时，
+     * 终端里面战局的各项还是空」）：多文件页面（{@code raid}）在没指定文件时，
      * 服务端取的是 {@link #listFileIds} 的**第一个**，而那个列表是**按字母序**排的——永远落在
      * {@code example.json} 上。示例文件天生内容最少（1 个出生点、没有撤离点、hooks 全空），
      * 玩家一进去看到满屏空值，只会以为编辑器坏了。所以只要该页有 2 个以上真实文件，
@@ -418,7 +418,7 @@ public final class CfgSchemaProvider {
                 return null;
             }
             // B10g（用户 m07844「游戏内编辑器全是空的，我用网页端填才行」）：
-            // 这里曾经直接 base.resolve(id + ".json")，把 schema.file() 的 "raids/" / "bomb/"
+            // 这里曾经直接 base.resolve(id + ".json")，把 schema.file() 的 "raids/"
             // 子目录前缀整个丢掉 —— 于是 raid 页读写的是 match/factory.json（不存在 → 空骨架），
             // 而真实文件在 match/raids/factory.json。玩家保存后编辑器自己造出一个
             // 只有 extract_points 的 match/factory.json，界面永远满屏「（未设置）」。
@@ -924,12 +924,6 @@ public final class CfgSchemaProvider {
                     return com.deltanexus.system.match.raid.RaidDefinition.fromJson(json, id) == null
                             ? "战局配置解析失败" : null;
                 }
-                case "bomb": {
-                    String id = json.has("id") && json.get("id").isJsonPrimitive()
-                            ? json.get("id").getAsString() : "probe";
-                    return com.deltanexus.system.match.bomb.BombDefinition.fromJson(json, id) == null
-                            ? "爆破配置解析失败" : null;
-                }
                 case "trade": {
                     // TradeConfig.reload() 只打 WARN、不返回错误，所以这里自己校验：
                     // 两类数组必须存在且元素是对象，商品必须带非空 id——无 id 的商品会被静默丢弃，
@@ -982,19 +976,14 @@ public final class CfgSchemaProvider {
     private static JsonObject defaultFor(String pageId, String fileId) {
         try {
             switch (pageId) {
-                // B10g：raid / bomb 一直落 default 分支返回空对象 —— 文件不存在时编辑器
-                // 连一个字段骨架都没有，玩家看到满屏「（未设置）」。这两个默认 JSON 一直存在
-                // （RaidDefinition.defaultJson / BombDefinition.defaultJson），只是没人接。
+                // B10g：raid 一直落 default 分支返回空对象 —— 文件不存在时编辑器
+                // 连一个字段骨架都没有，玩家看到满屏「（未设置）」。这份默认 JSON 一直存在
+                // （RaidDefinition.defaultJson），只是没人接。
                 // id 必须与 resolve() 挑中的那份文件同名，否则会出现「写进 factory.json
                 // 但 id 是 example」这种自相矛盾的骨架，加载时被当成另一份定义。
                 case "raid": {
                     String id = effectiveFileId(pageId, fileId);
                     return com.deltanexus.system.match.raid.RaidDefinition
-                            .defaultJson(id.isEmpty() ? "example" : id, false);
-                }
-                case "bomb": {
-                    String id = effectiveFileId(pageId, fileId);
-                    return com.deltanexus.system.match.bomb.BombDefinition
                             .defaultJson(id.isEmpty() ? "example" : id, false);
                 }
                 case "extract":
@@ -1027,9 +1016,6 @@ public final class CfgSchemaProvider {
             switch (pageId) {
                 case "raid":
                     com.deltanexus.system.match.core.MatchRegistry.reload();
-                    break;
-                case "bomb":
-                    com.deltanexus.system.match.bomb.BombCatalog.reload();
                     break;
                 case "matchglobal":
                     com.deltanexus.system.match.core.MatchGlobalConfig.reload();

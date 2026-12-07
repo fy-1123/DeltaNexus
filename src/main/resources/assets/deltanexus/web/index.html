@@ -1980,7 +1980,6 @@
             <span class="nav-item" data-target="sec-perm"><span class="icon">🔐</span>权限管理</span>
             <span class="nav-item" data-target="sec-trade"><span class="icon">🛒</span>交易行</span>
             <span class="nav-item" data-target="sec-cfgmatch"><span class="icon">🎯</span>搜打撤配置</span>
-            <span class="nav-item" data-target="sec-cfgbomb"><span class="icon">💣</span>爆破配置</span>
             <span class="nav-item" data-target="sec-cfgmatchglobal"><span class="icon">🧭</span>战局·全局</span>
             <span class="nav-item" data-target="sec-cfgdoor"><span class="icon">🔑</span>门禁</span>
             <span class="nav-item" data-target="sec-cfgextract"><span class="icon">🚪</span>撤离点</span>
@@ -2557,24 +2556,6 @@
             <div id="cfgDoorForm" class="cfg-form"><p class="w9-empty">正在读取 doors.json…</p></div>
         </section>
 
-        <!-- 爆破配置（0.6.0Beta W15 D6：独立页，只编辑 match/bomb/*.json） -->
-        <section id="sec-cfgbomb" class="section-panel">
-            <div class="sec-head">
-                <h2>爆破配置</h2>
-                <p class="sec-desc">选择要编辑的爆破战局文件后，在这里逐项填写：买点、攻守双方出生点、阶段时长、包点 / 拆包点、经济与商店等，<b>不需要手改 JSON 文件</b>。保存前自动校验，未在表单中出现的字段会原样保留。</p>
-            </div>
-            <div class="w9-toolbar">
-                <label class="w9-label" for="cfgBombFileSel">文件</label>
-                <select id="cfgBombFileSel" class="w9-input" style="min-width:220px" onchange="cfgPickFile('bomb')"></select>
-                <button class="btn small" onclick="cfgRefresh('bomb')">↻ 刷新列表</button>
-                <span class="grow"></span>
-                <button class="btn" onclick="cfgReopen('bomb')">↺ 重新加载</button>
-                <button class="btn green" onclick="cfgSave('bomb')">💾 保存并生效</button>
-                <span id="cfgBombMsg" class="w9-status"></span>
-            </div>
-            <div id="cfgBombForm" class="cfg-form"><p class="w9-empty">正在读取爆破文件…</p></div>
-        </section>
-
         <!-- 撤离点（0.6.0Beta W9：点位列直接编辑，含玩家坐标取点） -->
         <section id="sec-cfgextract" class="section-panel">
             <div class="sec-head">
@@ -2777,7 +2758,6 @@
             'sec-cfgmatch': '搜打撤配置：选一个 raid 文件，编辑出生点、撤离点、队伍适用撤离点与准入价值。爆破战局在左侧「爆破配置」页。',
             'sec-cfgmatchglobal': '战局全局规则：四组通用配置 + 九类「战局内禁用权限」；改完点「保存并生效」立刻对在线战局生效。',
             'sec-cfgdoor': '门禁：登记受管门与卡定义；坐标填下半块，卡 id 大小写不敏感。文件在世界存档里，需要服务端在线才能读写。',
-            'sec-cfgbomb': '爆破配置：选一个 bomb 文件，编辑买点、出生点、阶段时长与包点 / 拆包点。',
             'sec-cfgextract': '撤离点：每个点一张卡片，可增删 / 复制，也可按在线玩家坐标一键取点。',
             'sec-cfgloot': '战利品：左侧选表 → 先填容器标题与搜空后冷却，再配掉落条目（点摘要行展开）。',
             'sec-cfgdfs': 'DFS 改枪台：兑换比与兑换上下限；保存后立刻生效，负值 -1 = 不限制、-2 = 沿用原版公式。',
@@ -2856,12 +2836,6 @@
                 { t: 'once_only 的门', d: '门的 once_only 勾上后只认一次性卡：耐久卡与永久卡一律不认。用途是「一次性通行证专用门」——过了就作废，拿永久卡来刷也不行。' },
                 { t: '不受管的门不会被拦', d: '只有登记在这里的门才会拦人；没登记的门照原版行为。所以改完记得点「保存并生效」，并在游戏里实测一扇。' }
             ],
-            'sec-cfgbomb': [
-                { t: '先选文件再编辑', d: '「文件」下拉只列 match/bomb 下的爆破战局文件；与「搜打撤配置」各自独立保存，不会互相覆盖。' },
-                { t: '时长单位', d: '准备 / 回合 / 安放 / 拆除 / 引信等时长字段单位都是秒，填整数，不要写 1.5m 这类写法。' },
-                { t: '包点 / 拆包点', d: 'plant_points 与 defuse_points 选的是多点位组（可多选）；点位组由服务端刷兵数据层维护，先建组再在这里引用。' },
-                { t: '队伍与商店', d: 'teams.attacker / teams.defender 的出生点与装备、economy 与 shop 都在同页；改动会影响下一局，进行中的战局等结束再改。' }
-            ],
             'sec-cfgextract': [
                 { t: '点位的三种形状', d: '每个撤离点可选 box / 球形 / 点位组等形状，范围参数与需求条件逐项显示；形状切换后只需改对应参数。' },
                 { t: '按玩家坐标取点', d: '用下拉选在线玩家后可一键按其当前位置生成点位，省去手填坐标。' },
@@ -2881,7 +2855,7 @@
                 { t: '总开关', d: '关掉后完全回到 DFS 原版行为，配置保留不删。装/卸 DFS 都不影响这份配置，装上就自动生效。' }
             ],
             'sec-cfgworldrules': [
-                { t: '三组归属', d: '开关按系统分组：通用组同时作用于两类战局，搜打撤组只影响 raid 战局，爆破组只影响 bomb 战局。' },
+                { t: '两组归属', d: '开关按系统分组：通用组与搜打撤组；B13-A 删爆破后不再有爆破组。' },
                 { t: '生效时机', d: '写入 world_rules.json，保存并重载后生效；进行中的战局建议等结束后再切开关。' },
                 { t: '关闭功能的影响', d: '关掉某功能后相关指令与界面入口会一起隐藏，玩家侧表现为「功能不存在」，排查问题前先确认这里没关。' }
             ],
@@ -2971,7 +2945,7 @@
 
             // 恢复上次活跃页签（仅白名单内 id，防 localStorage 注入非法选择器）
             // W7：物品价值不再有独立编辑页（⑰），价值由 value/item_values.json + 物品 lore 自动推导
-            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgbomb', 'sec-cfgmatchglobal', 'sec-cfgdoor', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
+            const TABS = ['sec-settings', 'sec-grid', 'sec-workbench', 'sec-recipe', 'sec-tree', 'sec-safe', 'sec-player', 'sec-perm', 'sec-trade', 'sec-cfgmatch', 'sec-cfgmatchglobal', 'sec-cfgdoor', 'sec-cfgextract', 'sec-cfgloot', 'sec-cfgdfs', 'sec-cfgworldrules', 'sec-lore'];
             const saved = localStorage.getItem('dn_activeTab');
             if (TABS.indexOf(saved) >= 0) activateTab(saved);
 
@@ -4799,14 +4773,13 @@
         // 0.6.0Beta（W9）：五个模块的语义化专用配置页
         //   - 战局 / 撤离点 = 声明式 schema + 通用渲染器
         //   - 战利品 v3 = 左侧表列表 + 右侧嵌套掉落树（collection 可再嵌套）
-        //   - 世界规则 = 按通用 / 搜打撤 / 爆破分组的开关卡片 + 维度覆盖
+        //   - 世界规则 = 按通用 / 搜打撤 分组的开关卡片 + 维度覆盖
         //   - 读取后深拷贝为工作模型，只覆盖表单管理的字段 → 未知字段保存时原样保留
         //   - 保存前 /api/config/validate，保存走 /api/config/save（原子写盘 + 热重载）
         //   - 不再提供「底层文件列表 / 原始 JSON 预览 / 整段文本编辑」
         // ============================================================
         const CFG_META = {
             match: { prefix: 'Match', module: 'match_raids', label: '搜打撤' },
-            bomb: { prefix: 'Bomb', module: 'match_bomb', label: '爆破' },
             matchglobal: { prefix: 'MatchGlobal', module: 'match_global', label: '战局·全局' },
             door: { prefix: 'Door', module: 'door', label: '门禁' },
             extract: { prefix: 'Extract', module: 'extract', label: '撤离点' },
@@ -4874,7 +4847,6 @@
         function cfgOnTab(targetId) {
             const map = {
                 'sec-cfgmatch': 'match',
-                'sec-cfgbomb': 'bomb',
                 'sec-cfgmatchglobal': 'matchglobal',
                 'sec-cfgdoor': 'door',
                 'sec-cfgextract': 'extract',
@@ -4987,7 +4959,7 @@
         async function cfgReopen(page) {
             if (page === 'worldrules') { await w9WorldLoad(); return; }
             if (page === 'loot') { CFG.lootSel = ''; await lootLoad(); return; }
-            if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
+            if (page === 'match') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'matchglobal') { await matchGlobalLoad(); return; }
             if (page === 'door') { await doorLoad(); return; }
@@ -4997,7 +4969,7 @@
         async function cfgRefresh(page) {
             if (page === 'loot') { await lootLoad(); return; }
             if (page === 'worldrules') { await w9WorldLoad(); return; }
-            if (page === 'match' || page === 'bomb') { await cfgMatchLoad(page); return; }
+            if (page === 'match') { await cfgMatchLoad(page); return; }
             if (page === 'extract') { await extractLoad(); return; }
             if (page === 'dfs') { await dfsLoad(); return; }
             if (page === 'matchglobal') { await matchGlobalLoad(); return; }
@@ -5750,69 +5722,8 @@
             ]);
         }
 
-        function cfgSchemaBomb() {
-            const buyZone = S.obj('buy_zone', '购买区', [
-                S.num('min_x', 'min_x'), S.num('min_y', 'min_y'), S.num('min_z', 'min_z'),
-                S.num('max_x', 'max_x'), S.num('max_y', 'max_y'), S.num('max_z', 'max_z'),
-                S.bool('enabled', '启用')
-            ]);
-            const team = (key, label) => S.obj(key, label, [
-                S.list('spawns', '出生点', cfgNumRow(['x', 'y', 'z', 'yaw', 'pitch', 'weight'])),
-                buyZone
-            ]);
-            return S.obj(null, '爆破战局', [
-                S.str('id', '战局 id'),
-                S.str('display_name', '显示名（直接写玩家可见文本）'),
-                S.bool('enabled', '启用'),
-                S.str('dimension', '维度 id'),
-                S.obj('teams', '队伍', [
-                    team('attacker', '进攻方'),
-                    team('defender', '防守方')
-                ]),
-                S.int('queue_min_wait_seconds', '排队最短等待（秒）'),
-                S.int('prep_seconds', '准备（秒）'),
-                S.int('extra_buy_seconds', '额外购买（秒）'),
-                S.int('round_seconds', '单回合（秒）'),
-                S.num('plant_seconds', '下包（秒）'),
-                S.num('defuse_seconds', '拆包（秒）'),
-                S.num('defuse_pliers_seconds', '钳子拆包（秒）'),
-                S.int('c4_fuse_seconds', 'C4 引信（秒）'),
-                S.int('duration_seconds', '总时长（秒）'),
-                S.multi('plant_points', '包点（点位组，可多选）', '组名来自世界存档的点位组数据；下包点按组内点位展开，保存为组名数组', { options: () => SP_GROUP_NAMES || [] }),
-                S.multi('defuse_points', '拆包点（点位组，可多选）', '同上；留空表示拆包不限点位', { options: () => SP_GROUP_NAMES || [] }),
-                S.obj('rounds', '回合制', [S.int('max_rounds', '最大回合'), S.int('win_score', '胜利分')]),
-                S.obj('economy', '经济', [
-                    S.int('start_money', '起始资金'), S.int('round_base', '回合基础'),
-                    S.int('plant_reward', '下包奖励'), S.int('defuse_reward', '拆包奖励'),
-                    S.int('kill_reward', '击杀奖励'), S.int('team_wipe_reward', '团灭奖励')
-                ]),
-                S.obj('shop', '商店', [
-                    S.bool('enabled', '启用'),
-                    S.list('entries', '商品', S.obj(null, '商品', [
-                        S.str('id', '商品 id'), S.str('icon_item', '图标物品'),
-                        S.str('kind', '类型'), S.num('price', '价格'),
-                        S.int('limit_per_round', '每回合限购')
-                    ]))
-                ]),
-                S.obj('hooks', '指令钩子', [
-                    S.list('on_round_start', 'on_round_start', cfgNoKey(S.str(null, '指令'))),
-                    S.list('on_plant', 'on_plant', cfgNoKey(S.str(null, '指令'))),
-                    S.list('on_defuse', 'on_defuse', cfgNoKey(S.str(null, '指令'))),
-                    S.list('on_match_end', 'on_match_end', cfgNoKey(S.str(null, '指令')))
-                ])
-            ]);
-        }
-
         function cfgDefaultDoc(page, module, file) {
             const base = String(file || '').replace(/\.json$/i, '');
-            if (page === 'bomb') {
-                const v = cfgNewValue(cfgSchemaBomb());
-                v.id = base;
-                v.enabled = true;
-                v.display_name = '示例爆破';
-                v.dimension = 'minecraft:overworld';
-                return v;
-            }
             if (page === 'match') {
                 const v = cfgNewValue(cfgSchemaRaid());
                 v.id = base;
@@ -5840,7 +5751,7 @@
         /** 搜打撤 / 爆破：读取文件列表 → 填文件下拉 → 打开首个文件或上次的文件。 */
         async function cfgMatchLoad(page) {
             const module = cfgModule(page);
-            const kind = page === 'bomb' ? '爆破' : '搜打撤';
+            const kind = '搜打撤';
             if (page === 'match') await cfgLoadSpawnerGroups();
             const r = await api('/api/config/list', { module: module });
             const st = cfgState(page);
@@ -5863,7 +5774,7 @@
                 if (sel) sel.value = target;
                 await cfgOpen(page, target);
             } else {
-                const name = page === 'bomb' ? 'new_bomb.json' : 'new_raid.json';
+                const name = 'new_raid.json';
                 CFG.doc = { page: page, module: module, file: name, json: cfgDefaultDoc(page, module, name) };
                 st.file = name;
                 cfgRenderForm(page);
@@ -5995,7 +5906,6 @@
 
         function cfgSchemaFor(page, module, file) {
             if (page === 'match') return cfgSchemaRaid();
-            if (page === 'bomb') return cfgSchemaBomb();
             if (page === 'extract') return cfgSchemaExtract();
             if (page === 'dfs') return cfgSchemaDfsWorkbench();
             if (page === 'matchglobal') return cfgSchemaMatchGlobal();
@@ -6091,14 +6001,13 @@
         function matchGlobalDefaultDoc() {
             return {
                 raid: { allow_manual_leave: false, reset_skills_on_start: true, max_concurrent_instances: 1 },
-                bomb: { allow_mid_leave: false, reset_skill_cd_per_round: true },
                 death_box: {
                     enabled: true, block: 'minecraft:chest', contents: 'all', owner_only: false,
                     owner_only_seconds: 0, despawn_seconds: 0, marker_glow: true, fallback: 'drop'
                 },
                 world: {
-                    dynamic_dimensions: true, dynamic_dimension_prefix: 'deltanexus:match_',
-                    release_on_match_end: true
+                    multi_instance: true, void_dimension: 'deltanexus:matches',
+                    min_spacing: 1024, blocks_per_tick: 4096, clear_on_release: true
                 },
                 match_permissions: Object.assign({}, MATCH_PERM_FACTORY)
             };
@@ -6111,10 +6020,6 @@
                     S.bool('reset_skills_on_start', '开局重置技能', '开局把技能冷却与轮次状态清零'),
                     S.int('max_concurrent_instances', '并发实例上限', '同一个战局同时最多开几场；0 = 不限制', { min: 0, max: 1024 })
                 ], '搜打撤通用行为'),
-                S.obj('bomb', '爆破', [
-                    S.bool('allow_mid_leave', '允许中途离开', '关掉后爆破局内不能主动退出'),
-                    S.bool('reset_skill_cd_per_round', '每回合重置技能冷却', '每回合开始时清技能冷却')
-                ], '爆破通用行为'),
                 S.obj('death_box', '死亡盒', [
                     S.bool('enabled', '启用死亡盒', '关掉后玩家死亡直接掉落物品，不生成死亡盒'),
                     S.str('block', '方块 id', '死亡盒用的方块，默认 minecraft:chest'),
@@ -6126,10 +6031,12 @@
                     S.en('fallback', '兜底策略', ['drop', 'keep'], '死亡盒生成失败时的处理：drop = 原地掉落，keep = 保留在尸体上')
                 ], '玩家死亡后的物品容器'),
                 S.obj('world', '战局世界', [
-                    S.bool('dynamic_dimensions', '动态维度', '每场战局开一个独立维度（需要 InfiniVerse）'),
-                    S.str('dynamic_dimension_prefix', '维度前缀', '动态维度 id 前缀，默认 deltanexus:match_'),
-                    S.bool('release_on_match_end', '结束后释放维度', '战局结束时卸载并删除动态维度')
-                ], '动态维度相关'),
+                    S.bool('multi_instance', '多实例（空维度）', '开启后每场战局把配置好的范围整块复制到空维度的独立格子里，互不干扰'),
+                    S.str('void_dimension', '空维度 id', '模组自带的空维度，默认 deltanexus:matches；一般不用改'),
+                    S.int('min_spacing', '格子最小间距', '两场战局的范围之间至少留多少格空地，默认 1024', { min: 0, max: 65536 }),
+                    S.int('blocks_per_tick', '每 tick 复制方块数', '复制是分帧做的；调大更快但更吃性能，默认 4096', { min: 64, max: 262144 }),
+                    S.bool('clear_on_release', '结束后清空格子', '战局结束时把复制过去的方块清掉，省内存；关掉则留着复用')
+                ], '空维度多实例'),
                 S.obj('match_permissions', '战局内禁用权限（九类）', MATCH_PERM_TYPES.map(t => S.bool(
                     t[0], t[1],
                     t[2] + '；出厂默认：' + (MATCH_PERM_FACTORY[t[0]] ? '允许' : '禁止')
@@ -6730,7 +6637,7 @@
         // ============================================================
         //  世界规则：按「通用 / 搜打撤 / 爆破」分组的开关卡片 + 维度覆盖
         //  归属以服务端 /api/config/world_rules_state 的 features[].system 为准
-        //  （服务端返回 WorldFeature.system().name()：BOTH / RAID / BOMB，前端统一转小写分桶；
+        //  （服务端返回 WorldFeature.system().name()：BOTH / RAID，前端统一转小写分桶；
         //  内置 W9_FEATURES.sys 仅作旧服务端缺字段时的兜底）。
         // ============================================================
         const W9_FEATURES = [
@@ -6743,7 +6650,6 @@
             { id: 'lore', name: '世界设定', desc: '物品 lore 与世界观文本', sys: 'both' },
             { id: 'grid', name: '容器网格', desc: '网格化容器界面', sys: 'both' },
             { id: 'raid', name: '突袭战局', desc: '摸金战局入口与流程', sys: 'raid' },
-            { id: 'bomb', name: '爆破战局', desc: '爆破战局入口与流程', sys: 'bomb' },
             { id: 'loot', name: '战利品', desc: '战利品表与掉落结算', sys: 'both' },
             { id: 'extract', name: '撤离', desc: '撤离点与撤离结算', sys: 'raid' },
             { id: 'loot_search', name: '战利品搜索', desc: '逐格搜索动画与耗时', sys: 'both' },
@@ -6753,7 +6659,6 @@
         const W9_SYSTEMS = [
             { key: 'both', title: '通用', desc: '两个系统共用：搜打撤与爆破都生效' },
             { key: 'raid', title: '搜打撤', desc: '仅搜打撤（摸金）战局生效' },
-            { key: 'bomb', title: '爆破', desc: '仅爆破战局生效' },
             { key: 'unknown', title: '未知', desc: '配置中存在但当前版本不认识的功能 id（保存时原样保留）' }
         ];
         const W9W = { features: [], dims: [] };
@@ -6767,7 +6672,7 @@
         function w9WorldSysOf(id) {
             const hit = (W9W.features || []).find(f => (typeof f === 'string' ? f : f.id) === id);
             let sys = (hit && typeof hit === 'object' && hit.system) ? String(hit.system).toLowerCase() : '';
-            if (sys !== 'both' && sys !== 'raid' && sys !== 'bomb') {
+            if (sys !== 'both' && sys !== 'raid') {
                 const meta = W9_FEATURES.find(f => f.id === id);
                 sys = meta ? (meta.sys || 'both') : 'unknown';
             }

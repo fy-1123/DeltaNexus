@@ -36,7 +36,7 @@ import org.lwjgl.glfw.GLFW;
  *
  * <p><b>它是什么</b>：把服务端下发的 {@link CfgSchema}（一棵字段树）渲染成「标签 + 控件」的行列表，
  * 玩家改完点保存，只把改过的叶子打包成 {@link CfgSchemaProvider.Edit} 发给服务端。
- * 覆盖 {@code CfgSchemas.pageIds()} 的全部页面（raid / bomb / matchglobal / extract / loot /
+ * 覆盖 {@code CfgSchemas.pageIds()} 的全部页面（raid / matchglobal / extract / loot /
  * worldrules / value / puzzle / trade / gridclass / upgrade / lore / safebox / dfs / sizes / workbenches）。</p>
  *
  * <p><b>为什么不再用 ModularUI</b>：库只支持 1.7.10 / 1.12.2 / 1.20.1 三个版本、没有 1.21.x 与
@@ -243,10 +243,10 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
      * 让世界里的高亮跟着「当前在编辑哪一页」走（B12-E）。
      *
      * <p><b>为什么由编辑器来发</b>：场景 id 的两个分量（页 id、文件名）只有编辑器知道。
-     * 让服务端去猜「你正在改哪个战局」是猜不准的——多文件页（raid / bomb）里文件名是玩家选的。</p>
+     * 让服务端去猜「你正在改哪个战局」是猜不准的——多文件页（raid）里文件名是玩家选的。</p>
      *
-     * <p>只有三个页有世界空间含义：{@code extract}（全部撤离点）、
-     * {@code raid:<id>}（某个战局的出生点与撤离点）、{@code bomb:<id>}（某个爆破的攻防出生点与购买区）。
+     * <p>只有两个页有世界空间含义：{@code extract}（全部撤离点）、
+     * {@code raid:<id>}（某个战局的出生点与撤离点）。
      * 其余页发空串 = 清屏，避免「在改战利品表，屏幕上还飘着上一个战局的点」。</p>
      */
     private void syncScene() {
@@ -260,9 +260,6 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         }
         if ("raid".equals(pageId) && !fileId.isBlank()) {
             return ConfigSceneService.SCENE_RAID_PREFIX + fileId;
-        }
-        if ("bomb".equals(pageId) && !fileId.isBlank()) {
-            return ConfigSceneService.SCENE_BOMB_PREFIX + fileId;
         }
         return "";
     }
@@ -280,7 +277,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     private void applySnapshot() {
         renderedVersion = ClientCfgState.version();
         waiting = false;
-        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid / bomb）里服务端挑的是字母序
+        // 请求时 fileId 为空 = 「让服务端挑第一个」。多文件页（raid）里服务端挑的是字母序
         // 第一个，客户端手里还是空串；不认下来，之后保存 / 切文件 / 数组增删都会带空 fileId 发出去，
         // 服务端按「路径不合法」拒绝（B10 踩过：症状是保存永远失败且提示莫名其妙）。
         if (fileId.isEmpty() && !ClientCfgState.fileId().isEmpty()) {
@@ -298,7 +295,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     : schema.fields().size() + " \u7ec4\u5b57\u6bb5") + " \u00b7 \u6539\u5b8c\u70b9\u300c\u4fdd\u5b58\u300d";
         }
         rebuild();
-        // 文件认下来了：场景 id 才完整（raid:<id> / bomb:<id> 都带文件名）。
+        // 文件认下来了：场景 id 才完整（raid:<id> 带文件名）。
         // 第一次 init 时 fileId 还是空串，那时发出去的是「无场景」，这里补一次。
         syncScene();
     }
