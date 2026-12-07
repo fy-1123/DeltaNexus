@@ -378,7 +378,7 @@ public final class PacketHandler {
         c2s(C2SSetDfsWorkbenchConfigPacket.class,
                 C2SSetDfsWorkbenchConfigPacket::encode, C2SSetDfsWorkbenchConfigPacket::decode,
                 C2SSetDfsWorkbenchConfigPacket::handle);
-        // B7：通用配置编辑器（一份 schema 驱动 18 个配置页；请求 / 批量改值 / 数组与字典增删）
+        // B7：通用配置编辑器（一份 schema 驱动 16 个配置页；请求 / 批量改值 / 数组与字典增删）
         c2s(C2SCfgRequestPacket.class,
                 C2SCfgRequestPacket::encode, C2SCfgRequestPacket::decode,
                 C2SCfgRequestPacket::handle);

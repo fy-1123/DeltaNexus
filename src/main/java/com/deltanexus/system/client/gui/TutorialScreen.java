@@ -23,7 +23,7 @@ import net.minecraft.network.chat.Component;
  * 首次打开编辑器时自动播（{@link TutorialState#shouldAutoStart()}），终端里有「新手引导」入口
  * 可随时重播（{@link TutorialState#requestReplay()}）。</p>
  *
- * <p><b>覆盖范围</b>（7 步）：主入口在哪 → 编辑器是什么 → 18 个配置页怎么选 → 多文件怎么切 →
+ * <p><b>覆盖范围</b>（7 步）：主入口在哪 → 编辑器是什么 → 16 个配置页怎么选 → 多文件怎么切 →
  * 四类控件怎么改 → 数组与字典怎么增删 → 保存与热重载、以及四条入口并存。</p>
  */
 public class TutorialScreen extends Screen implements DnScreenFeedback {
