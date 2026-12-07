@@ -23,6 +23,7 @@
 | `docs/CHANGELOG-0.6.0.md` | **0.6.0Beta 到底改了什么**：按**批次**（W1–W24、B1–B10g 共 31 段）列的玩家可感知变化总表 + 风险清单 + 用户原话。**历史的唯一总账**（README / HANDOVER / STATUS 都只保留最近几批并指向它） |
 | `docs/V0.6-FULL-CHANGES.md` | **0.6.0Beta 全量变更（按功能域）**：与 CHANGELOG 互补——CHANGELOG 按批次时间线，这份按**功能域**（配置基座 / 战局内核 / 外围系统 / 管理侧 / 新增清单 / 改动清单 / 删除清单 / 破坏性风险）。含与 0.5.1Beta 发布提交 `0eec160` 的逐项实测对照。**想知道「某功能现在长什么样、相比 0.5.1Beta 变了什么」看这份** |
 | `docs/CONFIG-TOOLS-INVENTORY.md` | **配置工具现状清单（2026-12-07 实测）**：五个入口（终端 / `/dn config` / `/dn admin` / Web / 9 根棒）各能改什么、16 个 schema 页的字段数与目标文件、4 个专用页、18 个 Web 页签、**七个没有游戏内编辑界面的配置文件**、编辑器缺的八项能力、9 根棒 + 17 种选择界面、缺口汇总。**要规划配置工具需求时先看这份** |
+| `docs/V0.6-OVERVIEW.html` | **0.6.0Beta 全景图（给人看的）**：单文件 HTML，不用技术名词，按「六大新系统 / 局内 / 场外 / 界面外观 / 管理员工具 / 联动 / 删掉了什么 / 版本号规则 / 未验证项」十节，每项可折叠。**要给非开发同学讲这一版加了什么时发这份**（浏览器直接打开，无外部依赖） |
 | `docs/GUIDE-RAID-CONFIG.md` | **搜打撤完整配置教程**（面向使用者，1400+ 行）：12 个系统的必配/建议/可选分档、逐系统字段详解、从零建「废弃工厂」的完整实操、30 条自检清单、25 行排错表、字段速查附录。**改搜打撤相关配置前先看它** |
 | `docs/0.6.0REBUILD-PLAN.md` | **0.6.0 重建计划（需求文档）**：逐条可溯源的现状核对（✅/🔧/❌/⚠ + 文件:行号）+ §5 已拍板决策表 + **§8 批次表（B1–B10g 全部已完成；B11 六条 + B11a + B11b + B11c + B11-5b + B11-5c + B11-5d + B11-5e 全部已完成）**。**开工前必读**，见 §0.6 |
 | `docs/LEAD-PROMPT.md` | **Lead 工作规范**：角色边界与做/派阈值、派活七要素与模板、三层验收、状态表八列、skills 路由、上下文纪律。**派活与验收一律按它执行** |
@@ -84,7 +85,9 @@
 6. **停下来等用户验收**，得到确认后再开下一批（用户 m00441 明确要求）。
 7. 验收后 `git commit` 存档点（用户要求提交但不推送）。
 
-**本轮不动的东西**：`mod_version` 保持 `0.6.0Beta`；协议 `PROTOCOL` 保持 `dn6`（用户 m00441 前一轮拍板「当前版本没公开，不用升级协议版本」）。
+**版本号规则（用户 m18420 拍板，2026-12-07 起生效）**：**每次改动代码，`gradle.properties` 的 `mod_version` 末位 +1**——`0.6.0Beta` → `0.6.1Beta` → `0.6.2Beta` …，不再逐次征求授权。判据是「有没有动 `src/main/java` 或 `src/main/resources` 下会被打进 jar 的东西」：只改 `docs/`、注释、提交信息、测试脚本的轮次**不加**。升完必须同步三处：`docs/STATUS.md` §0 快照表的「版本」行、`README.md` 版本历史、`HANDOVER.md` 版本历史。
+
+**本轮不动的东西**：协议 `PROTOCOL` 保持 `dn6`（用户 m00441 拍板「当前版本没公开，不用升级协议版本」）。
 
 ## 0.5 外部参考文档库（本地离线，不在本仓库内）
 
@@ -104,7 +107,7 @@
 ## 1. 项目概况
 
 - Minecraft **Forge 1.20.1**（47.x）模组，Java 17，Gradle 构建；版本号 **0.6.0Beta**（`gradle.properties:34`）。
-- **不要擅自升版本号**（用户明确要求：未授权不得改 `mod_version`，版本历史行也不得加新版本）。
+- **版本号规则**（用户 m18420，2026-12-07 起）：**每次改动代码，`mod_version` 末位 +1**（`0.6.0Beta` → `0.6.1Beta` → `0.6.2Beta`…），不再逐次征求授权。只改 `docs/`、注释、提交信息、`build/` 下脚本的轮次**不加**。详见 §0.6 末尾。
 - 主要包：`src/main/java/com/deltanexus/system/`（功能模块）、`.../client/`（客户端 UI/HUD/键位）、`.../network/packet/`（C2S/S2C 包）、`.../test/`（GameTest）、`src/main/resources/assets/deltanexus/web/index.html`（Web 编辑器单页）。
 - 模块划分：match（战局：raid/bomb/core/world/worldrule）、extract（撤离点）、loot（战利品，只服务绑定容器）、container（解谜容器，电脑/保险箱已移除）、grid（网格背包）、warehouse/gear/trade/workbench/recipe/tree/class（仓储/装备/交易/工作台/配方/升级树/物品分类）、spawner（刷兵数据层，W13 起由 raid 的 `RaidSpawnerDriver` 调度）、compat（DFS/InfiniVerse 软依赖；**B12-A 起 TACZ 联动与子弹分级/弹甲整块删除**）、hud、web（Web 编辑器）、tool（9 种配置标记棒）。
 - **入口划分**：玩家/管理指令直接挂 `/dn` 根：`/dn raid ...`（搜打撤，含 `/dn raid world`、`/dn raid extract`）、`/dn bomb ...`（爆破，含 `/dn bomb world`）、`/dn world`（全部世界规则分组视图）、`/dn spawner ...`（B5 恢复的**运行入口**：list/info/run/dry-run/log，配置编辑仍走 Web + 标记棒）。

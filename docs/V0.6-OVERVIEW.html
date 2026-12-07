@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三角联结 0.6.0Beta · 全景图</title>
+<style>
+:root{
+  --bg:#0C0E14; --surface:#14171F; --raised:#1B1F29; --raised-hover:#232833;
+  --header:#232A36; --border:#2E3440; --border-strong:#3D4553; --border-faint:#232833;
+  --accent:#E2A94F; --accent-bright:#FFE0A2; --accent-dim:#3A2F14;
+  --text:#F2F2EF; --text2:#D6DAE0; --muted:#9EA4AC; --faint:#8A8A90;
+  --ok:#83CA97; --warn:#F5C576; --danger:#E8737B; --info:#83C2F0;
+  --pad:14px; --radius:3px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+  font-size:15px; line-height:1.75; -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent); text-decoration:none}
+a:hover{color:var(--accent-bright); text-decoration:underline}
+code{
+  font-family:"Cascadia Mono",Consolas,monospace; font-size:.88em;
+  background:var(--raised); border:1px solid var(--border-faint);
+  border-radius:2px; padding:1px 5px; color:var(--accent-bright);
+}
+.wrap{max-width:1180px; margin:0 auto; padding:0 20px 90px}
+
+/* ── 顶部 ── */
+header.hero{
+  background:linear-gradient(180deg,#171B24 0%,var(--bg) 100%);
+  border-bottom:1px solid var(--border);
+  padding:52px 20px 40px; margin-bottom:0;
+}
+.hero-in{max-width:1180px; margin:0 auto}
+.hero .kicker{
+  font-size:12px; letter-spacing:.22em; color:var(--accent);
+  text-transform:uppercase; margin-bottom:14px;
+}
+.hero h1{
+  font-size:40px; line-height:1.25; margin:0 0 16px; font-weight:700;
+  letter-spacing:.01em;
+}
+.hero h1 em{color:var(--accent); font-style:normal}
+.hero .lede{
+  font-size:17px; color:var(--text2); max-width:820px; margin:0 0 26px;
+}
+.hero .lede b{color:var(--accent-bright); font-weight:600}
+.pillrow{display:flex; flex-wrap:wrap; gap:8px}
+.pill{
+  font-size:12.5px; padding:4px 12px; border-radius:99px;
+  background:var(--raised); border:1px solid var(--border);
+  color:var(--text2);
+}
+.pill b{color:var(--accent); font-weight:600}
+
+/* ── 导航 ── */
+nav.toc{
+  position:sticky; top:0; z-index:40;
+  background:rgba(12,14,20,.94); backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+nav.toc .in{
+  max-width:1180px; margin:0 auto; padding:0 20px;
+  display:flex; gap:4px; overflow-x:auto; scrollbar-width:none;
+}
+nav.toc .in::-webkit-scrollbar{display:none}
+nav.toc a{
+  flex:0 0 auto; padding:13px 13px 11px; font-size:13.5px;
+  color:var(--muted); border-bottom:2px solid transparent; text-decoration:none;
+}
+nav.toc a:hover{color:var(--accent); border-bottom-color:var(--accent-dim); text-decoration:none}
+
+/* ── 区块 ── */
+section{padding-top:56px; scroll-margin-top:52px}
+h2.sec{
+  font-size:13px; letter-spacing:.2em; color:var(--accent);
+  text-transform:uppercase; margin:0 0 8px; font-weight:600;
+}
+h3.sec-title{
+  font-size:26px; margin:0 0 8px; font-weight:700; line-height:1.35;
+}
+p.sec-desc{color:var(--muted); margin:0 0 26px; max-width:860px; font-size:14.5px}
+hr.rule{border:0; border-top:1px solid var(--border); margin:0}
+
+/* ── 数字卡 ── */
+.stats{
+  display:grid; grid-template-columns:repeat(3,1fr);
+  gap:10px; margin:22px 0 8px;
+}
+.stat{
+  background:var(--surface); border:1px solid var(--border);
+  border-top:2px solid var(--accent-dim); border-radius:var(--radius);
+  padding:14px 14px 12px;
+}
+.stat .n{font-size:27px; font-weight:700; color:var(--accent); line-height:1.1; letter-spacing:-.01em}
+.stat .n small{font-size:14px; color:var(--muted); font-weight:400; margin-left:2px}
+.stat .l{font-size:12.5px; color:var(--muted); margin-top:5px}
+
+/* ── 功能卡 ── */
+.cards{
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr));
+  gap:12px; align-items:start;
+}
+details.card{
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--radius); overflow:hidden;
+}
+details.card[open]{border-color:var(--border-strong)}
+details.card > summary{
+  list-style:none; cursor:pointer; padding:15px 16px;
+  display:flex; align-items:flex-start; gap:12px;
+  background:var(--raised); border-bottom:1px solid transparent;
+  transition:background .12s;
+}
+details.card > summary::-webkit-details-marker{display:none}
+details.card > summary:hover{background:var(--raised-hover)}
+details.card[open] > summary{border-bottom-color:var(--border-faint); background:var(--header)}
+summary .ico{font-size:20px; line-height:1.3; flex:0 0 auto; filter:saturate(.85)}
+summary .ttl{flex:1 1 auto; min-width:0}
+summary .ttl .name{font-size:15.5px; font-weight:600; color:var(--text); display:block}
+summary .ttl .one{font-size:12.5px; color:var(--muted); display:block; margin-top:2px}
+summary .chev{
+  flex:0 0 auto; color:var(--faint); font-size:13px; margin-top:3px;
+  transition:transform .15s;
+}
+details.card[open] summary .chev{transform:rotate(90deg); color:var(--accent)}
+.card-body{padding:14px 16px 16px}
+.card-body ul{margin:0 0 10px; padding-left:19px}
+.card-body li{margin:3px 0; color:var(--text2); font-size:14px}
+.card-body li::marker{color:var(--accent-dim)}
+.card-body .how{
+  font-size:13.5px; color:var(--text2); background:var(--raised);
+  border-left:2px solid var(--accent); border-radius:0 2px 2px 0;
+  padding:8px 12px; margin:10px 0 0;
+}
+.card-body .how b{color:var(--accent-bright); font-weight:600}
+.tag{
+  display:inline-block; font-size:11px; padding:1px 7px; border-radius:2px;
+  background:var(--accent-dim); color:var(--accent-bright);
+  border:1px solid var(--border-faint); margin-left:6px; vertical-align:1px;
+  font-weight:400; letter-spacing:.02em;
+}
+.tag.g{background:#173022; color:var(--ok); border-color:#1E3B29}
+.tag.r{background:#301A1D; color:var(--danger); border-color:#3D2126}
+.tag.b{background:#152634; color:var(--info); border-color:#1C3244}
+
+/* ── 折叠技术备注 ── */
+details.tech{
+  margin-top:11px; border-top:1px dashed var(--border-faint); padding-top:9px;
+}
+details.tech > summary{
+  list-style:none; cursor:pointer; font-size:12.5px; color:var(--faint);
+  display:flex; align-items:center; gap:6px;
+}
+details.tech > summary::-webkit-details-marker{display:none}
+details.tech > summary:hover{color:var(--accent)}
+details.tech > summary::before{content:"▸"; font-size:10px; transition:transform .15s}
+details.tech[open] > summary::before{transform:rotate(90deg)}
+details.tech .tw{padding:9px 0 0; font-size:13px; color:var(--muted)}
+details.tech .tw code{font-size:12px}
+
+/* ── 时间线 ── */
+.timeline{position:relative; margin:22px 0 0; padding-left:26px}
+.timeline::before{
+  content:""; position:absolute; left:5px; top:6px; bottom:6px; width:2px;
+  background:linear-gradient(180deg,var(--accent) 0%,var(--accent-dim) 100%);
+}
+.tl-item{position:relative; padding:0 0 22px}
+.tl-item::before{
+  content:""; position:absolute; left:-26px; top:7px; width:12px; height:12px;
+  border-radius:50%; background:var(--bg); border:2px solid var(--accent);
+}
+.tl-item.done::before{background:var(--accent)}
+.tl-item .when{font-size:12px; color:var(--accent); letter-spacing:.08em}
+.tl-item .what{font-size:15px; font-weight:600; margin:2px 0 3px}
+.tl-item .why{font-size:13.5px; color:var(--muted); max-width:760px}
+
+/* ── 表格 ── */
+table{width:100%; border-collapse:collapse; margin:16px 0 0; font-size:14px}
+th{
+  text-align:left; font-size:12px; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--muted); font-weight:600; padding:8px 10px;
+  border-bottom:1px solid var(--border-strong); white-space:nowrap;
+}
+td{padding:9px 10px; border-bottom:1px solid var(--border-faint); color:var(--text2); vertical-align:top}
+tbody tr:hover td{background:var(--raised)}
+td.k{color:var(--text); font-weight:500; white-space:nowrap}
+
+/* ── 提示块 ── */
+.note{
+  background:var(--raised); border-left:3px solid var(--info);
+  border-radius:0 2px 2px 0; padding:12px 16px; margin:16px 0;
+  font-size:14px; color:var(--text2);
+}
+.note.warn{border-left-color:var(--warn)}
+.note.bad{border-left-color:var(--danger)}
+.note.good{border-left-color:var(--ok)}
+.note b{color:var(--text)}
+
+/* ── 页脚 ── */
+footer{
+  border-top:1px solid var(--border); margin-top:70px; padding-top:26px;
+  font-size:13px; color:var(--faint);
+}
+footer code{font-size:11.5px}
+
+@media(max-width:640px){
+  .hero h1{font-size:28px}
+  .cards{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-in">
+    <div class="kicker">DeltaNexus · 三角联结</div>
+    <h1>0.6.0Beta 到底加了什么<br><em>一份不用懂代码也能看完的清单</em></h1>
+    <p class="lede">
+      这一版把整个模组从「一堆零散功能」重做成了<b>一套能真正开局的游戏框架</b>：
+      有战局、有撤离、有战利品、有门禁、有队伍、有战前配装，管理员还有一整套不用改文件就能调的工具。
+      下面按「玩家能摸到什么」分类，每张卡片点开就是细节。
+    </p>
+    <div class="pillrow">
+      <span class="pill">版本 <b>0.6.0Beta</b></span>
+      <span class="pill">Minecraft <b>1.20.1 · Forge</b></span>
+      <span class="pill">联机协议 <b>dn6</b></span>
+      <span class="pill">新系统 <b>6 个</b></span>
+      <span class="pill">新界面 <b>24 个</b></span>
+      <span class="pill">配置页 <b>16 个</b></span>
+      <span class="pill">管理员工具 <b>9 根</b></span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="in">
+    <a href="#numbers">一眼看规模</a>
+    <a href="#systems">六大新系统</a>
+    <a href="#combat">战局怎么打</a>
+    <a href="#support">战局周边</a>
+    <a href="#screen">界面长什么样</a>
+    <a href="#admin">管理员怎么调</a>
+    <a href="#compat">和别的模组</a>
+    <a href="#removed">删掉了什么</a>
+    <a href="#version">版本号规则</a>
+    <a href="#todo">还没验证的</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+<!-- ══════════ 数字 ══════════ -->
+<section id="numbers">
+  <h2 class="sec">01 / 规模</h2>
+  <h3 class="sec-title">一眼看规模</h3>
+  <p class="sec-desc">
+    左边是 0.5.1Beta（上一版），右边是现在。不用看文件，看数字就知道这一版动了多大。
+  </p>
+
+  <div class="stats">
+    <div class="stat"><div class="n">6</div><div class="l">全新系统</div></div>
+    <div class="stat"><div class="n">24</div><div class="l">新界面（原来 22 → 现在 46）</div></div>
+    <div class="stat"><div class="n">16</div><div class="l">游戏内配置页（原来 0）</div></div>
+    <div class="stat"><div class="n">15</div><div class="l">世界功能开关</div></div>
+    <div class="stat"><div class="n">18</div><div class="l">网页编辑器页签</div></div>
+    <div class="stat"><div class="n">9</div><div class="l">管理员标记棒</div></div>
+    <div class="stat"><div class="n">492</div><div class="l">自动测试（43 个测试类）</div></div>
+    <div class="stat"><div class="n">1474</div><div class="l">界面文案（原来 276 条）</div></div>
+    <div class="stat"><div class="n">89</div><div class="l">联机数据通道（原来 36）</div></div>
+  </div>
+
+  <table>
+    <thead><tr><th>项目</th><th>0.5.1Beta</th><th>0.6.0Beta</th><th>变化</th></tr></thead>
+    <tbody>
+      <tr><td class="k">游戏内能改配置的地方</td><td>0 个</td><td>16 个页面 + 4 个专用工具</td><td>从无到有</td></tr>
+      <tr><td class="k">管理员指令</td><td>散在几十个顶层</td><td>收成 4 个入口</td><td>重排</td></tr>
+      <tr><td class="k">玩家按得到的键</td><td>少数几个</td><td>5 个默认绑定 + 6 个可自绑</td><td>+新界面</td></tr>
+      <tr><td class="k">进游戏后第一步做什么</td><td>自己猜</td><td>7 步引导教程</td><td>从无到有</td></tr>
+      <tr><td class="k">需要额外装的模组</td><td>无</td><td>无（中途装过又拆了）</td><td>不变</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 六大新系统 ══════════ -->
+<section id="systems">
+  <h2 class="sec">02 / 核心</h2>
+  <h3 class="sec-title">六大全新系统</h3>
+  <p class="sec-desc">
+    这六样东西 0.5.1Beta 里<b>完全不存在</b>，是 0.6.0 从零建起来的。点开任意一张看它具体能干什么。
+  </p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">🏗️</span>
+        <span class="ttl">
+          <span class="name">战局内核<span class="tag">新地基</span></span>
+          <span class="one">让「开一局游戏」这件事本身成立</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>战局登记</b>：管理员预先定义好一张张「地图」（配置文件），玩家从列表里挑。</li>
+          <li><b>开局 / 结束 / 重开</b>：一局的生命周期由系统管，不用手动敲指令兜底。</li>
+          <li><b>排队</b>：人满就排队，有人退出自动补位。</li>
+          <li><b>大厅</b>：开局前所有人待在一起，能看到谁在、谁准备好了、还差多久开。</li>
+          <li><b>倒计时</b>：开局前屏幕上方与聊天框同时提示剩余秒数。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>按 <b>M</b> 打开战局大厅 → 选地图 → 点「加入」→ 点「准备」→ 队长点「开始」。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            实现在 <code>match/core/</code>（<code>MatchRegistry</code> / <code>MatchManager</code> / <code>MatchInstance</code> / <code>MatchStatus</code>）。
+            状态机 <code>NOT_STARTED → RUNNING → ENDED</code>；<code>MatchManager.instances()</code> 用双检锁缓存（W23 性能审计）。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🎒</span>
+        <span class="ttl">
+          <span class="name">摸金战局（搜打撤）<span class="tag">新玩法</span></span>
+          <span class="one">进去搜东西、活着撤出来，死了就白跑</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>出生点</b>：三种分配策略——按顺序、随机、同队共用一处。</li>
+          <li><b>撤离点</b>：地图上有若干出口，要满足条件（时间到 / 有道具 / 队伍够人）才能用。</li>
+          <li><b>死亡盒</b>：死了身上的东西掉在原地，别人能捡。</li>
+          <li><b>准入门槛</b>：可以要求玩家身上带够多少价值的东西才能进（防空手白嫖）。</li>
+          <li><b>撤离奖励</b>：撤出来的东西进仓库，死了就没了。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>大厅选「搜打撤」→ 进图 → 找物资 → 走到撤离点按提示操作。
+          按 <b>V</b> 看当前地图所有撤离点，屏幕上会有箭头指向最近的。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>match/raid/RaidDefinition</code> + <code>match/core/SpawnAllocator</code>（<code>SpawnStrategy</code> 默认 <code>RANDOM</code>）
+            + <code>extract/</code>。<code>DEFAULT</code> 刻意是随机：改成顺序会让所有既有地图在升级那一刻悄悄换掉出生点分布。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">💣</span>
+        <span class="ttl">
+          <span class="name">爆破战局<span class="tag">新玩法</span></span>
+          <span class="one">下包 / 拆包 / 回合制 / 买装备</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>两个阵营</b>：进攻方负责下包，防守方负责拆。</li>
+          <li><b>下包点与拆包</b>：专用道具 C4 与钳子，有安装 / 拆除读条。</li>
+          <li><b>回合制</b>：赢一回合拿经济，输了下一回合可以少花钱。</li>
+          <li><b>局内商店</b>：用回合经济买装备，不用回主城。</li>
+          <li><b>胜负判定</b>：包炸了 / 拆掉了 / 全灭，系统自动结算。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>大厅选「爆破」→ 分队 → 局内买装备 → 进攻方带 C4 去点位下包，防守方用钳子拆。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>match/bomb/</code>（<code>BombService</code> / <code>BombCatalog</code> / 经济与商店）。
+            C4 与钳子对应 <code>deltanexus:c4</code> / <code>deltanexus:pliers</code>。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🔑</span>
+        <span class="ttl">
+          <span class="name">门禁系统<span class="tag">新系统</span></span>
+          <span class="one">给地图上的门配卡，没卡打不开</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>受管门</b>：管理员指定哪些门要刷卡，其余门照常。</li>
+          <li><b>三种卡</b>：永久卡（一直能用）、一次性卡（用一次消失）、耐久卡（用 N 次）。</li>
+          <li><b>钥匙包</b>：一个 9 格的小包，把卡装进去，右键直接开包里的卡。</li>
+          <li><b>登记方式</b>：管理员站在门前，用配置页「瞄准登记」一下就把这扇门加进表里。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>拿到卡（或钥匙包）→ 走到受管门前右键。
+          <b>管理员：</b>终端 → 门禁页，或用 <code>/dn config door</code>。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>door/</code> 14 个类 + <code>KeyPackMenu</code>。坐标一律存<b>下半块</b>；不受管的门<b>绝不能拦截事件</b>，
+            否则全世界的门都会被吃掉。受管门不要接红石（<code>neighborChanged</code> 会覆盖状态）。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">👥</span>
+        <span class="ttl">
+          <span class="name">队伍系统<span class="tag">新系统</span></span>
+          <span class="one">组队、审批、队长带队进场</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>建队 / 申请 / 审批</b>：队长可以把人拉进来，也可以设成需要审批。</li>
+          <li><b>转让与解散</b>：队长可以移交，也可以原地解散。</li>
+          <li><b>自动分队</b>：进战局时按队伍分配阵营，不会把队友拆散。</li>
+          <li><b>整队加入</b>：队长点「加入」整队一起进；只要有一人条件不满足就整队回滚，不会出现「一半人进去了」。</li>
+          <li><b>人数上限</b>：默认 8 人，管理员可改（1–64）。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>按 <b>G</b> 打开队伍界面 → 邀请 / 审批 / 准备。队长在大厅点「开始」带全队进。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>match/party/</code>（<code>Party</code> / <code>PartyManager</code>，会话级、不写盘）+ <code>PartyGate</code> 纯逻辑门槛。
+            测试抓出过真 bug：队长转让时没把离队的原队长摘掉，导致转让后人数变 2。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🪖</span>
+        <span class="ttl">
+          <span class="name">行前战备<span class="tag">新系统</span></span>
+          <span class="one">进图前配装，还能记住上次穿了什么</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>一屏配装</b>：左边四个装备槽（头 / 甲 / 胸挂 / 背包）+ 玩家模型预览，右边是背包、口袋、快捷栏。</li>
+          <li><b>就地购买</b>：右边是交易面板，看到缺什么直接买，买完自动穿上。</li>
+          <li><b>按槽位筛选</b>：点一下「头」，商品列表只剩头盔。</li>
+          <li><b>记住上次</b>：点「保存」记下这套装，下次一键还原。</li>
+          <li><b>撤出来也回这里</b>：撤离成功 → 保存起装 → 自动回到配装页。</li>
+        </ul>
+        <div class="how">
+          <b>玩家怎么用：</b>大厅点「行前战备」，或在 DFS 开始游戏页点进入。底部三个按钮：保存 / 还原 / 清空。
+        </div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>menu/LoadoutMenu</code>（真容器菜单，胸挂 4×3 + 背包 6×4 + 口袋 5 + 快捷栏 9 + 主背包 27）
+            + <code>server/LoadoutService</code> + <code>client/gui/LoadoutScreen</code>。
+            四个装备槽用 <code>LoadoutEquipSlot</code>（容器索引 <code>39 - index</code>）。
+          </div>
+        </details>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 战局怎么打 ══════════ -->
+<section id="combat">
+  <h2 class="sec">03 / 局内</h2>
+  <h3 class="sec-title">战局里面能做什么</h3>
+  <p class="sec-desc">进了图之后，除了打，还有这些。</p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">🚪</span>
+        <span class="ttl">
+          <span class="name">撤离点</span>
+          <span class="one">出口、条件、屏幕上的箭头</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>形状可选</b>：点、方盒、圆柱，用线框直接画在世界里。</li>
+          <li><b>激活条件</b>：可以要求「开局 N 分钟后」「队伍里至少有 N 人」「持有某道具」「拉杆触发」。</li>
+          <li><b>屏幕指引</b>：HUD 上有箭头指向最近出口，还显示距离；<code>V</code> 键看全图列表。</li>
+          <li><b>队伍规则</b>：可以要求全队一起到齐才能撤。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>按 <b>V</b> 看列表，跟着箭头走，站进范围等读条。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">📦</span>
+        <span class="ttl">
+          <span class="name">战利品与逐格搜刮</span>
+          <span class="one">打开箱子不是立刻出货，要一格一格搜</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>绑定容器</b>：管理员把某张战利品表绑到一个方块上，这个方块就按表出货。</li>
+          <li><b>逐格揭开</b>：打开后格子一个个亮出来，越稀有的东西搜得越慢。</li>
+          <li><b>随机铺格</b>：每次开箱东西位置都不同，不能背位置。</li>
+          <li><b>不能跳过</b>：关掉再开不会加速，进度按每人独立记录。</li>
+          <li><b>搜过的还能开</b>：只剩没人拿的东西。</li>
+          <li><b>冷却</b>：每张表可以设重置时间。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>右键绑定过的箱子，等格子亮完，捡东西。</div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            表格式 v4（PhatLoots 语义），存 <code>loot/tables.json</code>；绑定关系存<b>方块实体</b>上（随方块 NBT 走，不写配置文件）。
+            单格时长配在 <code>grid_classes.json</code> 的 <code>search_seconds</code>。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🧩</span>
+        <span class="ttl">
+          <span class="name">解谜容器</span>
+          <span class="one">有些箱子要解个锁才能开</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>保险箱</b>：多列滚动密码盘，拨对才开。</li>
+          <li><b>电脑解密</b>：摩斯码转数字，输对才开。</li>
+          <li><b>怎么触发</b>：管理员把绑定容器的开门方式从「直接开」改成「要解锁」或「要解密」。</li>
+        </ul>
+        <div class="how"><b>管理员怎么用：</b><code>/dn loot openmode &lt;世界|坐标&gt; &lt;lock|decrypt&gt;</code></div>
+        <div class="note">
+          0.6.0 删掉的是「解谜方块」那一层外壳，<b>解谜玩法本身还在</b>，现在挂在战利品绑定容器上。
+        </div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🖥️</span>
+        <span class="ttl">
+          <span class="name">屏幕信息（HUD）</span>
+          <span class="one">撤离箭头、战局状态、炸弹提示，位置都能自己挪</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>战局 HUD</b>：剩余时间、队伍状态、比分。</li>
+          <li><b>撤离 HUD</b>：指向箭头、距离、范围框、标记图标。</li>
+          <li><b>爆破 HUD</b>：包的位置、拆除进度。</li>
+          <li><b>自由布局</b>：内置编辑器可以拖动每个元素、调缩放、调偏移，改完存盘。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>终端 → 「HUD 编辑器」，或 <code>/dn hud editor</code>。</div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>client/hud/HudEditorScreen</code>，<code>buildHits()</code> 共 12 组可拖拽区域
+            （统一开关 1 + 锚点 1 + 三个步进器 + 偏移重置 1 + 撤离四项 + <code>HudElement</code> 循环 2）。
+          </div>
+        </details>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 战局周边 ══════════ -->
+<section id="support">
+  <h2 class="sec">04 / 场外</h2>
+  <h3 class="sec-title">战局之外的部分</h3>
+  <p class="sec-desc">主城、仓库、交易这些「不在局内但天天要用」的东西。</p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">📥</span>
+        <span class="ttl">
+          <span class="name">仓库</span>
+          <span class="one">带分页与搜索的大储物柜</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>多行多列</b>：行数列数由管理员配，玩家能翻页。</li>
+          <li><b>搜索框</b>：按名字过滤。</li>
+          <li><b>撤回背包</b>：一件件往外拿，或一键全拿。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>终端 → 仓库，或绑定的快捷键 / 指令。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🧮</span>
+        <span class="ttl">
+          <span class="name">网格背包与物品尺寸</span>
+          <span class="one">东西占几格取决于它多大</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>尺寸系统</b>：每件物品有宽高，占对应格数。</li>
+          <li><b>网格背包</b>：按真实占位摆放，塞不下就是塞不下。</li>
+          <li><b>分类着色</b>：不同类别格子底色不同。</li>
+          <li><b>旋转</b>：按 <b>R</b> 把光标上的物品转 90 度。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>打开网格背包，拖动摆放；按 <b>R</b> 旋转。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">💰</span>
+        <span class="ttl">
+          <span class="name">交易行</span>
+          <span class="one">买卖、库存、刷新</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>按价买卖</b>：每件商品有买入价与卖出价。</li>
+          <li><b>库存</b>：可以限量，卖完就没了，能定时补货。</li>
+          <li><b>货币</b>：支持内置货币，也能接 Vault / PlayerPoints。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>终端 → 交易行；或在战备界面右侧直接买。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">⚙️</span>
+        <span class="ttl">
+          <span class="name">制造与工作台</span>
+          <span class="one">按配方做东西，带耗时与并行</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>配方</b>：输入 → 输出，可配多输入多输出。</li>
+          <li><b>耗时与并行</b>：做一件要多久、能同时做几件。</li>
+          <li><b>升级树</b>：花资源解锁更高级的配方。</li>
+          <li><b>多工作台</b>：不同工作台有不同配方表。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>终端 → 工作台 / 制造。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">📖</span>
+        <span class="ttl">
+          <span class="name">物品说明与世界设定</span>
+          <span class="one">东西上会带一段来历，鼠标悬停能看到</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>全局 lore</b>：给物品加一段背景文字，不改物品本身的数据。</li>
+          <li><b>价格显示</b>：鼠标悬停直接看到这件东西值多少钱。</li>
+          <li><b>不写进物品数据</b>：文字是渲染时加上的，所以不会污染存档、也不会跟别的模组打架。</li>
+        </ul>
+        <div class="how"><b>玩家怎么用：</b>鼠标悬停在物品上就能看到。</div>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 界面 ══════════ -->
+<section id="screen">
+  <h2 class="sec">05 / 外观</h2>
+  <h3 class="sec-title">界面长什么样</h3>
+  <p class="sec-desc">
+    这一版后半段专门重做了界面外观。三句话讲完：<b>颜色统一了、字号统一了、文字不再重影了。</b>
+  </p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">🎨</span>
+        <span class="ttl">
+          <span class="name">统一配色（暗底 + 单金）<span class="tag">重做</span></span>
+          <span class="one">以前每个界面各调各的色，现在只有一个来源</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>底色三级</b>：最暗的背景 / 面板 / 浮起的卡片。</li>
+          <li><b>一个强调色</b>：金色，只用来标「当前选中」「可点」「重要」。</li>
+          <li><b>语义色固定</b>：绿=成功、红=危险、黄=警告、蓝=信息、橙金=最高品质。</li>
+          <li><b>最高品质不用红</b>：以前最高档是红色，跟「危险」撞色，现在改成橙金。</li>
+          <li><b>文字四级明暗</b>：主文字、次要、弱化、极弱，对比度全部达到可读标准。</li>
+        </ul>
+        <div class="how"><b>玩家能看到的变化：</b>面板不再透出草地和天空；开关打开时是「暗金底 + 金边」而不是一整块纯黄。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">✍️</span>
+        <span class="ttl">
+          <span class="name">文字不再重影<span class="tag">修 bug</span></span>
+          <span class="one">以前中文看着像两层字叠在一起</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>原因</b>：为了做「阴影」，把同一段字画了两遍，第二遍是近乎纯黑、错开一像素。</li>
+          <li><b>后果</b>：中文笔画密，两遍叠起来就撑粗一倍，看着像重影。</li>
+          <li><b>修法</b>：改用游戏自带的阴影画法（只给字形最右列和最下行加暗色）。</li>
+          <li><b>覆盖面</b>：改了一个方法，<b>70 处调用点全部受益</b>。</li>
+        </ul>
+        <div class="note warn">
+          副作用：深色底上的字会比以前「轻」一点。如果你觉得字飘起来了，正确做法是<b>把底色加深</b>，不要把阴影改回双绘。
+        </div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🧱</span>
+        <span class="ttl">
+          <span class="name">拆掉了外部界面库<span class="tag r">删除</span></span>
+          <span class="one">为了改配置要多装一个 2.4 MB 的模组，不值</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>以前</b>：所有配置界面都靠一个第三方界面库画，玩家必须额外装它才能启动。</li>
+          <li><b>问题</b>：那个库只支持到 1.20.1，没有 1.21 也没有 NeoForge 版本 —— 我们一升大版本，16 个配置页会全部卡住。</li>
+          <li><b>现在</b>：界面全部自己画，<b>本模组零额外前置</b>。</li>
+          <li><b>好处</b>：玩家少装一个模组；我们升级不再被人卡脖子；颜色与布局能精确到像素。</li>
+        </ul>
+        <div class="how"><b>玩家能感知的：</b>以前必须装的 <code>modularui</code> 现在<b>可以删掉</b>，删掉照样能进游戏、能改配置。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">📐</span>
+        <span class="ttl">
+          <span class="name">配置时能看见位置<span class="tag">新能力</span></span>
+          <span class="one">改撤离点不再只能敲数字</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>问题</b>：以前配撤离点要填「最小 x / 最大 x / 最小 z…」六个数字，填完不知道在哪儿。</li>
+          <li><b>现在</b>：打开配置页，世界里直接画出线框，点到哪一行就高亮哪个对象。</li>
+          <li><b>覆盖</b>：撤离点范围、出生点、购买区、刷兵点都能这样看。</li>
+          <li><b>表单还在</b>：精确数值与批量复制仍然用表单 —— 表单给精度，线框给空间感。</li>
+        </ul>
+        <div class="how"><b>管理员怎么用：</b>终端 → 搜打撤 / 爆破配置页 → 切到有场景的那一页，世界里的线框会跟着出来。</div>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 管理员 ══════════ -->
+<section id="admin">
+  <h2 class="sec">06 / 管理</h2>
+  <h3 class="sec-title">管理员怎么调</h3>
+  <p class="sec-desc">
+    这一版最大的变化之一：<b>改配置不用再手改 JSON 文件了</b>。五个入口，各有各的场合。
+  </p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">⌨️</span>
+        <span class="ttl">
+          <span class="name">终端（按 P）<span class="tag">新入口</span></span>
+          <span class="one">一个面板进所有配置</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>一屏四组</b>：战局配置 / 物品与经济 / 系统 / 辅助工具。</li>
+          <li><b>20 个入口</b>：17 个配置页 + 3 个工具（HUD 编辑器 / 引导教程 / 按键设置）。</li>
+          <li><b>权限</b>：需要管理员（OP 2），<b>由服务端判定</b>，不是客户端自己说了算。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b>按 <b>P</b>，或直接敲 <code>/dn</code>。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">📝</span>
+        <span class="ttl">
+          <span class="name">游戏内配置编辑器<span class="tag">新系统</span></span>
+          <span class="one">16 个页面，共 323 个可改字段</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>16 个页</b>：搜打撤战局 / 爆破战局 / 战局·全局 / 撤离点 / 战利品 / 世界规则 / 物品价值 / 解谜容器 / 交易行 / 网格分类 / 升级树 / 世界设定 / 安全箱 / DFS 改枪台 / 物品尺寸 / 工作台。</li>
+          <li><b>字段最多的三页</b>：爆破 56 项、搜打撤 49 项、撤离点 48 项。</li>
+          <li><b>多文件页会先让你选文件</b>，不替你猜。</li>
+          <li><b>保存前不落盘</b>：改错了直接关掉，原文件不动。</li>
+          <li><b>四种专用页</b>：世界规则（15 个开关，点一下立即生效）、战利品（条目树）、门禁（瞄准登记）、DFS（四个数值 + 恢复原版）。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b>终端里点，或 <code>/dn config edit &lt;页名&gt;</code>。</div>
+        <details class="tech">
+          <summary>技术备注</summary>
+          <div class="tw">
+            <code>config/schema/</code> 定义「有哪些字段、什么类型、取值范围」，界面按这份定义自动生成，
+            所以加字段只要改定义、不用改界面代码。<code>CfgSchemas.pageIds()</code> 就是那 16 页。
+          </div>
+        </details>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🌐</span>
+        <span class="ttl">
+          <span class="name">网页编辑器</span>
+          <span class="one">浏览器里改，适合批量与看表格</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>18 个页签</b>：设置 / 网格 / 工作台 / 配方 / 升级树 / 安全箱 / 玩家 / 权限 / 交易 / 世界设定 + 8 个配置页。</li>
+          <li><b>只管本次进程</b>：不自动启动，要手动开。</li>
+          <li><b>只监听本机</b>：默认 127.0.0.1。</li>
+          <li><b>网页能改、游戏内改不了的</b>：权限、装备表、交易库存、配方、玩家数据。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b>游戏里敲 <code>/dn web on</code>，浏览器打开提示的地址。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🥢</span>
+        <span class="ttl">
+          <span class="name">9 根标记棒<span class="tag">新工具</span></span>
+          <span class="one">拿着棒子在世界里点，比敲坐标快</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>九根</b>：撤离点标记棒 / 战局出生点标记棒 / 刷兵点标记棒 / 炸弹安放点标记棒 / C4 拆包点标记棒 / 战利品试抽棒 / 物品价值查询棒 / 世界规则快捷棒 / 传送标记棒。</li>
+          <li><b>怎么用</b>：右键棒子 → 弹出选项列表 → 选一项 → 对着方块点。</li>
+          <li><b>必须先选目标</b>：棒子本身不记「我要改哪个战局」，目标信息写在棒子上，所以要先用棒子指定一次。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b>创造模式物品栏「三角联结：辅助工具」里拿。</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">📚</span>
+        <span class="ttl">
+          <span class="name">7 步引导教程<span class="tag">新</span></span>
+          <span class="one">第一次进配置界面自动播</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li>讲七件事：欢迎 → 配置编辑器是什么 → 怎么选页 → 多文件页怎么选 → 怎么改开关 → 怎么改数字 → 怎么让它生效。</li>
+          <li>随时可以重看，不会再来烦你。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b><code>/dn config tutorial</code></div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🌍</span>
+        <span class="ttl">
+          <span class="name">世界功能开关<span class="tag">新系统</span></span>
+          <span class="one">按维度决定哪些功能可用</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>15 个开关</b>：仓库 / 交易 / 工作台 / 特勤处 / 安全箱 / 装备 / 世界设定 / 网格背包 / 搜打撤 / 爆破 / 战利品 / 撤离点 / 逐格搜索 / 解谜容器 / 制造。</li>
+          <li><b>按维度生效</b>：主城开着、战局图里关掉，可以这么做。</li>
+          <li><b>点一下立即生效</b>，不用重启。</li>
+        </ul>
+        <div class="how"><b>怎么用：</b>终端 → 世界规则，或 <code>/dn config world</code>。</div>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 兼容 ══════════ -->
+<section id="compat">
+  <h2 class="sec">07 / 联动</h2>
+  <h3 class="sec-title">和别的模组怎么配合</h3>
+
+  <table>
+    <thead><tr><th>模组</th><th>关系</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="k">deltafoceskills（DFS）</td>
+        <td>软联动</td>
+        <td>装了就有「三角联结」页签与改枪台兑换规则；没装照样跑，不会崩。</td>
+      </tr>
+      <tr>
+        <td class="k">InfiniVerse</td>
+        <td>软联动</td>
+        <td>装了就能每局开一个新维度，打完自动回收；没装就用原版世界。</td>
+      </tr>
+      <tr>
+        <td class="k">TACZ（枪械）</td>
+        <td>不再依赖</td>
+        <td>0.6.0 中途做过一整套「子弹分级与弹甲」，后来整块删掉，伤害交回 TACZ 自己算。</td>
+      </tr>
+      <tr>
+        <td class="k">ModularUI（界面库）</td>
+        <td>已移除</td>
+        <td>以前是必需前置，现在整块拆掉，玩家不用再装。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="note good">
+    <b>一句话：</b>本模组现在<b>没有任何必需前置</b>。所有联动都是「有就更好，没有也能跑」。
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 删掉什么 ══════════ -->
+<section id="removed">
+  <h2 class="sec">08 / 减法</h2>
+  <h3 class="sec-title">删掉了什么（同样重要）</h3>
+  <p class="sec-desc">
+    一版只加不减会越来越重。这一版删掉的东西加起来比很多模组本体还大。
+  </p>
+
+  <div class="cards">
+
+    <details class="card">
+      <summary>
+        <span class="ico">🔫</span>
+        <span class="ttl">
+          <span class="name">子弹分级与弹甲<span class="tag r">整块删除</span></span>
+          <span class="one">9,594 行 / 37 个类，说砍就砍</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>曾经是什么</b>：自己实现一套子弹等级（1–6 级）、弹甲减伤、弹匣系统、换弹键位。</li>
+          <li><b>为什么删</b>：TACZ 自己做得更好；我们这套既增加学习成本，又和枪械模组的数值打架。</li>
+          <li><b>删完什么效果</b>：伤害完全交回 TACZ；不再抢 TACZ 的换弹键；不再往物品里写自定义数据。</li>
+          <li><b>连带删除</b>：世界规则少两位开关（17 → 15）、配置页少两页（18 → 16）、界面文案少 56 条。</li>
+        </ul>
+        <div class="note bad">
+          <b>玩家会失去的：</b>子弹分级、弹匣升级、换弹快捷键、等级 HUD。如果你之前依赖这些，这一版之后要改用 TACZ 自己的机制。
+        </div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🧩</span>
+        <span class="ttl">
+          <span class="name">解谜方块的「外壳」<span class="tag r">删除</span></span>
+          <span class="one">方块、菜单、界面都删了，玩法留下</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>删了</b>：专门的解谜方块、它的容器菜单、它的界面。</li>
+          <li><b>留下</b>：保险箱密码盘、电脑解密这两个玩法本身 —— 现在挂在战利品绑定容器上。</li>
+          <li><b>为什么</b>：两套容器系统维护成本翻倍，合并成一套后「绑定 → 解锁 → 出货」是一条链。</li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary>
+        <span class="ico">🧹</span>
+        <span class="ttl">
+          <span class="name">旧文件自动清理<span class="tag r">取消</span></span>
+          <span class="one">不再偷偷删你的配置文件</span>
+        </span>
+        <span class="chev">▸</span>
+      </summary>
+      <div class="card-body">
+        <ul>
+          <li><b>以前</b>：启动时会把几个「旧版本残留」的配置文件删掉。</li>
+          <li><b>现在</b>：不删了，也不读了。它们就静静躺在那里，你什么时候想删自己删。</li>
+          <li><b>为什么</b>：0.6.0 还没正式发布，没必要为兼容旧文件增加「误删」风险。</li>
+        </ul>
+      </div>
+    </details>
+
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 版本号 ══════════ -->
+<section id="version">
+  <h2 class="sec">09 / 规则</h2>
+  <h3 class="sec-title">版本号怎么算</h3>
+  <p class="sec-desc">
+    从 2026-12-07 起改的规则：<b>每次改代码，版本号最后一位 +1</b>。
+  </p>
+
+  <div class="timeline">
+    <div class="tl-item done">
+      <div class="when">0.6.0Beta（当前）</div>
+      <div class="what">整个 0.6 的全部工作都记在这一档下</div>
+      <div class="why">
+        从「重建计划」到「UI 重做」几十批工作都在这个版本号里完成。
+        历史<b>不拆成 0.6.1 / 0.6.2</b> —— 那些中间状态没有单独发布过，硬拆反而看不出对应关系。
+      </div>
+    </div>
+    <div class="tl-item">
+      <div class="when">0.6.1Beta（下一批）</div>
+      <div class="what">第一次真正改代码时自动 +1</div>
+      <div class="why">
+        判据：有没有动会被打进 jar 的东西。只改文档、注释、提交说明、构建脚本的轮次<b>不加</b>。
+      </div>
+    </div>
+    <div class="tl-item">
+      <div class="when">0.6.2Beta、0.6.3Beta …</div>
+      <div class="what">往后每改一次代码，末位 +1</div>
+      <div class="why">不用每次问，规则写进项目文档了。</div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>容易搞混的两件事：</b><br>
+    ① <b>模组版本号</b>（0.6.0Beta）—— 给人看的，跟 jar 文件同名。<br>
+    ② <b>联机协议号</b>（dn6）—— 给机器看的。服务器和客户端协议不一致就进不去。
+    它跟模组版本号<b>不是一回事</b>，也不会跟着 +1。
+  </div>
+</section>
+
+<hr class="rule" style="margin-top:56px">
+
+<!-- ══════════ 未验证 ══════════ -->
+<section id="todo">
+  <h2 class="sec">10 / 诚实</h2>
+  <h3 class="sec-title">哪些还没有被眼睛看过</h3>
+  <p class="sec-desc">
+    自动测试能证明「逻辑对」，但证明不了「好看」。下面这些只有代码、没人真正盯着屏幕看过。
+  </p>
+
+  <table>
+    <thead><tr><th>项目</th><th>状态</th><th>为什么要单独说</th></tr></thead>
+    <tbody>
+      <tr><td class="k">16 个配置页的界面</td><td><span class="tag r">未目视</span></td><td>自动测试能验证字段读写，但排版是否好看、有没有溢出，只有人眼能判断。</td></tr>
+      <tr><td class="k">四个高频界面（终端 / 队伍 / 大厅 / 战备）</td><td><span class="tag r">未目视</span></td><td>重画之后一帧都没截过。已知风险：终端面板比原来宽 8 像素，极小窗口可能横向溢出。</td></tr>
+      <tr><td class="k">配置时世界里的线框</td><td><span class="tag r">未目视</span></td><td>线框的透明度、和方块的遮挡关系、点行高亮的响应，都只有人眼能判断。</td></tr>
+      <tr><td class="k">非管理员的 P 键</td><td><span class="tag r">未手测</span></td><td>权限判定改到服务端了，但只有单人环境测过；真联机下普通玩家按 P 应该打不开。</td></tr>
+      <tr><td class="k">战备界面拖装备</td><td><span class="tag r">未手测</span></td><td>把装备从背包拖进四个装备槽，实际手感没试过。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note warn">
+    <b>最该先测的一条：</b>把测试客户端里的 <code>modularui</code> 模组文件删掉，确认还能正常启动、还能进配置页。
+    这是「拆掉外部库」这件事唯一真正的验收标准。
+  </div>
+</section>
+
+<footer>
+  <p>
+    <b>怎么继续查：</b>
+    <code>docs/V0.6-FULL-CHANGES.md</code>（按功能域的全量变更）·
+    <code>docs/CHANGELOG-0.6.0.md</code>（按批次时间线）·
+    <code>docs/CONFIG-TOOLS-INVENTORY.md</code>（配置工具能改什么、缺什么）·
+    <code>docs/STATUS.md</code>（每条结论在什么状态下可用）·
+    <code>docs/DECISIONS.md</code>（为什么这样设计）
+  </p>
+  <p>数据截至 2026-12-07 · 版本 0.6.0Beta · 协议 dn6 · 三角联结 DeltaNexus</p>
+</footer>
+
+</div>
+</body>
+</html>
