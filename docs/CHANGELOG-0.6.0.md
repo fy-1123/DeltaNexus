@@ -1,7 +1,7 @@
 # 0.6.0Beta 更新内容总账（截至 W22）
 
 > 用途：回答「0.6.0 到底改了什么」。按批次列**玩家/管理员能感知的变化**，每条给可复核出处（行号）。
-> 最近更新：2026-12-08（B13 删爆破 + 移除 InfiniVerse + 空维度多实例 + 转正式版）。**版本号自 B13-D 起为 `0.6.1`（去掉 `Beta` 后缀，不再使用 beta 状态）**。
+> 最近更新：2026-12-12（**B14-A 两个 DFS 开关**：禁用特勤处界面 / 无条件换角色）。**版本号自 B13-D 起去掉 `Beta` 后缀；B14-A 按「每次改代码末位 +1」升到 `0.6.2`**。
 >
 > 复核方式：`sed -n 'Np' <文件>`，例如 `sed -n '374p' README.md`。
 
@@ -516,6 +516,51 @@
 - **五个原生界面一帧都没被眼睛看过**（`check-javac` 与 GameTest 只证明「引用清干净了」）。验收判据六条见 `docs/STATUS.md` §5 首条，其中最关键的一条是：**客户端 `mods/` 里删掉 `modularui-mc1.20.1-3.3.1.jar` 之后仍能正常启动**。
 - **四个高频界面（战备 / 大厅 / 终端 / 队伍）尚未按新语言重画**——本轮只完成了令牌层与配置界面迁移，那四个界面的重画是下一批（B12-C）。
 - `DnConfigScreen` 的自由对象字段（`puzzle.containers.<block>.puzzle`、`by_dimension.<维度>` 这类 `<id>` 占位路径）仍是「新建条目后才能编辑」的旧行为，与 `GenericConfigScreen` 一致，未改善。
+
+### B14-A — 两个 DFS 开关：禁用特勤处界面 + 无条件换角色（用户 m20931，2026-12-12）
+
+**用户原话**：「添加功能：特勤处开关，开启后直接禁用dfs特勤处界面，包括换角色；联动TACZ-CS-ARMORY（tcs），把我们的爆破模式和仓库，工作台什么什么的都按tcs它的UI风格接入进去，然后把dfs换角色的界面也按tcs的ui风格接进去；添加开关：无条件换角色，开启后dfs换角色不再需要浮木物品」。
+
+★ **这条需求里的第三条（按 TCS 的 UI 风格重做我们的界面）经用户 m21386「那就不要了」当场作废**，本轮只做两个开关。第一条里的「爆破模式」也已随 B13-A 整块删除，不复存在。
+
+**为什么这样做**
+
+- **特勤处开关拦的是「打开动作」，不是「界面本身」**：DFS 打开特勤处的入口全部收敛到 `DFGUI_MAIN.openToOperator()`（全仓 9 处：1 个定义 + 8 个调用方），在它的 `HEAD` 拦一次就覆盖全部角色与输入处理器。另有一条独立入口 `GtiSpecialOperationsScreen.open()` 一并拦。
+- **无条件换角色拦的是「判定」，且拦在服务端也会执行的那一侧**：`CharacterSelectionManager.hasCharacterReselection(Player)` 只有一行读 NBT 的返回，在 `HEAD` 覆盖成 `true` 即可。这个 mixin 放 `"mixins"` 数组（双端共有）而不是 `"client"`，否则会出现「界面能点、服务端照扣浮木」的半残状态。
+- **不写持久化标记**：开关关掉后标记还在存档里 = 永久免费换角色，且无法回退。运行时覆盖判定才是可逆的。
+- **两个开关默认都关**：装模组不等于要砸掉 DFS 的特勤处界面，也不等于要取消浮木约束。
+
+**玩家可感知的变化**
+
+1. `/dn dfs link` 从四行变成**六行**，多了「特勤处界面」与「无条件换角色」两行。
+2. `/dn dfs link special true|false` 控制特勤处界面能不能打开；关着的时候点特勤处入口**没有任何反应**（不闪、不报错、不进界面）。
+3. `/dn dfs link reselect true|false` 控制换角色要不要浮木；打开后**客户端能点、服务端也不扣**。
+4. 两个开关互不干扰，各自独立写进 `config/deltanexus/dfs_link.json` 的 `special_ops_disabled` / `unlimited_reselect`。
+5. 不装 DFS 时一切照旧：三个 mixin 全部静默不生效，`/dn dfs link` 仍能打印（降级不报错）。
+6. 默认值都是关——升级上来不会有人突然进不了特勤处、也不会突然白拿角色。
+
+**内部改动**
+
+- 新增三个 mixin（全部 `@Pseudo` + 字符串 `targets` + `require = 0` + `remap = false` + 方法体 `try/catch (Throwable ignored)`）：`mixin/dfs/DfsGtiScreenMixin`（拦 `GtiSpecialOperationsScreen.open()`）/ `mixin/dfs/DfsReselectMixin`（拦 `DFGUI_MAIN.openToOperator()`）/ `mixin/dfs/DfsUnlimitedReselectMixin`（拦 `CharacterSelectionManager.hasCharacterReselection(Player)`）。
+- `deltanexus.mixins.json`：`mixins` 数组 5 → 6 项，`client` 数组 3 → 5 项。
+- `compat/dfs/DfsLinkConfig`：`Rules` 从两参扩成四参（`raidEnabled` / `homeTakeover` / `specialOpsDisabled` / `unlimitedReselect`），加两个 getter / 两个 setter / 两个默认常量，`toJson` 与 `fromJson` 各多两键。
+- `compat/dfs/DfsLinkCommand`：`/dn dfs link` 加 `special` / `reselect` 两个子节点，`info(...)` 从四行变六行。
+- lang 两份各 +4 键：`msg.dn.dfs.link.special` / `.reselect` / `.special_set` / `.reselect_set`。★ 每条回执文案**只能有一个 `%s`**——`report(...)` 只传一个实参。
+- `test/DfsLinkTests`：四处 `new Rules(a,b)` 改四参，`configRoundTripsThroughJson` 补两新键、`configToleratesBrokenJson` 补缺省回落、`switchesAreIndependent` 补两个新开关的六条独立性断言。
+
+**验证**
+
+- `python build/check-javac.py` → `FILES=475 EXIT=0 ERRORS=0 WARNINGS=0`（B13 后 472，加 3 个 mixin = 475）
+- `mc_gradle runGameTestServer` → `All 455 required tests passed :)`（2026-12-12 14:01:11，用例数与 B13 相同）
+- `python build/lang-check.py` → `PASS`（1392 / 1392）
+- `python build/check-ui-tokens.py` → `UI TOKEN CHECK: PASS`（44 文件 0 处）
+- jar `deltanexus-0.6.2.jar` **3,913,738 B / 1505 条目**，已装测试客户端
+
+**未做风险**
+
+- 两个开关**一帧未目视**：关着 = 与 B13 完全一致；开着 = 特勤处入口点了没反应、换角色不扣浮木。两种状态都要真机点一次才算验收。
+- `/dn dfs link special|reselect` **未真机执行过**，只经 GameTest 的纯逻辑断言（`switchesAreIndependent` 等）。
+- 三个 mixin 全部 `require = 0`：DFS 换版本把 `openToOperator()` / `hasCharacterReselection` 改名或改签名时**会静默失效**（不崩，但开关也不起作用）。判据是打开开关后行为没变——那时要重新核对 DFS 的方法名与描述符。
 
 ### B13-A — 删掉爆破系统（用户 m18615「爆破也删了」，2026-12-08）
 

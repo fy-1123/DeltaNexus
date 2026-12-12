@@ -13,8 +13,10 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * {@code /dn dfs link ...}：三角联结 ↔ DFS 联动开关（B11 第 5 条）。
  *
- * <p>两个开关：{@code raid}（搜打撤战局，我们自己的功能总开关）与
- * {@code home}（把「可进入地区」即「图1」接管成我们的战局大厅，管理员级）。</p>
+ * <p>四个开关：{@code raid}（搜打撤战局，我们自己的功能总开关）、
+ * {@code home}（把「可进入地区」即「图1」接管成我们的战局大厅，管理员级）、
+ * {@code special}（禁用 DFS 的 GTI 特勤处界面与换角色界面，管理员级，用户 m20931）、
+ * {@code reselect}（换角色不再需要浮木物品，管理员级，用户 m20931）。</p>
  *
  * <p>开关的<b>主要</b>入口是 DFS 自己的设置界面（「三角联结」页签里的两条），
  * 由 {@link DfsLinkBridge} 通过 DFS 的配置 SPI 挂进去。但配置页签只在客户端存在，
@@ -50,7 +52,17 @@ public final class DfsLinkCommand {
                         .requires(source -> source.hasPermission(ADMIN_LEVEL))
                         .executes(ctx -> info(ctx.getSource()))
                         .then(Commands.argument("takeover", BoolArgumentType.bool())
-                                .executes(DfsLinkCommand::setHomeTakeover)));
+                                .executes(DfsLinkCommand::setHomeTakeover)))
+                .then(Commands.literal("special")
+                        .requires(source -> source.hasPermission(ADMIN_LEVEL))
+                        .executes(ctx -> info(ctx.getSource()))
+                        .then(Commands.argument("disabled", BoolArgumentType.bool())
+                                .executes(DfsLinkCommand::setSpecialOpsDisabled)))
+                .then(Commands.literal("reselect")
+                        .requires(source -> source.hasPermission(ADMIN_LEVEL))
+                        .executes(ctx -> info(ctx.getSource()))
+                        .then(Commands.argument("unlimited", BoolArgumentType.bool())
+                                .executes(DfsLinkCommand::setUnlimitedReselect)));
     }
 
     private static int info(CommandSourceStack source) {
@@ -59,6 +71,10 @@ public final class DfsLinkCommand {
                 Component.literal(onOff(DfsLinkConfig.raidEnabled()))), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.home",
                 Component.literal(onOff(DfsLinkConfig.homeTakeover()))), false);
+        source.sendSuccess(() -> line("msg.dn.dfs.link.special",
+                Component.literal(onOff(DfsLinkConfig.specialOpsDisabled()))), false);
+        source.sendSuccess(() -> line("msg.dn.dfs.link.reselect",
+                Component.literal(onOff(DfsLinkConfig.unlimitedReselect()))), false);
         source.sendSuccess(() -> line("msg.dn.dfs.link.file",
                 Component.literal(DfsLinkConfig.path().toString())), false);
         source.sendSuccess(() -> hint("msg.dn.dfs.link.hint"), false);
@@ -81,6 +97,32 @@ public final class DfsLinkCommand {
         boolean takeover = BoolArgumentType.getBool(ctx, "takeover");
         DfsLinkConfig.setHomeTakeover(takeover);
         return report(ctx.getSource(), "msg.dn.dfs.link.home_set", takeover);
+    }
+
+    /**
+     * {@code /dn dfs link special <disabled>}：是否禁用 DFS 的 GTI 特勤处界面与换角色界面。
+     *
+     * <p><b>参数名 {@code disabled}（开关打开 = 禁用）</b>：字面直译——
+     * 这个开关叫「特勤处」，打开它 = 关掉 DFS 的特勤处界面。
+     * 别把它读成「启用特勤处」，那是反的。</p>
+     */
+    private static int setSpecialOpsDisabled(CommandContext<CommandSourceStack> ctx) {
+        boolean disabled = BoolArgumentType.getBool(ctx, "disabled");
+        DfsLinkConfig.setSpecialOpsDisabled(disabled);
+        return report(ctx.getSource(), "msg.dn.dfs.link.special_set", disabled);
+    }
+
+    /**
+     * {@code /dn dfs link reselect <unlimited>}：换角色是否不再需要浮木物品。
+     *
+     * <p>为真时服务端把 {@code hasCharacterReselection} 当成恒真，于是
+     * {@code C2S_SelectCharacter} 既不查浮木也不扣浮木，{@code C2S_OpenSelectionOrShop}
+     * 也会直接放行换角色界面。</p>
+     */
+    private static int setUnlimitedReselect(CommandContext<CommandSourceStack> ctx) {
+        boolean unlimited = BoolArgumentType.getBool(ctx, "unlimited");
+        DfsLinkConfig.setUnlimitedReselect(unlimited);
+        return report(ctx.getSource(), "msg.dn.dfs.link.reselect_set", unlimited);
     }
 
     private static int report(CommandSourceStack source, String key, boolean value) {

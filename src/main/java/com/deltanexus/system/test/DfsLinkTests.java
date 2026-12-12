@@ -78,7 +78,7 @@ public class DfsLinkTests {
     /** 序列化必须写出 version + raid_enabled + home_takeover 三个键，且反序列化能读回来。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void configRoundTripsThroughJson(GameTestHelper helper) {
-        JsonObject off = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(false, false));
+        JsonObject off = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(false, false, false, false));
         check(helper, off.has("version"), "JSON 应含 version");
         check(helper, off.get("version").getAsInt() == DfsLinkConfig.VERSION, "version 应等于常量");
         check(helper, off.has("raid_enabled"), "JSON 应含 raid_enabled");
@@ -89,13 +89,21 @@ public class DfsLinkTests {
         check(helper, !back.raidEnabled(), "往返后 raidEnabled 应为 false");
         check(helper, !back.homeTakeover(), "往返后 homeTakeover 应为 false");
 
-        JsonObject on = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, true));
+        JsonObject on = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, true, false, false));
         DfsLinkConfig.Rules backOn = DfsLinkConfig.fromJson(on);
         check(helper, backOn.raidEnabled(), "往返后 raidEnabled 应为 true");
         check(helper, backOn.homeTakeover(), "往返后 homeTakeover 应为 true");
 
+        // B14-A 两个新开关也必须往返（用户 m20931）。
+        check(helper, off.has("special_ops_disabled"), "JSON 应含 special_ops_disabled");
+        check(helper, off.has("unlimited_reselect"), "JSON 应含 unlimited_reselect");
+        JsonObject both = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, true, true, true));
+        DfsLinkConfig.Rules backBoth = DfsLinkConfig.fromJson(both);
+        check(helper, backBoth.specialOpsDisabled(), "往返后 specialOpsDisabled 应为 true");
+        check(helper, backBoth.unlimitedReselect(), "往返后 unlimitedReselect 应为 true");
+
         // 两个开关互不影响：一条开一条关也必须原样回来。
-        JsonObject mixed = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, false));
+        JsonObject mixed = DfsLinkConfig.toJson(new DfsLinkConfig.Rules(true, false, false, false));
         DfsLinkConfig.Rules backMixed = DfsLinkConfig.fromJson(mixed);
         check(helper, backMixed.raidEnabled(), "混合态：raidEnabled 应为 true");
         check(helper, !backMixed.homeTakeover(), "混合态：homeTakeover 应为 false");
@@ -118,6 +126,10 @@ public class DfsLinkTests {
                 "缺 raid_enabled 时应回落默认值");
         check(helper, fromEmpty.homeTakeover() == DfsLinkConfig.DEFAULT_HOME_TAKEOVER,
                 "缺 home_takeover 时应回落默认值");
+        check(helper, fromEmpty.specialOpsDisabled() == DfsLinkConfig.DEFAULT_SPECIAL_OPS_DISABLED,
+                "缺 special_ops_disabled 时应回落默认值");
+        check(helper, fromEmpty.unlimitedReselect() == DfsLinkConfig.DEFAULT_UNLIMITED_RESELECT,
+                "缺 unlimited_reselect 时应回落默认值");
 
         // toJson(null) 同样归一
         JsonObject safe = DfsLinkConfig.toJson(null);
@@ -141,7 +153,7 @@ public class DfsLinkTests {
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void switchesAreIndependent(GameTestHelper helper) {
         try {
-            DfsLinkConfig.overrideForTests(new DfsLinkConfig.Rules(true, false));
+            DfsLinkConfig.overrideForTests(new DfsLinkConfig.Rules(true, false, false, false));
 
             DfsLinkConfig.setHomeTakeover(true);
             check(helper, DfsLinkConfig.homeTakeover(), "setHomeTakeover(true) 后应为 true");
@@ -153,6 +165,17 @@ public class DfsLinkTests {
 
             DfsLinkConfig.setHomeTakeover(false);
             check(helper, !DfsLinkConfig.homeTakeover(), "setHomeTakeover(false) 后应为 false");
+
+            // B14-A 两个新开关同样必须各自独立（用户 m20931）。
+            DfsLinkConfig.setSpecialOpsDisabled(true);
+            check(helper, DfsLinkConfig.specialOpsDisabled(), "setSpecialOpsDisabled(true) 后应为 true");
+            check(helper, !DfsLinkConfig.unlimitedReselect(), "改 special 不应动到 reselect");
+            DfsLinkConfig.setUnlimitedReselect(true);
+            check(helper, DfsLinkConfig.unlimitedReselect(), "setUnlimitedReselect(true) 后应为 true");
+            check(helper, DfsLinkConfig.specialOpsDisabled(), "改 reselect 不应把 special 重置");
+            DfsLinkConfig.setSpecialOpsDisabled(false);
+            check(helper, !DfsLinkConfig.specialOpsDisabled(), "setSpecialOpsDisabled(false) 后应为 false");
+            check(helper, DfsLinkConfig.unlimitedReselect(), "改 special 不应把 reselect 重置");
             check(helper, !DfsLinkConfig.raidEnabled(), "改 home 不应把 raid 重置回默认值");
         } finally {
             DfsLinkConfig.resetForTests();

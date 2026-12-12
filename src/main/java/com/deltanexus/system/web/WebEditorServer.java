@@ -3108,9 +3108,14 @@ public final class WebEditorServer {
     /**
      * {@code dfs/dfs_link.json}（三角联结 ↔ DFS 联动开关，B11 第 5 条）校验。
      *
-     * <p>两个布尔字段，所以判三件事：{@code version} 必须是 1、
-     * {@code raid_enabled} 必须是布尔、{@code home_takeover} 必须是布尔。
-     * 缺字段是合法的（运行期回落默认 {@code true} / {@code true}）。</p>
+     * <p>四个布尔字段，所以判五件事：{@code version} 必须是 1、
+     * {@code raid_enabled} / {@code home_takeover} / {@code special_ops_disabled} /
+     * {@code unlimited_reselect} 必须都是布尔。
+     * 缺字段是合法的（运行期回落默认 {@code true} / {@code true} / {@code false} / {@code false}）。</p>
+     *
+     * <p>★ B14-A（用户 m20931）新增后两个：{@code special_ops_disabled} 是「禁用」语义
+     * （{@code true} = 关掉 DFS 特勤处界面），{@code unlimited_reselect} 是「不消耗浮木」。
+     * 两个都默认 {@code false}。</p>
      */
     private static void configValidateDfsLink(JsonObject json, List<String> errors) {
         if (json.has("version") && JsonReads.intOr(json, "version", 1) != 1) {
@@ -3118,6 +3123,8 @@ public final class WebEditorServer {
         }
         validateBooleanField(json, "raid_enabled", errors);
         validateBooleanField(json, "home_takeover", errors);
+        validateBooleanField(json, "special_ops_disabled", errors);
+        validateBooleanField(json, "unlimited_reselect", errors);
     }
 
     /** 可选布尔字段：缺省合法，存在则必须是 JSON 布尔。 */

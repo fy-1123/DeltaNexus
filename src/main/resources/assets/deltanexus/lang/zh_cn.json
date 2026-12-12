@@ -1386,5 +1386,9 @@
   "cfg.raid.bounds.min_z": "角 1 · Z",
   "cfg.raid.bounds.max_x": "角 2 · X",
   "cfg.raid.bounds.max_y": "角 2 · Y",
-  "cfg.raid.bounds.max_z": "角 2 · Z"
+  "cfg.raid.bounds.max_z": "角 2 · Z",
+  "msg.dn.dfs.link.special": "  特勤处界面：%s",
+  "msg.dn.dfs.link.reselect": "  无条件换角色：%s",
+  "msg.dn.dfs.link.special_set": "特勤处界面已设为 %s",
+  "msg.dn.dfs.link.reselect_set": "无条件换角色已设为 %s"
 }

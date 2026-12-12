@@ -1367,3 +1367,49 @@ LoadoutScreen.java:390: 错误: LoadoutScreen 中的 tick() 无法覆盖 Abstrac
 7. 空维度 id 必须与 jar 内 `data/deltanexus/dimension/matches.json` 的文件名一致（`world.void_dimension` 配错就是「维度不存在」，报错点离配置点很远）。
 8. 版本号去掉 `Beta` 后缀时**不重置主次版本号**。
 
+## D-74 两个 DFS 开关：禁用特勤处界面 + 无条件换角色（用户 m20931，2026-12-12）
+
+**背景**：用户 m20931 原话「添加功能：特勤处开关，开启后直接禁用dfs特勤处界面，包括换角色；联动TACZ-CS-ARMORY（tcs），把我们的爆破模式和仓库，工作台什么什么的都按tcs它的UI风格接入进去，然后把dfs换角色的界面也按tcs的ui风格接进去；添加开关：无条件换角色，开启后dfs换角色不再需要浮木物品」。
+同一条需求里的「TCS UI 风格化」经用户 m21386「那就不要了」当场作废，本轮只做两个开关。
+
+### 结论一：开关名直接叫 `disabled`，不做布尔反演
+
+字段是 `special_ops_disabled`，值 `true` = **禁用**特勤处。没有起名 `special_ops_enabled` 再取反——看配置的人在脑子里做布尔反演，写错一次就是「本想开、结果关了」，而且这种错误**不会报错、只会表现为「开关没生效」**，排查成本极高。
+
+### 结论二：拦 `openToOperator()` 一处，而不是追八个调用方
+
+`grep -n "openToOperator"` 全仓实测 **9 处**：定义 `DFGUI_MAIN.java:121`，调用点 8 个（`ClientCharacterSelectionState:358` / `CommanderInputHandler:65` / `GamblerInputHandler:122` / `GhrothInputHandler:49` / `LexNinjiaInputHandler:118` / `SaeedInputHandler:81` / `SpecialOperationsBaseInputHandler:43` / `UndeadInputHandler:71`）。
+
+**选 `HEAD` 拦定义方的理由**：① 八个调用方将来可能变多（每加一个角色/输入处理器就多一处），拦定义方是**永久覆盖**；② `ci.cancel()` 之后 `lastSelectedTab = ...`、`closeOverlayPanels()`、`setScreen(new DFGUI_MAIN())` 三句全不执行，不会闪一帧再关；③ 反过来如果拦调用方，任何一处漏了就是「某个角色还能进特勤处」，而且漏的地方**只有玩家点到才发现**。
+
+**代价**：将来若 DFS 把某个入口改成不走 `openToOperator()`，开关就会漏。已用 `grep` 全量核实当前版本没有第二条链，另有一条独立入口 `GtiSpecialOperationsScreen.open()`（`GtiSpecialOperationsScreen.java:17`）已单独拦。
+
+### 结论三：`unlimited_reselect` 的 mixin 放 `"mixins"` 数组，不放 `"client"`
+
+`CharacterSelectionManager` 与 `C2S_SelectCharacter` / `C2S_OpenSelectionOrShop` 都是**双端共有代码**。只拦客户端会得到最糟的半残状态：**界面上按钮亮着、点下去服务端照样扣浮木**——玩家花了东西，还以为开关没生效，然后去找管理员说「你那个开关是假的」。
+
+同类先例：`DfsStartGameMixin` / `DfsHomeMixin` 只碰客户端界面所以放 `"client"`；本 mixin 碰的是服务端也会执行的判定，必须放 `"mixins"`。
+
+### 结论四：运行时覆盖，不往存档写标记
+
+原判定只有一行：`return player.getPersistentData().getBoolean(CHARACTER_RESELECTION_TAG);`（`CharacterSelectionManager.java:67`，纯读、无副作用，全仓调用点只有 `:178`）。
+
+**没有**选择「开关打开时给所有玩家写 `CHARACTER_RESELECTION_TAG = true`」：那样开关关掉后标记还躺在存档里，**等于永久免费换角色**，而且管理员找不到地方把它清掉（要逐玩家改 NBT）。运行时在 `HEAD` 覆盖返回值是可逆的——开关一关，下一帧就恢复原语义。
+
+### 结论五：两个开关默认都是 `false`
+
+`DEFAULT_SPECIAL_OPS_DISABLED = false` / `DEFAULT_UNLIMITED_RESELECT = false`。装模组不等于要砸掉 DFS 的特勤处界面、也不等于要取消浮木约束——这两件事都是**明确的经济/流程决定**，必须管理员显式打开。
+
+### 结论六：三个 mixin 的共同写法（延续 D-41 / D-63 / D-65）
+
+`@Pseudo` + 字符串 `targets` + `require = 0` + `remap = false` + 方法体整体 `try/catch (Throwable ignored)`。**类字面量形式在目标类缺失时直接 `NoClassDefFoundError`**，字符串形式才会在类缺失时静默跳过。`require = 0` 只兜「注入点找不到」，**不兜「描述符不对」**（D-65 的崩服教训）——所以三个 mixin 的 `@Inject` 方法签名必须与目标方法逐字对齐：`open()` / `openToOperator()` 是无参静态 void（用 `CallbackInfo`），`hasCharacterReselection(Player)` 是带参静态 boolean（用 `CallbackInfoReturnable<Boolean>` 且形参列表前置 `Player`）。
+
+### 不变量（改这两个开关前必须满足）
+
+1. 开关字段名里的 `disabled` / `unlimited` **语义不可反转**；改语义必须同时改字段名。
+2. `DfsReselectMixin` 拦的是 `openToOperator()` 的 `HEAD`，**不能改成拦调用方**——八处调用会随 DFS 版本变化，定义方是唯一稳定点。
+3. `DfsUnlimitedReselectMixin` 必须在 `"mixins"` 数组里；移到 `"client"` 就是「客户端能点、服务端照扣」的回归。
+4. **不许**用写持久化标记的方式实现 `unlimited_reselect`（不可回退）。
+5. 两个开关默认值必须是 `false`；改默认值等于替所有服务器做决定。
+6. 三个 mixin 的注入方法签名必须与目标方法逐字对齐（`require = 0` 不兜描述符错）。
+7. `/dn dfs link` 不带参数时必须打印**六行**（含两个新开关）；`info(...)` 加行要同步 lang 两份。

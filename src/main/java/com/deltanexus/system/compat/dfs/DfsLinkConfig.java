@@ -58,6 +58,35 @@ import java.nio.file.Path;
  * 0.6.0 未发布，按项目「大胆切割」原则不做迁移——旧文件里的 {@code home_disabled}
  * 会被忽略并回落新默认值（接管开）。</p>
  *
+ * <h2>★ 第三、第四个开关（用户 m20931，B14-A）</h2>
+ *
+ * <p>用户原话：<i>「添加功能：特勤处开关，开启后直接禁用dfs特勤处界面，包括换角色；…
+ * 添加开关：无条件换角色，开启后dfs换角色不再需要浮木物品」</i>。</p>
+ *
+ * <ul>
+ *   <li><b>{@link Rules#specialOpsDisabled()}</b>（{@code special_ops_disabled}，出厂
+ *       <b>false</b>）——<b>打开 = 禁用</b>（字面直译）。为真时两件事都封：
+ *       ① DFS 的 GTI 特勤处界面 {@code GtiSpecialOperationsScreen} 打不开
+ *       （{@code DfsGtiScreenMixin} 拦它的 {@code public static void open()}）；
+ *       ② 换角色页 {@code DFGUI_MAIN} 的「特战干员」页签打不开
+ *       （{@code DfsReselectMixin} 拦 {@code openToOperator()}，一处堵住全部 8 个调用点）。
+ *       两个都是纯客户端界面，所以拦在客户端、放 {@code "client"} 数组。</li>
+ *   <li><b>{@link Rules#unlimitedReselect()}</b>（{@code unlimited_reselect}，出厂
+ *       <b>false</b>）——为真时 DFS 换角色不再检查浮木物品（{@code driftwood}）。
+ *       {@code DfsUnlimitedReselectMixin} 把
+ *       {@code CharacterSelectionManager.hasCharacterReselection(Player)} 在 HEAD 处
+ *       直接改成返回 {@code true}（{@code cir.setReturnValue(true)}）。</li>
+ * </ul>
+ *
+ * <p><b>为什么 {@code unlimitedReselect} 的 Mixin 放 {@code "mixins"} 而不是 {@code "client"}</b>：
+ * {@code CharacterSelectionManager} 与它的三个调用点
+ * （{@code C2S_SelectCharacter} / {@code C2S_OpenSelectionOrShop} /
+ * {@code CharacterSelectionManager} 自己的换维度搬运）都在<b>双端共有</b>代码里。
+ * 只拦客户端会出现「单人看着正常、联机全员失效」——这个坑 {@code docs/DECISIONS.md} D-67 记过。</p>
+ *
+ * <p><b>为什么不直接把 DFS 的 {@code CHARACTER_RESELECTION_TAG} 持久化标记塞进玩家 NBT</b>：
+ * 那是写盘数据，开关关掉之后标记还在，玩家会一直免费换角色。注入是即时生效、即时失效。</p>
+ *
  * <p>读写范式与 {@link DfsWorkbenchConfig} 完全一致：内存里一个 {@code volatile} 快照，
  * 写盘走 {@link JsonConfigWriter} 的防反跳，读盘失败回落默认值。</p>
  */
@@ -80,6 +109,22 @@ public final class DfsLinkConfig {
      */
     public static final boolean DEFAULT_HOME_TAKEOVER = true;
 
+    /**
+     * 出厂默认：<b>不禁用</b> DFS 特勤处界面。
+     *
+     * <p>给 {@code false} 而不是 {@code true}：装了这个模组不等于要砸掉 DFS 自己的界面。
+     * 想要「特勤处由我们接管」的管理员显式打开（{@code true} = 禁用）。</p>
+     */
+    public static final boolean DEFAULT_SPECIAL_OPS_DISABLED = false;
+
+    /**
+     * 出厂默认：换角色<b>仍然需要</b>浮木物品。
+     *
+     * <p>给 {@code false} 而不是 {@code true}：浮木是 DFS 的玩法约束（稀缺资源），
+     * 无条件放开等于把这条约束删掉，必须由管理员显式打开。</p>
+     */
+    public static final boolean DEFAULT_UNLIMITED_RESELECT = false;
+
     /** 配置路径（首次访问时求值，与其它 Config 一致）。 */
     private static final Path PATH = ConfigPaths.standard().resolve(ConfigPaths.Module.DFS, FILE_NAME);
 
@@ -92,17 +137,21 @@ public final class DfsLinkConfig {
     /**
      * 生效中的联动规则快照。
      *
-     * @param raidEnabled  搜打撤战局开关；{@code false} 时行前战备按钮不接管、大厅搜打撤条目不可加入
-     * @param homeTakeover 是否把「可进入地区」（图1）接管成我们的战局大厅
+     * @param raidEnabled       搜打撤战局开关；{@code false} 时行前战备按钮不接管、大厅搜打撤条目不可加入
+     * @param homeTakeover      是否把「可进入地区」（图1）接管成我们的战局大厅
+     * @param specialOpsDisabled 为 {@code true} 时禁用 DFS 的 GTI 特勤处界面与换角色界面（用户 m20931）
+     * @param unlimitedReselect 为 {@code true} 时 DFS 换角色不再需要浮木物品（用户 m20931）
      */
-    public record Rules(boolean raidEnabled, boolean homeTakeover) {
+    public record Rules(boolean raidEnabled, boolean homeTakeover,
+                        boolean specialOpsDisabled, boolean unlimitedReselect) {
 
-        /** 出厂默认（战局开、家园入口接管）。 */
-        public static final Rules DEFAULT = new Rules(DEFAULT_RAID_ENABLED, DEFAULT_HOME_TAKEOVER);
+        /** 出厂默认（战局开、家园入口接管、不禁用特勤处、换角色仍需浮木）。 */
+        public static final Rules DEFAULT = new Rules(DEFAULT_RAID_ENABLED, DEFAULT_HOME_TAKEOVER,
+                DEFAULT_SPECIAL_OPS_DISABLED, DEFAULT_UNLIMITED_RESELECT);
 
         /** 构造时归一，避免 {@code null} 语义混进调用点。 */
         public Rules {
-            // 两个布尔字段，无需夹取；保留紧凑构造器以便将来加字段时有统一入口。
+            // 四个布尔字段，无需夹取；保留紧凑构造器以便将来加字段时有统一入口。
         }
     }
 
@@ -121,6 +170,16 @@ public final class DfsLinkConfig {
     /** 是否把 DFS 的「可进入地区」接管成我们的战局大厅。 */
     public static boolean homeTakeover() {
         return rules.homeTakeover();
+    }
+
+    /** 是否禁用 DFS 的 GTI 特勤处界面与换角色界面（用户 m20931，开关打开 = 禁用）。 */
+    public static boolean specialOpsDisabled() {
+        return rules.specialOpsDisabled();
+    }
+
+    /** 换角色是否不再需要浮木物品（用户 m20931）。 */
+    public static boolean unlimitedReselect() {
+        return rules.unlimitedReselect();
     }
 
     /**
@@ -160,14 +219,28 @@ public final class DfsLinkConfig {
         save(rules);
     }
 
-    /** 只改搜打撤战局开关并写盘（另一个开关保持不变）。 */
+    /** 只改搜打撤战局开关并写盘（其它开关保持不变）。 */
     public static synchronized void setRaidEnabled(boolean enabled) {
-        save(new Rules(enabled, rules.homeTakeover()));
+        save(new Rules(enabled, rules.homeTakeover(),
+                rules.specialOpsDisabled(), rules.unlimitedReselect()));
     }
 
-    /** 只改「接管可进入地区」并写盘（另一个开关保持不变）。 */
+    /** 只改「接管可进入地区」并写盘（其它开关保持不变）。 */
     public static synchronized void setHomeTakeover(boolean takeover) {
-        save(new Rules(rules.raidEnabled(), takeover));
+        save(new Rules(rules.raidEnabled(), takeover,
+                rules.specialOpsDisabled(), rules.unlimitedReselect()));
+    }
+
+    /** 只改「禁用 DFS 特勤处界面」并写盘（其它开关保持不变）。 */
+    public static synchronized void setSpecialOpsDisabled(boolean disabled) {
+        save(new Rules(rules.raidEnabled(), rules.homeTakeover(),
+                disabled, rules.unlimitedReselect()));
+    }
+
+    /** 只改「换角色不需要浮木」并写盘（其它开关保持不变）。 */
+    public static synchronized void setUnlimitedReselect(boolean unlimited) {
+        save(new Rules(rules.raidEnabled(), rules.homeTakeover(),
+                rules.specialOpsDisabled(), unlimited));
     }
 
     /** 文件不存在时写一份默认配置，返回是否真的写了。 */
@@ -196,6 +269,8 @@ public final class DfsLinkConfig {
         out.addProperty("version", VERSION);
         out.addProperty("raid_enabled", safe.raidEnabled());
         out.addProperty("home_takeover", safe.homeTakeover());
+        out.addProperty("special_ops_disabled", safe.specialOpsDisabled());
+        out.addProperty("unlimited_reselect", safe.unlimitedReselect());
         return out;
     }
 
@@ -206,6 +281,8 @@ public final class DfsLinkConfig {
         }
         return new Rules(
                 JsonReads.boolOr(json, "raid_enabled", DEFAULT_RAID_ENABLED),
-                JsonReads.boolOr(json, "home_takeover", DEFAULT_HOME_TAKEOVER));
+                JsonReads.boolOr(json, "home_takeover", DEFAULT_HOME_TAKEOVER),
+                JsonReads.boolOr(json, "special_ops_disabled", DEFAULT_SPECIAL_OPS_DISABLED),
+                JsonReads.boolOr(json, "unlimited_reselect", DEFAULT_UNLIMITED_RESELECT));
     }
 }

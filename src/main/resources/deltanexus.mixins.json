@@ -8,11 +8,14 @@
     "InventoryMixin",
     "MenuMixin",
     "SlotMixin",
+    "dfs.DfsUnlimitedReselectMixin",
     "dfs.DfsWorkbenchDataMixin",
     "dfs.DfsWorkbenchStatMixin"
   ],
   "client": [
     "GuiAccessor",
+    "dfs.DfsGtiScreenMixin",
+    "dfs.DfsReselectMixin",
     "dfs.DfsStartGameMixin",
     "dfs.DfsHomeMixin"
   ],

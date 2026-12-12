@@ -1,6 +1,6 @@
 # 三角联结（DeltaNexus）交接文档
 
-  版本：**0.6.1**（Forge 1.20.1 / Minecraft 1.20.1，兼容 Mohist 混合服务端）——B13-D 起去掉 `Beta` 后缀，正式版
+  版本：**0.6.2**（Forge 1.20.1 / Minecraft 1.20.1，兼容 Mohist 混合服务端）——B13-D 起去掉 `Beta` 后缀，正式版；B14-A 按「每次改代码末位 +1」升到 `0.6.2`
   模组 ID：`deltanexus`｜显示名：三角联结｜指令：`/dn`｜日志前缀：`[DN]`｜许可：**MIT**（见根目录 `LICENSE`）
 
 ---
@@ -59,6 +59,7 @@
 | 0.6.0Beta（W21：搜刮改成「开箱自动逐格揭开」） | m05640 |
 | 0.6.0Beta（B7 收口：界面迁移取消） | m04761 / m04866 |
 | 0.6.0Beta（B11 第 5 条：DFS 联动——运行期 `Proxy` 实现 `IConfigProvider` 挂「三角联结」页签 / Mixin 接管「行前战备」按钮 / `raid_enabled` 总开关） | m08885 |
+| **0.6.2（B14-A：两个 DFS 开关——`/dn dfs link special true` 禁用 DFS 特勤处界面（连换角色入口一起，拦 `DFGUI_MAIN.openToOperator()` 一处堵住 8 个调用方 + `GtiSpecialOperationsScreen.open()`）；`/dn dfs link reselect true` 换角色不消耗浮木（拦 `CharacterSelectionManager.hasCharacterReselection`，放 `"mixins"` 让服务端也认）；新增 `dfs/dfs_link.json` 两个键，默认都关）** | m20931 |
 | **0.6.1（B13-D：去掉 `Beta` 后缀转正式版）** | m18615 |
 | **0.6.1（B13-C：空维度多实例——管理员用 `/dn raid bounds` 圈范围，每局整块复制到 `deltanexus:matches` 的一格、边界间距至少 1024 格；移除 InfiniVerse 依赖改用原版数据包维度）** | m18615 |
 | **0.6.1（B13-B：移除 InfiniVerse 依赖，`match/world/VoidMatchWorldProvider` 接原版数据包维度）** | m18615 |
@@ -114,7 +115,7 @@
 | 兼容目标 | Mohist 混合服务端（Vault/PlayerPoints 经 Bukkit API 反射访问） |
 | UI 前置库 | **无**（★ B12-B 起，用户 m14724 第 3 条）。W16–W18 曾用 ModularUI 3.3.1 作必需前置（`mods.toml` `mandatory=true` + `side="CLIENT"` + `[3.3,)`），B12-B 整块删除，改成自绘的 `client/gui/DnTokens` 设计令牌 + `DnConfigChrome` 共用绘制层 + 五个 `Dn*` 配置界面。**现在本模组零界面前置库，客户端不需要额外装任何 mod**；理由见 `docs/DECISIONS.md` D-69（上游只发 1.12.2 / 1.20.1 / 1.7.10 三个版本、无 1.21.x 与 NeoForge，会卡住大版本升级） |
 
-构建：`gradlew.bat build` → 产物 `build/libs/deltanexus-0.6.1.jar`
+构建：`gradlew.bat build` → 产物 `build/libs/deltanexus-0.6.2.jar`
 
 ---
 
@@ -348,7 +349,10 @@ src/main/java/com/deltanexus/system/
 
 ├── menu/                          # GridAwareMenu（菜单层点击重定向）+ WarehouseMenu/SafeBoxSlot + GearMenu/GearSlot/ArmorValidSlot
 ├── mixin/                         # ★ 0.5.0Beta：InventoryMixin/MenuMixin/SlotMixin；0.5.1Beta：GuiAccessor（读原版动作栏文本）+ deltanexus.mixins.json
-│   └── dfs/                       # ★ DFS 改枪台：DfsWorkbenchDataMixin / DfsWorkbenchStatMixin（`@Pseudo` + 字符串 targets + require 0）
+│   └── dfs/                       # ★ DFS 注入（全部 `@Pseudo` + 字符串 targets + require 0 + remap false + try/catch）：
+│                                  #   改枪台 DfsWorkbenchDataMixin / DfsWorkbenchStatMixin（2026-11-09）
+│                                  #   入口接管 DfsStartGameMixin / DfsHomeMixin（B11-5e）
+│                                  #   ★ B14-A：DfsUnlimitedReselectMixin（`"mixins"` 双端）/ DfsGtiScreenMixin + DfsReselectMixin（`"client"`）
 ├── network/
 │   ├── PacketHandler.java         # 通道（协议 dn6，W16 起），全部包注册
 │   ├── packet/DnPacket.java       # ★ 0.5.1Beta：包 handle() 样板（runOnServer/runOnClient）
@@ -414,6 +418,7 @@ src/main/java/com/deltanexus/system/
 | 配置辅助物品（W9/W13） | **9 根标记棒**：撤离点 / 战局出生点 / 炸弹（C4）安放点 / C4 拆包点 / 刷兵点 / 战利品试抽 / 物品价值查询 / 世界规则 / 传送；`/dn tool …` 发放；写盘经 `JsonConfigWriter` + 回读校验并热重载；W11 起手持右键弹选择界面（潜行右键重选），木棍模型 |
 | DFS 联动（W6） | `compat/DfsCompat` 全反射 dealt_force_skills：背包/仓库界面体力条第 4 行、摸金开局回合重置；未装 DFS 自动隐藏该行，mods.toml 软 AFTER 依赖 |
 | DFS 改枪台兑换规则（2026-11-09） | **只动 DeltaNexus，用 Mixin 注入 DFS 的硬编码方法**（决策 D-41）：`WorkbenchData.balance`（兑换比，原版「降低 1 点换 2 点」）/ `WorkbenchStat.sacrificeLimit`（最多降低 75%）/ `WorkbenchStat.improvementLimit`（各属性专用公式 + 1024 兜底）。配置 `config/deltanexus/dfs/dfs_workbench.json`（`enabled` + `exchange_gain` + `sacrifice_percent` + `improve_percent`，**`-1` = 不限制、`-2` = 沿用原版公式**），四层入口：JSON / `/dn dfs workbench`（OP2）/ `/dn config dfs` 游戏内页 / Web「DFS 改枪台」页，`/dn reload` 热重载。**五个物理硬上限（穿透目标数 / 多重射击个数 / 击退抗性 / 护甲穿透倍率 / 射速上限）不受配置影响**；DFS 未装时 `@Pseudo` Mixin 静默跳过、只打一条 WARN |
+| DFS 两个开关（B14-A） | `/dn dfs link special true` = **禁用 DFS 特勤处界面**（连换角色入口一起）：拦 `DFGUI_MAIN.openToOperator()`（9 处调用点全收敛到这一个方法，外加独立入口 `GtiSpecialOperationsScreen.open()`），点入口**没有任何反应**；`/dn dfs link reselect true` = **换角色不消耗浮木**：拦 `CharacterSelectionManager.hasCharacterReselection` 恒返回 true，mixin 放 `"mixins"` 而不是 `"client"`——**客户端能点、服务端也不扣**，不靠往存档写标记（写标记开关关掉后清不掉 = 永久免费换角色）。配置 `config/deltanexus/dfs/dfs_link.json` 的 `special_ops_disabled` / `unlimited_reselect`，**默认都 false**；DFS 未装时三个 mixin 静默不生效 |
 | 门禁（B2） | 坐标表登记的门 + 卡（`permanent` 永久 / `once` 一次性 / `durable` 耐久）+ 钥匙包容器物品（9 格，`key_pack`）。卡为空 = 只有管理员能开；`once` 门只看第 ③④ 级一次性卡。**不受管的门绝不 cancel 事件**，交还原版；门开关一律走 `DoorBlock.setOpen`（自带幂等 + 音效 + `gameEvent`），坐标一律存下半块。配置 `saves/<世界>/deltanexus/doors.json`；指令 `/dn door`（OP2）；游戏内页 `/dn config door`；**红石会覆盖门禁开的门，受管门不要接红石** |
 | ~~子弹分级 / 混合弹夹 / 弹甲（W6/W7/W10/W11/W13）~~ | **B12-A 整块删除**（用户 m14724）：9,594 行 / 37 个类 / 5 个包；伤害交回 TACZ 自己的结算，未装 TACZ 时护甲退回原版数值。详见 `docs/CHANGELOG-0.6.0.md` 的 B12-A 段 |
 | 统一 HUD（W7） | 战局 / 撤离点分页 / 维度昼夜天气 / 子弹等级单面板，四角锚点 + 偏移 + 元素开关；**仅开局（RUNNING）后显示**；`/dn hud` 编辑器；旧三块 HUD 自动让位（`config/deltanexus/core/hud.json`） |
@@ -523,6 +528,7 @@ help                                  指令总览（/dn <指令  help 查看详
 | client-ui.toml | config/deltanexus/ | 客户端界面白名单与背包/容器替换开关 |
 | doors.json | `saves/<世界>/deltanexus/` | **B2 门禁**：受管门坐标表（`doors`）+ 卡定义（`cards`）。形状 `{"doors":{"<维度>|x,y,z":{dimension,x,y,z,cards:[],once_only}},"cards":{id:{display_name,kind,uses,item}}}`。**只记哪扇门认哪些卡，绝不记开/关状态**（门开关是原版方块状态 + 内存里的 `DoorStateService`）。指令入口 `/dn door`（`add` / `remove` / `info` / `once` / `card`） |
 | dfs/dfs_workbench.json | config/deltanexus/dfs/ | ★ 0.6.0Beta（DFS，2026-11-09）：DFS 改枪台兑换规则——`version:1` + `enabled`（总开关，关掉整体回原版）+ `exchange_gain`（降低 1 点换多少点，默认 2，范围 0~1024；正步进始终 1 点/步）+ `sacrifice_percent`（最多降低百分比，默认 75）+ `improve_percent`（最多提升百分比，默认 -2）；**`-1` = 不额外限制（仍受 1024 步硬上限）、`-2` = 沿用原版公式**；`/dn reload` 热重载，也可 `/dn dfs workbench`、`/dn config dfs`、Web「DFS 改枪台」页改；**五个物理硬上限（穿透目标数 / 多重射击个数 / 击退抗性 / 护甲穿透倍率 / 射速上限）不受本文件影响** |
+| dfs/dfs_link.json | config/deltanexus/dfs/ | ★ **B14-A（用户 m20931）**：DFS 联动的四个开关——`version:1` + `raid_enabled`（搜打撤战局总开关，默认 `true`）+ `home_takeover`（「可进入地区」按钮接管成我们的战局大厅，默认 `true`，B11-5e）+ **`special_ops_disabled`（禁用 DFS 特勤处界面，默认 `false`）** + **`unlimited_reselect`（换角色不消耗浮木，默认 `false`）**。指令 `/dn dfs link [raid\|home\|special\|reselect] [true\|false]`（不带参数打印全部状态），改完即时生效并写盘 |
 | grid_classes.json | config/deltanexus/grid/ | 类颜色 + 物品归属 + 搜刮单格时长 `search_seconds`（W21，类名 → 秒数）+ `search_enabled`（W22，类时长优先开关，缺省 true）+ `search_default_seconds`（W22，兜底秒数，缺省 0.5）；指令入口 `/dn class search` |
 | upgrade_tree.json | config/deltanexus/grid/ | 仓库（unlock_slots）+ 安全箱（unlock_rows/unlock_cols）升级树 |
 | recipes/<workbench / | config/deltanexus/grid/ | 配方 JSON（热加载） |
@@ -811,12 +817,12 @@ help                                  指令总览（/dn <指令  help 查看详
 ```bat
 cd C:\CodeSpace\Java\DeltaNexus
 gradlew.bat build
-::::::::::: 产物：build/libs/deltanexus-0.6.1.jar → 放入服务器/客户端 mods/
+::::::::::: 产物：build/libs/deltanexus-0.6.2.jar → 放入服务器/客户端 mods/
 ```
 
 仅编译（快速校验）：`gradlew.bat compileJava`；编译测试源：`gradlew.bat compileTestJava`。
 
-⚠️ **第三方编译期 jar 走 `libs/` + `compileOnly files(...)`**：★ **B12-B 起本模组只剩 Rhino 一个编译期外部 jar**（`build/relocated/deltanexus-rhino-0.6.1-relocated.jar`，Web 编辑器的 JS 引擎）——TACZ 依赖在 B12-A 删除、ModularUI 依赖在 B12-B 删除、InfiniVerse 依赖在 B13-B 删除（它本来就是全反射软依赖，`mods.toml` 里没有强制块），`libs/tacz-1.20.1-1.1.8-hotfix.jar` 与 `libs/modularui-mc1.20.1-3.3.1-dev.jar` 都还在磁盘上但已无任何构建引用（`build/check-javac.py` 的 `EXTRA_JARS` 只剩两项）。`libs/` 被 `.gitignore` 忽略——换机/新克隆后 Rhino 那个 jar 必须放回，否则 `compileJava` 与 `python build/check-javac.py` 都会因缺库失败。
+⚠️ **第三方编译期 jar 走 `libs/` + `compileOnly files(...)`**：★ **B12-B 起本模组只剩 Rhino 一个编译期外部 jar**（`build/relocated/deltanexus-rhino-0.6.2-relocated.jar`，Web 编辑器的 JS 引擎；★ `build/check-javac.py` 的 `EXTRA_JARS` 用的是通配 `relocated/deltanexus-rhino-*-relocated.jar`，升版本不会断，但文档这里要跟着改）——TACZ 依赖在 B12-A 删除、ModularUI 依赖在 B12-B 删除、InfiniVerse 依赖在 B13-B 删除（它本来就是全反射软依赖，`mods.toml` 里没有强制块），`libs/tacz-1.20.1-1.1.8-hotfix.jar` 与 `libs/modularui-mc1.20.1-3.3.1-dev.jar` 都还在磁盘上但已无任何构建引用（`build/check-javac.py` 的 `EXTRA_JARS` 只剩两项）。`libs/` 被 `.gitignore` 忽略——换机/新克隆后 Rhino 那个 jar 必须放回，否则 `compileJava` 与 `python build/check-javac.py` 都会因缺库失败。
 
 开发运行：`gradlew.bat runClient` / `runServer`（工作目录 `run/`）。
 
@@ -826,7 +832,7 @@ gradlew.bat build
 新增测试类时若忘了这一步，GameTestServer 会在启动测试批次时抛
 `Could not find structure file gameteststructures\<类名>.empty.snbt` 并崩溃。
 
-当前基线（**0.6.1**，B13-A 删爆破后，2026-12-08）：**455 个 GameTest 全绿**（`All 455 required tests passed :)`；492 → 455 = 减爆破 38 例 + 加范围选择 1 例）；zh/en 语言键各 **1388**；网络包注册项 **84**（`grep -c '::encode'`）；Java 源文件 **472**。上一步：492 个（2026-12-07，B12-E 配置场景后；483 + `ConfigSceneTests` 9 例），语言键 1474，注册项 89。
+当前基线（**0.6.2**，B14-A 两个 DFS 开关后，2026-12-12）：**455 个 GameTest 全绿**（`All 455 required tests passed :)`，2026-12-12 14:01:11；用例数与 B13 相同——B14-A 只扩了 `DfsLinkTests` 的既有断言，没加新用例）；zh/en 语言键各 **1392**（+4）；网络包注册项 **84**（`grep -c '::encode'`，B14-A 不加包）；Java 源文件 **475**（+3 = 三个新 mixin）。上一步：492 个（2026-12-07，B12-E 配置场景后；483 + `ConfigSceneTests` 9 例），语言键 1474，注册项 89。
 
 > 逐批的用例增减（哪一批加了哪几个用例、删了哪几个）在 **`docs/CHANGELOG-0.6.0.md`** 各批次段；每个批次的当时基线与验证快照在 `docs/STATUS.md` §3a–§3w。本行不再追写考古链，避免与总账各写一份、且新批次接上时只改开头、尾巴越拖越长。
 

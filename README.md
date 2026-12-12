@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`，兼容 Mohist 混合服务端。  
-当前版本 **`0.6.1`**（B13-D 起去掉 `Beta` 后缀，正式版）；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn6`（W16 起）。  
+当前版本 **`0.6.2`**（B13-D 起去掉 `Beta` 后缀，正式版；B14-A 按「每次改代码末位 +1」升到 `0.6.2`）；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn6`（W16 起）。  
 核心设计：配置热加载、时间戳驱动、增量网络包。
 
 ## 功能总览
@@ -125,6 +125,10 @@ grid list|size <宽> <高>|remove <物品ID>|hotbar <规则>
 grid setclass <类名> [物品ID]|unsetclass [物品ID]   类名前移，物品 ID 可缺省（用主手物品）
 class list|set <类名> <R> <G> <B>|remove <类名>|setclass <类名> [物品ID]|unsetclass [物品ID]
 grid containers|register|unregister <类名>    容器注册管理
+/dn dfs link [raid|home|special|reselect] [true|false]
+                                       DFS 联动的四个开关（B14-A 扩到四个，OP4）：不带参数打印全部状态；
+                                       special 打开 = 禁用 DFS 特勤处界面（连换角色入口一起）；
+                                       reselect 打开 = 换角色不再消耗浮木（客户端能点、服务端也不扣）
 /dn world list|set|reset                 世界功能开关（按维度启用/禁用；W13 起 list 按 通用/搜打撤两组；功能 id 见 world_rules.json）
 /dn raid world list|set|reset            只看搜打撤相关功能（W13；越权设置报「不属于本系统」）
 /dn raid bounds <战局id> pos1|pos2|clear|show
@@ -222,6 +226,7 @@ help                                    指令帮助
 | `lock_demo.json` | 密码锁演示盘面（0.6.0Beta）；**需手动创建，默认不自动生成**（缺省用内置默认盘面）：`columns/rows/target_row/hint/rows_per_second/speed_gain_per_column/perfect_tolerance_rows/hit_window_rows/max_misses/miss_cooldown_ms/auto_unlock_seconds/alphabet/title` |
 | `decrypt_demo.json` | 电脑解密盘面（0.6.0Beta）：`title/digits/auto_crack_seconds/max_misses`；**需手动创建，默认不自动生成**（密码随机生成，不落盘） |
 | `dfs/dfs_workbench.json` | ★ 0.6.0Beta（DFS，2026-11-09）：DFS 改枪台兑换规则——`version:1` + `enabled`（总开关）+ `exchange_gain`（降低 1 点换多少点，默认 2，0~1024）+ `sacrifice_percent`（最多降低百分比，默认 75）+ `improve_percent`（最多提升百分比，默认 -2）；**`-1` = 不限制、`-2` = 沿用原版公式**；`/dn reload` 热重载，也可 `/dn dfs workbench`、`/dn config dfs`、Web「DFS 改枪台」页改 |
+| `dfs/dfs_link.json` | ★ **B14-A（用户 m20931）**：DFS 联动开关——`raid_enabled`（搜打撤战局总开关，默认 `true`）/ `home_takeover`（「可进入地区」按钮接管成我们的战局大厅，默认 `true`）/ **`special_ops_disabled`（禁用 DFS 特勤处界面，默认 `false`）** / **`unlimited_reselect`（换角色不消耗浮木，默认 `false`）**；也可 `/dn dfs link [raid|home|special|reselect] <true\|false>` 改，改完即时生效、写盘 |
 | `world_rules.json` | ★ 0.6.0Beta（W1-B，W7 收尾扩 16 项，B6 扩到 17 项，**B12-A → 15 项，B13-A → 14 项**）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>` 单项覆盖；功能 id 见 `WorldFeature`；损坏回退默认；**W16 起可游戏内 `/dn config world` 可视化开关（B12-B 起自绘，不需要任何前置库）** |
 | `match/global.json` | ★ 0.6.0Beta（W2/W13，B3 扩第 5 组，**B13 换掉第 4 组**）：战局全局规则——`raid`、`death_box`、**`world`（B13-C：`multi_instance` 默认 **true** / `void_dimension` 默认 `deltanexus:matches` / `min_spacing` 默认 **1024** 夹 0–65536 / `blocks_per_tick` 默认 **4096** 夹 64–262144 / `clear_on_release` 默认 false）**、**`match_permissions`（B3：战局内禁用权限的全局默认，九键全量；出厂禁 仓库/工作台/交易行/卡包编辑）**；`bomb` 组与 InfiniVerse 的 `dynamic_dimensions` / `dynamic_dimension_prefix` / `release_on_match_end` 三键已在 B13 删除（残留被忽略）；可 `/dn perm match` 或 Web「战局·全局」页改 |
 | `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13，B3 扩战局覆盖，**B13-C 加 `bounds`**）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **`match_permissions`（B3：战局内禁用权限的战局级覆盖，只写要覆盖的位；空覆盖时该键完全不写）** / **`spawn_strategy`（B4：出生点分配策略 `random`（缺省）/ `sequential` / `team`）** / **`bounds`（B13-C：源世界里那块地的长方体范围，`{"min":[x,y,z],"max":[x,y,z]}` 或扁平六键；不配就留在源世界跑，配了才会复制进空维度）** / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
@@ -377,7 +382,7 @@ help                                    指令帮助
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.1.jar`
+产物：`build/libs/deltanexus-0.6.2.jar`
 
 - 本项目以 **MIT License** 发布，可自由使用、修改、再分发与商用，保留版权声明即可，无担保。
 - 第三方组件：
@@ -387,6 +392,17 @@ gradlew build
   - Minecraft Forge / MCP 数据等 MDK 模板文件沿用原始授权，不在 MIT 覆盖范围内。
 
 ## 版本历史（新上旧下）
+
+## 0.6.2（2026-12-12）两个 DFS 开关：禁用特勤处界面 / 无条件换角色
+
+- **特勤处开关**（用户 m20931「添加功能：特勤处开关，开启后直接禁用dfs特勤处界面，包括换角色」）：`/dn dfs link special true` 之后，DFS 里点特勤处相关入口**没有任何反应**（不闪、不报错、不进界面）。开关名带 `disabled`，`true` 就是**禁用**——不做布尔反演，免得「本想开结果关了」。
+- **一处堵八条路**：DFS 打开特勤处的入口全部收敛到 `DFGUI_MAIN.openToOperator()`，全仓 9 处（1 个定义 + 8 个调用方：角色选择回包 / 五个角色输入处理器 / 特种作战输入处理器 / 亡灵输入处理器）。在它的入口拦一次就覆盖全部，不用逐个追调用方；另一条独立入口 `GtiSpecialOperationsScreen.open()` 也一并拦。
+- **无条件换角色开关**（同一条需求「添加开关：无条件换角色，开启后dfs换角色不再需要浮木物品」）：`/dn dfs link reselect true` 之后换角色**不消耗浮木**。判定拦在 `CharacterSelectionManager.hasCharacterReselection(Player)`，**客户端能点、服务端也不扣**——不是「界面亮着但东西照扣」的半残状态。
+- **不往存档写标记**：如果靠写 `CHARACTER_RESELECTION_TAG = true` 实现，开关关掉后标记还留在存档里 = 永久免费换角色，而且没法清。现在是运行时覆盖判定，开关一关下一帧就恢复。
+- **两个开关默认都关**：装模组不等于要砸掉 DFS 的特勤处界面、也不等于要取消浮木约束。不装 DFS 时三个 mixin 全部静默不生效，客户端不会崩。
+- **验证**：`FILES=475 EXIT=0` / `All 455 required tests passed :)`（用例数与上一版相同，只扩了 `DfsLinkTests` 的断言）/ `UI TOKEN CHECK: PASS`（44 文件）/ 语言键 1388 → **1392** / jar **3,913,738 B / 1505 条目**。
+- **未做**：两个开关**一帧未目视**——关着的时候与上一版完全一致，开着的时候要真机点一次（特勤处入口无反应 / 换角色不扣浮木）才算验收。`/dn dfs link special|reselect` 也未真机执行过。
+- **同一条需求里的第三条（按 TCS 的 UI 风格重做仓库/工作台/换角色界面）经用户 m21386「那就不要了」当场作废**，本版未做；其中提到的「爆破模式」也已随 0.6.1 整块删除。
 
 ## 0.6.1（2026-12-08）转正式版 + 删爆破 + 空维度多实例
 

@@ -1386,5 +1386,9 @@
   "cfg.raid.bounds.min_z": "Corner 1 · Z",
   "cfg.raid.bounds.max_x": "Corner 2 · X",
   "cfg.raid.bounds.max_y": "Corner 2 · Y",
-  "cfg.raid.bounds.max_z": "Corner 2 · Z"
+  "cfg.raid.bounds.max_z": "Corner 2 · Z",
+  "msg.dn.dfs.link.special": "  Special Ops screen: %s",
+  "msg.dn.dfs.link.reselect": "  Unlimited character reselect: %s",
+  "msg.dn.dfs.link.special_set": "Special Ops screen set to %s",
+  "msg.dn.dfs.link.reselect_set": "Unlimited character reselect set to %s"
 }
