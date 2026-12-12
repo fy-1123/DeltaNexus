@@ -25,7 +25,7 @@ import net.minecraft.gametest.framework.GameTestRegistry;
  *
  * <p><b>为什么不测真正的方块复制</b>：复制要往一个真实维度里写几万格，GameTest 的临时结构维度
  * 不是空维度、也不该被灌数据。复制的分帧逻辑（{@code CopyJob}）用纯算术断言覆盖，
- * 真正的落地效果只能在真机里看（见 {@code docs/STATUS.md} 的待验收项）。</p>
+ * 真正的落地效果只能在真机里看。</p>
  */
 public final class VoidMatchWorldProviderTests {
 

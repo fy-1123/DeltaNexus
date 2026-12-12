@@ -49,6 +49,9 @@ public class RaidDefinition extends MatchDefinition {
     /** {@code team_extract_points} 中单个队伍的撤离点数量上限。 */
     public static final int MAX_TEAM_EXTRACT_POINTS = 64;
 
+    /** {@code bot_pool} 的预设 id 数量上限（防手滑写几百条把开局解析拖慢）。 */
+    public static final int MAX_BOT_POOL = 32;
+
     // ------------------------------------------------------------------
     // 嵌套值对象（与 §2.3 JSON 子对象一一对应）
     // ------------------------------------------------------------------
@@ -128,6 +131,59 @@ public class RaidDefinition extends MatchDefinition {
     /** 空刷兵规则（未配置 = 不刷）。 */
     public static final SpawnerSettings NO_SPAWNER = new SpawnerSettings(false, "", 0, 0, List.of(), 0);
 
+    /**
+     * 人机填充规则（B14-B，用户 m21880）。
+     *
+     * <p><b>语义</b>：{@code enabled} 打开后，战局进入 {@code RUNNING} 那一刻用 Delta Force Skills 的
+     * 干员人机把<b>空着的队伍</b>填满到 {@code team.max_size}；已经有真人玩家的队伍<b>一个都不填</b>
+     * （用户 m21983 原话「有真人的队不填人机，空的队填满人机，不同队之间敌对」）。</p>
+     *
+     * <p><b>{@code pool} 是预设 id 列表</b>，不是干员 id 列表——预设本身（哪个干员、带几个人、
+     * 多难）存在 {@code config/deltanexus/match/bot_presets.json}，这里只引用。这样同一套
+     * 「重甲狙击手」可以被多个战局共用，改预设等于改所有引用它的战局。</p>
+     *
+     * <p><b>为什么 pool 为空就等于关闭</b>：{@link #active()} 要求 {@code enabled && !pool.isEmpty()}，
+     * 与 {@link SpawnerSettings#active()} 同构。管理员只打开开关却没配池子时不该报错，也不该刷出
+     * 一堆「随机干员」——静默不填，配置编辑器里能一眼看出还差什么。</p>
+     *
+     * <p><b>快照语义</b>：预设库在战局开始那一刻被解析成 {@link BotPreset} 快照存进战局实例，
+     * 中途改 {@code bot_presets.json} 不影响正在进行的局（与 TACZ 的「下一局冻结」同一档）。</p>
+     *
+     * @param enabled 是否填充人机（{@code bot_fill_enabled}，默认 false）
+     * @param pool    预设 id 池（{@code bot_pool}；空 = 不填，即使 enabled 为 true）
+     */
+    public record BotFill(boolean enabled, List<String> pool) {
+
+        /** 紧凑构造器：容错（null → 空表，逐项去空白并丢弃空串，上限 {@value #MAX_BOT_POOL}）。 */
+        public BotFill {
+            List<String> safe = new ArrayList<>();
+            if (pool != null) {
+                for (String raw : pool) {
+                    if (safe.size() >= MAX_BOT_POOL) {
+                        break;
+                    }
+                    if (raw == null) {
+                        continue;
+                    }
+                    String id = raw.trim();
+                    if (id.isEmpty()) {
+                        continue;
+                    }
+                    safe.add(id);
+                }
+            }
+            pool = List.copyOf(safe);
+        }
+
+        /** @return 是否会在开局时实际填充人机（启用且池子里至少有一个预设 id）。 */
+        public boolean active() {
+            return enabled && !pool.isEmpty();
+        }
+    }
+
+    /** 空人机规则（未配置 = 不填）。 */
+    public static final BotFill NO_BOTS = new BotFill(false, List.of());
+
     /** 带入带出规则（D4）。 */
     public record InventoryRules(boolean snapshotOnJoin, boolean keepOnDeath, boolean lootToWarehouse) {
     }
@@ -166,6 +222,8 @@ public class RaidDefinition extends MatchDefinition {
     private final MultiOpen multiOpen;
     private final InventoryRules inventory;
     private final SpawnerSettings spawner;
+    /** 人机填充规则（B14-B；未配置时为 {@link #NO_BOTS}）。 */
+    private final BotFill botFill;
     private final Hooks hooks;
     private final long accessMin;
     private final long accessMax;
@@ -203,6 +261,7 @@ public class RaidDefinition extends MatchDefinition {
                            MultiOpen multiOpen,
                            InventoryRules inventory,
                            SpawnerSettings spawner,
+                           BotFill botFill,
                            Hooks hooks,
                            long accessMin,
                            long accessMax,
@@ -224,6 +283,7 @@ public class RaidDefinition extends MatchDefinition {
         this.multiOpen = multiOpen;
         this.inventory = inventory;
         this.spawner = spawner;
+        this.botFill = botFill == null ? NO_BOTS : botFill;
         this.hooks = hooks;
         this.accessMin = accessMin;
         this.accessMax = accessMax;
@@ -322,6 +382,9 @@ public class RaidDefinition extends MatchDefinition {
             // ---- 刷兵（W12：刷兵是战局子系统，缺省全关） ----
             SpawnerSettings spawner = parseSpawner(json);
 
+            // ---- 人机填充（B14-B：缺省全关，且需要装 Delta Force Skills 才会真的生效） ----
+            BotFill botFill = parseBotFill(json);
+
             // ---- 指令钩子 ----
             JsonObject hooksJson = objOr(json, "hooks");
             Hooks hooks = new Hooks(
@@ -365,6 +428,7 @@ public class RaidDefinition extends MatchDefinition {
                     multiOpen,
                     inventory,
                     spawner,
+                    botFill,
                     hooks,
                     accessMin,
                     accessMax,
@@ -445,6 +509,10 @@ public class RaidDefinition extends MatchDefinition {
         json.addProperty("spawner_interval_seconds", 0);
         json.add("spawner_groups", new JsonArray());
         json.addProperty("spawner_max_alive", 0);
+
+        // B14-B 人机填充（默认全关；需要时把 bot_fill_enabled 改 true 并填 bot_pool）
+        json.addProperty("bot_fill_enabled", false);
+        json.add("bot_pool", new JsonArray());
 
         JsonObject midJoin = new JsonObject();
         midJoin.addProperty("enabled", true);
@@ -540,6 +608,10 @@ public class RaidDefinition extends MatchDefinition {
         json.addProperty("spawner_interval_seconds", spawner.intervalSeconds());
         json.add("spawner_groups", toArray(spawner.groups()));
         json.addProperty("spawner_max_alive", spawner.maxAlive());
+
+        // B14-B：人机填充（恒写出两个键，管理员在文件里能直接看到当前状态）
+        json.addProperty("bot_fill_enabled", botFill.enabled());
+        json.add("bot_pool", toArray(botFill.pool()));
 
         JsonObject midJoinJson = new JsonObject();
         midJoinJson.addProperty("enabled", midJoin.enabled());
@@ -719,6 +791,16 @@ public class RaidDefinition extends MatchDefinition {
         return spawner.active();
     }
 
+    /** @return 人机填充规则（B14-B；未配置时为 {@link #NO_BOTS}）。 */
+    public BotFill botFill() {
+        return botFill;
+    }
+
+    /** @return 本战局是否会在开局时实际填充人机（{@code bot_fill_enabled} 且池子非空）。 */
+    public boolean botFillActive() {
+        return botFill.active();
+    }
+
     /**
      * @return 出生点分配策略（B4，§5 第 13/24 条；缺省 {@link SpawnStrategy#RANDOM}，
      *         即老配置没有 {@code spawn_strategy} 键时的加权随机行为）
@@ -802,6 +884,42 @@ public class RaidDefinition extends MatchDefinition {
                 clampInt(intOr(json, "spawner_interval_seconds", 0), 0, SPAWNER_MAX_SECONDS),
                 stringList(json, "spawner_groups"),
                 Math.max(0, intOr(json, "spawner_max_alive", 0)));
+    }
+
+    /**
+     * 解析 B14-B 人机填充字段（{@code bot_fill_enabled} + {@code bot_pool}）。
+     *
+     * <p>全程容错：{@code bot_pool} 缺失/不是数组/元素不是字符串一律跳过；去重保序，
+     * 上限 {@value #MAX_BOT_POOL}。预设 id 在这里<b>不校验存在性</b>——预设库是运行期热更的，
+     * 校验留给 {@code BotPresetConfig.resolvePool}（它会在开局时把失效 id 剔掉并记一行日志）。</p>
+     *
+     * @param json 战局定义 JSON（可为 null）
+     * @return 人机填充规则；未配置时返回 {@link #NO_BOTS}
+     */
+    private static BotFill parseBotFill(JsonObject json) {
+        if (json == null) {
+            return NO_BOTS;
+        }
+        boolean enabled = boolOr(json, "bot_fill_enabled", false);
+        List<String> pool = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        JsonElement element = json.get("bot_pool");
+        if (element != null && element.isJsonArray()) {
+            for (JsonElement item : element.getAsJsonArray()) {
+                if (pool.size() >= MAX_BOT_POOL) {
+                    break;
+                }
+                if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                    continue;
+                }
+                String id = item.getAsString().trim();
+                if (id.isEmpty() || !seen.add(id.toLowerCase(java.util.Locale.ROOT))) {
+                    continue;
+                }
+                pool.add(id);
+            }
+        }
+        return new BotFill(enabled, pool);
     }
 
     /**

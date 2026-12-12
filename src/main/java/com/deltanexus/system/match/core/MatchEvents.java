@@ -302,6 +302,14 @@ public final class MatchEvents {
                     }
                 }
                 DeltaNexus.LOGGER.info("[DN] 战局 {} 进入 RUNNING（统一传送 {} 人）", raid.id(), moved);
+                // B14-B（用户 m21880）：真人全部就位之后，把空着的队伍用 DFS 干员人机填满。
+                // 必须排在传送后面——人机按队伍分出生点，队伍在 onPhaseChanged 里才分好；
+                // 而且「有真人的队不填」要读的是传送后稳定的 playersView。
+                try {
+                    com.deltanexus.system.match.bot.BotFillService.fill(raid, server);
+                } catch (RuntimeException e) {
+                    DeltaNexus.LOGGER.warn("[DN] 战局 {} 人机填充失败：{}", raid.id(), e.toString());
+                }
             } else if (phase == MatchPhase.ENDED) {
                 if (instance instanceof RaidMatchInstance raid) {
                     dispatch(null, raid.hookCommandsOnEnd());
@@ -311,6 +319,13 @@ public final class MatchEvents {
                         if (online != null) {
                             afterLeave(online);
                         }
+                    }
+                    // B14-B：人机必须在释放世界**之前**删掉——空维度格子会被下一局复用，
+                    // 上一局的人机留着就会站在新一局里继续开枪。
+                    try {
+                        com.deltanexus.system.match.bot.BotFillService.release(raid, server);
+                    } catch (RuntimeException e) {
+                        DeltaNexus.LOGGER.warn("[DN] 战局 {} 人机回收失败：{}", raid.id(), e.toString());
                     }
                     // W13（反馈 #4）：玩家全部送回后再回收本局世界（动态维度）。
                     try {

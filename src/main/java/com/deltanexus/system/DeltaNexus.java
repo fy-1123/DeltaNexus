@@ -127,6 +127,7 @@ public class DeltaNexus {
         com.deltanexus.system.test.LoadoutTests.register();
         // 0.6.0Beta（B11 第 5 条）：DFS 联动（开关默认值 / 内存读写 / JSON 往返 / 缺库降级）
         com.deltanexus.system.test.DfsLinkTests.register();
+        com.deltanexus.system.test.BotPresetTests.register();
         // 0.6.0 重建计划 B6：世界规则功能位 + 七项接线（位序契约 / 按位独立 / null 放行 / 老配置回落）
         com.deltanexus.system.test.B6WorldWiringTests.register();
         // 0.6.0Beta（B7）：游戏内通用配置编辑器（16 页 schema / 覆盖率 / JSON 往返 / diff / 路径）

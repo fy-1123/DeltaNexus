@@ -32,7 +32,7 @@ public final class CfgSchemas {
     public static List<String> pageIds() {
         return List.of("raid", "matchglobal", "extract", "loot", "worldrules",
                 "value", "puzzle", "trade", "gridclass",
-                "upgrade", "lore", "safebox", "dfs", "sizes", "workbenches");
+                "upgrade", "lore", "safebox", "dfs", "botpresets", "sizes", "workbenches");
     }
 
     /**
@@ -72,6 +72,8 @@ public final class CfgSchemas {
                 return safeBox();
             case "dfs":
                 return dfs();
+            case "botpresets":
+                return botPresets();
             case "sizes":
                 return sizes();
             case "workbenches":
@@ -182,6 +184,16 @@ public final class CfgSchemas {
                 CfgField.integer("max_x", "bounds.max_x", "cfg.raid.bounds.max_x"),
                 CfgField.integer("max_y", "bounds.max_y", "cfg.raid.bounds.max_y"),
                 CfgField.integer("max_z", "bounds.max_z", "cfg.raid.bounds.max_z"))));
+
+        // B14-B 人机填充（用户 m21880）：开关 + 预设池。开关默认关，且即使开了，
+        // 池子为空也不会填——两道都要过。
+        // ★ 两个都是**扁平键**（bot_fill_enabled / bot_pool），不是嵌套对象：JSON 形状如此，
+        // schema 的 path 必须与 JSON 一致，否则 CfgSchemaDiff 会找不到字段、整批保存被拒。
+        // pool 走逗号分隔的文本列表，与 spawner_groups 同一套 commandList 控件
+        // （编辑器对「对象数组」的支持一直是最薄的一层）。
+        fields.add(CfgField.bool("bot_fill_enabled", "bot_fill_enabled",
+                "cfg.raid.bot_fill_enabled", "cfg.raid.bot_fill_enabled.hint"));
+        fields.add(commandList("bot_pool", "bot_pool", "cfg.raid.bot_pool"));
 
         // 并发
         fields.add(CfgField.object("multi_open", "multi_open", "cfg.raid.multi_open", "", List.of(
@@ -734,6 +746,39 @@ public final class CfgSchemas {
                 CfgField.decimal("improve_percent", "improve_percent", "cfg.dfs.improve_percent",
                         "cfg.dfs.improve_percent.hint", -2.0D, 1000.0D));
         return CfgSchema.of("dfs", "msg.dn.config.page.dfs", "msg.dn.config.page.dfs.desc", "DFS", "dfs_workbench.json", fields);
+    }
+
+    // ================================================================ 人机预设（match/bot_presets.json）
+
+    /**
+     * 人机预设表（B14-B，用户 m21880）。
+     *
+     * <p>文件形状 {@code {"version":1,"presets":{"<id>":{...}}}}——预设表是<b>字典</b>，
+     * 所以用 {@link CfgField#map} 而不是 list：键是预设 id，值是预设本体。</p>
+     *
+     * <p>难度只有一个倍率 {@code difficulty_scale}（对全部可调属性统一乘），
+     * 想细调就填 {@code attributes}——键名同 DFS 的 {@code operatives.*}
+     * （见 {@code DfsOperativeBridge#scalableAttributes()}）。</p>
+     */
+    public static CfgSchema botPresets() {
+        List<CfgField> fields = List.of(
+                CfgField.integer("version", "version", "cfg.botpresets.version", "", 1, 99),
+                CfgField.map("presets", "presets", "cfg.botpresets.presets", "cfg.botpresets.presets.hint",
+                        CfgField.object(null, "presets.<id>", "", "", List.of(
+                                CfgField.text("display_name", "presets.<id>.display_name",
+                                        "cfg.botpresets.entry.display_name"),
+                                CfgField.text("character", "presets.<id>.character",
+                                        "cfg.botpresets.entry.character", "cfg.botpresets.entry.character.hint"),
+                                CfgField.integer("count", "presets.<id>.count",
+                                        "cfg.botpresets.entry.count", "cfg.botpresets.entry.count.hint", 1, 64),
+                                CfgField.integer("weight", "presets.<id>.weight",
+                                        "cfg.botpresets.entry.weight", "cfg.botpresets.entry.weight.hint",
+                                        1, 1000),
+                                CfgField.decimal("difficulty_scale", "presets.<id>.difficulty_scale",
+                                        "cfg.botpresets.entry.difficulty_scale",
+                                        "cfg.botpresets.entry.difficulty_scale.hint", 0.05D, 5.0D)))));
+        return CfgSchema.of("botpresets", "msg.dn.config.page.botpresets",
+                "msg.dn.config.page.botpresets.desc", "MATCH", "bot_presets.json", fields);
     }
 
     // ================================================================ 物品尺寸（grid/deltanexus-sizes.json）

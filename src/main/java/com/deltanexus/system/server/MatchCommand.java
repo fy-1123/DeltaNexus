@@ -540,8 +540,21 @@ public final class MatchCommand {
                     }
                     target.addProperty(key, strategy.id());
                 }
-                case "enabled", "snapshot_on_join", "keep_on_death", "loot_to_warehouse" ->
+                case "enabled", "snapshot_on_join", "keep_on_death", "loot_to_warehouse",
+                        "bot_fill_enabled" ->
                         target.addProperty(key, parseBoolean(value));
+                // B14-B（用户 m21880）：人机预设池。值用逗号分隔的预设 id，写回成 JSON 数组。
+                // 空串 = 清空池子（等价于关掉填充，但开关本身不动，方便临时换池）。
+                case "bot_pool" -> {
+                    com.google.gson.JsonArray pool = new com.google.gson.JsonArray();
+                    for (String piece : value.split(",")) {
+                        String presetId = com.deltanexus.system.match.bot.BotPreset.normalizeId(piece);
+                        if (!presetId.isEmpty()) {
+                            pool.add(presetId);
+                        }
+                    }
+                    target.add(key, pool);
+                }
                 case "duration_seconds", "invulnerable_seconds", "deadline_second", "max_times",
                         "max_concurrent", "queue_min_wait_seconds", "min_teams", "max_teams",
                         "min_size", "max_size", "min", "max", "weight" ->

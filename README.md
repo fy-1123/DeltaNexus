@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`，兼容 Mohist 混合服务端。  
-当前版本 **`0.6.2`**（B13-D 起去掉 `Beta` 后缀，正式版；B14-A 按「每次改代码末位 +1」升到 `0.6.2`）；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn6`（W16 起）。  
+当前版本 **`0.6.3`**（B13-D 起去掉 `Beta` 后缀，正式版；B14-B 按「每次改代码末位 +1」升到 `0.6.3`）；模组 ID `deltanexus`；中文名三角联结；指令前缀 `/dn`；日志前缀 `[DN]`；配置目录 `config/deltanexus/`；网络协议 `dn6`（W16 起）。  
 核心设计：配置热加载、时间戳驱动、增量网络包。
 
 ## 功能总览
@@ -32,7 +32,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的「制造 + 仓库」整合 Mod。缩写 `dn`
 - **HUD 重做**（0.6.0Beta / W15）：右上角只保留战局信息（阶段/剩余/队伍），天气/昼夜/维度整块移除；子弹等级移到屏幕左侧中部小方框（只显示数字、持 TACZ 枪械才显示）；撤离点移到右侧独立纯文字面板（点名/状态/倒计时、分页、无图标）；HUD 布局编辑器对应为 9 行（6 固定项 + 3 元素）。
 - ~~**战局/爆破入口拆分**（0.6.0Beta / W15）：`M` 只开搜打撤大厅，爆破大厅用新按键 `key.dn.open_bomb_lobby`（默认未绑定）或 `/dn bomb`~~ —— **B13-A 起爆破大厅、按键、指令全部删除**，`M` 是唯一的战局入口。
 - **撤离点队伍规则**（0.6.0Beta / W15）：战局 JSON 的 `team_extract_points` 为每个队伍追加专属撤离点（`{"team-1":["extract_a"]}`），`extract_points` 仍是所有队伍可用的全局点；拉杆/按钮、HUD 下发、交互结算全部按队伍过滤。
-- **游戏内配置页**（0.6.0Beta / W16–W19，**B12-B 起全部自绘、无任何界面前置库**）：`/dn config world` 打开「世界规则 **14 个开关**」（B6 加 `manufacture`；B12-A 删掉 `ballistic` / `bullet` 两位；**B13-A 删掉 `bomb`**），按**通用/搜打撤两组**逐项开关、点击即时生效（改的是当前维度，服务端权威回写并广播）；**W19 新增 `/dn config loot`**——表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新，改的是 `tables.json`；**W19 UI 重做后条目也能在游戏内改**（「掉落条目」页签支持增删改整棵条目树并整棵写回），但**游戏内页仍不能新建表**。**B12-B 起客户端不再需要安装任何界面前置库**（ModularUI 已整块移除，`mods/` 里留着 `modularui-mc1.20.1-3.3.1.jar` 也不影响、可以删掉）。世界规则也可用 `/dn world` 指令改。**B12-E 起 `extract` / `raid` 两页会把配置里的世界空间对象直接画到世界上**（撤离点线框盒 / 出生点十字 / 刷兵点 / 战局范围框），点表单里的一行就点亮对应的框——配撤离点终于不用在脑子里还原六个数字了（`bomb` 页与炸弹安放点 / 购买区在 B13-A 随爆破删除）。**B13-C 起 `raid` 页还能画战局范围**：圈好的那块地画成一个大线框盒，复制到空维度时按它算尺寸。（B12-B 起配色统一到 `DnTokens` 设计令牌：暗底 + 单金强调 + 1px 冷灰描边 + 三级背景层次。）**B7 新增通用配置页 `/dn config edit <页> [文件]`**：一套 schema 驱动的表单渲染器覆盖**全部 15 个配置页**（战局 / 战局全局 / 撤离点 / 战利品 / 世界规则 / 物品价值 / 解谜容器 / 交易行 / 物品分类 / 升级树 / 全局 lore / 安全箱限制 / DFS / 物品尺寸 / 工作台；B12-A 删掉弹甲 / 弹夹两页，18 → 16；**B13-A 删掉爆破页，16 → 15**），布尔给开关、数字给带范围校验的输入框、枚举给点击循环、对象给分组、数组和字典能增删条目；字段名有中文标签（`cfg.field.*` 216 条），没见过的字段直接显示原始键名而不会崩页。**B8 新增「终端总览」**：默认键 **P**（`/dn` 裸指令同效）一屏打开配置入口——15 个配置页分三组 + HUD 编辑器 / 引导教程 / 按键设置，共 **19 个入口**（B10 起只管配置；B12-C 删掉「弹匣」死按钮、B13-A 删掉「爆破」格）。首次进通用配置编辑器会自动播 7 步引导（可跳过、可重来）。撤离点 HUD 每行现在有**方向箭头与距离**（HUD 编辑器里能单独关掉）。**B10b 修掉配置编辑器的三处缺陷**：战局的 `hooks` 指令钩子不再会被「改一次就整组消失」（原来被当成单行文本，一改就把数组替换成字符串）；游戏内编辑器现在能改刷兵六项与队伍专属撤离点（此前只有 Web 能改）；撤离点列表、刷兵点位组、价值表的 `by_id` / `by_tag` 等**所有标量列表的取值与写入都恢复正常**（原来路径多拼一层，读永远空、写会建无效键）。另交付 **`docs/GUIDE-RAID-CONFIG.md` 搜打撤完整配置教程**（1404 行）：12 个系统分档、逐字段详解、从零建一局的完整实操、30 条自检清单、25 行排错表。
+- **游戏内配置页**（0.6.0Beta / W16–W19，**B12-B 起全部自绘、无任何界面前置库**）：`/dn config world` 打开「世界规则 **14 个开关**」（B6 加 `manufacture`；B12-A 删掉 `ballistic` / `bullet` 两位；**B13-A 删掉 `bomb`**），按**通用/搜打撤两组**逐项开关、点击即时生效（改的是当前维度，服务端权威回写并广播）；**W19 新增 `/dn config loot`**——表 id 下拉 + 容器标题 + 搜空冷却秒数 + 全服共享开关 + 保存/刷新，改的是 `tables.json`；**W19 UI 重做后条目也能在游戏内改**（「掉落条目」页签支持增删改整棵条目树并整棵写回），但**游戏内页仍不能新建表**。**B12-B 起客户端不再需要安装任何界面前置库**（ModularUI 已整块移除，`mods/` 里留着 `modularui-mc1.20.1-3.3.1.jar` 也不影响、可以删掉）。世界规则也可用 `/dn world` 指令改。**B12-E 起 `extract` / `raid` 两页会把配置里的世界空间对象直接画到世界上**（撤离点线框盒 / 出生点十字 / 刷兵点 / 战局范围框），点表单里的一行就点亮对应的框——配撤离点终于不用在脑子里还原六个数字了（`bomb` 页与炸弹安放点 / 购买区在 B13-A 随爆破删除）。**B13-C 起 `raid` 页还能画战局范围**：圈好的那块地画成一个大线框盒，复制到空维度时按它算尺寸。（B12-B 起配色统一到 `DnTokens` 设计令牌：暗底 + 单金强调 + 1px 冷灰描边 + 三级背景层次。）**B7 新增通用配置页 `/dn config edit <页> [文件]`**：一套 schema 驱动的表单渲染器覆盖**全部 15 个配置页**（战局 / 战局全局 / 撤离点 / 战利品 / 世界规则 / 物品价值 / 解谜容器 / 交易行 / 物品分类 / 升级树 / 全局 lore / 安全箱限制 / DFS / 物品尺寸 / 工作台；B12-A 删掉弹甲 / 弹夹两页，18 → 16；**B13-A 删掉爆破页，16 → 15**），布尔给开关、数字给带范围校验的输入框、枚举给点击循环、对象给分组、数组和字典能增删条目；字段名有中文标签（`cfg.field.*` 216 条），没见过的字段直接显示原始键名而不会崩页。**B8 新增「终端总览」**：默认键 **P**（`/dn` 裸指令同效）一屏打开配置入口——15 个配置页分三组 + HUD 编辑器 / 引导教程 / 按键设置，共 **19 个入口**（B10 起只管配置；B12-C 删掉「弹匣」死按钮、B13-A 删掉「爆破」格）。首次进通用配置编辑器会自动播 7 步引导（可跳过、可重来）。撤离点 HUD 每行现在有**方向箭头与距离**（HUD 编辑器里能单独关掉）。**B10b 修掉配置编辑器的三处缺陷**：战局的 `hooks` 指令钩子不再会被「改一次就整组消失」（原来被当成单行文本，一改就把数组替换成字符串）；游戏内编辑器现在能改刷兵六项与队伍专属撤离点（此前只有 Web 能改）；撤离点列表、刷兵点位组、价值表的 `by_id` / `by_tag` 等**所有标量列表的取值与写入都恢复正常**（原来路径多拼一层，读永远空、写会建无效键）。配置项都可用 `/dn config edit <页>` 或 Web 编辑器逐字段改。
 
 
 > **W7 起**客户端旧指令并入 `/dn` 子指令；**W13 起服务端管理树直接挂 `/dn` 根**：`/dn raid …`（含 `/dn raid world`、`/dn raid extract`、`/dn raid bounds`）、`/dn world`（两组视图）；**B13-A 起 `/dn bomb` 整棵子树删除**；`/dn admin` 已不存在（`/dn spawner` 在 B5 恢复了运行入口，见下）。
@@ -129,6 +129,13 @@ grid containers|register|unregister <类名>    容器注册管理
                                        DFS 联动的四个开关（B14-A 扩到四个，OP4）：不带参数打印全部状态；
                                        special 打开 = 禁用 DFS 特勤处界面（连换角色入口一起）；
                                        reselect 打开 = 换角色不再消耗浮木（客户端能点、服务端也不扣）
+/dn botpreset list|info <id>|create <id> [干员id]|remove <id>
+                                      人机预设库（B14-B，OP2）：list 打印全部预设与文件路径；
+                                      create 建一个空预设（人数默认 4、权重 10、难度 1.0）
+/dn botpreset character <id> <干员id|->     设干员（`-` = 让 DFS 自己挑）；id 形如 dealt_force_skills:assault/d_wolf
+/dn botpreset count|weight|difficulty <id> <值>
+                                      人数 1–64 / 权重 1–1000 / 难度倍率 0.05–5.0
+/dn botpreset name <id> <显示名>            只改显示名，不改 id
 /dn world list|set|reset                 世界功能开关（按维度启用/禁用；W13 起 list 按 通用/搜打撤两组；功能 id 见 world_rules.json）
 /dn raid world list|set|reset            只看搜打撤相关功能（W13；越权设置报「不属于本系统」）
 /dn raid bounds <战局id> pos1|pos2|clear|show
@@ -229,7 +236,8 @@ help                                    指令帮助
 | `dfs/dfs_link.json` | ★ **B14-A（用户 m20931）**：DFS 联动开关——`raid_enabled`（搜打撤战局总开关，默认 `true`）/ `home_takeover`（「可进入地区」按钮接管成我们的战局大厅，默认 `true`）/ **`special_ops_disabled`（禁用 DFS 特勤处界面，默认 `false`）** / **`unlimited_reselect`（换角色不消耗浮木，默认 `false`）**；也可 `/dn dfs link [raid|home|special|reselect] <true\|false>` 改，改完即时生效、写盘 |
 | `world_rules.json` | ★ 0.6.0Beta（W1-B，W7 收尾扩 16 项，B6 扩到 17 项，**B12-A → 15 项，B13-A → 14 项**）：世界功能开关——`default`（全维度默认）+ `by_dimension.<维度id>.<功能id>` 单项覆盖；功能 id 见 `WorldFeature`；损坏回退默认；**W16 起可游戏内 `/dn config world` 可视化开关（B12-B 起自绘，不需要任何前置库）** |
 | `match/global.json` | ★ 0.6.0Beta（W2/W13，B3 扩第 5 组，**B13 换掉第 4 组**）：战局全局规则——`raid`、`death_box`、**`world`（B13-C：`multi_instance` 默认 **true** / `void_dimension` 默认 `deltanexus:matches` / `min_spacing` 默认 **1024** 夹 0–65536 / `blocks_per_tick` 默认 **4096** 夹 64–262144 / `clear_on_release` 默认 false）**、**`match_permissions`（B3：战局内禁用权限的全局默认，九键全量；出厂禁 仓库/工作台/交易行/卡包编辑）**；`bomb` 组与 InfiniVerse 的 `dynamic_dimensions` / `dynamic_dimension_prefix` / `release_on_match_end` 三键已在 B13 删除（残留被忽略）；可 `/dn perm match` 或 Web「战局·全局」页改 |
-| `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13，B3 扩战局覆盖，**B13-C 加 `bounds`**）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **`match_permissions`（B3：战局内禁用权限的战局级覆盖，只写要覆盖的位；空覆盖时该键完全不写）** / **`spawn_strategy`（B4：出生点分配策略 `random`（缺省）/ `sequential` / `team`）** / **`bounds`（B13-C：源世界里那块地的长方体范围，`{"min":[x,y,z],"max":[x,y,z]}` 或扁平六键；不配就留在源世界跑，配了才会复制进空维度）** / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
+| `match/raids/<id>.json` | ★ 0.6.0Beta（W2/W13，B3 扩战局覆盖，**B13-C 加 `bounds`**）：搜打撤战局定义——display_name（**W13 起写字面量中文**）/ enabled / dimension / spawns[] / extract_points[] / duration_seconds / invulnerable_seconds / mid_join / death_rejoin / access_value / team / multi_open / inventory / hooks / **`match_permissions`（B3：战局内禁用权限的战局级覆盖，只写要覆盖的位；空覆盖时该键完全不写）** / **`spawn_strategy`（B4：出生点分配策略 `random`（缺省）/ `sequential` / `team`）** / **`bounds`（B13-C：源世界里那块地的长方体范围，`{"min":[x,y,z],"max":[x,y,z]}` 或扁平六键；不配就留在源世界跑，配了才会复制进空维度）** / **spawner_enabled / spawner_world / spawner_start_seconds / spawner_interval_seconds / spawner_groups / spawner_max_alive** / **`bot_fill_enabled`（B14-B：是否用 DFS 干员人机填充空队，默认 `false`；未装 DFS 时开关无效）** / **`bot_pool`（B14-B：本局用哪些人机预设，id 数组，默认空；失效 id 只 warn 不拒开局）**；缺失自动生成 `raids/example.json`（`enabled:false`，display_name=示例战局） |
+| `match/bot_presets.json` | ★ **B14-B（用户 m21880）**：人机预设库——`version:1` + `presets` 表（最多 128 个）。每个预设：`display_name`（显示名，可空）/ `character`（DFS 干员 id，形如 `dealt_force_skills:assault/d_wolf`，空 = 让 DFS 自己挑）/ `count`（这一队填几个人机，1–64，默认 4）/ `weight`（池子里的抽取权重，1–1000，默认 10）/ `difficulty_scale`（难度倍率，0.05–5.0，默认 1.0）/ `attributes`（可选，按属性单独覆盖倍率，键是 DFS 的 12 个难度键之一）；改完**下一局生效**（开局那一刻冻结进本局），也可 `/dn botpreset` 或 Web「人机预设」页改 |
 | `value/item_values.json` | ★ 0.6.0Beta（W2，W3 扩展）：物品价值表——`default` + `by_id` / `by_tag` / `by_size`（优先级 by_id > by_tag > by_size > default）+ `from_trade_price{enabled,ratio}`（交易行价格折算，优先级最低） |
 | `extract/points.json` | ★ 0.6.0Beta（W3，B5 扩 lever）：撤离点配置——id / display_name / enabled / dimension / shape（box 或 cylinder）/ requirement（none/lever/item/currency）/ time（warmup/open/stay 秒）/ settlement（stay/round_end）；**`requirement.levers.points`（B5：自带拉闸坐标列表 name/x/y/z/radius/enabled，优先于 `point_group`；未配回落刷兵点位组）**；缺失自动生成空白表 |
 | ~~`match/bomb/<id>.json`~~ | ~~0.6.0Beta（W4）：爆破战局定义~~ —— **B13-A 起不再被加载**，文件留在磁盘上不删，可以自行清理 |
@@ -382,16 +390,27 @@ help                                    指令帮助
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.2.jar`
+产物：`build/libs/deltanexus-0.6.3.jar`
 
 - 本项目以 **MIT License** 发布，可自由使用、修改、再分发与商用，保留版权声明即可，无担保。
 - 第三方组件：
   - **Rhino 1.7.15**（MPL 2.0 / GPL 双许可），交易行价格引擎 JS 沙箱，以已编译类内置进模组 jar，未修改源码。
-  - ~~**ModularUI 3.3.1**（LGPL-3.0）~~：**B12-B 起已整块移除，不再是依赖**（用户 m14724 第 3 条）。原来它是 `mandatory=true` 的必需前置、只被 `client/modularui` 下的游戏内配置页使用；现在那 8 个文件 3,509 行全删，换成自绘的 `client/gui/DnTokens` + `DnConfigChrome` + 五个 `Dn*` 配置界面，`mods.toml` 里也没有该依赖块了。**客户端 `mods/` 里留着的 `modularui-mc1.20.1-3.3.1.jar` 可以删掉**，删了照样能开所有配置页。移除理由见 `docs/DECISIONS.md` D-69（上游只发 1.12.2 / 1.20.1 / 1.7.10 三个版本、无 1.21.x 与 NeoForge，会卡住大版本升级）。
+  - ~~**ModularUI 3.3.1**（LGPL-3.0）~~：**B12-B 起已整块移除，不再是依赖**（用户 m14724 第 3 条）。原来它是 `mandatory=true` 的必需前置、只被 `client/modularui` 下的游戏内配置页使用；现在那 8 个文件 3,509 行全删，换成自绘的 `client/gui/DnTokens` + `DnConfigChrome` + 五个 `Dn*` 配置界面，`mods.toml` 里也没有该依赖块了。**客户端 `mods/` 里留着的 `modularui-mc1.20.1-3.3.1.jar` 可以删掉**，删了照样能开所有配置页。移除理由：上游只发 1.12.2 / 1.20.1 / 1.7.10 三个版本、无 1.21.x 与 NeoForge，会卡住大版本升级。
   - ~~**InfiniVerse**~~：**B13-B 起已移除**（用户 m18615「InfiniVerse移除依赖」）。原来用它做「一局一个动态维度」，现在改用**原版数据包维度**（jar 内 `data/deltanexus/dimension/matches.json` + `dimension_type/match_void.json`），`mods.toml` 里没有该依赖块了。代价：装了模组的每个存档都会多一个空维度 `deltanexus:matches`（原版数据包维度的固有行为，没有按需创建的原生途径）。
   - Minecraft Forge / MCP 数据等 MDK 模板文件沿用原始授权，不在 MIT 覆盖范围内。
 
 ## 版本历史（新上旧下）
+
+## 0.6.3（2026-12-12）用 DFS 干员人机填充战局空队
+
+- **对局开关**（用户 m21880「给对局添加管理员开关，是否填充人机，当安装了dfs后才有」）：战局 JSON 加 `bot_fill_enabled`（默认 `false`）与 `bot_pool`（预设 id 数组，默认空）。开启后**只填空队**——某一队里只要有一个真人，整队不填；空着的队被填满到 `team.max_size`。
+- **人机之间互相敌对**（用户拍板「有真人的队不填人机，空的队填满人机，不同队之间敌对」）：靠 DFS 的 `hostileTo` 相等性做阵营标记，同队同标记互不打、异队异标记互相开火，异局异标记跨局隔离。**人机不占玩家位**——`/dn raid join` 的人数上限看不见它们，真人随时能进（用户拍板「不让补」）。
+- **管理员配人机预设**（同一条需求「管理员可以配置人机预设」）：新指令 `/dn botpreset`（OP 2）九个子命令，新配置文件 `config/deltanexus/match/bot_presets.json`。一个预设 = 干员 id + 数量 + 权重 + 难度倍率（可选单属性覆盖）。
+- **每局配预设池**（同一条需求「每个对局还可以配置填充的人机预设池」）：`bot_pool: ["heavy", "scout"]`，开局按权重从池子里抽。**池子只在开局那一刻读一次**（学 TACZ 的「开局冻结」），中途改预设不影响正在打的局。
+- **难度用 `AttributeModifier` 倍率，不改 DFS 的全局配置**：DFS 的人机难度是 12 个全局键、每 tick 被 `OperativeSettings.apply` 写回实体；改全局会让两局互相污染。本版给每个人机挂 `MULTIPLY_TOTAL` 修饰符，`setBaseValue` 清不掉它。
+- **没装 DFS 就不填**：`bot_fill_enabled` 打开但没装 DFS 时，开局只记一条 info 日志、一个人机都不造，不影响战局。**但预设随时可配**——先配好，装 DFS 之后直接生效。
+- **验证**：`mc_gradle compileJava` → `BUILD SUCCESSFUL` / `All 468 required tests passed :)`（455 → 468 = `BotPresetTests` 13 例）/ `UI TOKEN CHECK: PASS`（44 文件）/ 语言键 1409 → **1442** / jar **3,955,279 B / 1514 条目**。
+- **未做**：人机**一帧未目视**（会不会动、会不会打人都没真机验证）；难度倍率能否活过 DFS 每 tick 的 `setBaseValue` 是理论推导；`/dn botpreset` 九个子命令与 Web 的「人机预设」页也未真机点过。
 
 ## 0.6.2（2026-12-12）两个 DFS 开关：禁用特勤处界面 / 无条件换角色
 
@@ -410,7 +429,7 @@ gradlew build
 - **爆破整块删除**（用户 m18615「爆破也删了」）：`match/bomb/` 14 文件 + `client/bomb/` 2 文件 + `BombHudOverlay` + 3 个网络包 + 9 件道具（C4 / 拆弹钳 / 安放点棒等）+ 3 个测试类 38 例 + 配置页 `bomb` + Web `sec-cfgbomb` 整页 + 67 条语言键。**玩家可感知**：`B` 键与 `/dn bomb` 全部消失；世界规则 15 → 14 项、三组变两组；配置页 16 → 15 页；终端少一格；创造栏少九件道具；三类点位标记（下包点 / 拆包点 / 购买区）消失。**现在只有搜打撤一种战局。**
 - **移除 InfiniVerse 依赖**（用户 m18615「InfiniVerse移除依赖」）：改用原版数据包维度，少装一个前置 mod。代价是每个存档会多一个空维度 `deltanexus:matches`。
 - **空维度多实例**（用户 m18615「管理员还需要配置战局的范围，开启多实例后，尝试把战局放到一个全空维度当中去拜访，战局与战局之间至少将1024个距离」）：管理员用 `/dn raid bounds <战局id> pos1` / `pos2` 站在两个对角各按一次，圈出「那块已经建好的地」；开启多实例后每局把这块地**整块复制**到空维度的一格，**格子边界之间至少隔 1024 格**。一块 128×128×64 的地是 100 万格，按每 tick 4096 格分帧搬，准备阶段在大厅能看到倒计时。**没圈范围的战局仍然留在源世界里跑。**
-- **★ 顺带修掉一个会让老战局集体开不了局的 bug**：`world.multi_instance` 默认 `true`，而开局时选世界只看了这个全局开关、没看这一局有没有配范围 → 所有战局都被送进空维度准备、又因为没有范围而失败，**升级上来的每一个老战局都会打不开**，报错还是「准备失败」。改成「按这一局的配置选世界」后恢复正常。理由与不变量见 `docs/DECISIONS.md` D-73。
+- **★ 顺带修掉一个会让老战局集体开不了局的 bug**：`world.multi_instance` 默认 `true`，而开局时选世界只看了这个全局开关、没看这一局有没有配范围 → 所有战局都被送进空维度准备、又因为没有范围而失败，**升级上来的每一个老战局都会打不开**，报错还是「准备失败」。改成「按这一局的配置选世界」后恢复正常。
 - **验证**：`FILES=472 EXIT=0` / `All 455 required tests passed :)`（492 → 455 = 减爆破 38 例 + 加范围选择 1 例）/ `UI TOKEN CHECK: PASS`（44 文件）/ 语言键 1474 → **1388** / jar **3,909,431 B / 1502 条目** / 注册项 89 → **84** / 协议仍 `dn6`。
 
 ## 0.6.0Beta（2026-12-07）配置场景：配的时候能看见世界
@@ -419,7 +438,7 @@ gradlew build
 - **现在打开 `/dn config edit extract`（或 `raid` 页；`bomb` 页在 B13-A 随爆破删除）会直接把配置画到世界上**：撤离点画成半透明线框盒（含底面 + 四壁 + 顶面），圆柱形画顶面圆（否则分不清高度往上还是往下），球形画经纬线，出生点 / 刷兵点 / 炸弹安放点 / 购买区画成十字标记。没设坐标的用灰线画在原点（`FLAG_UNSET`），配置坏了画红（`FLAG_BROKEN`），选中的不透明。
 - **点表单里的一行，世界里对应的那个框会高亮**：行的路径前缀匹配到某个对象就选中它（叶子级 `extract_points[0].radius` 会回退匹配到元素级 `extract_points[0]`），选中的行在表单里也铺暗金底 + 左侧金条。
 - **离开编辑器自动清屏**：关界面发空场景 id，服务端 `forget` 掉，世界回到干净状态。权限跟点位标记共用一套（OP 2）。
-- **刻意没做成方块**（用户 m17561「不只是方块，有时候物品+HUD显示更适合」）：世界空间对象用线框画（跟着数据走、不用改存档），表单保留（改数值还是表单最快），两者靠路径互相点亮。理由见 `docs/DECISIONS.md` D-72。
+- **刻意没做成方块**（用户 m17561「不只是方块，有时候物品+HUD显示更适合」）：世界空间对象用线框画（跟着数据走、不用改存档），表单保留（改数值还是表单最快），两者靠路径互相点亮。
 - **验证**：`FILES=499 EXIT=0` / `All 492 required tests passed :)` / `UI TOKEN CHECK: PASS` / `LANG CHECK: PASS`（1457 → 1474）/ jar 4,076,933 B / 1548 条目 / 注册项 87 → 89 / 协议仍 `dn6`。
 
 ## 0.6.0Beta（2026-12-06）文字重影修复 + 界面颜色全部收进设计令牌
@@ -581,7 +600,7 @@ gradlew build
 
 ## 更早批次（B10b 及以前，W14–B10b）
 
-> 这些批次的**逐项改动、用户原话与验证数字**在 `docs/CHANGELOG-0.6.0.md`（按批次总表）；详细方案与决策在 `docs/DECISIONS.md` 与对应的 `docs/PLAN-W*.md`。**本节只保留批次名与一句话定位**，避免同一段历史在四份文档里各写一遍。
+> 本节只保留批次名与一句话定位。
 
 - **B10b**：配置编辑器三缺陷修复 + 搜打撤完整配置教程
 - **B10**：配置编辑器修复 + 终端改版为配置中心

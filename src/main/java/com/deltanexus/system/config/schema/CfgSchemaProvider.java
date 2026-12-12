@@ -1001,6 +1001,10 @@ public final class CfgSchemaProvider {
                 case "dfs":
                     return com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.toJson(
                             com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.Rules.DEFAULT);
+                case "botpresets":
+                    // B14-B：文件不存在时给一份带 version + 空 presets 的骨架，
+                    // 而不是空白页——玩家至少能看到「这里该填一个字典」。
+                    return com.deltanexus.system.match.bot.BotPresetConfig.toJson(java.util.Map.of());
                 default:
                     return new JsonObject();
             }
@@ -1038,6 +1042,11 @@ public final class CfgSchemaProvider {
                     break;
                 case "dfs":
                     com.deltanexus.system.compat.dfs.DfsWorkbenchConfig.reload();
+                    break;
+                case "botpresets":
+                    // B14-B：预设表改完立刻重读。★ 但**不影响正在打的局**——
+                    // 人机在开局那一刻就造完了，池子只在 fill() 里读一次（下一局才生效）。
+                    com.deltanexus.system.match.bot.BotPresetConfig.reload();
                     break;
                 case "trade":
                     // TradeConfig 是单例实例方法（不是静态 reload），改完必须走它重读文件

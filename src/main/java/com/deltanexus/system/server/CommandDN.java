@@ -806,6 +806,10 @@ public final class CommandDN {
                 .then(com.deltanexus.system.compat.dfs.DfsWorkbenchCommand.dfsNode()
                         .requires(s -> s.hasPermission(2))
                         .then(Commands.literal("help").executes(ctx -> helpModule(ctx.getSource(), "dfs"))))
+                // botpreset（B14-B 用户 m21880：人机预设管理——list / info / create / remove /
+                // character / count / weight / difficulty / name；只在装了 DFS 时能真造出人机，
+                // 但预设本身随时可改，所以不在这里判 DFS 是否加载）
+                .then(com.deltanexus.system.match.bot.BotPresetCommand.botPresetNode())
                 // spawner（0.6.0Beta B5：刷兵独立运行入口——list / info / run / dry-run / log）
                 .then(com.deltanexus.system.spawner.SpawnerCommand.spawnerNode()
                         .requires(s -> s.hasPermission(2)))

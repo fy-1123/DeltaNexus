@@ -24,8 +24,8 @@ import java.util.List;
  *
  * <p>为什么不测 {@code saveCurrent} / {@code applyLast} 的完整链路：那两个方法要
  * {@code ServerPlayer} 的 capability、要真实仓库与真实装备，而 GameTest 的假玩家没有连接对象
- * （改坐标只能用 {@code setPos}）。这类链路只能在真实客户端里手测——已经在
- * {@code docs/STATUS.md} 的待办里记着了，不能靠「编译过了」当验收。</p>
+ * （改坐标只能用 {@code setPos}）。这类链路只能在真实客户端里手测，
+ * 不能靠「编译过了」当验收。</p>
  */
 public class LoadoutTests {
 

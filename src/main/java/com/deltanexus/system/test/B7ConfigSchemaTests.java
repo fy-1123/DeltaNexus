@@ -58,8 +58,9 @@ public class B7ConfigSchemaTests {
         List<String> ids = CfgSchemas.pageIds();
         // B12-A（用户 m14724）：ballistic / magazines 两页随子弹分级与弹甲系统一起删除，18 → 16。
         // B13-A（用户 m18615）：bomb 页随爆破系统一起删除，16 → 15。
-        if (ids.size() != 15) {
-            helper.fail("应有 15 个配置页，实际 " + ids.size());
+        // B14-B（用户 m21880）：新增 botpresets 页（人机预设库），15 → 16。
+        if (ids.size() != 16) {
+            helper.fail("应有 16 个配置页，实际 " + ids.size());
             return;
         }
         Set<String> seen = new HashSet<>();

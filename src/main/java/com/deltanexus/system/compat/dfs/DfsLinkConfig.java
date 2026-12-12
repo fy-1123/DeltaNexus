@@ -82,7 +82,7 @@ import java.nio.file.Path;
  * {@code CharacterSelectionManager} 与它的三个调用点
  * （{@code C2S_SelectCharacter} / {@code C2S_OpenSelectionOrShop} /
  * {@code CharacterSelectionManager} 自己的换维度搬运）都在<b>双端共有</b>代码里。
- * 只拦客户端会出现「单人看着正常、联机全员失效」——这个坑 {@code docs/DECISIONS.md} D-67 记过。</p>
+ * 只拦客户端会出现「单人看着正常、联机全员失效」——这个坑踩过一次，别再踩。</p>
  *
  * <p><b>为什么不直接把 DFS 的 {@code CHARACTER_RESELECTION_TAG} 持久化标记塞进玩家 NBT</b>：
  * 那是写盘数据，开关关掉之后标记还在，玩家会一直免费换角色。注入是即时生效、即时失效。</p>
