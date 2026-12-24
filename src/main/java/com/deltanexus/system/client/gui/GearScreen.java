@@ -61,7 +61,7 @@ public class GearScreen extends AbstractContainerScreen<GearMenu> implements DnO
         gg.fill(x, y, x + PANEL_W, y + panelH, 1695553824);
         gg.fill(x, y, x + 1, y + panelH, 1431264609);
         gg.fill(x + 4, y + 4, x + PANEL_W - 4, y + 18, 1882208314);
-        gg.fill(x + 4, y + 4, x + 5, y + 18, -1280065606);
+        gg.fill(x + 4, y + 4, x + 5, y + 18, DnTokens.TACTICAL_BAR);
         // 槽位底
         for (Slot slot : this.menu.slots) {
             if (slot == null) {
@@ -74,7 +74,7 @@ public class GearScreen extends AbstractContainerScreen<GearMenu> implements DnO
     @Override
     protected void renderLabels(GuiGraphics gg, int mouseX, int mouseY) {
         GearKind kind = menu.kind();
-        DnUiTheme.drawStringWithShadow(gg, this.font,
+        DnUiTheme.drawString(gg, this.font,
                 Component.translatable("gui.dn.gear." + kind.id()), LABEL_X, 8, DnUiTheme.TEXT_PRIMARY);
         DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable("gui.dn.pocket"),
                 LABEL_X, 22 + menu.storageHeight() + 12, 120, DnUiTheme.SECTION_TEXT);

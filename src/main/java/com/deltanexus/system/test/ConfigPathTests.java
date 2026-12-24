@@ -43,8 +43,7 @@ public class ConfigPathTests {
     // ------------------------------------------------------------------
 
     /** 1) 新旧都不存在：不创建新路径、不产生 .bak、全部 ABSENT。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void absentBothNoop(GameTestHelper helper) {
+    private void run_absentBothNoop(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("absent");
@@ -61,7 +60,6 @@ public class ConfigPathTests {
                     == ConfigPaths.Status.ABSENT, "global_lore.json 应为 ABSENT");
             check(helper, report.forFile(ConfigPaths.Module.ROOT, "permissions.json").status
                     == ConfigPaths.Status.ABSENT, "permissions.json 应为 ABSENT");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -70,8 +68,7 @@ public class ConfigPathTests {
     }
 
     /** 2) 仅旧（扁平）存在 → 复制到模块目录 + 旧文件改名 .legacy.bak。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void legacyOnlyMigrated(GameTestHelper helper) {
+    private void run_legacyOnlyMigrated(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("migrated");
@@ -93,7 +90,6 @@ public class ConfigPathTests {
             Path backup = base.resolve("global_lore.json.legacy.bak");
             check(helper, Files.exists(backup), "旧文件应改名为 .legacy.bak");
             check(helper, "OLD-LORE".equals(read(backup)), "备份内容应与旧配置一致");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -102,8 +98,7 @@ public class ConfigPathTests {
     }
 
     /** 3) 新旧同时存在 → 以新为准、旧文件保留且不改名。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void bothPresentNewWins(GameTestHelper helper) {
+    private void run_bothPresentNewWins(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("both");
@@ -123,7 +118,6 @@ public class ConfigPathTests {
             check(helper, Files.exists(legacy), "旧文件应保留");
             check(helper, !Files.exists(base.resolve("global_lore.json.legacy.bak")),
                     "以新为准时不应再改名旧文件");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -132,8 +126,7 @@ public class ConfigPathTests {
     }
 
     /** 4) 幂等：连跑两次只有一个 .legacy.bak，第二次为 ALREADY_NEW。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void idempotentOneBackup(GameTestHelper helper) {
+    private void run_idempotentOneBackup(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("idempotent");
@@ -151,7 +144,6 @@ public class ConfigPathTests {
                     "连跑两次应只有一个 .legacy.bak，实际 " + countBackups(base));
             check(helper, Files.exists(base.resolve("grid/gear.json")), "新路径应存在");
             check(helper, !Files.exists(base.resolve("gear.json")), "旧扁平文件应已改名");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -160,8 +152,7 @@ public class ConfigPathTests {
     }
 
     /** 5) 写失败（core 被普通文件占位）→ 回退旧路径、不抛异常、不产生备份。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void failedMigrationFallsBack(GameTestHelper helper) {
+    private void run_failedMigrationFallsBack(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("readonly");
@@ -182,7 +173,6 @@ public class ConfigPathTests {
                     "resolve 应回退旧路径");
             check(helper, Files.exists(legacy), "旧配置必须保留（不丢存档）");
             check(helper, countBackups(base) == 0, "迁移失败时不应产生 .legacy.bak");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -191,8 +181,7 @@ public class ConfigPathTests {
     }
 
     /** 6) Module 目录映射正确。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void moduleDirectoryMapping(GameTestHelper helper) {
+    private void run_moduleDirectoryMapping(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("modules");
@@ -227,7 +216,6 @@ public class ConfigPathTests {
             }
             check(helper, "deltanexus".equals(ConfigPaths.standard().base().getFileName().toString()),
                     "standard() 应指向 config/deltanexus");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -236,8 +224,7 @@ public class ConfigPathTests {
     }
 
     /** 7) 目录型配置：recipes/ 整树迁移并改名 .legacy.bak。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void recipeDirectoryMigrated(GameTestHelper helper) {
+    private void run_recipeDirectoryMigrated(GameTestHelper helper) {
         Path base = null;
         try {
             base = tempBase("recipe-dir");
@@ -258,7 +245,6 @@ public class ConfigPathTests {
             check(helper, Files.isDirectory(base.resolve("recipes.legacy.bak")), "应生成 recipes.legacy.bak 目录");
             check(helper, "R1".equals(read(base.resolve("recipes.legacy.bak/lieshi/c1.json"))),
                     "备份目录应保留原内容");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -267,8 +253,7 @@ public class ConfigPathTests {
     }
 
     /** 8) 极旧位置 config/deltanexus-sizes.json（模组文件夹上一级）也能迁移。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void sizesMigratedFromConfigRoot(GameTestHelper helper) {
+    private void run_sizesMigratedFromConfigRoot(GameTestHelper helper) {
         Path configRoot = null;
         try {
             configRoot = Files.createTempDirectory(buildDir(), "tmp-cfgtest-sizes-");
@@ -288,7 +273,6 @@ public class ConfigPathTests {
             check(helper, !Files.exists(veryOld), "极旧配置应已改名");
             check(helper, Files.exists(configRoot.resolve("deltanexus-sizes.json.legacy.bak")),
                     "极旧配置应备份为 .legacy.bak");
-            helper.succeed();
         } catch (IOException e) {
             helper.fail("IO 异常: " + e);
         } finally {
@@ -359,5 +343,33 @@ public class ConfigPathTests {
         if (!ok) {
             helper.fail(message);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：absentBothNoop / legacyOnlyMigrated / bothPresentNewWins / idempotentOneBackup（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void migrationBasics(GameTestHelper helper) {
+        run_absentBothNoop(helper);
+        run_legacyOnlyMigrated(helper);
+        run_bothPresentNewWins(helper);
+        run_idempotentOneBackup(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：failedMigrationFallsBack（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void migrationFailure(GameTestHelper helper) {
+        run_failedMigrationFallsBack(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：moduleDirectoryMapping / recipeDirectoryMigrated / sizesMigratedFromConfigRoot（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void moduleMapping(GameTestHelper helper) {
+        run_moduleDirectoryMapping(helper);
+        run_recipeDirectoryMigrated(helper);
+        run_sizesMigratedFromConfigRoot(helper);
+        helper.succeed();
     }
 }

@@ -115,12 +115,20 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
             return false;
         }
         MatchDefinition.Bounds bounds = definition.bounds();
-        if (bounds == null) {
-            DeltaNexus.LOGGER.warn("[DN] 战局 {} 没有配 bounds，无法放进空维度；请用 /dn raid world 选区后再开多实例",
-                    definition.id());
+        if (bounds == null || bounds.isSingleBlock()) {
+            DeltaNexus.LOGGER.warn("[DN] 战局 {} 的 bounds 无效（{}），无法放进空维度；请用 /dn raid world 选区后再开多实例",
+                    definition.id(), bounds == null ? "未配置" : "单点选区");
             return false;
         }
-        Grid grid = grids.computeIfAbsent(definition.id(), key -> allocateGrid(definition));
+        // 格子按「当前边界尺寸」分配；管理员改了边界大小后必须重算，否则新范围会和旧格子错位。
+        Grid grid = grids.get(definition.id());
+        if (grid == null || grid.sizeX() != bounds.sizeX() || grid.sizeZ() != bounds.sizeZ()) {
+            if (grid != null) {
+                grids.remove(definition.id());
+            }
+            grid = allocateGrid(definition);
+            grids.put(definition.id(), grid);
+        }
         jobs.put(definition.id(), CopyJob.copy(definition.id(), bounds, grid));
         DeltaNexus.LOGGER.info("[DN] 战局 {} 已排入空维度复制队列：格子原点 ({}, {})，范围 {}×{}×{} = {} 格",
                 definition.id(), grid.originX(), grid.originZ(),

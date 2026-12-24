@@ -93,7 +93,7 @@ public final class GearWindowOverlay {
         DnUiTheme.drawPanelShell(gg, x, y, width, height);
         gg.fill(x + 1, y + 1, x + width - 1, y + GearWindowState.TITLE_H, DnUiTheme.HEADER_BACKGROUND);
         String title = w.gear.isEmpty() ? "容器" : w.gear.getHoverName().getString();
-        DnUiTheme.drawStringWithShadow(gg, mc.font, title, x + 6, y + 4, DnUiTheme.TEXT_PRIMARY);
+        DnUiTheme.drawString(gg, mc.font, title, x + 6, y + 4, DnUiTheme.TEXT_PRIMARY);
 
         // 关闭按钮（右上角）
         int closeX = closeX(w);
@@ -101,7 +101,7 @@ public final class GearWindowOverlay {
         boolean overClose = inRect(mx, my, closeX, closeY, CLOSE_SIZE, CLOSE_SIZE);
         gg.fill(closeX, closeY, closeX + CLOSE_SIZE, closeY + CLOSE_SIZE,
                 overClose ? DnUiTheme.TEXT_WARNING : DnUiTheme.PANEL_BACKGROUND);
-        DnUiTheme.drawStringWithShadow(gg, mc.font, "x", closeX + 3, closeY + 1, DnUiTheme.TEXT_PRIMARY);
+        DnUiTheme.drawString(gg, mc.font, "x", closeX + 3, closeY + 1, DnUiTheme.TEXT_PRIMARY);
 
         // 网格底框与物品（内容是服务端下发的任意一层网格，没有 GearKind：走容器重载）
         GearGridRender.drawSection(gg, w.container, 0, GearWindowState.PITCH, gridXY(w));

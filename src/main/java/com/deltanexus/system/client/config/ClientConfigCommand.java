@@ -321,7 +321,7 @@ public final class ClientConfigCommand {
         final String file = pendingFile;
         if (com.deltanexus.system.client.config.TutorialState.shouldAutoStart()) {
             // B8-3：首次进编辑器（或终端里点了「新手引导」）先播教程，看完再开真正的编辑器。
-            // 放在这里而不是 TerminalScreen 里：自动首播与手动重播共用同一条链路。
+            // 放在这里而不是界面里：自动首播与手动重播共用同一条链路。
             com.deltanexus.system.client.config.TutorialState.start();
             com.deltanexus.system.client.gui.TutorialScreen.open(
                     () -> DnConfigScreen.open(page, file));
@@ -451,6 +451,11 @@ public final class ClientConfigCommand {
      */
     public static boolean openDefaultPage() {
         return openGenericPage("raid", "");
+    }
+
+    /** 通用配置编辑器支持的页 id（供统一功能大厅列出「其他配置页」）。 */
+    public static java.util.List<String> pageIds() {
+        return java.util.Arrays.asList(PAGE_IDS);
     }
 
     /** 打开通用配置编辑器的指定页（页 id 必须是 16 页之一）。 */

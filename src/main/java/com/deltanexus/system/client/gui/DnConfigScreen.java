@@ -492,7 +492,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         boolean wide = field.multiline();
         EditBox box = new EditBox(this.font, 0, 0, FIELD_W, FIELD_H - 2, Component.literal(labelOf(field)));
         box.setBordered(false);
-        box.setTextColor(DnTokens.TEXT_PRIMARY);
+        box.setTextColor(DnTokens.GLASS_TEXT);
         box.setMaxLength(wide ? MAX_MULTILINE : MAX_TEXT);
         if (field.type() == CfgFieldType.INT || field.type() == CfgFieldType.DOUBLE) {
             box.setFilter(s -> NUMBER_PATTERN.matcher(s).matches());
@@ -518,8 +518,9 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         this.lastMouseY = mouseY;
 
         // 全屏遮罩：世界透出来会让半透明面板糊成一片（用户 m13850 的截图就是这个症状）。
-        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
-        DnUiTheme.drawPanel(gg, this.font, panelX, panelY, PANEL_W, PANEL_H, this.title);
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(gg, panelX, panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, panelX, panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
 
         renderHeader(gg);
         renderToolbar(gg, mouseX, mouseY);
@@ -533,11 +534,16 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
 
     /** 头部：页标题 + 文件名。 */
     private void renderHeader(GuiGraphics gg) {
-        String title = "\u00a7e" + pageTitle();
-        if (!fileId.isBlank()) {
-            title += "  \u00a77[" + fileId + "]";
+        int right = DnConfigChrome.glassTitle(gg, this.font, panelX + 4, panelY,
+                PANEL_W - 8, DnConfigChrome.HEADER_BAR_H, Component.literal(pageTitle()));
+        if (fileId.isBlank()) {
+            return;
         }
-        DnUiTheme.drawStringWithShadow(gg, this.font, title, panelX + PAD, panelY + 22, DnTokens.TEXT_PRIMARY);
+        String tag = "[" + fileId + "]";
+        int ty = panelY + (DnConfigChrome.HEADER_BAR_H - this.font.lineHeight) / 2 + 1;
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, tag,
+                Math.max(24, panelX + PANEL_W - 10 - right)), right + 6, ty,
+                DnTokens.GLASS_TEXT_SECONDARY, false);
     }
 
     /** 工具行：选文件（多文件页才有）/ 重新加载 / 保存。 */
@@ -546,14 +552,14 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         int x = panelX + PAD;
         if (CfgSchemaProvider.needsFileChoice(fileIds)) {
             drawButton(gg, x, y, 110, BTN_H, "\u00a7b\u9009\u6587\u4ef6",
-                    DnUiTheme.inRect(mouseX, mouseY, x, y, 110, BTN_H), true);
+                    DnConfigChrome.inRect(mouseX, mouseY, x, y, 110, BTN_H), true);
             x += 114;
         }
         drawButton(gg, x, y, 60, BTN_H, "\u00a77\u91cd\u65b0\u52a0\u8f7d",
-                DnUiTheme.inRect(mouseX, mouseY, x, y, 60, BTN_H), true);
+                DnConfigChrome.inRect(mouseX, mouseY, x, y, 60, BTN_H), true);
         x += 64;
         drawButton(gg, x, y, 60, BTN_H, "\u00a7a\u4fdd\u5b58",
-                DnUiTheme.inRect(mouseX, mouseY, x, y, 60, BTN_H), schema != null);
+                DnConfigChrome.inRect(mouseX, mouseY, x, y, 60, BTN_H), schema != null);
     }
 
     /** 行列表（带裁剪与滚动）。 */
@@ -568,35 +574,32 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     continue;
                 }
                 int rx = panelX + PAD + row.depth * INDENT;
-                // 这一行对应世界里的一个对象、且它正被选中：铺一条暗金底 + 左侧金条。
+                // 这一行对应世界里的一个对象、且它正被选中：铺一条浅金底 + 左侧金条。
                 // 没有这条反馈，玩家点了行之后世界里高亮的那一堆框跟表单对不上号（B12-E）。
                 if (isSceneSelected(row)) {
-                    gg.fill(panelX + 2, ry, panelX + PANEL_W - 6, ry + row.h, DnTokens.ACCENT_DIM);
-                    gg.fill(panelX + 2, ry, panelX + 4, ry + row.h, DnTokens.ACCENT);
+                    gg.fill(panelX + 2, ry, panelX + PANEL_W - 6, ry + row.h, DnTokens.GLASS_CARD_SELECTED);
+                    gg.fill(panelX + 2, ry, panelX + 4, ry + row.h, DnTokens.GLASS_ACCENT);
                 }
                 switch (row.kind) {
-                    case K_GROUP -> DnUiTheme.drawStringWithShadow(gg, this.font,
-                            row.text, rx, ry + 4, DnTokens.ACCENT);
-                    case K_LIST_HEADER -> DnUiTheme.drawStringWithShadow(gg, this.font,
-                            row.text, rx, ry + 4, DnTokens.ACCENT);
-                    case K_EMPTY -> DnUiTheme.drawStringWithShadow(gg, this.font,
-                            row.text, rx, ry + 3, DnTokens.TEXT_FAINT);
+                    case K_GROUP -> drawRowText(gg, row.text, rx, ry + 4, DnTokens.GLASS_ACCENT);
+                    case K_LIST_HEADER -> drawRowText(gg, row.text, rx, ry + 4, DnTokens.GLASS_ACCENT);
+                    case K_EMPTY -> drawRowText(gg, row.text, rx, ry + 3, DnTokens.GLASS_TEXT_FAINT);
                     case K_ELEMENT_HEADER -> {
-                        DnUiTheme.drawStringWithShadow(gg, this.font,
-                                Component.literal("\u00a77#" + (row.index + 1)), rx, ry + 4, DnTokens.TEXT_MUTED);
+                        drawRowText(gg, Component.literal("#" + (row.index + 1)), rx, ry + 4,
+                                DnTokens.GLASS_TEXT_SECONDARY);
                         drawRemove(gg, rx + 24, ry, row.field, row.index, mouseX, mouseY);
                     }
                     case K_MAP_KEY_HEADER -> {
-                        DnUiTheme.drawStringWithShadow(gg, this.font, row.text, rx, ry + 4, DnTokens.INFO);
-                        drawRemove(gg, rx + this.font.width(row.text.getString()) + 6, ry,
+                        drawRowText(gg, row.text, rx, ry + 4, DnTokens.GLASS_TEXT);
+                        drawRemove(gg, rx + this.font.width(plain(row.text.getString())) + 6, ry,
                                 row.field, -1, mouseX, mouseY, row.key);
                     }
                     case K_ADD -> drawButton(gg, rx, ry, 72, BTN_H,
                             row.text.getString(),
-                            DnUiTheme.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
+                            DnConfigChrome.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
                     case K_MAP_ADD -> drawButton(gg, rx, ry, 72, BTN_H,
                             row.text.getString(),
-                            DnUiTheme.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
+                            DnConfigChrome.inRect(mouseX, mouseY, rx, ry, 72, BTN_H), true);
                     case K_LEAF -> renderLeaf(gg, row, rx, ry, mouseX, mouseY);
                     default -> { }
                 }
@@ -615,9 +618,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         // 字典里的标量：左边显示键名，右边是值控件。
         String label = row.pathOverride != null ? row.key : labelOf(field);
         int labelX = rx;
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                Component.literal(DnUiTheme.truncatePx(this.font, label, LABEL_W - 6)),
-                labelX, ry + 4, DnTokens.TEXT_MUTED);
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, label, LABEL_W - 6),
+                labelX, ry + 4, DnTokens.GLASS_TEXT_SECONDARY, false);
 
         int cx = rx + LABEL_W;
         int cy = ry + 1;
@@ -625,45 +627,34 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             case BOOL -> {
                 boolean value = CfgJsonPath.getBool(draft,
                         row.pathOverride != null ? row.pathOverride : field.path(), false);
-                boolean hover = DnUiTheme.inRect(mouseX, mouseY, cx, cy, TOGGLE_SIZE, TOGGLE_SIZE);
+                boolean hover = DnConfigChrome.inRect(mouseX, mouseY, cx, cy, TOGGLE_SIZE, TOGGLE_SIZE);
                 // ★ 填充色与边框色必须不同：旧版两者同色时，一排开关打开就连成一片黄，
                 // 数不清开了几个（W18 事故，用户 m02470）。不变量由 DnTokenTests 守着。
-                gg.fill(cx, cy, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE,
-                        value ? (hover ? DnTokens.TOGGLE_ON_HOVER_BG : DnTokens.TOGGLE_ON_BG)
-                                : (hover ? DnTokens.TOGGLE_OFF_HOVER_BG : DnTokens.TOGGLE_OFF_BG));
-                int edge = value ? DnTokens.TOGGLE_ON_EDGE : DnTokens.TOGGLE_OFF_EDGE;
-                gg.fill(cx, cy, cx + TOGGLE_SIZE, cy + 1, edge);
-                gg.fill(cx, cy + TOGGLE_SIZE - 1, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE, edge);
-                gg.fill(cx, cy, cx + 1, cy + TOGGLE_SIZE, edge);
-                gg.fill(cx + TOGGLE_SIZE - 1, cy, cx + TOGGLE_SIZE, cy + TOGGLE_SIZE, edge);
-                if (value) {
-                    gg.fill(cx + 3, cy + 3, cx + TOGGLE_SIZE - 3, cy + TOGGLE_SIZE - 3, DnTokens.ACCENT);
-                }
-                DnUiTheme.drawStringWithShadow(gg, this.font,
-                        Component.literal(value ? "\u00a7a\u5f00" : "\u00a78\u5173"),
-                        cx + TOGGLE_SIZE + 6, ry + 4, DnTokens.TEXT_MUTED);
+                DnConfigChrome.glassToggle(gg, cx, cy, TOGGLE_SIZE, value, hover);
+                gg.drawString(this.font, value ? "\u5f00" : "\u5173", cx + TOGGLE_SIZE + 6, ry + 4,
+                        value ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_TEXT_FAINT, false);
             }
             case ENUM -> {
                 List<String> options = field.options();
                 String current = CfgJsonPath.getString(draft,
                         row.pathOverride != null ? row.pathOverride : field.path(), "");
-                boolean hover = DnUiTheme.inRect(mouseX, mouseY, cx, cy, FIELD_W, FIELD_H);
+                boolean hover = DnConfigChrome.inRect(mouseX, mouseY, cx, cy, FIELD_W, FIELD_H);
                 drawButton(gg, cx, cy, FIELD_W, FIELD_H,
-                        "\u00a7b" + enumLabel(current), hover, !options.isEmpty());
+                        enumLabel(current), hover, !options.isEmpty());
             }
             case INT, DOUBLE, STRING -> {
                 // 输入框自绘底色（EditBox 已关掉自带边框）。
-                gg.fill(cx, cy, cx + FIELD_W, cy + FIELD_H, DnTokens.BG_RAISED);
-                gg.fill(cx, cy, cx + FIELD_W, cy + 1, DnTokens.BORDER_FAINT);
-                gg.fill(cx, cy + FIELD_H - 1, cx + FIELD_W, cy + FIELD_H, DnTokens.BORDER_FAINT);
+                gg.fill(cx, cy, cx + FIELD_W, cy + FIELD_H, DnTokens.GLASS_CARD);
+                gg.fill(cx, cy, cx + FIELD_W, cy + 1, DnTokens.GLASS_EDGE_FAINT);
+                gg.fill(cx, cy + FIELD_H - 1, cx + FIELD_W, cy + FIELD_H, DnTokens.GLASS_EDGE_FAINT);
                 if (field.hasSuggest()) {
                     int ax = cx + FIELD_W - 14;
-                    boolean hover = DnUiTheme.inRect(mouseX, mouseY, ax, cy, 14, FIELD_H);
-                    drawButton(gg, ax, cy, 14, FIELD_H, "\u00a77\u25be", hover, true);
+                    boolean hover = DnConfigChrome.inRect(mouseX, mouseY, ax, cy, 14, FIELD_H);
+                    drawButton(gg, ax, cy, 14, FIELD_H, "\u25be", hover, true);
                 }
             }
-            default -> DnUiTheme.drawStringWithShadow(gg, this.font,
-                    Component.literal("\u00a77?"), cx, ry + 4, DnTokens.TEXT_MUTED);
+            default -> gg.drawString(this.font, "?", cx, ry + 4,
+                    DnTokens.GLASS_TEXT_FAINT, false);
         }
 
         // 「未设置」标记：草稿里没有这个键 = 走程序默认值。不把默认值填进输入框，
@@ -671,9 +662,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         // 玩家设成 0 秒，实际语义是「没配，用 5」。
         String path = row.pathOverride != null ? row.pathOverride : field.path();
         if (CfgJsonPath.get(baseline, path) == null) {
-            int lw = this.font.width(DnUiTheme.truncatePx(this.font, label, LABEL_W - 6));
-            DnUiTheme.drawStringWithShadow(gg, this.font, Component.literal("*"),
-                    labelX + lw + 2, ry + 4, DnTokens.TEXT_FAINT);
+            int lw = this.font.width(DnConfigChrome.ellipsize(this.font, label, LABEL_W - 6));
+            gg.drawString(this.font, "*", labelX + lw + 2, ry + 4, DnTokens.GLASS_TEXT_FAINT, false);
         }
     }
 
@@ -705,15 +695,47 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         return path.equals(base) || path.startsWith(base + ".");
     }
 
+    /**
+     * 剥掉字符串里的 {@code §x} 颜色码。
+     *
+     * <p>行文本是历史遗留的带色串（{@code "§6名字"}），玻璃底上颜色由调用方显式给，
+     * 串里的旧码会把字重新染成深色版 token 的颜色，在浅底上直接糊掉。</p>
+     *
+     * @param text 原始文本
+     * @return 去色后的文本
+     */
+    private static String plain(String text) {
+        if (text == null || text.indexOf('\u00a7') < 0) {
+            return text == null ? "" : text;
+        }
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u00a7' && i + 1 < text.length()) {
+                i++;
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** 画一行列表文字（去色 + 截断到面板宽）。 */
+    private void drawRowText(GuiGraphics gg, Component text, int x, int y, int color) {
+        String label = DnConfigChrome.ellipsize(this.font, plain(text.getString()),
+                Math.max(24, panelX + PANEL_W - PAD - x));
+        gg.drawString(this.font, label, x, y, color, false);
+    }
+
     /** 状态行。 */
     private void renderStatus(GuiGraphics gg) {
         if (statusText.isEmpty()) {
             return;
         }
         int y = panelY + PANEL_H - STATUS_H + 2;
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                Component.literal(DnUiTheme.truncatePx(this.font, statusText, PANEL_W - PAD * 2)),
-                panelX + PAD, y, DnTokens.TEXT_MUTED);
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font, plain(statusText), PANEL_W - PAD * 2),
+                panelX + PAD, y, DnTokens.GLASS_TEXT_SECONDARY, false);
     }
 
     /** 滚动条。 */
@@ -724,25 +746,14 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         }
         int barX = panelX + PANEL_W - 6;
         int top = panelY + LIST_TOP;
-        int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
-        int thumbY = DnUiTheme.thumbY(top, viewH, thumbH, scroll, contentH - viewH);
-        DnUiTheme.drawScrollbar(gg, barX, top, top + viewH, thumbY, thumbH, draggingBar);
+        DnConfigChrome.glassScrollbar(gg, barX, top, viewH, contentH, scroll, draggingBar);
     }
 
-    /** 一枚自绘按钮。 */
+    /** 一枚自绘按钮（玻璃风，与其它配置页同款）。 */
     private void drawButton(GuiGraphics gg, int x, int y, int w, int h, String label,
                             boolean hover, boolean active) {
-        int bg = !active ? DnTokens.BG_RAISED_DISABLED : hover ? DnTokens.BG_RAISED_HOVER : DnTokens.BG_RAISED;
-        int edge = !active ? DnTokens.BORDER_FAINT : hover ? DnTokens.ACCENT : DnTokens.BORDER;
-        gg.fill(x, y, x + w, y + h, bg);
-        gg.fill(x, y, x + w, y + 1, edge);
-        gg.fill(x, y + h - 1, x + w, y + h, edge);
-        gg.fill(x, y, x + 1, y + h, edge);
-        gg.fill(x + w - 1, y, x + w, y + h, edge);
-        String text = DnUiTheme.truncatePx(this.font, label, w - 6);
-        int color = active ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_FAINT;
-        DnUiTheme.drawStringWithShadow(gg, this.font, text,
-                x + (w - this.font.width(text)) / 2, y + (h - 8) / 2 + 1, color);
+        DnConfigChrome.glassButton(gg, this.font, x, y, w, h,
+                Component.literal(plain(label)), hover, active);
     }
 
     /** 删除按钮（数组项 / 字典键）。 */
@@ -753,11 +764,12 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
 
     private void drawRemove(GuiGraphics gg, int x, int y, CfgField container, int index,
                             int mouseX, int mouseY, String key) {
-        boolean hover = DnUiTheme.inRect(mouseX, mouseY, x, y + 1, 14, FIELD_H);
+        boolean hover = DnConfigChrome.inRect(mouseX, mouseY, x, y + 1, 14, FIELD_H);
         gg.fill(x, y + 1, x + 14, y + 1 + FIELD_H,
-                hover ? DnTokens.DANGER : DnTokens.BG_RAISED);
-        DnUiTheme.drawStringWithShadow(gg, this.font, Component.literal("\u00a7c\u2715"),
-                x + 3, y + 4, hover ? DnTokens.BG_BASE : DnTokens.TEXT_MUTED);
+                hover ? DnTokens.GLASS_DANGER : DnTokens.GLASS_CARD);
+        gg.renderOutline(x, y + 1, 14, FIELD_H, hover ? DnTokens.GLASS_DANGER : DnTokens.GLASS_EDGE);
+        gg.drawString(this.font, "\u2715", x + 4, y + 4,
+                hover ? DnTokens.GLASS_BUTTON_HOVER_TEXT : DnTokens.GLASS_TEXT_SECONDARY, false);
     }
 
     // ================================================================ 输入
@@ -775,9 +787,9 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             int barX = panelX + PANEL_W - 6;
             int top = panelY + LIST_TOP;
             int viewH = listHeight();
-            int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
-            int thumbY = DnUiTheme.thumbY(top, viewH, thumbH, scroll, contentH - viewH);
-            if (DnUiTheme.inRect(mouseX, mouseY, barX, thumbY, 5, thumbH)) {
+            int thumbH = DnConfigChrome.thumbHeight(viewH, contentH, 12);
+            int thumbY = DnConfigChrome.thumbY(top, viewH, thumbH, scroll, contentH - viewH);
+            if (DnConfigChrome.inRect(mouseX, mouseY, barX, thumbY, 5, thumbH)) {
                 draggingBar = true;
                 dragStartY = my;
                 dragStartScroll = scroll;
@@ -812,18 +824,18 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         int y = panelY + 36;
         int x = panelX + PAD;
         if (CfgSchemaProvider.needsFileChoice(fileIds)) {
-            if (DnUiTheme.inRect(mx, my, x, y, 110, BTN_H)) {
+            if (DnConfigChrome.inRect(mx, my, x, y, 110, BTN_H)) {
                 CfgFilePickerScreen.open(pageId, fileIds, picked -> switchFile(pageId, picked));
                 return true;
             }
             x += 114;
         }
-        if (DnUiTheme.inRect(mx, my, x, y, 60, BTN_H)) {
+        if (DnConfigChrome.inRect(mx, my, x, y, 60, BTN_H)) {
             request();
             return true;
         }
         x += 64;
-        if (DnUiTheme.inRect(mx, my, x, y, 60, BTN_H)) {
+        if (DnConfigChrome.inRect(mx, my, x, y, 60, BTN_H)) {
             save();
             return true;
         }
@@ -860,7 +872,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         selectSceneObject(row);
         switch (row.kind) {
             case K_ADD -> {
-                if (DnUiTheme.inRect(mx, my, rx, ry, 72, BTN_H)) {
+                if (DnConfigChrome.inRect(mx, my, rx, ry, 72, BTN_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId, row.field.path(), -1, ""));
                     waiting = true;
                     statusText = "\u00a77\u6b63\u5728\u65b0\u589e\u2026";
@@ -868,7 +880,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 }
             }
             case K_MAP_ADD -> {
-                if (DnUiTheme.inRect(mx, my, rx, ry, 72, BTN_H)) {
+                if (DnConfigChrome.inRect(mx, my, rx, ry, 72, BTN_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), -1, nextPlaceholderKey(row.field)));
                     waiting = true;
@@ -877,7 +889,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 }
             }
             case K_ELEMENT_HEADER -> {
-                if (DnUiTheme.inRect(mx, my, rx + 24, ry + 1, 14, FIELD_H)) {
+                if (DnConfigChrome.inRect(mx, my, rx + 24, ry + 1, 14, FIELD_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), row.index, ""));
                     waiting = true;
@@ -887,7 +899,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             }
             case K_MAP_KEY_HEADER -> {
                 int keyW = this.font.width("\u00a7b" + row.key);
-                if (DnUiTheme.inRect(mx, my, rx + keyW + 6, ry + 1, 14, FIELD_H)) {
+                if (DnConfigChrome.inRect(mx, my, rx + keyW + 6, ry + 1, 14, FIELD_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), -1, row.key));
                     waiting = true;
@@ -915,7 +927,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         int cx = rx + LABEL_W;
         int cy = ry + 1;
         if (field.type() == CfgFieldType.BOOL) {
-            if (DnUiTheme.inRect(mx, my, cx, cy, TOGGLE_SIZE + 24, TOGGLE_SIZE)) {
+            if (DnConfigChrome.inRect(mx, my, cx, cy, TOGGLE_SIZE + 24, TOGGLE_SIZE)) {
                 boolean now = CfgJsonPath.getBool(draft, path, false);
                 CfgJsonPath.set(draft, path, new com.google.gson.JsonPrimitive(!now));
                 statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + !now;
@@ -924,13 +936,13 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             return false;
         }
         if (field.type() == CfgFieldType.ENUM) {
-            if (DnUiTheme.inRect(mx, my, cx, cy, FIELD_W, FIELD_H)) {
+            if (DnConfigChrome.inRect(mx, my, cx, cy, FIELD_W, FIELD_H)) {
                 cycleEnum(field, path);
                 return true;
             }
             return false;
         }
-        if (field.hasSuggest() && DnUiTheme.inRect(mx, my, cx + FIELD_W - 14, cy, 14, FIELD_H)) {
+        if (field.hasSuggest() && DnConfigChrome.inRect(mx, my, cx + FIELD_W - 14, cy, 14, FIELD_H)) {
             cycleSuggest(field, path);
             return true;
         }
@@ -951,7 +963,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         if (draggingBar) {
             int viewH = listHeight();
             int max = Math.max(1, contentH - viewH);
-            int thumbH = DnUiTheme.thumbHeight(viewH, contentH, 12);
+            int thumbH = DnConfigChrome.thumbHeight(viewH, contentH, 12);
             int travel = Math.max(1, viewH - thumbH);
             int delta = (int) mouseY - dragStartY;
             scroll = Math.max(0, Math.min(max, dragStartScroll + delta * max / travel));
@@ -964,7 +976,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         int viewTop = panelY + LIST_TOP;
         if (contentH > listHeight()
-                && DnUiTheme.inRect(mouseX, mouseY, panelX, viewTop, PANEL_W, listHeight())) {
+                && DnConfigChrome.inRect(mouseX, mouseY, panelX, viewTop, PANEL_W, listHeight())) {
             int max = contentH - listHeight();
             scroll = (int) Math.max(0, Math.min(max, scroll - delta * ROW_H * 2));
             layout();
@@ -976,7 +988,9 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            // 15期：ESC 退回上一层「设置」；关界面 = 离开配置态，先清世界里的高亮。
+            PacketHandler.sendToServer(new C2SConfigScenePacket(""));
+            DnHubScreen.open();
             return true;
         }
         for (EditBox box : boxes.values()) {

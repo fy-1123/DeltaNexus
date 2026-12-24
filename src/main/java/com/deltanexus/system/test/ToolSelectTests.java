@@ -41,8 +41,7 @@ public final class ToolSelectTests {
     // kind 表
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void kindValuesAreDistinctAndExtended(GameTestHelper helper) {
+    private void run_kindValuesAreDistinctAndExtended(GameTestHelper helper) {
         try {
             int[] kinds = {
                     ToolSelectKinds.KIND_EXTRACT_EDIT,
@@ -68,14 +67,12 @@ public final class ToolSelectTests {
                     "W11 的 KIND_LOOT_TABLE 不应被当成扩展 kind");
             check(helper, !ToolSelectKinds.isExtended(S2CToolSelectOptionsPacket.KIND_RESERVED_5),
                     "W11 的 5 号空洞不应被当成扩展 kind");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("kindValuesAreDistinctAndExtended: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void intermediateKinds(GameTestHelper helper) {
+    private void run_intermediateKinds(GameTestHelper helper) {
         try {
             check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_EDIT),
                     "撤离点编辑菜单选中后应还能继续（形状/需求/时间）");
@@ -98,7 +95,6 @@ public final class ToolSelectTests {
                     "战利品表选完就试抽并结束");
             check(helper, !ToolSelectKinds.isIntermediate(S2CToolSelectOptionsPacket.KIND_EXTRACT),
                     "W11 的 KIND_EXTRACT 不是中间步骤");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("intermediateKinds: " + e);
         }
@@ -108,8 +104,7 @@ public final class ToolSelectTests {
     // 自动 id
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void uniquePointId(GameTestHelper helper) {
+    private void run_uniquePointId(GameTestHelper helper) {
         try {
             check(helper, "extract_1".equals(ToolSelectionService.uniquePointId(List.of(), "extract_")),
                     "空集合应生成 extract_1");
@@ -131,7 +126,6 @@ public final class ToolSelectTests {
             check(helper, "site_b_1".equals(
                             ToolSelectionService.uniquePointId(List.of("site_a"), " site_b_ ")),
                     "前缀首尾空白应去掉");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("uniquePointId: " + e);
         }
@@ -141,8 +135,7 @@ public final class ToolSelectTests {
     // 选项列表构造
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void optionListConstruction(GameTestHelper helper) {
+    private void run_optionListConstruction(GameTestHelper helper) {
         try {
             List<Option> options = ToolSelectionService.idOptions(
                     List.of("warehouse", "trade", "gear"), "gui.dn.tool.feature.");
@@ -161,7 +154,6 @@ public final class ToolSelectTests {
             check(helper, blank.size() == 1, "空白 id 应被跳过，实际 " + blank.size());
             check(helper, ToolSelectionService.idOptions(null, "p.").isEmpty(), "null 集合应返回空表");
             check(helper, ToolSelectionService.idOptions(List.of(), "p.").isEmpty(), "空集合应返回空表");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("optionListConstruction: " + e);
         }
@@ -171,8 +163,7 @@ public final class ToolSelectTests {
     // 新 kind 穿过旧包的编解码
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void extendedKindSurvivesPacket(GameTestHelper helper) {
+    private void run_extendedKindSurvivesPacket(GameTestHelper helper) {
         try {
             List<Option> options = List.of(
                     new Option("shape", "gui.dn.tool.option.shape"),
@@ -196,9 +187,27 @@ public final class ToolSelectTests {
             check(helper, ToolSelectKinds.isIntermediate(decoded.kind()),
                     "ToolSelectKinds 应把扩展 kind 认成中间步骤");
             buf.release();
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("extendedKindSurvivesPacket: " + e);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：kindValuesAreDistinctAndExtended / intermediateKinds（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void toolKinds(GameTestHelper helper) {
+        run_kindValuesAreDistinctAndExtended(helper);
+        run_intermediateKinds(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：uniquePointId / optionListConstruction / extendedKindSurvivesPacket（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void toolOptionsAndPackets(GameTestHelper helper) {
+        run_uniquePointId(helper);
+        run_optionListConstruction(helper);
+        run_extendedKindSurvivesPacket(helper);
+        helper.succeed();
     }
 }

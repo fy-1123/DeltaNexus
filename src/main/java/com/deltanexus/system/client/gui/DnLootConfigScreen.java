@@ -985,7 +985,7 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
             if (this.editingPath != null) {
                 this.closeDialog();
             } else {
-                this.onClose();
+                DnHubScreen.open();
             }
             return true;
         }

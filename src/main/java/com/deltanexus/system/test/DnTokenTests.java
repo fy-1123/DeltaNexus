@@ -52,20 +52,27 @@ public final class DnTokenTests {
     }
 
     /** 开关的填充色与边框色必须不同（W18 事故）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void toggleFillDiffersFromEdge(GameTestHelper helper) {
+    private void run_toggleFillDiffersFromEdge(GameTestHelper helper) {
         check(helper, DnTokens.TOGGLE_ON_BG != DnTokens.TOGGLE_ON_EDGE,
                 "开态填充与边框同色：16 行开关会连成一片黄（W18 事故）");
         check(helper, DnTokens.TOGGLE_OFF_BG != DnTokens.TOGGLE_OFF_EDGE,
                 "关态填充与边框同色：关着的开关看不出边界");
         check(helper, DnTokens.TOGGLE_ON_BG != DnTokens.TOGGLE_OFF_BG,
                 "开态与关态的填充同色：分不清开没开");
-        helper.succeed();
+    }
+
+    /** 玻璃界面的开关同样要求填充 != 边框（W18 事故的浅色版）。 */
+    private void run_glassToggleFillDiffersFromEdge(GameTestHelper helper) {
+        check(helper, DnTokens.GLASS_TOGGLE_ON_BG != DnTokens.GLASS_TOGGLE_ON_EDGE,
+                "玻璃开态填充与边框同色：浅底上多开几个开关会连成一片金块");
+        check(helper, DnTokens.GLASS_TOGGLE_OFF_BG != DnTokens.GLASS_TOGGLE_OFF_EDGE,
+                "玻璃关态填充与边框同色：关着的开关在玻璃底上看不出边界");
+        check(helper, DnTokens.GLASS_TOGGLE_ON_BG != DnTokens.GLASS_TOGGLE_OFF_BG,
+                "玻璃开态与关态填充同色：分不清开没开");
     }
 
     /** 五个语义色必须两两不同。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void semanticColorsAreDistinct(GameTestHelper helper) {
+    private void run_semanticColorsAreDistinct(GameTestHelper helper) {
         int[] values = {
                 DnTokens.ACCENT,
                 DnTokens.DANGER,
@@ -80,12 +87,10 @@ public final class DnTokenTests {
                         "语义色 " + names[i] + " 与 " + names[j] + " 撞成同一个值");
             }
         }
-        helper.succeed();
     }
 
     /** 品质最高档不能与危险色撞（报告 §6 第 8 条）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void legendaryDiffersFromDanger(GameTestHelper helper) {
+    private void run_legendaryDiffersFromDanger(GameTestHelper helper) {
         check(helper, DnTokens.QUALITY_LEGENDARY != DnTokens.DANGER,
                 "品质最高档与危险色撞色：玩家分不清「好东西」和「不能点」");
         check(helper, DnTokens.QUALITY_LEGENDARY != DnTokens.ACCENT,
@@ -103,12 +108,10 @@ public final class DnTokenTests {
                         "品质第 " + i + " 档与第 " + j + " 档同色");
             }
         }
-        helper.succeed();
     }
 
     /** 文本对底色的对比度：主文本 AAA、弱文本 AA。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void textContrastMeetsWcag(GameTestHelper helper) {
+    private void run_textContrastMeetsWcag(GameTestHelper helper) {
         int[] backgrounds = {DnTokens.BG_BASE, DnTokens.BG_SURFACE, DnTokens.BG_RAISED};
         String[] names = {"BG_BASE", "BG_SURFACE", "BG_RAISED"};
         for (int i = 0; i < backgrounds.length; i++) {
@@ -129,12 +132,10 @@ public final class DnTokenTests {
             check(helper, accent >= AA,
                     "ACCENT 对 " + names[i] + " 只有 " + round(accent) + ":1，不到 AA 的 4.5:1");
         }
-        helper.succeed();
     }
 
     /** 别名必须真的等于真源（防止只改声明、以为改到了 DnTokens）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void themeAliasesMatchTokens(GameTestHelper helper) {
+    private void run_themeAliasesMatchTokens(GameTestHelper helper) {
         check(helper, DnUiTheme.TEXT_PRIMARY == DnTokens.TEXT_PRIMARY, "DnUiTheme.TEXT_PRIMARY 不是别名");
         check(helper, DnUiTheme.TEXT_MUTED == DnTokens.TEXT_MUTED, "DnUiTheme.TEXT_MUTED 不是别名");
         check(helper, DnUiTheme.TEXT_WARNING == DnTokens.WARN, "DnUiTheme.TEXT_WARNING 不是别名");
@@ -148,15 +149,12 @@ public final class DnTokenTests {
         check(helper, DnPanelTheme.TEXT_DIM == DnTokens.TEXT_MUTED, "DnPanelTheme.TEXT_DIM 不是别名");
         check(helper, DnPanelTheme.TEXT_RED == DnTokens.DANGER, "DnPanelTheme.TEXT_RED 不是别名");
         check(helper, DnPanelTheme.TEXT_GREEN == DnTokens.SUCCESS, "DnPanelTheme.TEXT_GREEN 不是别名");
-        helper.succeed();
     }
 
     /** 两套主题的强调色必须已经合流（以前一个是青蓝一个是金）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void accentColorsConverged(GameTestHelper helper) {
+    private void run_accentColorsConverged(GameTestHelper helper) {
         check(helper, DnUiTheme.HOVER_BORDER == DnPanelTheme.ACCENT,
                 "DnUiTheme 的金与 DnPanelTheme 的强调色不是同一个值：界面之间观感会断");
-        helper.succeed();
     }
 
     /**
@@ -172,20 +170,17 @@ public final class DnTokenTests {
      * {@code DnUiTheme.worldColor} 现在只是一句 {@code return DnTokens.scrim(argb);}，
      * 所以断言真源就够了，委托层在客户端编译期已经保证。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void worldScrimUsesTokenAlpha(GameTestHelper helper) {
+    private void run_worldScrimUsesTokenAlpha(GameTestHelper helper) {
         int expected = DnTokens.SCRIM >>> 24;
         int actual = DnTokens.scrim(0xFFFFFF) >>> 24;
         check(helper, actual == expected,
                 "scrim 的透明度是 " + actual + "，应为 " + expected + "（0x50 太浅，樱花树会透上来）");
         check(helper, expected >= 0xB0,
                 "世界遮罩透明度 " + expected + " 太浅，全屏界面下面会透出世界画面");
-        helper.succeed();
     }
 
     /** 派生工具的自洽性：{@code scrim} 保留 RGB、{@code withAlpha} 覆盖 alpha、{@code mix} 端点精确。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void derivedHelpersAreConsistent(GameTestHelper helper) {
+    private void run_derivedHelpersAreConsistent(GameTestHelper helper) {
         int scrimmed = DnTokens.scrim(0x123456);
         check(helper, (scrimmed & 0xFFFFFF) == 0x123456, "scrim 改掉了 RGB");
         check(helper, (scrimmed >>> 24) == (DnTokens.SCRIM >>> 24), "scrim 的 alpha 不是 SCRIM 的");
@@ -196,7 +191,6 @@ public final class DnTokenTests {
 
         check(helper, DnTokens.mix(0xFF000000, 0xFFFFFFFF, 0) == 0xFF000000, "mix t=0 不等于 a");
         check(helper, DnTokens.mix(0xFF000000, 0xFFFFFFFF, 255) == 0xFFFFFFFF, "mix t=255 不等于 b");
-        helper.succeed();
     }
 
     // ---------------- 工具 ----------------
@@ -231,5 +225,34 @@ public final class DnTokenTests {
 
     private static String round(double value) {
         return String.format(java.util.Locale.ROOT, "%.2f", value);
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：toggleFillDiffersFromEdge / glassToggleFillDiffersFromEdge / semanticColorsAreDistinct / legendaryDiffersFromDanger（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void toggleAndSemanticTokens(GameTestHelper helper) {
+        run_toggleFillDiffersFromEdge(helper);
+        run_glassToggleFillDiffersFromEdge(helper);
+        run_semanticColorsAreDistinct(helper);
+        run_legendaryDiffersFromDanger(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：textContrastMeetsWcag / themeAliasesMatchTokens / accentColorsConverged（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void textContrastAndAliases(GameTestHelper helper) {
+        run_textContrastMeetsWcag(helper);
+        run_themeAliasesMatchTokens(helper);
+        run_accentColorsConverged(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：worldScrimUsesTokenAlpha / derivedHelpersAreConsistent（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void scrimAndDerivedHelpers(GameTestHelper helper) {
+        run_worldScrimUsesTokenAlpha(helper);
+        run_derivedHelpersAreConsistent(helper);
+        helper.succeed();
     }
 }

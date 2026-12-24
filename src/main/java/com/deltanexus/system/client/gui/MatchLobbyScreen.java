@@ -10,11 +10,15 @@ import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SMatchJoinPacket;
 import com.deltanexus.system.network.packet.C2SLoadoutOpenPacket;
-import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
 import com.deltanexus.system.network.packet.C2SMatchListQueryPacket;
+import com.deltanexus.system.network.packet.C2SMatchLeavePacket;
 import com.deltanexus.system.network.packet.C2SMatchReadyPacket;
 import com.deltanexus.system.network.packet.C2SMatchValueQueryPacket;
+import com.deltanexus.system.network.packet.C2SPartyActionPacket;
+import com.deltanexus.system.network.packet.C2SPartyListQueryPacket;
 import com.deltanexus.system.network.packet.S2CMatchJoinResultPacket;
+import com.deltanexus.system.network.packet.S2CPartyListPacket;
+import com.deltanexus.system.network.packet.S2CPartyStatePacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,149 +27,99 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
- * 战局大厅界面（0.6.0Beta W12）。
+ * 开始游戏页（0.6.16 15期改版）：战局详情 + 队伍面板（并进本页，不再有独立队伍页签）+
+ * 右下角操作区「战局选择 / 战备 / 匹配（准备 / 取消）」。
  *
- * <p><b>入口</b>：搜打撤大厅走 {@code M} 键 / {@code /dn raid}。B13-A 删爆破后只剩这一个系统，
- * {@link #open(MatchType)} 的 {@code type} 参数保留（服务端列表查询仍按类型走，且未来加系统不必再改签名），
- * 但界面只有「搜打撤大厅」一种标题。服务端把「全部 enabled 定义 + 状态」下发到
- * {@link ClientMatchState}，本界面只读缓存渲染。</p>
+ * <p>数据全部只读缓存：战局列表 {@link ClientMatchState}、准入价值 {@link ClientValueState}、
+ * 队伍 {@link ClientPartyState}。所有动作只发意图包，服务端才是事实源。</p>
  *
- * <p><b>与 W1 旧版的差异</b>：</p>
- * <ul>
- *   <li>条目类型 {@code MatchSummary} → {@link MatchLobbyEntry}：名称是配置里的<b>字面量</b>
- *       （{@code display_name}，旧翻译键已由服务端回退成 id），界面不再翻译；</li>
- *   <li>列表列从「阶段」改成三态「未开始 / 进行中 / 已结束」{@link MatchStatus}；</li>
- *   <li>「加入」只看服务端算好的 {@link MatchLobbyEntry#joinable()}：<b>未开始且未满即可加入</b>
- *       （B10c 起；服务端会在无实例时自动开一局），进行中也必须还在中途加入窗口内——
- *       窗口判断不重复在客户端写一份；</li>
- * </ul>
- *
- * <p><b>风格</b>（B12-C 重画，用户 m16874）：面板 / 标题带 / 分组标题 / 行 / 按钮 / 滚动条
- * 全部走 {@link DnConfigChrome}，颜色全部来自 {@link DnTokens}——与终端（{@link TerminalScreen}）、
- * 队伍（{@link PartyScreen}）、战备（{@link LoadoutScreen}）四个高频界面共用同一套 chrome。
- * 本类依旧<b>不自带任何颜色字面量</b>。版面居中：{@code panelX = (width - PANEL_W) / 2}。</p>
- *
- * <p><b>B12-C 的两处可见改动</b>：① 选中行从「标题条底色 + 整圈金框」改成「暗金底 + 左侧 2px 金条」——
- * 一列六行每行都描一圈金框会变成栅格，比内容本身更抢眼；② 列表列偏移收进常量
- * （{@link #COL_TEAM} / {@link #COL_SELF} / {@link #COL_STATUS} / {@link #COL_PLAYERS}），
- * 原来散在 {@code renderRow} 里的 {@code rowX + 128} 这类魔法数改一处就能挪整列。</p>
- *
- * <p><b>文案</b>：静态文案走 {@code Component.translatableWithFallback(键, 中文兜底)}，
- * 这样即使语言文件还没补上新键也不会渲染出裸键名；战局名称本身是配置字面量，不参与翻译。
- * {@code ESC} 关闭、{@code R} 刷新、滚轮滚动列表。</p>
+ * <p>「战局选择」打开居中的战局选择面板（列表行复用原列布局），点一行选中并查询该局准入价值，
+ * 再点一次关闭；ESC 先关面板、面板没开时关界面；R 刷新列表 / 价值 / 队伍。</p>
  */
 public class MatchLobbyScreen extends Screen {
 
-    // ---------------- 版面常量 ----------------
-    /** 主面板宽 × 高（W12 加宽到 440 给「状态」列让位）。 */
-    private static final int PANEL_W = 440;
-    private static final int PANEL_H = 260;
-    /** 列表左右内边距 8，故列表宽 = 面板宽 - 16。 */
-    private static final int LIST_W = PANEL_W - 16;
-    /** 每行高。 */
+    // ---------------- 战局列表 / 选择面板列布局 ----------------
     private static final int ROW_H = 24;
-    /** 可视行数（列表高 = 6 * 24 = 144）。 */
     private static final int VISIBLE_ROWS = 6;
-    /** 底部按钮高。 */
-    private static final int BTN_H = 20;
-    /** 按钮间距。 */
-    private static final int BTN_GAP = 6;
-    /** 底部按钮个数：刷新 / 战备 / 加入（队长时是「开始」）/ 准备 / 离开 / 关闭。 */
-    private static final int BUTTON_COUNT = 6;
-    private static final int BTN_REFRESH = 0;
-    private static final int BTN_LOADOUT = 1;
-    private static final int BTN_JOIN = 2;
-    private static final int BTN_READY = 3;
-    private static final int BTN_LEAVE = 4;
-    private static final int BTN_CLOSE = 5;
-
-    // ---------------- 列表列偏移（B12-C：从 renderRow 的魔法数收上来） ----------------
-    /** 行内文字左缩进（让出左侧选中金条）。 */
     private static final int COL_TEXT = 8;
-    /** 名称列可用宽度。 */
     private static final int COL_NAME_W = 116;
-    /** 队伍徽标 / 阻塞原因列。 */
     private static final int COL_TEAM = 130;
-    /** 队伍徽标 / 阻塞原因列可用宽度。 */
     private static final int COL_TEAM_W = 54;
-    /** 自己的准备状态列。 */
     private static final int COL_SELF = 188;
-    /** 状态列。 */
     private static final int COL_STATUS = 250;
-    /** 人数列。 */
     private static final int COL_PLAYERS = 322;
-    /** 倒计时右侧留白。 */
     private static final int COL_TIME_INSET = 8;
 
-    // ---------------- 版面（init 时计算） ----------------
-    private int panelX, panelY;
-    private int listX, listY, listH;
-    private int btnY, btnW;
+    // ---------------- 通用 ----------------
+    private static final int BTN_H = 20;
+    private static final int BTN_GAP = 6;
+    private static final int HEADER_BAR_H = DnConfigChrome.HEADER_BAR_H;
+    private static final int MARGIN = 12;
+    private static final int PANEL_GAP = 12;
 
-    /** 本界面显示的系统（B13-A 删爆破后只剩 RAID；字段保留以兼容列表查询签名）。 */
+    // ---------------- 队伍面板 ----------------
+    private static final int PARTY_ROW_H = 18;
+    private static final int PARTY_ROW_GAP = 2;
+    private static final int PARTY_VISIBLE_ROWS = 5;
+    private static final int PARTY_ROW_INSET = 8;
+    private static final int PARTY_ROW_TEXT_X = 8;
+    private static final int PARTY_SECTION_H = DnConfigChrome.SECTION_H;
+    private static final int PARTY_PAD = 8;
+
+    // ---------------- 布局（每帧重算） ----------------
+    private int raidX, raidY, raidW, raidH;
+    private int partyX, partyY, partyW, partyH;
+    private int dockY;
+    private int selectX, selectW;
+    private int loadoutX, loadoutW;
+    private int matchX, matchW;
+    private int pickX, pickY, pickW, pickH;
+    private int listX, listY, listW, listH;
+
     private MatchType type;
-
-    /** 列表滚动到的首行下标（滚轮 / 列表超过 {@link #VISIBLE_ROWS} 行时用）。 */
     private int scrollRow;
-    /** 当前选中的战局下标（-1 = 未选中）。 */
     private int selectedIndex = -1;
-    /** 本帧鼠标悬停的行下标（-1 = 没有）。 */
     private int hoveredRow = -1;
+    /** 「战局选择」面板是否打开。 */
+    private boolean pickerOpen;
 
-    /**
-     * 上次主动拉列表的时间戳（毫秒）。
-     *
-     * <p><b>B10d（用户 m06261「人数还是 0/16」）</b>：服务端现在会在加入/准备/离开时主动
-     * {@code broadcast} 列表，但「别人在别的界面里准备」「服务端重启后实例状态变化」这些
-     * 事件本界面收不到广播时序保证。这里加一条低频兜底轮询——界面开着时每
-     * {@link #AUTO_REFRESH_MS} 毫秒补拉一次，代价是一个小包，换来人数不会长期停在旧值。</p>
-     */
+    // 队伍面板滚动 / 选中状态
+    private int partyListScroll;
+    private int selectedParty = -1;
+    private int hoveredParty = -1;
+    private int pendingScroll;
+
     private long lastAutoRefreshMs;
-
-    /** 大厅开着时的自动刷新间隔（毫秒）。取 2 秒：比人眼察觉的「卡住」短，又不至于刷爆带宽。 */
     private static final long AUTO_REFRESH_MS = 2000L;
 
-    /** 标题带高度（B12-C 起四个高频界面共用，见 {@link DnConfigChrome#HEADER_BAR_H}）。 */
-    private static final int HEADER_BAR_H = DnConfigChrome.HEADER_BAR_H;
-
-    /** 标题（自己存一份，不依赖 {@code Screen} 内部字段的可见性）。 */
     private final Component titleText;
 
-    /** 默认打开搜打撤大厅（兼容 W1 的旧调用点）。 */
     public MatchLobbyScreen() {
         this(MatchType.RAID);
     }
 
-    /**
-     * @param type 要显示的系统（null 视为 {@link MatchType#RAID}）
-     */
     public MatchLobbyScreen(MatchType type) {
         super(titleOf(type));
         this.type = type == null ? MatchType.RAID : type;
         this.titleText = titleOf(this.type);
     }
 
-    /** 打开搜打撤大厅（客户端快捷键 / {@code /dn raid} 都走这里）。 */
+    /** 打开开始游戏页（客户端快捷键 / 顶栏 / 指令都走这里）。 */
     public static void open() {
         open(MatchType.RAID);
     }
 
-    /**
-     * 打开某个系统的大厅。
-     *
-     * @param type 系统（null 视为 {@link MatchType#RAID}）
-     */
     public static void open(MatchType type) {
         Minecraft mc = Minecraft.getInstance();
-        // 切到客户端线程再 setScreen，避免从命令执行栈直接改界面状态。
         mc.execute(() -> mc.setScreen(new MatchLobbyScreen(type)));
     }
 
-    /** 系统 → 大厅标题（新键 + 中文兜底，语言文件由 Lead 补）。 */
     private static Component titleOf(MatchType type) {
-        return Component.translatableWithFallback("gui.dn.raid.title", "搜打撤大厅");
+        // 0.6.16（15期）：顶栏首页叫「开始游戏」；保留旧键兜底
+        return Component.translatableWithFallback("gui.dn.hub.match.title", "开始游戏");
     }
 
     // ------------------------------------------------------------------
@@ -175,28 +129,19 @@ public class MatchLobbyScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        panelX = (width - PANEL_W) / 2;
-        panelY = (height - PANEL_H) / 2;
-
-        listX = panelX + 8;
-        listY = panelY + 50;
-        listH = VISIBLE_ROWS * ROW_H;
-
-        btnY = panelY + PANEL_H - BTN_H - 8;
-        btnW = (LIST_W - BTN_GAP * (BUTTON_COUNT - 1)) / BUTTON_COUNT;
-
+        layout();
         scrollRow = 0;
-        // 窗口缩放会重跑 init：尽量保留选中项，只把越界下标丢掉。
         if (selectedIndex >= ClientMatchState.entries(type).size()) {
             selectedIndex = -1;
         }
-
-        // 缓存为空（还没收到过本系统列表 / 上次结果为空）时主动拉一次，避免开界面干等。
         if (!ClientMatchState.arrived(type) || ClientMatchState.entries(type).isEmpty()) {
             sendListQuery(type);
         }
-        // W3-C：进来就查一次准入价值（服务端统一口径算总价值 + 当前战局上下限）。
         sendValueQuery(null);
+        // 15期：队伍并进本页，进来就拉一次队伍列表
+        if (minecraft != null && minecraft.player != null) {
+            PacketHandler.sendToServer(new C2SPartyListQueryPacket());
+        }
     }
 
     @Override
@@ -204,12 +149,50 @@ public class MatchLobbyScreen extends Screen {
         return false;
     }
 
-    /**
-     * 低频自动刷新（B10d）。
-     *
-     * <p>只在「界面开着且缓存里已经有数据」时补拉，避免和 {@link #init()} 的首次请求打架；
-     * 服务端的主动广播仍是主路径，这里只是兜底。</p>
-     */
+    /** 每帧按窗口、顶栏高度与字体宽度重算版面。 */
+    private void layout() {
+        int top = DnShellNav.barHeight();
+        int totalW = Math.max(320, Math.min(width - MARGIN * 2, 1080));
+        int contentX = (width - totalW) / 2;
+        int contentY = top + 10;
+
+        // 右下角操作区（dock）：从右往左排「匹配 / 战备 / 战局选择」
+        dockY = height - 12 - BTN_H;
+        int panelsH = Math.max(120, dockY - 10 - contentY);
+
+        selectW = Math.max(84, font.width(Component.translatable("gui.dn.match.pick").getString()) + 28);
+        loadoutW = Math.max(70, font.width(Component.translatable("gui.dn.match.loadout").getString()) + 32);
+        matchW = Math.max(104, font.width(actionLabel(ClientMatchState.hasSelf(), ClientPartyState.hasParty(),
+                ClientPartyState.hasParty() && ClientPartyState.isOwner(playerUuid())).getString()) + 40);
+        matchX = contentX + totalW - matchW;
+        loadoutX = matchX - BTN_GAP - loadoutW;
+        selectX = loadoutX - BTN_GAP - selectW;
+
+        int leftW = (int) (totalW * 0.52);
+        if (totalW < 520) {
+            leftW = totalW;
+        }
+        leftW = Math.max(180, Math.min(leftW, totalW - 180 - PANEL_GAP));
+        raidX = contentX;
+        raidY = contentY;
+        raidW = leftW;
+        raidH = panelsH;
+        partyX = contentX + leftW + PANEL_GAP;
+        partyY = contentY;
+        partyW = Math.max(0, totalW - leftW - PANEL_GAP);
+        partyH = panelsH;
+
+        // 战局选择面板（居中）
+        pickW = Math.max(300, Math.min(width - 48, 560));
+        pickH = Math.min(height - 24, 46 + VISIBLE_ROWS * ROW_H + 24);
+        pickX = (width - pickW) / 2;
+        pickY = Math.max(top + 8, (height - pickH) / 2);
+        listX = pickX + 8;
+        listY = pickY + 42;
+        listW = pickW - 16;
+        listH = VISIBLE_ROWS * ROW_H;
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -227,44 +210,70 @@ public class MatchLobbyScreen extends Screen {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+        layout();
         renderBackground(gg);
-
-        DnConfigChrome.panel(gg, panelX, panelY, PANEL_W, PANEL_H);
-        DnConfigChrome.headerBar(gg, panelX, panelY, PANEL_W, HEADER_BAR_H);
-        DnConfigChrome.titleInBar(gg, font, panelX, panelY, PANEL_W, HEADER_BAR_H, this.titleText);
-        // 右端放「自己所在战局」状态（标题带内右对齐）。
-        renderSelfStatus(gg);
-
-        DnConfigChrome.sectionHeader(gg, font, listX, panelY + 28, LIST_W,
-                Component.translatable("gui.dn.match.section.list"));
-
         List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
         clampSelection(entries);
-        hoveredRow = rowIndexAt(mouseX, mouseY, entries.size());
+        hoveredRow = -1;
 
-        renderList(gg, entries, mouseX, mouseY);
-        renderError(gg);
-        renderValueLine(gg);
-        renderButtons(gg, entries, mouseX, mouseY);
+        renderRaidPanel(gg, entries);
+        renderPartyPanel(gg, mouseX, mouseY);
+        renderDock(gg, entries, mouseX, mouseY);
 
-        // 行的准入价值区间提示（minValue / maxValue；不限时显示翻译占位）。
-        // B11b：不能加入时，提示里先说清原因（那是玩家最想知道的一句），再补价值区间。
-        if (hoveredRow >= 0 && hoveredRow < entries.size()) {
-            MatchLobbyEntry entry = entries.get(hoveredRow);
-            String blockKey = blockReasonKey(entry);
-            if (!blockKey.isEmpty()) {
-                gg.renderTooltip(font, Component.translatable(blockKey), mouseX, mouseY);
-            } else {
-                gg.renderTooltip(font, Component.translatable("gui.dn.match.tip.value",
-                        valueText(entry.minValue()), valueText(entry.maxValue())), mouseX, mouseY);
-            }
+        if (pickerOpen) {
+            renderPicker(gg, entries, mouseX, mouseY);
         }
 
         super.render(gg, mouseX, mouseY, partialTick);
+        // 0.6.15：常驻顶栏（最后画）
+        DnShellNav.render(gg, font, width, this, DnShellNav.MATCH, mouseX, mouseY);
+    }
+
+    /** 左面板：开始游戏标题 + 自己的状态 + 当前选中战局详情 + 错误 / 准入价值行。 */
+    private void renderRaidPanel(GuiGraphics gg, List<MatchLobbyEntry> entries) {
+        DnConfigChrome.panel(gg, raidX, raidY, raidW, raidH);
+        DnConfigChrome.headerBar(gg, raidX, raidY, raidW, HEADER_BAR_H);
+        DnConfigChrome.titleInBar(gg, font, raidX, raidY, raidW, HEADER_BAR_H, this.titleText);
+        renderSelfStatus(gg, raidX, raidW);
+
+        int x = raidX + 12;
+        int w = raidW - 24;
+        int y = raidY + HEADER_BAR_H + 10;
+        MatchLobbyEntry entry = selected(entries);
+        if (entry == null) {
+            gg.drawString(font, Component.translatable("gui.dn.match.none_selected").getString(),
+                    x, y + 8, DnTokens.TEXT_MUTED, false);
+            gg.drawString(font, Component.translatable("gui.dn.match.none_selected_hint").getString(),
+                    x, y + 24, DnTokens.TEXT_FAINT, false);
+        } else {
+            String name = DnConfigChrome.ellipsize(font, entry.displayName(), w);
+            gg.drawString(font, name, x, y, DnTokens.ACCENT_BRIGHT, false);
+            y += 20;
+            String status = statusLabel(entry.status()).getString() + " · " + phaseLabel(entry.phase()).getString();
+            gg.drawString(font, status, x, y, statusColor(entry.status()), false);
+            y += 14;
+            String players = entry.playersText();
+            if (entry.hasTeamLimits()) {
+                players = players + " · " + entry.teamSize() + "~" + entry.teamMaxSize();
+            }
+            gg.drawString(font, players, x, y, DnTokens.TEXT_SECONDARY, false);
+            y += 14;
+            String time = countdownText(entry.secondsLeft());
+            gg.drawString(font, time, x, y, DnTokens.TEXT_FAINT, false);
+            y += 14;
+            String blockKey = blockReasonKey(entry);
+            if (!blockKey.isEmpty()) {
+                gg.drawString(font, DnConfigChrome.ellipsize(font, Component.translatable(blockKey).getString(), w),
+                        x, y, DnTokens.WARN, false);
+            }
+        }
+        // 底部：错误行 + 准入价值行
+        renderError(gg, x, raidY + raidH - 30, w);
+        renderValueLine(gg, x, raidY + raidH - 18, w);
     }
 
     /** 标题条右端：已在局内显示战局展示名 + 准备状态，否则显示「未加入战局」。 */
-    private void renderSelfStatus(GuiGraphics gg) {
+    private void renderSelfStatus(GuiGraphics gg, int panelX, int panelW) {
         Component text;
         int color;
         if (ClientMatchState.hasSelf()) {
@@ -277,22 +286,18 @@ public class MatchLobbyScreen extends Screen {
             text = Component.translatable("gui.dn.match.self_none");
             color = DnTokens.TEXT_FAINT;
         }
-        String label = DnConfigChrome.ellipsize(font, text.getString(), PANEL_W - 210);
-        int ty = panelY + (HEADER_BAR_H - font.lineHeight) / 2 + 1;
-        gg.drawString(font, label, panelX + PANEL_W - 9 - font.width(label), ty, color, false);
+        String label = DnConfigChrome.ellipsize(font, text.getString(), panelW - 120);
+        int ty = raidY + (HEADER_BAR_H - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, panelX + panelW - 9 - font.width(label), ty, color, false);
     }
 
-    /**
-     * @return 自己所在战局的展示名：优先配置里的 {@code display_name}（列表已下发时），
-     *         列表还没到时回退内部 id（W14：界面不再优先暴露英文内部 id）
-     */
     private static String selfMatchDisplayName() {
         String selfId = ClientMatchState.selfMatchId();
         if (selfId == null || selfId.isBlank()) {
             return "";
         }
-        for (MatchType type : MatchType.values()) {
-            for (MatchLobbyEntry entry : ClientMatchState.entries(type)) {
+        for (MatchType t : MatchType.values()) {
+            for (MatchLobbyEntry entry : ClientMatchState.entries(t)) {
                 if (selfId.equals(entry.id())) {
                     String name = entry.displayName();
                     return name == null || name.isBlank() ? selfId : name;
@@ -302,14 +307,39 @@ public class MatchLobbyScreen extends Screen {
         return selfId;
     }
 
-    /** 战局列表：空列表画提示；否则逐行 +（超长时）右侧滚动条。 */
+    // ---------------- 战局选择面板 ----------------
+
+    private void renderPicker(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
+        gg.fill(0, DnShellNav.barHeight(), width, height, DnTokens.SCRIM);
+        DnConfigChrome.panel(gg, pickX, pickY, pickW, pickH);
+        DnConfigChrome.headerBar(gg, pickX, pickY, pickW, HEADER_BAR_H);
+        DnConfigChrome.titleInBar(gg, font, pickX, pickY, pickW, HEADER_BAR_H,
+                Component.translatable("gui.dn.match.pick"));
+        DnConfigChrome.sectionHeader(gg, font, listX, pickY + 26, listW,
+                Component.translatable("gui.dn.match.section.list"));
+        hoveredRow = rowIndexAt(mouseX, mouseY, entries.size());
+        renderList(gg, entries, mouseX, mouseY);
+        gg.drawString(font, Component.translatable("gui.dn.match.pick_hint").getString(),
+                pickX + 10, pickY + pickH - 16, DnTokens.TEXT_FAINT, false);
+        if (hoveredRow >= 0 && hoveredRow < entries.size()) {
+            MatchLobbyEntry entry = entries.get(hoveredRow);
+            String blockKey = blockReasonKey(entry);
+            if (!blockKey.isEmpty()) {
+                gg.renderTooltip(font, Component.translatable(blockKey), mouseX, mouseY);
+            } else {
+                gg.renderTooltip(font, Component.translatable("gui.dn.match.tip.value",
+                        valueText(entry.minValue()), valueText(entry.maxValue())), mouseX, mouseY);
+            }
+        }
+    }
+
     private void renderList(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
         if (entries.isEmpty()) {
             String empty = Component.translatable("gui.dn.match.empty").getString();
-            gg.drawString(font, empty, listX + (LIST_W - font.width(empty)) / 2, listY + 40,
+            gg.drawString(font, empty, listX + (listW - font.width(empty)) / 2, listY + 40,
                     DnTokens.TEXT_MUTED, false);
             String hint = Component.translatable("gui.dn.match.empty_hint").getString();
-            gg.drawString(font, hint, listX + (LIST_W - font.width(hint)) / 2, listY + 56,
+            gg.drawString(font, hint, listX + (listW - font.width(hint)) / 2, listY + 56,
                     DnTokens.TEXT_FAINT, false);
             return;
         }
@@ -317,7 +347,7 @@ public class MatchLobbyScreen extends Screen {
         int maxScroll = maxScroll(entries.size());
         scrollRow = Math.max(0, Math.min(maxScroll, scrollRow));
 
-        gg.enableScissor(listX, listY, listX + LIST_W, listY + listH);
+        gg.enableScissor(listX, listY, listX + listW, listY + listH);
         for (int row = 0; row < VISIBLE_ROWS; row++) {
             int index = scrollRow + row;
             if (index >= entries.size()) {
@@ -328,39 +358,26 @@ public class MatchLobbyScreen extends Screen {
         gg.disableScissor();
 
         if (maxScroll > 0) {
-            DnConfigChrome.scrollbar(gg, listX + LIST_W - 4, listY, listH,
+            DnConfigChrome.scrollbar(gg, listX + listW - 4, listY, listH,
                     entries.size() * ROW_H, scrollRow, false);
         }
     }
 
-    /**
-     * 画一行战局。
-     *
-     * <p>列（从左到右）：战局名称 / 队伍徽标或阻塞原因 / 自己的准备状态 / 状态 /
-     * 人数与每队人数门槛 / 倒计时。选中行用标题条底色 + 金框，自己所在行用槽位底色与金色名称区分。</p>
-     *
-     * <p><b>B11b</b>：名称右侧那一格是「队伍徽标」与「阻塞原因」共用——同一时刻只画一个。
-     * 原因优先，因为它解释了为什么这行点不动；而队伍人数不符时，原因本身说的就是队伍的事，
-     * 再画一个「队 3/8」只是重复。没有原因且有队伍时才画徽标。</p>
-     */
     private void renderRow(GuiGraphics gg, MatchLobbyEntry entry, int index, int rowX, int rowY) {
         boolean selected = index == selectedIndex;
         boolean hovered = index == hoveredRow;
         boolean self = ClientMatchState.hasSelf() && ClientMatchState.selfMatchId().equals(entry.id());
 
-        DnConfigChrome.listRow(gg, rowX, rowY, LIST_W, ROW_H - 1, hovered, selected || self);
+        DnConfigChrome.listRow(gg, rowX, rowY, listW, ROW_H - 1, hovered, selected || self);
 
         int textY = rowY + (ROW_H - font.lineHeight) / 2 + 1;
 
-        // 名称：服务端已把旧翻译键（match.* / *.name）回退成 id，这里直接画字面量。
         String name = DnConfigChrome.ellipsize(font, entry.displayName(), COL_NAME_W);
         gg.drawString(font, name, rowX + COL_TEXT, textY,
                 self ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY, false);
 
-        // 队伍徽标 / 阻塞原因（二选一）。
         String blockKey = blockReasonKey(entry);
         if (!blockKey.isEmpty()) {
-            // 这一格只有 54px 宽，文案必须截断，否则会压到后面的准备状态列。
             String text = DnConfigChrome.ellipsize(font,
                     Component.translatable(blockKey).getString(), COL_TEAM_W);
             gg.drawString(font, text, rowX + COL_TEAM, textY, DnTokens.WARN, false);
@@ -387,8 +404,6 @@ public class MatchLobbyScreen extends Screen {
         gg.drawString(font, statusLabel(entry.status()).getString(),
                 rowX + COL_STATUS, textY, statusColor(entry.status()), false);
 
-        // B11a：本图每队人数门槛（配了才显示）。玩家看到「3/8 · 队 4~8」就知道自己
-        // 那支 8 人队进这道 4 人上限的图会被拒。
         String playersText = entry.playersText();
         if (entry.hasTeamLimits()) {
             playersText = playersText + " · " + entry.teamSize() + "~" + entry.teamMaxSize();
@@ -399,18 +414,10 @@ public class MatchLobbyScreen extends Screen {
         int countdownColor = entry.secondsLeft() > 0 && entry.secondsLeft() <= 10
                 ? DnTokens.WARN : DnTokens.TEXT_FAINT;
         gg.drawString(font, countdown,
-                rowX + LIST_W - COL_TIME_INSET - font.width(countdown), textY, countdownColor, false);
+                rowX + listW - COL_TIME_INSET - font.width(countdown), textY, countdownColor, false);
     }
 
-    /**
-     * 一行为什么点不动（B11b）：先看「只跟我有关」的队伍问题，再看服务端给的「对所有人都一样」的原因。
-     *
-     * @param entry 大厅行
-     * @return 短文案语言键；空串 = 没有阻塞（或阻塞原因这一列不需要显示）
-     */
     private static String blockReasonKey(MatchLobbyEntry entry) {
-        // 队伍侧：人数不在本图门槛内。这一条服务端算不了（它不知道是「你」在点），
-        // 所以由客户端按自己收到的 teamSize / teamMaxSize 判。
         if (ClientPartyState.hasParty() && !ClientMatchState.hasSelf()) {
             int partySize = ClientPartyState.members().size();
             if (entry.teamSize() > 1 && partySize < entry.teamSize()) {
@@ -427,76 +434,279 @@ public class MatchLobbyScreen extends Screen {
         return com.deltanexus.system.match.party.PartyGate.shortKey(reason);
     }
 
-    /** 失败原因行（按钮行上方，警告色）；没有错误时不占位。 */
-    private void renderError(GuiGraphics gg) {
+    private void renderError(GuiGraphics gg, int x, int y, int w) {
         String error = ClientMatchState.lastError();
         if (error == null || error.isEmpty()) {
             return;
         }
-        // 准入价值失败时补上「当前 / 下限 ~ 上限」明细（回执里有服务端算好的三个数）。
         String full = error + valueDetailSuffix();
         String label = DnConfigChrome.ellipsize(font,
-                Component.translatable("gui.dn.match.error", full).getString(), LIST_W);
-        gg.drawString(font, label, listX, btnY - 22, DnTokens.DANGER, false);
+                Component.translatable("gui.dn.match.error", full).getString(), w);
+        gg.drawString(font, label, x, y, DnTokens.DANGER, false);
     }
 
-    /**
-     * 准入价值行（W3-C 新增，按钮行上方）：左端标签「准入价值」，右端「当前 / 下限 ~ 上限」。
-     *
-     * <p>数据来自 {@link ClientValueState}（服务端 {@code S2CMatchValuePacket} 写入，只读展示）；
-     * 未收到有效快照时显示 {@code gui.dn.match.value_none}，预计不可入场时用警告色。</p>
-     */
-    private void renderValueLine(GuiGraphics gg) {
+    private void renderValueLine(GuiGraphics gg, int x, int y, int w) {
         if (!ClientValueState.received()) {
             gg.drawString(font, Component.translatable("gui.dn.match.value_none").getString(),
-                    listX, btnY - 11, DnTokens.TEXT_FAINT, false);
+                    x, y, DnTokens.TEXT_FAINT, false);
             return;
         }
-
         ClientValueState.Value value = ClientValueState.value();
-        gg.drawString(font, Component.translatable("gui.dn.match.value").getString(),
-                listX, btnY - 11, DnTokens.TEXT_FAINT, false);
-
-        // W15 D5：服务端对「无实例/未开始」可能上报 0 或 Long.MAX_VALUE 表示「不限」，
-        // 统一走 valueText(...) 渲染，Long.MAX_VALUE 显示 gui.dn.match.value_unlimited（不限），
-        // 不再用 ValueCalculator.format 直接打印数字。
+        String label = Component.translatable("gui.dn.match.value").getString();
         String range = valueText(value.total())
                 + " / " + valueText(value.min())
                 + (value.max() > 0L ? " ~ " + valueText(value.max()) : "");
         int color = value.allowed() ? DnTokens.ACCENT : DnTokens.WARN;
-        gg.drawString(font, range, listX + LIST_W - font.width(range), btnY - 11, color, false);
+        gg.drawString(font, label, x, y, DnTokens.TEXT_FAINT, false);
+        gg.drawString(font, range, x + w - font.width(range), y, color, false);
     }
 
-    /** 底部按钮行：刷新 / 战备 / 加入或开始 / 准备 / 离开 / 关闭。 */
-    private void renderButtons(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
+    // ---------------- 队伍面板 ----------------
+
+    private void renderPartyPanel(GuiGraphics gg, int mouseX, int mouseY) {
+        if (partyW < 80) {
+            return;
+        }
+        DnConfigChrome.panel(gg, partyX, partyY, partyW, partyH);
+        DnConfigChrome.headerBar(gg, partyX, partyY, partyW, HEADER_BAR_H);
+        boolean hasParty = ClientPartyState.hasParty();
+        Component ptitle = Component.translatable("gui.dn.party.title");
+        if (hasParty) {
+            ptitle = ptitle.copy().append("  " + ClientPartyState.members().size() + "/" + ClientPartyState.maxSize());
+        }
+        DnConfigChrome.titleInBar(gg, font, partyX, partyY, partyW, HEADER_BAR_H, ptitle);
+        int x = partyBodyX();
+        int w = partyBodyW();
+        int y = partyY + HEADER_BAR_H + 8;
+        if (hasParty) {
+            renderPartyMembers(gg, x, y, w, mouseX, mouseY);
+        } else {
+            renderPartyList(gg, x, y, w, mouseX, mouseY);
+        }
+    }
+
+    private int partyBodyX() {
+        return partyX + PARTY_PAD;
+    }
+
+    private int partyBodyW() {
+        return Math.max(40, partyW - PARTY_PAD * 2);
+    }
+
+    private int partyBtnY() {
+        return partyY + partyH - BTN_H - PARTY_PAD;
+    }
+
+    private int partyBtnW() {
+        return Math.max(30, (partyBodyW() - BTN_GAP) / 2);
+    }
+
+    private int partyBtnX(int index) {
+        return partyBodyX() + index * (partyBtnW() + BTN_GAP);
+    }
+
+    private boolean inPartyBtn(double mouseX, double mouseY, int index) {
+        return DnConfigChrome.inRect(mouseX, mouseY, partyBtnX(index), partyBtnY(), partyBtnW(), BTN_H);
+    }
+
+    private void renderPartyMembers(GuiGraphics gg, int x, int y, int w, int mouseX, int mouseY) {
+        UUID self = playerUuid();
+        boolean owner = ClientPartyState.isOwner(self);
+        List<S2CPartyStatePacket.Member> members = ClientPartyState.members();
+        int rowX = x + 2;
+        int rowW = w - 4;
+        for (S2CPartyStatePacket.Member member : members) {
+            if (y + PARTY_ROW_H > partyBtnY() - 6) {
+                break;
+            }
+            boolean ownerRow = ClientPartyState.isOwner(member.uuid());
+            DnConfigChrome.listRow(gg, rowX, y, rowW, PARTY_ROW_H, false, ownerRow);
+            int textY = y + (PARTY_ROW_H - font.lineHeight) / 2 + 1;
+            String name = ownerRow
+                    ? member.name() + "  [" + Component.translatable("gui.dn.party.owner").getString() + "]"
+                    : member.name();
+            int nameColor = member.online() ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_FAINT;
+            gg.drawString(font, DnConfigChrome.ellipsize(font, name, rowW - 70),
+                    rowX + PARTY_ROW_TEXT_X, textY, nameColor, false);
+            String status;
+            int statusColor;
+            if (!member.online()) {
+                status = Component.translatable("gui.dn.party.offline").getString();
+                statusColor = DnTokens.TEXT_FAINT;
+            } else if (ownerRow) {
+                status = "";
+                statusColor = DnTokens.TEXT_MUTED;
+            } else if (member.ready()) {
+                status = Component.translatable("gui.dn.party.ready").getString();
+                statusColor = DnTokens.SUCCESS;
+            } else {
+                status = Component.translatable("gui.dn.party.unready").getString();
+                statusColor = DnTokens.WARN;
+            }
+            if (!status.isEmpty()) {
+                gg.drawString(font, status, rowX + rowW - PARTY_ROW_INSET - font.width(status),
+                        textY, statusColor, false);
+            }
+            y += PARTY_ROW_H + PARTY_ROW_GAP;
+        }
+
+        if (owner) {
+            List<S2CPartyStatePacket.Pending> pending = ClientPartyState.pending();
+            y += 4;
+            y = DnConfigChrome.sectionHeader(gg, font, rowX, y, rowW,
+                    Component.translatable("gui.dn.party.pending").copy().append("  " + pending.size()));
+            if (pending.isEmpty()) {
+                DnConfigChrome.hint(gg, font, rowX, y, rowW, Component.translatable("gui.dn.party.no_pending"));
+            } else {
+                int room = Math.max(0, (partyBtnY() - 6 - y) / (PARTY_ROW_H + PARTY_ROW_GAP));
+                int maxScroll = Math.max(0, pending.size() - room);
+                pendingScroll = Math.max(0, Math.min(pendingScroll, maxScroll));
+                for (int i = 0; i < room; i++) {
+                    int index = pendingScroll + i;
+                    if (index >= pending.size()) {
+                        break;
+                    }
+                    renderPendingRow(gg, pending.get(index), rowX, y + i * (PARTY_ROW_H + PARTY_ROW_GAP),
+                            rowW, mouseX, mouseY);
+                }
+            }
+        }
+        renderPartyButtons(gg, owner, mouseX, mouseY);
+    }
+
+    private void renderPendingRow(GuiGraphics gg, S2CPartyStatePacket.Pending pending,
+                                  int x, int y, int w, int mouseX, int mouseY) {
+        DnConfigChrome.listRow(gg, x, y, w, PARTY_ROW_H, false, false);
+        int textY = y + (PARTY_ROW_H - font.lineHeight) / 2 + 1;
+        gg.drawString(font, DnConfigChrome.ellipsize(font, pending.name(), w - 130),
+                x + PARTY_ROW_TEXT_X, textY, DnTokens.TEXT_PRIMARY, false);
+        int btnW = 48;
+        int btnH = PARTY_ROW_H - 4;
+        int btnTop = y + 2;
+        int approveX = x + w - btnW * 2 - 12;
+        DnConfigChrome.button(gg, font, approveX, btnTop, btnW, btnH,
+                Component.translatable("gui.dn.party.approve"),
+                DnConfigChrome.inRect(mouseX, mouseY, approveX, btnTop, btnW, btnH), true);
+        int denyX = approveX + btnW + 4;
+        DnConfigChrome.dangerButton(gg, font, denyX, btnTop, btnW, btnH,
+                Component.translatable("gui.dn.party.deny"),
+                DnConfigChrome.inRect(mouseX, mouseY, denyX, btnTop, btnW, btnH));
+    }
+
+    private void renderPartyList(GuiGraphics gg, int x, int y, int w, int mouseX, int mouseY) {
+        DnConfigChrome.hint(gg, font, x, y, w, Component.translatable("gui.dn.party.none"));
+        y += PARTY_SECTION_H;
+        DnConfigChrome.hint(gg, font, x, y, w, Component.translatable("gui.dn.party.list_hint"));
+        y += PARTY_SECTION_H;
+        List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
+        if (entries.isEmpty()) {
+            DnConfigChrome.hint(gg, font, x, y, w, Component.translatable("gui.dn.party.list_empty"));
+        } else {
+            int rowX = x + 2;
+            int rowW = w - 4;
+            int maxScroll = Math.max(0, entries.size() - PARTY_VISIBLE_ROWS);
+            partyListScroll = Math.max(0, Math.min(partyListScroll, maxScroll));
+            hoveredParty = partyRowAt(mouseX, mouseY, rowX, y, rowW,
+                    Math.min(PARTY_VISIBLE_ROWS, entries.size() - partyListScroll));
+            for (int i = 0; i < PARTY_VISIBLE_ROWS; i++) {
+                int index = partyListScroll + i;
+                if (index >= entries.size()) {
+                    break;
+                }
+                int rowY = y + i * (PARTY_ROW_H + PARTY_ROW_GAP);
+                S2CPartyListPacket.Entry entry = entries.get(index);
+                boolean selected = index == selectedParty;
+                DnConfigChrome.listRow(gg, rowX, rowY, rowW, PARTY_ROW_H, i == hoveredParty, selected);
+                int textY = rowY + (PARTY_ROW_H - font.lineHeight) / 2 + 1;
+                String name = DnConfigChrome.ellipsize(font, entry.ownerName(), rowW - 70);
+                gg.drawString(font, name, rowX + PARTY_ROW_TEXT_X, textY,
+                        selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY, false);
+                String count = entry.memberCount() + "/" + entry.maxSize();
+                boolean full = entry.memberCount() >= entry.maxSize();
+                int countX = rowX + rowW - PARTY_ROW_INSET - font.width(count);
+                gg.drawString(font, count, countX, textY,
+                        full ? DnTokens.WARN : DnTokens.TEXT_SECONDARY, false);
+                if (entry.autoAssign()) {
+                    String mark = Component.translatable("gui.dn.party.auto_on").getString();
+                    int markX = countX - 8 - font.width(mark);
+                    if (markX > rowX + PARTY_ROW_TEXT_X) {
+                        gg.drawString(font, mark, markX, textY, DnTokens.TEXT_FAINT, false);
+                    }
+                }
+            }
+        }
+        renderPartyButtons(gg, false, mouseX, mouseY);
+    }
+
+    private void renderPartyButtons(GuiGraphics gg, boolean owner, int mouseX, int mouseY) {
+        int y = partyBtnY();
+        int bw = partyBtnW();
+        if (ClientPartyState.hasParty()) {
+            if (owner) {
+                boolean auto = ClientPartyState.autoAssign();
+                DnConfigChrome.button(gg, font, partyBtnX(0), y, bw, BTN_H,
+                        Component.translatable("gui.dn.party.btn_auto").copy().append(" ")
+                                .append(Component.translatable(auto ? "gui.dn.party.auto_on" : "gui.dn.party.auto_off")),
+                        inPartyBtn(mouseX, mouseY, 0), true);
+                DnConfigChrome.dangerButton(gg, font, partyBtnX(1), y, bw, BTN_H,
+                        Component.translatable("gui.dn.party.disband"), inPartyBtn(mouseX, mouseY, 1));
+            } else {
+                boolean ready = ClientPartyState.isReady(playerUuid());
+                DnConfigChrome.button(gg, font, partyBtnX(0), y, bw, BTN_H,
+                        Component.translatable(ready ? "gui.dn.party.btn_unready" : "gui.dn.party.btn_ready"),
+                        inPartyBtn(mouseX, mouseY, 0), true);
+                DnConfigChrome.dangerButton(gg, font, partyBtnX(1), y, bw, BTN_H,
+                        Component.translatable("gui.dn.party.leave"), inPartyBtn(mouseX, mouseY, 1));
+            }
+        } else {
+            DnConfigChrome.button(gg, font, partyBtnX(0), y, bw, BTN_H,
+                    Component.translatable("gui.dn.party.create"), inPartyBtn(mouseX, mouseY, 0), true);
+            S2CPartyListPacket.Entry sel = selectedPartyEntry();
+            boolean canApply = sel != null && sel.memberCount() < sel.maxSize();
+            DnConfigChrome.button(gg, font, partyBtnX(1), y, bw, BTN_H,
+                    Component.translatable("gui.dn.party.apply"), inPartyBtn(mouseX, mouseY, 1), canApply);
+        }
+    }
+
+    // ---------------- 右下角操作区 ----------------
+
+    private void renderDock(GuiGraphics gg, List<MatchLobbyEntry> entries, int mouseX, int mouseY) {
         boolean hasSelf = ClientMatchState.hasSelf();
-        MatchLobbyEntry selected = selected(entries);
         boolean inParty = ClientPartyState.hasParty();
-        boolean leader = inParty
-                && ClientPartyState.isOwner(Minecraft.getInstance().player == null
-                        ? null : Minecraft.getInstance().player.getUUID());
-        // 「能不能加入」由服务端算：未开始 / 已结束 / 中途加入窗口已关 / 已满 都是 false。
-        // B11b：整队加入只能由队长发起，且必须全员已准备——两条都在客户端镜像一份用于置灰，
-        // 服务端仍会独立复核（不信任客户端）。
+        boolean leader = inParty && ClientPartyState.isOwner(playerUuid());
         boolean partyReady = !inParty || !leader || ClientPartyState.allOthersReady();
-        boolean canJoin = selected != null && !hasSelf && selected.joinable() && partyReady;
-        boolean canReady = hasSelf && canReadyPhase(ClientMatchState.selfPhaseOrdinal());
-
-        drawButton(gg, BTN_REFRESH, Component.translatable("gui.dn.match.refresh"), true, mouseX, mouseY);
-        drawButton(gg, BTN_LOADOUT, Component.translatable("gui.dn.match.loadout"), true, mouseX, mouseY);
-        drawButton(gg, BTN_JOIN, Component.translatable(leader
-                ? "gui.dn.match.start" : "gui.dn.match.join"), canJoin, mouseX, mouseY);
-        drawButton(gg, BTN_READY, Component.translatable(ClientMatchState.ready()
-                ? "gui.dn.match.unready" : "gui.dn.match.ready"), canReady, mouseX, mouseY);
-        drawButton(gg, BTN_LEAVE, Component.translatable("gui.dn.match.leave"), hasSelf, mouseX, mouseY);
-        drawButton(gg, BTN_CLOSE, Component.translatable("gui.dn.match.close"), true, mouseX, mouseY);
+        MatchLobbyEntry target = joinTarget(entries);
+        boolean canJoin = target != null && !hasSelf && target.joinable() && partyReady;
+        boolean canAction;
+        if (hasSelf) {
+            canAction = true;
+        } else if (inParty && !leader) {
+            canAction = true;
+        } else {
+            canAction = canJoin;
+        }
+        DnConfigChrome.button(gg, font, selectX, dockY, selectW, BTN_H,
+                Component.translatable("gui.dn.match.pick"),
+                DnConfigChrome.inRect(mouseX, mouseY, selectX, dockY, selectW, BTN_H), true);
+        DnConfigChrome.button(gg, font, loadoutX, dockY, loadoutW, BTN_H,
+                Component.translatable("gui.dn.match.loadout"),
+                DnConfigChrome.inRect(mouseX, mouseY, loadoutX, dockY, loadoutW, BTN_H), !hasSelf);
+        DnConfigChrome.button(gg, font, matchX, dockY, matchW, BTN_H,
+                actionLabel(hasSelf, inParty, leader),
+                DnConfigChrome.inRect(mouseX, mouseY, matchX, dockY, matchW, BTN_H), canAction);
     }
 
-    /** 单个按钮：按钮面走 {@link DnConfigChrome#button}（与终端 / 队伍 / 战备同色）。 */
-    private void drawButton(GuiGraphics gg, int index, Component label, boolean active,
-                            int mouseX, int mouseY) {
-        DnConfigChrome.button(gg, font, buttonX(index), btnY, btnW, BTN_H, label,
-                DnConfigChrome.inRect(mouseX, mouseY, buttonX(index), btnY, btnW, BTN_H), active);
+    private static Component actionLabel(boolean hasSelf, boolean inParty, boolean leader) {
+        if (hasSelf) {
+            if (inParty && !leader) {
+                return Component.translatableWithFallback("gui.dn.match.cancel_ready", "取消准备");
+            }
+            return Component.translatableWithFallback("gui.dn.match.cancel_match", "取消匹配");
+        }
+        if (inParty && !leader) {
+            return Component.translatableWithFallback("gui.dn.match.ready", "准备");
+        }
+        return Component.translatableWithFallback("gui.dn.match.match", "匹配");
     }
 
     // ------------------------------------------------------------------
@@ -505,35 +715,166 @@ public class MatchLobbyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // 0.6.15：常驻顶栏优先消费点击
+        if (DnShellNav.mouseClicked(this, DnShellNav.MATCH, mouseX, mouseY, button)) {
+            return true;
+        }
+        layout();
         if (button != 0) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
-        int row = rowIndexAt(mouseX, mouseY, entries.size());
-        if (row >= 0) {
-            selectedIndex = row;
-            // W3-C：选中战局后查一次该局的准入上下限，价值行右端显示「该局区间」。
-            sendValueQuery(entries.get(row).id());
-            return true;
-        }
-        for (int i = 0; i < BUTTON_COUNT; i++) {
-            if (DnConfigChrome.inRect(mouseX, mouseY, buttonX(i), btnY, btnW, BTN_H)) {
-                pressButton(i, entries);
+        if (pickerOpen) {
+            int row = rowIndexAt(mouseX, mouseY, entries.size());
+            if (row >= 0) {
+                selectedIndex = row;
+                hoveredRow = -1;
+                pickerOpen = false;
+                sendValueQuery(entries.get(row).id());
                 return true;
             }
+            if (!DnConfigChrome.inRect(mouseX, mouseY, pickX, pickY, pickW, pickH)) {
+                pickerOpen = false;
+            }
+            return true;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, selectX, dockY, selectW, BTN_H)) {
+            pickerOpen = true;
+            hoveredRow = -1;
+            return true;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, loadoutX, dockY, loadoutW, BTN_H)) {
+            pressLoadout();
+            return true;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, matchX, dockY, matchW, BTN_H)) {
+            pressAction(entries);
+            return true;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, partyX, partyY, partyW, partyH)) {
+            clickPartyPanel(mouseX, mouseY);
+            return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** 点「战备」：与旧 BTN_LOADOUT 相同，已在局内时禁用。 */
+    private void pressLoadout() {
+        if (ClientMatchState.hasSelf()) {
+            return;
+        }
+        if (Minecraft.getInstance().player != null) {
+            PacketHandler.sendToServer(new C2SLoadoutOpenPacket());
+        }
+    }
+
+    /** 队伍面板点击处理。 */
+    private void clickPartyPanel(double mouseX, double mouseY) {
+        UUID self = playerUuid();
+        if (ClientPartyState.hasParty()) {
+            int x = partyBodyX() + 2;
+            int w = partyBodyW() - 4;
+            int y = partyY + HEADER_BAR_H + 8;
+            boolean owner = ClientPartyState.isOwner(self);
+            y += ClientPartyState.members().size() * (PARTY_ROW_H + PARTY_ROW_GAP);
+            if (owner) {
+                y += 4 + PARTY_SECTION_H;
+                List<S2CPartyStatePacket.Pending> pending = ClientPartyState.pending();
+                int room = Math.max(0, (partyBtnY() - 6 - y) / (PARTY_ROW_H + PARTY_ROW_GAP));
+                int btnW = 48;
+                int btnH = PARTY_ROW_H - 4;
+                int approveX = x + w - btnW * 2 - 12;
+                for (int i = 0; i < room; i++) {
+                    int index = pendingScroll + i;
+                    if (index >= pending.size()) {
+                        break;
+                    }
+                    int rowY = y + i * (PARTY_ROW_H + PARTY_ROW_GAP) + 2;
+                    if (DnConfigChrome.inRect(mouseX, mouseY, approveX, rowY, btnW, btnH)) {
+                        send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_APPROVE,
+                                pending.get(index).uuid().toString()));
+                        return;
+                    }
+                    if (DnConfigChrome.inRect(mouseX, mouseY, approveX + btnW + 4, rowY, btnW, btnH)) {
+                        send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_DENY,
+                                pending.get(index).uuid().toString()));
+                        return;
+                    }
+                }
+            }
+            if (inPartyBtn(mouseX, mouseY, 0)) {
+                if (owner) {
+                    send(C2SPartyActionPacket.flag(C2SPartyActionPacket.ACTION_SET_AUTO_ASSIGN,
+                            !ClientPartyState.autoAssign()));
+                } else {
+                    send(C2SPartyActionPacket.flag(C2SPartyActionPacket.ACTION_SET_READY,
+                            !ClientPartyState.isReady(self)));
+                }
+                return;
+            }
+            if (inPartyBtn(mouseX, mouseY, 1)) {
+                send(C2SPartyActionPacket.simple(owner
+                        ? C2SPartyActionPacket.ACTION_DISBAND : C2SPartyActionPacket.ACTION_LEAVE));
+            }
+            return;
+        }
+        // 未入队：队伍列表 + 建队 / 申请加入
+        List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
+        int x = partyBodyX() + 2;
+        int w = partyBodyW() - 4;
+        int y = partyY + HEADER_BAR_H + 8 + PARTY_SECTION_H * 2;
+        int row = partyRowAt(mouseX, mouseY, x, y, w,
+                Math.min(PARTY_VISIBLE_ROWS, Math.max(0, entries.size() - partyListScroll)));
+        if (row >= 0) {
+            selectedParty = partyListScroll + row;
+            return;
+        }
+        if (inPartyBtn(mouseX, mouseY, 0)) {
+            send(C2SPartyActionPacket.simple(C2SPartyActionPacket.ACTION_CREATE));
+            return;
+        }
+        if (inPartyBtn(mouseX, mouseY, 1)) {
+            S2CPartyListPacket.Entry selected = selectedPartyEntry();
+            if (selected != null && selected.memberCount() < selected.maxSize()) {
+                send(new C2SPartyActionPacket(C2SPartyActionPacket.ACTION_APPLY, selected.id()));
+            }
+        }
+    }
+
+    private int partyRowAt(double mouseX, double mouseY, int rowX, int top, int rowW, int rows) {
+        if (mouseX < rowX || mouseX > rowX + rowW) {
+            return -1;
+        }
+        int offset = (int) (mouseY - top);
+        if (offset < 0) {
+            return -1;
+        }
+        int index = offset / (PARTY_ROW_H + PARTY_ROW_GAP);
+        if (index >= rows) {
+            return -1;
+        }
+        if (offset - index * (PARTY_ROW_H + PARTY_ROW_GAP) > PARTY_ROW_H) {
+            return -1;
+        }
+        return index;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (pickerOpen) {
+                pickerOpen = false;
+                return true;
+            }
             this.onClose();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_R) {
             sendListQuery(type);
             sendValueQuery(null);
+            if (Minecraft.getInstance().player != null) {
+                PacketHandler.sendToServer(new C2SPartyListQueryPacket());
+            }
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -541,64 +882,84 @@ public class MatchLobbyScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
-        int maxScroll = maxScroll(entries.size());
-        if (maxScroll > 0 && DnConfigChrome.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
-            scrollRow = Math.max(0, Math.min(maxScroll, scrollRow - (int) Math.round(delta)));
+        layout();
+        int step = (int) Math.round(delta);
+        if (pickerOpen) {
+            List<MatchLobbyEntry> entries = ClientMatchState.entries(type);
+            int maxScroll = maxScroll(entries.size());
+            if (maxScroll > 0 && DnConfigChrome.inRect(mouseX, mouseY, listX, listY, listW, listH)) {
+                scrollRow = Math.max(0, Math.min(maxScroll, scrollRow - step));
+                return true;
+            }
+            return false;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, partyX, partyY, partyW, partyH)) {
+            if (ClientPartyState.hasParty()) {
+                List<S2CPartyStatePacket.Pending> pending = ClientPartyState.pending();
+                if (!pending.isEmpty()) {
+                    pendingScroll = Math.max(0, Math.min(Math.max(0, pending.size() - 1),
+                            pendingScroll - step));
+                    return true;
+                }
+                return false;
+            }
+            List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
+            int maxScroll = Math.max(0, entries.size() - PARTY_VISIBLE_ROWS);
+            partyListScroll = Math.max(0, Math.min(maxScroll, partyListScroll - step));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
-    /** 按钮动作：只发意图包，真正的判定与状态迁移都在服务端（W2-D 起不再做乐观 setSelf）。 */
-    private void pressButton(int index, List<MatchLobbyEntry> entries) {
-        switch (index) {
-            case BTN_REFRESH -> sendListQuery(type);
-            case BTN_LOADOUT -> {
-                // B11c 起真的开界面：C2SLoadoutOpenPacket → LoadoutService.open → 服务端
-                // openMenu 下发真正的 LoadoutMenu（不是 OpenScreenPacket，战备要槽位通道）。
-                // 服务端还会再过一遍 DnGate.Feature.GEAR，权限不足时静默不开。
-                if (Minecraft.getInstance().player != null) {
-                    PacketHandler.sendToServer(new C2SLoadoutOpenPacket());
-                }
+    // ------------------------------------------------------------------
+    // 动作：只发意图包，判定与状态迁移都在服务端
+    // ------------------------------------------------------------------
+
+    private void pressAction(List<MatchLobbyEntry> entries) {
+        if (ClientMatchState.hasSelf()) {
+            boolean inParty = ClientPartyState.hasParty();
+            boolean leader = inParty && ClientPartyState.isOwner(playerUuid());
+            if (!inParty || leader) {
+                PacketHandler.sendToServer(new C2SMatchLeavePacket());
+                return;
             }
-            case BTN_JOIN -> {
-                MatchLobbyEntry selected = selected(entries);
-                if (selected != null && !ClientMatchState.hasSelf() && selected.joinable()
-                        && canStartFromParty()) {
-                    // 不乐观置位：服务端回执（失败原因 / 准入价值）与状态包才是唯一事实。
-                    ClientMatchState.clearJoinResult();
-                    ClientMatchState.setReady(false);
-                    PacketHandler.sendToServer(new C2SMatchJoinPacket(selected.id()));
-                }
-            }
-            case BTN_READY -> {
-                if (ClientMatchState.hasSelf()
-                        && canReadyPhase(ClientMatchState.selfPhaseOrdinal())) {
-                    boolean next = !ClientMatchState.ready();
-                    ClientMatchState.setReady(next);
-                    PacketHandler.sendToServer(new C2SMatchReadyPacket(next));
-                }
-            }
-            case BTN_LEAVE -> {
-                if (ClientMatchState.hasSelf()) {
-                    ClientMatchState.clearSelf();
-                    PacketHandler.sendToServer(new C2SMatchLeavePacket());
-                }
-            }
-            case BTN_CLOSE -> this.onClose();
-            default -> {
-            }
+            ClientMatchState.setReady(false);
+            PacketHandler.sendToServer(new C2SMatchReadyPacket(false));
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) {
+            return;
+        }
+        boolean inParty = ClientPartyState.hasParty();
+        boolean leader = inParty && ClientPartyState.isOwner(minecraft.player.getUUID());
+        if (inParty && !leader) {
+            boolean next = !ClientPartyState.isReady(minecraft.player.getUUID());
+            PacketHandler.sendToServer(C2SPartyActionPacket.flag(
+                    C2SPartyActionPacket.ACTION_SET_READY, next));
+            return;
+        }
+        MatchLobbyEntry target = joinTarget(entries);
+        if (target != null && target.joinable() && canStartFromParty()) {
+            ClientMatchState.clearJoinResult();
+            ClientMatchState.setReady(false);
+            PacketHandler.sendToServer(new C2SMatchJoinPacket(target.id()));
         }
     }
 
-    /**
-     * 「开始 / 加入」按钮的队伍侧条件（B11b，与服务端 {@code PartyGate} 同语义）。
-     *
-     * <p>不在队里 → 一律放行（单人开单人局）。在队里但不是队长 → 不许发起
-     * （整队进局只能由队长点，否则一个队员能把全队拖进去）。是队长 → 必须除自己外
-     * 全员已准备。服务端仍会独立复核一遍，这里只负责别让玩家点了才被拒。</p>
-     */
+    private MatchLobbyEntry joinTarget(List<MatchLobbyEntry> entries) {
+        MatchLobbyEntry selected = selected(entries);
+        if (selected != null && selected.joinable()) {
+            return selected;
+        }
+        for (MatchLobbyEntry entry : entries) {
+            if (entry != null && entry.joinable()) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
     private static boolean canStartFromParty() {
         if (!ClientPartyState.hasParty()) {
             return true;
@@ -610,7 +971,25 @@ public class MatchLobbyScreen extends Screen {
         return ClientPartyState.allOthersReady();
     }
 
-    /** 发一次列表查询（未进世界时 service 通道还没建好，直接跳过）。 */
+    private static UUID playerUuid() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player == null ? null : mc.player.getUUID();
+    }
+
+    private static void send(C2SPartyActionPacket packet) {
+        if (Minecraft.getInstance().player != null) {
+            PacketHandler.sendToServer(packet);
+        }
+    }
+
+    private S2CPartyListPacket.Entry selectedPartyEntry() {
+        List<S2CPartyListPacket.Entry> entries = ClientPartyState.list();
+        if (selectedParty < 0 || selectedParty >= entries.size()) {
+            return null;
+        }
+        return entries.get(selectedParty);
+    }
+
     private static void sendListQuery(MatchType type) {
         if (Minecraft.getInstance().player == null) {
             return;
@@ -618,11 +997,6 @@ public class MatchLobbyScreen extends Screen {
         PacketHandler.sendToServer(new C2SMatchListQueryPacket(type));
     }
 
-    /**
-     * 发一次准入价值查询（W3-C）；{@code matchId} 为空表示“当前战局 / 不限”。
-     *
-     * <p>服务端回 {@code S2CMatchValuePacket} 后写入 {@link ClientValueState}，界面只读缓存。</p>
-     */
     private static void sendValueQuery(String matchId) {
         if (Minecraft.getInstance().player == null) {
             return;
@@ -636,14 +1010,8 @@ public class MatchLobbyScreen extends Screen {
     // 坐标 / 数据辅助
     // ------------------------------------------------------------------
 
-    /** 第 {@code index} 个底部按钮的左边界。 */
-    private int buttonX(int index) {
-        return listX + index * (btnW + BTN_GAP);
-    }
-
-    /** 鼠标在列表内的行下标（已加上滚动偏移）；不在列表内 / 该行没有数据时返回 -1。 */
     private int rowIndexAt(double mouseX, double mouseY, int size) {
-        if (!DnConfigChrome.inRect(mouseX, mouseY, listX, listY, LIST_W, listH)) {
+        if (!DnConfigChrome.inRect(mouseX, mouseY, listX, listY, listW, listH)) {
             return -1;
         }
         int index = scrollRow + (int) ((mouseY - listY) / ROW_H);
@@ -654,14 +1022,12 @@ public class MatchLobbyScreen extends Screen {
         return Math.max(0, size - VISIBLE_ROWS);
     }
 
-    /** 列表变短（例如战局结束被移除）时把选中下标收敛回合法范围。 */
     private void clampSelection(List<MatchLobbyEntry> entries) {
         if (selectedIndex >= entries.size()) {
             selectedIndex = entries.size() - 1;
         }
     }
 
-    /** 当前选中的战局；未选中 / 下标失效时为 null。 */
     private MatchLobbyEntry selected(List<MatchLobbyEntry> entries) {
         if (selectedIndex < 0 || selectedIndex >= entries.size()) {
             return null;
@@ -669,7 +1035,6 @@ public class MatchLobbyScreen extends Screen {
         return entries.get(selectedIndex);
     }
 
-    /** 倒计时文本：{@code 1:23}；没有倒计时时用翻译键占位。 */
     private static String countdownText(int secondsLeft) {
         if (secondsLeft <= 0) {
             return Component.translatable("gui.dn.match.time_none").getString();
@@ -677,17 +1042,6 @@ public class MatchLobbyScreen extends Screen {
         return String.format(Locale.ROOT, "%d:%02d", secondsLeft / 60, secondsLeft % 60);
     }
 
-    /** 准备按钮可用：服务端只接受 IDLE / QUEUED / PREPARING 阶段的准备切换。 */
-    private static boolean canReadyPhase(int ordinal) {
-        MatchPhase[] phases = MatchPhase.values();
-        if (ordinal < 0 || ordinal >= phases.length) {
-            return false;
-        }
-        MatchPhase phase = phases[ordinal];
-        return phase == MatchPhase.IDLE || phase == MatchPhase.QUEUED || phase == MatchPhase.PREPARING;
-    }
-
-    /** 价值数字格式化：带千分位；{@code Long.MAX_VALUE}（不限）走翻译占位。 */
     public static String valueText(long value) {
         if (value >= Long.MAX_VALUE) {
             return Component.translatable("gui.dn.match.value_unlimited").getString();
@@ -695,7 +1049,6 @@ public class MatchLobbyScreen extends Screen {
         return String.format(Locale.ROOT, "%,d", Math.max(0L, value));
     }
 
-    /** 准入价值失败时追加在错误行后面的明细（不是价值失败则空串）。 */
     private static String valueDetailSuffix() {
         ClientMatchState.JoinResult result = ClientMatchState.joinResult();
         if (result == null || result.success()
@@ -707,7 +1060,6 @@ public class MatchLobbyScreen extends Screen {
                 .getString();
     }
 
-    /** 状态文字颜色：进行中用强调金、未开始用警示黄、已结束压暗。 */
     private static int statusColor(MatchStatus status) {
         if (status == null) {
             return DnTokens.TEXT_FAINT;
@@ -720,10 +1072,9 @@ public class MatchLobbyScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // 文案（GUI 与 /dn raid 共用，新键统一回报给 Lead）
+    // 文案（GUI 与 /dn raid 共用）
     // ------------------------------------------------------------------
 
-    /** 系统名（{@code RAID} → {@code gui.dn.match.type.raid}）。 */
     public static Component typeLabel(MatchType type) {
         if (type == null) {
             return Component.translatable("gui.dn.match.type.unknown");
@@ -731,12 +1082,10 @@ public class MatchLobbyScreen extends Screen {
         return Component.translatable("gui.dn.match.type." + type.name().toLowerCase(Locale.ROOT));
     }
 
-    /** 类型徽标（含方括号，中英都由语言文件决定）。 */
     public static Component typeBadge(MatchType type) {
         return Component.translatable("gui.dn.match.type_badge", typeLabel(type));
     }
 
-    /** 三态状态名（新键 + 中文兜底：未开始 / 进行中 / 已结束）。 */
     public static Component statusLabel(MatchStatus status) {
         MatchStatus value = status == null ? MatchStatus.NOT_STARTED : status;
         return switch (value) {
@@ -746,7 +1095,6 @@ public class MatchLobbyScreen extends Screen {
         };
     }
 
-    /** 阶段名（{@code RUNNING} → {@code gui.dn.match.phase.running}）。 */
     public static Component phaseLabel(MatchPhase phase) {
         if (phase == null) {
             return Component.translatable("gui.dn.match.phase.unknown");
@@ -754,7 +1102,6 @@ public class MatchLobbyScreen extends Screen {
         return Component.translatable("gui.dn.match.phase." + phase.name().toLowerCase(Locale.ROOT));
     }
 
-    /** 按 {@code MatchPhase.ordinal()} 取阶段名（服务端状态包只带序号）。 */
     public static Component phaseLabel(int ordinal) {
         MatchPhase[] phases = MatchPhase.values();
         if (ordinal < 0 || ordinal >= phases.length) {

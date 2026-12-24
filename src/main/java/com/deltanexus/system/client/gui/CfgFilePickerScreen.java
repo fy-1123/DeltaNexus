@@ -24,8 +24,8 @@ import net.minecraft.network.chat.Component;
  * <p><b>为什么自绘</b>：本界面出现在「编辑器之前」——要先选文件才能知道编辑哪个，所以它不能
  * 依赖编辑器里的任何状态。（B12-B 起编辑器也是自绘的 {@code DnConfigScreen}，这条理由从
  * 「避免库依赖」变成了「保持职责单一」。）
- * 如果缺库，玩家连「有哪些文件」都看不到——自绘（与 {@link TerminalScreen} 同一套
- * {@link DnUiTheme} 画法）保证这一屏永远能开。</p>
+ * 如果缺库，玩家连「有哪些文件」都看不到——自绘（与 {@code DnConfigChrome} 同一套
+ * 白透玻璃画法）保证这一屏永远能开。</p>
  */
 public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
 
@@ -44,28 +44,14 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
     /** 面板内边距。 */
     private static final int PAD = 6;
 
-    /** 标题栏高度（与 {@link DnUiTheme#drawPanel} 的标题条一致）。 */
-    private static final int HEADER_H = 26;
+    /** 标题栏高度（与 {@link DnConfigChrome#HEADER_BAR_H} 的玻璃标题带一致）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
 
     /** 提示行高度。 */
     private static final int HINT_H = 14;
 
     /** 底部留白。 */
     private static final int FOOTER_H = 6;
-
-    // ★ B12-D：四个色值改成 DnTokens 别名。
-
-    /** 面板外遮罩。 */
-    private static final int BACKDROP = DnTokens.SCRIM;
-
-    /** 按钮底色（常态）。 */
-    private static final int BTN_BG = DnTokens.BG_RAISED;
-
-    /** 按钮底色（悬停）。 */
-    private static final int BTN_BG_HOVER = DnTokens.BG_RAISED_HOVER;
-
-    /** 按钮描边。 */
-    private static final int BTN_EDGE = DnTokens.BORDER;
 
     private static final String KEY_TITLE = "gui.dn.cfg.picker.title";
     private static final String KEY_HINT = "gui.dn.cfg.picker.hint";
@@ -148,7 +134,7 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
             int row = index / COLS;
             int bx = x0 + col * (BTN_W + GAP);
             int by = y0 + row * (BTN_H + GAP);
-            if (DnUiTheme.inRect(mouseX, mouseY, bx, by, BTN_W, BTN_H)) {
+            if (DnConfigChrome.inRect(mouseX, mouseY, bx, by, BTN_W, BTN_H)) {
                 return index;
             }
         }
@@ -166,8 +152,10 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
         int w = panelWidth();
         int h = panelHeight();
 
-        gg.fill(0, 0, this.width, this.height, BACKDROP);
-        DnUiTheme.drawPanel(gg, this.font, x, y, w, h, this.title);
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(gg, x, y, w, h);
+        DnConfigChrome.glassHeader(gg, x, y, w, HEADER_H);
+        DnConfigChrome.glassTitle(gg, this.font, x, y, w, HEADER_H, this.title);
 
         this.hovered = buttonAt(mouseX, mouseY);
 
@@ -175,16 +163,16 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
         int cursorY = y + HEADER_H + PAD;
 
         // 提示行：说清「这里在选什么」，否则玩家不知道 example / factory 的区别
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                DnUiTheme.truncatePx(this.font,
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font,
                         Component.translatable(KEY_HINT).getString(), w - PAD * 2),
-                x0, cursorY + 3, DnUiTheme.TEXT_MUTED);
+                x0, cursorY + 3, DnTokens.GLASS_TEXT_SECONDARY, false);
         cursorY += HINT_H;
 
         if (files.isEmpty()) {
-            DnUiTheme.drawStringWithShadow(gg, this.font,
+            gg.drawString(this.font,
                     Component.translatable(KEY_EMPTY).getString(),
-                    x0, cursorY + 3, DnUiTheme.TEXT_WARNING);
+                    x0, cursorY + 3, DnTokens.GLASS_DANGER, false);
             return;
         }
 
@@ -193,14 +181,8 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
             int row = index / COLS;
             int bx = x0 + col * (BTN_W + GAP);
             int by = cursorY + row * (BTN_H + GAP);
-            boolean hot = index == this.hovered;
-            gg.fill(bx, by, bx + BTN_W, by + BTN_H, hot ? BTN_BG_HOVER : BTN_BG);
-            gg.renderOutline(bx, by, BTN_W, BTN_H, hot ? DnUiTheme.HOVER_BORDER : BTN_EDGE);
-            String label = files.get(index);
-            DnUiTheme.drawStringWithShadow(gg, this.font,
-                    DnUiTheme.truncatePx(this.font, label, BTN_W - 10),
-                    bx + 5, by + (BTN_H - 8) / 2,
-                    hot ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
+            DnConfigChrome.glassButton(gg, this.font, bx, by, BTN_W, BTN_H,
+                    Component.literal(files.get(index)), index == this.hovered, true);
         }
     }
 
@@ -215,8 +197,8 @@ public class CfgFilePickerScreen extends Screen implements DnScreenFeedback {
         }
         int index = buttonAt(mouseX, mouseY);
         if (index < 0) {
-            // 点面板外 = 关闭（与 TerminalScreen 一致）
-            if (!DnUiTheme.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
+            // 点面板外 = 关闭（与 DnConfigChrome 一致）
+            if (!DnConfigChrome.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
                 onClose();
                 return true;
             }

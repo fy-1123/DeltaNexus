@@ -61,6 +61,10 @@ public final class ExtractMarkerOverlay {
     private static final ResourceLocation ICON =
             ResourceLocation.fromNamespaceAndPath(DeltaNexus.MODID, "textures/gui/extract_marker.png");
 
+    /** 拉闸点图标（用户指定的「出生点.png」，48×48，已复制进资源）。 */
+    private static final ResourceLocation ICON_LEVER =
+            ResourceLocation.fromNamespaceAndPath(DeltaNexus.MODID, "textures/gui/lever_marker.png");
+
     private ExtractMarkerOverlay() {
     }
 
@@ -82,7 +86,8 @@ public final class ExtractMarkerOverlay {
             return;
         }
         ClientExtractState.Entry marked = ClientExtractState.marked();
-        if (marked == null) {
+        ClientExtractState.LeverMark lever = ClientExtractState.markedLever();
+        if (marked == null && lever == null) {
             return;
         }
         Matrix4f view = ExtractRangeRenderer.lastViewMatrix();
@@ -95,34 +100,59 @@ public final class ExtractMarkerOverlay {
         String dimension = minecraft.level == null
                 ? ""
                 : minecraft.level.dimension().location().toString();
-        // 图标画在范围中心；跨维度时没有可投的点，退化成屏幕中央上方 + 「其他维度」文字
-        boolean sameDimension = marked.dimension() != null && marked.dimension().equals(dimension);
+        if (marked != null) {
+            double distance = marked.horizontalDistanceTo(dimension,
+                    minecraft.player.getX(), minecraft.player.getZ());
+            drawMark(graphics, minecraft, view, projection, camera, screenWidth, screenHeight,
+                    marked.centerX(), marked.centerY(), marked.centerZ(),
+                    marked.dimension(), distance, ICON, -60);
+        }
+        if (lever != null) {
+            double distance = sameDimension(lever.point().dimension(), dimension)
+                    ? Math.hypot(lever.lever().x() - minecraft.player.getX(),
+                    lever.lever().z() - minecraft.player.getZ())
+                    : -1.0D;
+            drawMark(graphics, minecraft, view, projection, camera, screenWidth, screenHeight,
+                    lever.lever().x(), lever.lever().y(), lever.lever().z(),
+                    lever.point().dimension(), distance, ICON_LEVER, -90);
+        }
+    }
 
+    private static boolean sameDimension(String a, String b) {
+        return a != null && a.equals(b);
+    }
+
+    /**
+     * 画一个标记（撤离点 / 拉闸点共用）：同维度按世界坐标投影，跨维度退化成屏幕中央上方。
+     */
+    private static void drawMark(GuiGraphics graphics, Minecraft minecraft,
+                                 Matrix4f view, Matrix4f projection, Vec3 camera,
+                                 int screenWidth, int screenHeight,
+                                 double worldX, double worldY, double worldZ,
+                                 String markDimension, double distance,
+                                 ResourceLocation icon, int otherDimensionOffsetY) {
         int x;
         int y;
-        String distanceText;
-        if (sameDimension) {
-            Vector4f clip = project(view, projection, camera,
-                    marked.centerX(), marked.centerY(), marked.centerZ());
+        if (sameDimension(markDimension, minecraft.level == null ? ""
+                : minecraft.level.dimension().location().toString())) {
+            Vector4f clip = project(view, projection, camera, worldX, worldY, worldZ);
             if (clip == null) {
-                // 在相机背后：不画图标（画了会是镜像假点），但保留一行距离提示没有意义，直接返回
+                // 在相机背后：不画图标（画了会是镜像假点）
                 return;
             }
             x = Math.round((clip.x * 0.5F + 0.5F) * screenWidth);
             y = Math.round((-clip.y * 0.5F + 0.5F) * screenHeight);
-            double distance = marked.horizontalDistanceTo(dimension,
-                    minecraft.player.getX(), minecraft.player.getZ());
-            distanceText = distanceText(distance);
         } else {
             x = screenWidth / 2;
-            y = screenHeight / 2 - 60;
-            distanceText = net.minecraft.network.chat.Component.translatable(KEY_OTHER_DIM).getString();
+            y = screenHeight / 2 + otherDimensionOffsetY;
+            distance = -1.0D;
         }
 
         int iconX = x - ICON_SIZE / 2;
         int iconY = y - ICON_SIZE / 2;
-        graphics.blit(ICON, iconX, iconY, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
+        graphics.blit(icon, iconX, iconY, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE);
 
+        String distanceText = distanceText(distance);
         int textWidth = minecraft.font.width(distanceText);
         int textY = iconY + ICON_SIZE + TEXT_GAP;
         // 黑底描边：图标可能落在雪地/沙漠/天空上，纯白字会看不见。
@@ -130,7 +160,7 @@ public final class ExtractMarkerOverlay {
         graphics.fill(x - textWidth / 2 - 2, textY - 1, x + textWidth / 2 + 2, textY + 9,
                 DnTokens.withAlpha(DnTokens.BG_BASE, 0x80));
         graphics.drawString(minecraft.font, distanceText,
-                x - textWidth / 2, textY, DnTokens.TEXT_PRIMARY, true);
+                x - textWidth / 2, textY, DnTokens.TEXT_PRIMARY, false);
     }
 
     /**

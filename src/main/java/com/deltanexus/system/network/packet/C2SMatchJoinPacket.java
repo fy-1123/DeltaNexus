@@ -259,6 +259,9 @@ public class C2SMatchJoinPacket {
      */
     private static void afterJoinSuccess(ServerPlayer player, MatchInstance instance, long now,
                                          long carried, long minValue, long maxValue) {
+        // 0.6.9：入局即视为「自己已准备」。否则单人/队长加入后按钮变成「取消匹配」，
+        // 再也没有把自己设为 ready 的入口，QUEUED 永远等不到 allReady()，匹配会一直不开始。
+        instance.setReady(player.getUUID(), true);
         PacketHandler.sendToPlayer(player,
                 S2CMatchJoinResultPacket.success(instance.id(), carried, minValue, maxValue));
         PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));

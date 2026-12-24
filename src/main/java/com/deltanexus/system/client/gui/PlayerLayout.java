@@ -150,12 +150,20 @@ public final class PlayerLayout {
      * @param whRows   仓库视口行数（几何固定，仅作占位兼容）
      */
     public static PlayerLayout compute(int screenW, int screenH, int safeRows, int whRows) {
+        return compute(screenW, screenH, safeRows, whRows, 0);
+    }
+
+    /**
+     * 同 {@link #compute(int, int, int, int)}，但在屏幕顶部让出 {@code topInset} 像素
+     * （0.6.15 常驻顶栏 {@link DnShellNav#barHeight()}）。
+     */
+    public static PlayerLayout compute(int screenW, int screenH, int safeRows, int whRows, int topInset) {
         int totalW = EQUIP_W + COL_GAP + MAIN_W + COL_GAP + RIGHT_W;
         int panelH = MIN_PANEL_H;
         int leftPanelX = Math.max(OUTER_MARGIN, (screenW - totalW) / 2);
         int midPanelX = leftPanelX + EQUIP_W + COL_GAP;
         int whPanelX = midPanelX + MAIN_W + COL_GAP;
-        int topY = Math.max(OUTER_MARGIN, (screenH - panelH) / 2);
+        int topY = topInset + Math.max(OUTER_MARGIN, (screenH - topInset - panelH) / 2);
 
         // 左面板：装备（胸挂 / 背包本体）+ 盔甲（仅头盔 / 胸甲）。
         // +2 的视觉修正：格子以装备图标为中心（与 DnInventoryScreen 一致）。

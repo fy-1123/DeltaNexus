@@ -36,7 +36,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
     // ================================================================ 几何
 
     private static final int PANEL_W = 400;
-    private static final int PANEL_H = 268;
+    private static final int PANEL_H = 280;
     private static final int PAD = 8;
     private static final int TAB_H = 16;
     private static final int TAB_COUNT = 2;
@@ -45,8 +45,9 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
     private static final int FIELD_W = 150;
     private static final int BTN_H = 14;
     private static final int STATUS_H = 16;
-    private static final int LIST_TOP = 118;
-    private static final int LIST_HEIGHT = 112;
+    /** 列表顶（相对面板）：玻璃标题带 24 + 标签页 16 + 两页各自的字段区。 */
+    private static final int LIST_TOP = 104;
+    private static final int LIST_HEIGHT = PANEL_H - LIST_TOP - STATUS_H - PAD;
 
     /** 页索引。 */
     private static final int PAGE_DOORS = 0;
@@ -129,12 +130,12 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         this.cardUsesBox = null;
         this.cardItemBox = null;
         if (this.currentPage == PAGE_DOORS) {
-            this.cardsBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 48,
+            this.cardsBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 46,
                     PANEL_W - PAD * 2 - 90 - 92, "minecraft:iron_key");
         } else {
-            this.cardIdBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 44, FIELD_W, "");
-            this.cardUsesBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 64, 48, "1");
-            this.cardItemBox = this.makeBox(this.panelX + PAD + 148, this.panelY + 64, 110,
+            this.cardIdBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 46, FIELD_W, "");
+            this.cardUsesBox = this.makeBox(this.panelX + PAD + 90, this.panelY + 66, 48, "1");
+            this.cardItemBox = this.makeBox(this.panelX + PAD + 148, this.panelY + 66, 110,
                     "minecraft:iron_ingot");
         }
         this.scroll = Math.max(0, Math.min(this.scroll, this.maxScroll()));
@@ -146,7 +147,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         box.setMaxLength(128);
         box.setValue(initial);
         box.setBordered(false);
-        box.setTextColor(DnTokens.TEXT_PRIMARY);
+        box.setTextColor(DnTokens.GLASS_TEXT);
         this.addRenderableWidget(box);
         return box;
     }
@@ -173,15 +174,13 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
-        DnConfigChrome.panel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, this.panelX, this.panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, this.font, this.panelX, this.panelY, PANEL_W,
+                DnConfigChrome.HEADER_BAR_H, Component.translatable("msg.dn.config.door.title"));
 
-        int y = DnConfigChrome.title(gg, this.font, this.panelX + PAD, this.panelY + 6,
-                PANEL_W - PAD * 2, Component.translatable("msg.dn.config.door.title"));
-        DnConfigChrome.hint(gg, this.font, this.panelX + PAD, y, PANEL_W - PAD * 2,
-                Component.translatable("msg.dn.config.door.hint"));
-
-        this.tabXs = DnConfigChrome.tabs(gg, this.font, this.panelX + PAD, this.panelY + 30,
+        this.tabXs = DnConfigChrome.glassTabs(gg, this.font, this.panelX + PAD, this.panelY + 28,
                 PANEL_W - PAD * 2, TAB_H, TAB_LABELS, this.currentPage, mouseX, mouseY);
 
         if (this.currentPage == PAGE_DOORS) {
@@ -190,14 +189,17 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
             this.renderCardsPage(gg, mouseX, mouseY);
         }
 
-        DnConfigChrome.scrollbar(gg, this.panelX + PANEL_W - 6, this.panelY + LIST_TOP,
+        DnConfigChrome.glassScrollbar(gg, this.panelX + PANEL_W - 6, this.panelY + LIST_TOP,
                 LIST_HEIGHT, this.rowCount() * ROW_H, this.scroll, this.draggingBar);
 
-        if (!this.statusText.isEmpty()) {
-            gg.drawString(this.font,
-                    DnConfigChrome.ellipsize(this.font, this.statusText, PANEL_W - PAD * 2),
-                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.TEXT_MUTED, false);
-        }
+        // 底部一行：有回包状态就显示状态，否则显示本页说明（省掉标题下那行 hint，把高度让给列表）。
+        boolean hasStatus = !this.statusText.isEmpty();
+        Component footer = hasStatus ? Component.literal(this.statusText)
+                : Component.translatable("msg.dn.config.door.hint");
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font, footer.getString(), PANEL_W - PAD * 2),
+                this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 3,
+                hasStatus ? DnTokens.GLASS_TEXT_SECONDARY : DnTokens.GLASS_TEXT_FAINT, false);
         super.render(gg, mouseX, mouseY, partialTick);
     }
 
@@ -205,15 +207,18 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         int x = this.panelX + PAD;
         // ---- 登记行：卡 id 输入框 + 「瞄准门登记」按钮
         gg.drawString(this.font, Component.translatable("msg.dn.config.door.cards_label"),
-                x, this.panelY + 52, DnTokens.TEXT_MUTED, false);
+                x, this.panelY + 50, DnTokens.GLASS_TEXT_SECONDARY, false);
         int boxW = PANEL_W - PAD * 2 - 90 - 92;
-        this.drawFieldBack(gg, x + 90, this.panelY + 48, boxW);
+        this.drawFieldBack(gg, x + 90, this.panelY + 46, boxW);
         int addX = x + 90 + boxW + 4;
-        DnConfigChrome.button(gg, this.font, addX, this.panelY + 48, 88, FIELD_H,
+        DnConfigChrome.glassButton(gg, this.font, addX, this.panelY + 46, 88, FIELD_H,
                 Component.translatable("msg.dn.config.door.add_looked"),
-                DnConfigChrome.inRect(mouseX, mouseY, addX, this.panelY + 48, 88, FIELD_H), true);
-        DnConfigChrome.hint(gg, this.font, x, this.panelY + 70, PANEL_W - PAD * 2,
-                Component.translatable("msg.dn.config.door.doors.hint"));
+                DnConfigChrome.inRect(mouseX, mouseY, addX, this.panelY + 46, 88, FIELD_H), true);
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font,
+                        Component.translatable("msg.dn.config.door.doors.hint").getString(),
+                        PANEL_W - PAD * 2),
+                x, this.panelY + 68, DnTokens.GLASS_TEXT_FAINT, false);
 
         // ---- 门列表
         List<S2CDoorConfigPacket.DoorRow> rows = this.doors();
@@ -222,7 +227,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
                     ? "msg.dn.config.door.doors.empty" : "msg.dn.config.door.loading");
             gg.drawString(this.font,
                     DnConfigChrome.ellipsize(this.font, empty.getString(), PANEL_W - PAD * 2),
-                    x, this.panelY + LIST_TOP + 4, DnTokens.TEXT_FAINT, false);
+                    x, this.panelY + LIST_TOP + 4, DnTokens.GLASS_TEXT_FAINT, false);
             return;
         }
         int top = this.panelY + LIST_TOP;
@@ -247,23 +252,23 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, x, ry, w, ROW_H - 1)
                 && inList(mouseY);
         if (hovered) {
-            gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.BG_RAISED);
+            gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.GLASS_CARD_HOVER);
         }
         String where = row.dimension() + "  " + row.x() + "," + row.y() + "," + row.z();
         String cardsText = row.cards().isEmpty() ? "—" : String.join(", ", row.cards());
         int textBudget = w - 8 - 18 - 18 - 40;
         String text = where + "  →  " + cardsText;
         gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, text, textBudget),
-                x + 4, ry + (ROW_H - 1 - this.font.lineHeight) / 2 + 1, DnTokens.TEXT_PRIMARY, false);
+                x + 4, ry + (ROW_H - 1 - this.font.lineHeight) / 2 + 1, DnTokens.GLASS_TEXT, false);
         // 一次性开关
         int onceX = x + w - 36;
         int onceY = ry + (ROW_H - 1 - 12) / 2;
         boolean onceHover = DnConfigChrome.inRect(mouseX, mouseY, onceX, onceY, 14, 12) && inList(mouseY);
-        DnConfigChrome.toggle(gg, onceX, onceY, 12, row.onceOnly(), onceHover);
+        DnConfigChrome.glassToggle(gg, onceX, onceY, 12, row.onceOnly(), onceHover);
         // 删除
         int delX = x + w - 18;
         boolean delHover = DnConfigChrome.inRect(mouseX, mouseY, delX, ry + 1, 16, ROW_H - 3) && inList(mouseY);
-        DnConfigChrome.dangerButton(gg, this.font, delX, ry + 1, 16, ROW_H - 3,
+        DnConfigChrome.glassDangerButton(gg, this.font, delX, ry + 1, 16, ROW_H - 3,
                 Component.literal("×"), delHover);
     }
 
@@ -271,20 +276,20 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         int x = this.panelX + PAD;
         // ---- 卡 id + 类型
         gg.drawString(this.font, Component.translatable("msg.dn.config.door.card.id"),
-                x, this.panelY + 48, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + 90, this.panelY + 44, FIELD_W);
+                x, this.panelY + 50, DnTokens.GLASS_TEXT_SECONDARY, false);
+        this.drawFieldBack(gg, x + 90, this.panelY + 46, FIELD_W);
         int kindX = x + 90 + FIELD_W + 4;
-        DnConfigChrome.button(gg, this.font, kindX, this.panelY + 44, 84, FIELD_H,
+        DnConfigChrome.glassButton(gg, this.font, kindX, this.panelY + 46, 84, FIELD_H,
                 Component.literal(this.cardKind),
-                DnConfigChrome.inRect(mouseX, mouseY, kindX, this.panelY + 44, 84, FIELD_H), true);
+                DnConfigChrome.inRect(mouseX, mouseY, kindX, this.panelY + 46, 84, FIELD_H), true);
 
         // ---- 耐久 + 物品 id
         gg.drawString(this.font, Component.translatable("msg.dn.config.door.card.uses"),
-                x, this.panelY + 68, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + 90, this.panelY + 64, 48);
+                x, this.panelY + 70, DnTokens.GLASS_TEXT_SECONDARY, false);
+        this.drawFieldBack(gg, x + 90, this.panelY + 66, 48);
         gg.drawString(this.font, Component.translatable("msg.dn.config.door.card.item"),
-                x + 144, this.panelY + 68, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + 148, this.panelY + 64, 110);
+                x + 144, this.panelY + 70, DnTokens.GLASS_TEXT_SECONDARY, false);
+        this.drawFieldBack(gg, x + 148, this.panelY + 66, 110);
 
         // ---- 三个动作按钮
         int btnY = this.panelY + 86;
@@ -295,11 +300,11 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         for (int i = 0; i < keys.length; i++) {
             boolean danger = i == 1;
             if (danger) {
-                DnConfigChrome.dangerButton(gg, this.font, bx, btnY, widths[i], BTN_H,
+                DnConfigChrome.glassDangerButton(gg, this.font, bx, btnY, widths[i], BTN_H,
                         Component.translatable(keys[i]),
                         DnConfigChrome.inRect(mouseX, mouseY, bx, btnY, widths[i], BTN_H));
             } else {
-                DnConfigChrome.button(gg, this.font, bx, btnY, widths[i], BTN_H,
+                DnConfigChrome.glassButton(gg, this.font, bx, btnY, widths[i], BTN_H,
                         Component.translatable(keys[i]),
                         DnConfigChrome.inRect(mouseX, mouseY, bx, btnY, widths[i], BTN_H), true);
             }
@@ -313,7 +318,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
                     ? "msg.dn.config.door.cards.empty" : "msg.dn.config.door.loading");
             gg.drawString(this.font,
                     DnConfigChrome.ellipsize(this.font, empty.getString(), PANEL_W - PAD * 2),
-                    x, this.panelY + LIST_TOP + 4, DnTokens.TEXT_FAINT, false);
+                    x, this.panelY + LIST_TOP + 4, DnTokens.GLASS_TEXT_FAINT, false);
             return;
         }
         int top = this.panelY + LIST_TOP;
@@ -330,14 +335,14 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
                 boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, x, ry, w, ROW_H - 1)
                         && inList(mouseY);
                 if (hovered) {
-                    gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.BG_RAISED);
+                    gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.GLASS_CARD_HOVER);
                 }
                 String text = row.label() + "  [" + row.kind()
                         + ("durable".equals(row.kind()) ? " ×" + Math.max(1, row.uses()) : "") + "]  "
                         + row.itemId();
                 gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, text, w - 8),
                         x + 4, ry + (ROW_H - 1 - this.font.lineHeight) / 2 + 1,
-                        DnTokens.TEXT_PRIMARY, false);
+                        DnTokens.GLASS_TEXT, false);
             }
         } finally {
             gg.disableScissor();
@@ -345,8 +350,8 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
     }
 
     private void drawFieldBack(GuiGraphics gg, int x, int y, int w) {
-        gg.fill(x, y, x + w, y + FIELD_H, DnTokens.BG_RAISED);
-        gg.renderOutline(x, y, w, FIELD_H, DnTokens.BORDER_FAINT);
+        gg.fill(x, y, x + w, y + FIELD_H, DnTokens.GLASS_CARD);
+        gg.renderOutline(x, y, w, FIELD_H, DnTokens.GLASS_EDGE);
     }
 
     private boolean inList(double mouseY) {
@@ -363,7 +368,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         }
         // ---- 标签页
         int each = DnConfigChrome.tabWidth(PANEL_W - PAD * 2, TAB_COUNT);
-        int hit = DnConfigChrome.tabHit(this.tabXs, each, this.panelY + 30, TAB_H, mouseX, mouseY);
+        int hit = DnConfigChrome.tabHit(this.tabXs, each, this.panelY + 28, TAB_H, mouseX, mouseY);
         if (hit >= 0 && hit != this.currentPage) {
             this.currentPage = hit;
             this.scroll = 0;
@@ -389,7 +394,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
         int x = this.panelX + PAD;
         int boxW = PANEL_W - PAD * 2 - 90 - 92;
         int addX = x + 90 + boxW + 4;
-        if (DnConfigChrome.inRect(mouseX, mouseY, addX, this.panelY + 48, 88, FIELD_H)) {
+        if (DnConfigChrome.inRect(mouseX, mouseY, addX, this.panelY + 46, 88, FIELD_H)) {
             this.addLooked();
             return true;
         }
@@ -424,7 +429,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
     private boolean clickCardsPage(double mouseX, double mouseY) {
         int x = this.panelX + PAD;
         int kindX = x + 90 + FIELD_W + 4;
-        if (DnConfigChrome.inRect(mouseX, mouseY, kindX, this.panelY + 44, 84, FIELD_H)) {
+        if (DnConfigChrome.inRect(mouseX, mouseY, kindX, this.panelY + 46, 84, FIELD_H)) {
             this.cardKind = nextKind(this.cardKind);
             return true;
         }
@@ -586,7 +591,7 @@ public class DnDoorConfigScreen extends Screen implements DnScreenFeedback {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            DnHubScreen.open();
             return true;
         }
         for (var child : this.children()) {

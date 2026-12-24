@@ -139,15 +139,15 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
         // 标题（工作台显示名）+ 队列状态
         gg.drawString(font, Component.literal(workbenchDisplay == null || workbenchDisplay.isEmpty() ? workbenchId : workbenchDisplay),
-                left + 8, top + 6, DnTokens.TEXT_SECONDARY);
+                left + 8, top + 6, DnTokens.TEXT_SECONDARY, false);
         if (sync != null) {
             gg.drawString(font, Component.translatable("gui.dn.queue_status", sync.queueSize, sync.maxQueueSize),
-                    left + 70, top + 6, DnTokens.INFO);
+                    left + 70, top + 6, DnTokens.INFO, false);
         }
 
         // 配方列表（左侧区，行高 28：制造中时顶部显示进度条，按钮在行右侧）
         gg.drawString(font, Component.translatable("gui.dn.recipes"), left + 8, top + 22,
-                DnTokens.ACCENT);
+                DnTokens.ACCENT, false);
         List<SyncManufacturePacket.RecipeInfo> recipes = sync != null ? sync.recipes : List.of();
         int visibleRecipes = 6;
         int rStart = Math.max(0, Math.min(recipeScroll, Math.max(0, recipes.size() - visibleRecipes)));
@@ -163,7 +163,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
         // 任务队列（右侧区，x 130-248）
         gg.drawString(font, Component.translatable("gui.dn.tasks"), left + 130, top + 22,
-                DnTokens.ACCENT);
+                DnTokens.ACCENT, false);
         int visibleTasks = 5;
         int tStart = Math.max(0, Math.min(taskScroll, Math.max(0, localTasks.size() - visibleTasks)));
         for (int i = 0; i < visibleTasks; i++) {
@@ -179,7 +179,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
         // 底部信息
         if (sync != null) {
             gg.drawString(font, Component.translatable("gui.dn.warehouse_level", sync.warehouseLevel),
-                    left + 8, top + 226, DnTokens.INFO);
+                    left + 8, top + 226, DnTokens.INFO, false);
         }
         super.render(gg, mouseX, mouseY, partialTick);
     }
@@ -193,9 +193,9 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
         if (isHovered(x, y + 4, 16, 16, mouseX, mouseY) && !r.icon.isEmpty()) {
             gg.renderTooltip(font, r.icon, x, y + 4);
         }
-        gg.drawString(font, truncate(r.displayName, 9), x + 20, y + 5, DnTokens.TEXT_PRIMARY);
+        gg.drawString(font, truncate(r.displayName, 9), x + 20, y + 5, DnTokens.TEXT_PRIMARY, false);
         String info = Component.translatable("gui.dn.recipe.info", r.baseDuration, r.requiredLevel).getString();
-        gg.drawString(font, truncate(info, 11), x + 20, y + 14, DnTokens.INFO);
+        gg.drawString(font, truncate(info, 11), x + 20, y + 14, DnTokens.INFO, false);
 
         int bx = x + 80;
         int by = y + 6;
@@ -213,7 +213,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             gg.fill(bx, by, bx + bw, by + bh,
                     DnTokens.withAlpha(DnTokens.ACCENT, hover ? 0xAA : 0x88));
             gg.drawString(font, Component.translatable("gui.dn.claim"),
-                    bx + 5, by + 3, DnTokens.BG_BASE);
+                    bx + 5, by + 3, DnTokens.BG_BASE, false);
         } else if (running != null && runningCount >= r.maxParallel) {
             // 制造中（灰禁点）：进度条在按钮上方（本地插值实时推进）
             int lit = Math.max(0, Math.min(5, (int) Math.ceil(running.progress() * 5)));
@@ -224,7 +224,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             gg.blit(BTN, bx, by, 0, 0, bw, bh, 162, 18);
             gg.fill(bx, by, bx + bw, by + bh, DnTokens.withAlpha(DnTokens.BG_RAISED, 0xAA));
             gg.drawString(font, Component.translatable("gui.dn.recipe.crafting"),
-                    bx + 4, by + 3, DnTokens.TEXT_FAINT);
+                    bx + 4, by + 3, DnTokens.TEXT_FAINT, false);
         } else {
             // 制造（绿）：进行中未满上限时仍可继续制造
             if (running != null) {
@@ -239,7 +239,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             gg.fill(bx, by, bx + bw, by + bh,
                     DnTokens.withAlpha(DnTokens.SUCCESS, hover ? 0xAA : 0x88));
             gg.drawString(font, Component.translatable("gui.dn.recipe.craft"),
-                    bx + 4, by + 3, DnTokens.BG_BASE);
+                    bx + 4, by + 3, DnTokens.BG_BASE, false);
         }
     }
 
@@ -288,7 +288,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
     private void drawTaskRow(GuiGraphics gg, LocalTask t, int x, int y, int mouseX, int mouseY) {
         gg.drawString(font, truncate(taskDisplayName(t.recipeId), 11), x, y,
-                t.completed ? DnTokens.SUCCESS : DnTokens.TEXT_PRIMARY);
+                t.completed ? DnTokens.SUCCESS : DnTokens.TEXT_PRIMARY, false);
         // 5 段分段亮起（每段 20%）
         int lit = Math.max(0, Math.min(5, (int) Math.ceil(t.progress() * 5)));
         for (int seg = 0; seg < 5; seg++) {
@@ -300,10 +300,10 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             boolean hover = isHovered(x + 58, y + 11, 56, 12, mouseX, mouseY);
             gg.blit(BTN, x + 58, y + 11, 0, 0, 56, 12, 162, 18);
             gg.drawString(font, Component.translatable("gui.dn.claim"),
-                    x + 72, y + 13, DnTokens.BG_BASE);
+                    x + 72, y + 13, DnTokens.BG_BASE, false);
         } else {
             gg.drawString(font, Component.translatable("gui.dn.remaining", t.remainingMs() / 1000 + 1),
-                    x + 58, y + 13, DnTokens.TEXT_FAINT);
+                    x + 58, y + 13, DnTokens.TEXT_FAINT, false);
         }
     }
 

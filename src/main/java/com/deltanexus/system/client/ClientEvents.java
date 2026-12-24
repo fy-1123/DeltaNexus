@@ -1,11 +1,6 @@
 package com.deltanexus.system.client;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.gui.SpecialOpsScreen;
-import com.deltanexus.system.client.gui.WorkbenchScreen;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.network.packet.C2SOpenWarehousePacket;
-import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.event.TickEvent;
@@ -14,6 +9,9 @@ import net.minecraftforge.fml.common.Mod;
 
 /**
  * 客户端 FORGE 总线事件：快捷键分发与客户端命令注册。
+ *
+ * <p>0.6.14 起唯一的功能入口按键是 H（功能大厅），旧的仓库 / 工作台 / 交易行 / 战局大厅 /
+ * 队伍 / HUD 编辑器 / 地图配置快捷键全部移除，入口统一走 {@code DnHubScreen} 顶部导航栏。</p>
  */
 @Mod.EventBusSubscriber(modid = DeltaNexus.MODID, value = Dist.CLIENT)
 public final class ClientEvents {
@@ -26,50 +24,9 @@ public final class ClientEvents {
         // 0.6.0Beta（W5-D）：解谜挑战监听器（幂等；服务端下发挑战后自动打开保险箱/电脑屏幕）
         com.deltanexus.system.client.container.ClientPuzzleScreens.register();
         if (event.phase == TickEvent.Phase.END) {
-            if (KeyBindings.OPEN_WAREHOUSE.consumeClick()) {
-                PacketHandler.sendToServer(new C2SOpenWarehousePacket());
-            }
-            if (KeyBindings.OPEN_WORKBENCH.consumeClick()) {
-                WorkbenchScreen.open();
-            }
-            if (KeyBindings.OPEN_SPECIAL.consumeClick()) {
-                // 2.0.4alpha 修复：特勤处必须本地打开界面（此前仅发包导致无法打开）
-                SpecialOpsScreen.open();
-            }
-            if (KeyBindings.OPEN_TRADE.consumeClick()) {
-                // 交易行（0.2.0Beta）：只发请求，服务端校验权限后先下发目录再发 OpenScreenPacket
-                PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2STradeOpenPacket());
-            }
-            if (KeyBindings.OPEN_MATCH_LOBBY.consumeClick()) {
-                // 搜打撤大厅（W15 D5：M 键只开 RAID，爆破改走独立键位/指令）
-                com.deltanexus.system.client.gui.MatchLobbyScreen.open(
-                        com.deltanexus.system.match.core.MatchType.RAID);
-            }
-            if (KeyBindings.OPEN_HUD_EDITOR.consumeClick()) {
-                // 统一 HUD 布局编辑器（W7 模块二）：纯客户端界面，保存到 hud.json
-                net.minecraft.client.Minecraft.getInstance().setScreen(
-                        new com.deltanexus.system.client.hud.HudEditorScreen());
-            }
-            if (KeyBindings.OPEN_TERMINAL.consumeClick()) {
-                // B8 主入口（默认 P）：一屏打开所有功能与配置入口。
-                // 这是「不必知道任何指令也能玩」的那扇门，细分键位（仓库/工作台/…）保留为熟练玩家快捷方式。
-                // 用户 m00004：面板里全是配置入口，打开权限改由服务端判 OP 2（客户端等级联机时不同步）。
-                PacketHandler.sendToServer(
-                        new com.deltanexus.system.network.packet.C2STerminalOpenPacket());
-            }
-            if (KeyBindings.OPEN_EXTRACT_LIST.consumeClick()) {
-                // B11（用户 m08885 第 6 条，默认 V）：撤离点列表，点一下标记那个点。
-                // 标记后屏幕上画它的图标与距离（ExtractMarkerOverlay），世界里画它的范围框
-                // （ExtractRangeRenderer）。纯客户端界面，不发包。
-                com.deltanexus.system.client.gui.ExtractListScreen.open();
-            }
-            if (KeyBindings.OPEN_PARTY.consumeClick()) {
-                // B11a（用户 m08885 第 2 条，默认 G）：队伍界面。
-                // 打开即发一次列表查询——界面要同时显示「有哪些队」和「我在哪支队」，
-                // 两样都由服务端权威决定，客户端不猜。
-                com.deltanexus.system.network.PacketHandler.sendToServer(
-                        new com.deltanexus.system.network.packet.C2SPartyListQueryPacket());
-                com.deltanexus.system.client.gui.PartyScreen.open();
+            if (KeyBindings.OPEN_HUB.consumeClick()) {
+                // 0.6.15：H 直接进顶栏首页（战局大厅），其他功能页通过常驻顶栏切换。
+                com.deltanexus.system.client.gui.DnShellNav.openHome();
             }
             // W19：/dn config loot 是「先请求表清单、收到后再开界面」，等包逻辑放在 tick 里
             com.deltanexus.system.client.config.ClientConfigCommand.tick();
@@ -80,5 +37,17 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
         DnClientCommands.register(event.getDispatcher());
+    }
+
+    /** 进入世界：恢复上次记住的地图预览并请求一次列表（反馈 2 期第 2 条「全息显示」）。 */
+    @SubscribeEvent
+    public static void onClientLogin(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
+        com.deltanexus.system.client.map.ClientMapConfigState.onJoinedWorld();
+    }
+
+    /** 退出世界：清掉上一局的列表快照。 */
+    @SubscribeEvent
+    public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        com.deltanexus.system.client.map.ClientMapConfigState.onLeftWorld();
     }
 }

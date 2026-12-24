@@ -44,6 +44,12 @@ public final class ExtractPoint {
             maxY = y2;
             minZ = z1;
             maxZ = z2;
+            // 0.6.10：J 面板记录 A/B 时两点都在脚下，y 会相同 → 盒体高度 0，
+            // 既画不出边框也几乎不可能站进去。这里统一补到至少 3 格高，
+            // 旧配置无需手工改文件即可恢复。
+            if (maxY - minY < 3.0D) {
+                maxY = minY + 3.0D;
+            }
         }
 
         /** @return 点是否落在闭区间 AABB 内（含边界与 y 轴）。 */
@@ -97,8 +103,9 @@ public final class ExtractPoint {
     public record Cylinder(double x, double y, double z, double radius, double height) {
 
         public Cylinder {
+            // 0.6.10：高度为 0 时范围不可见、也不能站进去；默认补成 16 格。
             radius = Math.max(0.0D, radius);
-            height = Math.max(0.0D, height);
+            height = height <= 0.0D ? 16.0D : Math.max(1.0D, height);
         }
 
         /** @return 点是否在圆柱内（水平距离平方 ≤ radius²，且 y ∈ [y, y+height]）。 */

@@ -210,6 +210,51 @@ public final class VoidMatchWorldProviderTests {
         helper.succeed();
     }
 
+    /** 单点退化范围（面板单角写盘的历史产物）不能进空维度，选择提供者必须回落固定世界。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void singleBlockBoundsFallsBackToFixedWorld(GameTestHelper helper) {
+        VoidMatchWorldProvider provider = VoidMatchWorldProvider.instance();
+        provider.clearForTests();
+        MatchDefinition single = raidWithBounds("single_block", new MatchDefinition.Bounds(5, 64, 5, 5, 64, 5));
+        if (single == null) {
+            helper.fail("测试用的战局定义没能解析出来");
+            return;
+        }
+        check(helper, "单点范围应被识别", single.bounds().isSingleBlock());
+        check(helper, "单点范围必须回落固定世界（否则玩家会被送进一格虚空）",
+                MatchWorldProvider.forDefinition(single) instanceof FixedMatchWorldProvider);
+        check(helper, "单点范围 prepare 必须返回 false", !provider.prepare(single));
+        check(helper, "单点范围不应分配格子", provider.originXOf("single_block") == Integer.MIN_VALUE);
+        provider.clearForTests();
+        helper.succeed();
+    }
+
+    /** 同一战局改了边界尺寸后，格子必须按新尺寸重新分配，不能沿用旧尺寸的起点。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void changedBoundsSizeReallocatesGrid(GameTestHelper helper) {
+        VoidMatchWorldProvider provider = VoidMatchWorldProvider.instance();
+        provider.clearForTests();
+        MatchDefinition first = raidWithBounds("realloc", new MatchDefinition.Bounds(0, 60, 0, 99, 80, 99));
+        MatchDefinition other = raidWithBounds("realloc_other", new MatchDefinition.Bounds(0, 60, 0, 49, 80, 49));
+        MatchDefinition resized = raidWithBounds("realloc", new MatchDefinition.Bounds(0, 60, 0, 199, 80, 199));
+        if (first == null || other == null || resized == null) {
+            helper.fail("测试用的战局定义没能解析出来");
+            return;
+        }
+        provider.prepare(first);
+        int firstOrigin = provider.originXOf("realloc");
+        provider.prepare(other);
+        int otherOrigin = provider.originXOf("realloc_other");
+        check(helper, "改尺寸前两个战局都应分到格子",
+                firstOrigin != Integer.MIN_VALUE && otherOrigin != Integer.MIN_VALUE);
+        provider.prepare(resized);
+        int newOrigin = provider.originXOf("realloc");
+        check(helper, "改尺寸后应重新分配格子（起点要变，且排在其它战局之后）",
+                newOrigin != Integer.MIN_VALUE && newOrigin != firstOrigin && newOrigin >= otherOrigin);
+        provider.clearForTests();
+        helper.succeed();
+    }
+
     /** 默认配置必须是「开多实例 + 空维度 deltanexus:matches + 间距 1024」。 */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void worldDefaultsMatchDecisions(GameTestHelper helper) {

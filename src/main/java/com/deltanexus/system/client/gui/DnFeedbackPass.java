@@ -45,6 +45,6 @@ public final class DnFeedbackPass {
         gg.fill(x - 6, y - 4, x + textW + 6, y + 12,
                 DnTokens.withAlpha(DnTokens.BG_BASE, 0xE0));
         gg.renderOutline(x - 6, y - 4, textW + 12, 16, DnTokens.INFO);
-        gg.drawString(mc.font, msg, x, y, DnTokens.TEXT_PRIMARY);
+        gg.drawString(mc.font, msg, x, y, DnTokens.TEXT_PRIMARY, false);
     }
 }

@@ -41,5 +41,6 @@ LOG.LOG
 libs/
 
 # 视频素材与工程（不属于 mod 源码；含 ffmpeg.zip 等大文件，不入库）
+UI参考/
 .videotools/
 video-dn051/

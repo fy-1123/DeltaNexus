@@ -26,8 +26,8 @@ import net.minecraft.network.chat.Component;
  *   <li>滚轮滚动、Esc 关闭、点面板外关闭。</li>
  * </ul>
  *
- * <p><b>样式</b>：复用 {@link DnUiTheme}（战术面板 + 金色悬停框 + 深色列表底），
- * 与工作台/仓库/子弹等级轮盘保持一致；标题与行文本全部走语言键，不在客户端写死文案。</p>
+ * <p><b>样式</b>：白透玻璃（{@link DnConfigChrome} 的 glass 系列），与地图配置面板一致；
+ * 标题与行文本全部走语言键，不在客户端写死文案。</p>
  */
 public class ToolSelectScreen extends Screen implements DnScreenFeedback {
 
@@ -48,19 +48,19 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     // ROW_HOVER 原来是纯白半透明，与其它界面的「悬停 = 提亮底色」不是同一套做法。
 
     /** 列表底 / 行底（未选中）。 */
-    private static final int ROW_BACKGROUND = DnTokens.withAlpha(DnTokens.BG_BASE, 0x66);
+    private static final int ROW_BACKGROUND = DnTokens.GLASS_CARD;
 
     /** 列表底 / 行底（隔行，制造斑马纹）。 */
-    private static final int ROW_BACKGROUND_ALT = DnTokens.withAlpha(DnTokens.BG_RAISED, 0x44);
+    private static final int ROW_BACKGROUND_ALT = DnTokens.withAlpha(DnTokens.GLASS_CARD, 0x1A);
 
     /** 当前已选行的高亮底。 */
-    private static final int ROW_CURRENT = DnTokens.ACCENT_DIM;
+    private static final int ROW_CURRENT = DnTokens.GLASS_CARD_SELECTED;
 
     /** 悬停行的高亮底。 */
-    private static final int ROW_HOVER = DnTokens.HIGHLIGHT;
+    private static final int ROW_HOVER = DnTokens.GLASS_CARD_HOVER;
 
     /** 面板外遮罩。 */
-    private static final int BACKDROP = DnTokens.SCRIM;
+    private static final int BACKDROP = DnTokens.GLASS_SCRIM;
 
     // 语言键（zh_cn / en_us 需补；见 build/w9b-tool-report.md）
     private static final String KEY_EMPTY = "gui.dn.tool.select.empty";
@@ -142,7 +142,7 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
         int w = panelWidth();
         int top = listTop();
         int bottom = listBottom();
-        if (!DnUiTheme.inRect(mouseX, mouseY, x + 4, top, w - 14, bottom - top)) {
+        if (!DnConfigChrome.inRect(mouseX, mouseY, x + 4, top, w - 14, bottom - top)) {
             return -1;
         }
         int index = (int) ((mouseY - top + scroll) / ROW_H);
@@ -162,7 +162,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
 
         // 压暗世界（不调 super.render：本界面没有原版控件，且希望列表铺满自绘）
         gg.fill(0, 0, this.width, this.height, BACKDROP);
-        DnUiTheme.drawPanel(gg, this.font, x, y, w, h, this.title);
+        DnConfigChrome.glassPanel(gg, x, y, w, h);
+        DnConfigChrome.glassHeader(gg, x, y, w, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, this.font, x, y, w, DnConfigChrome.HEADER_BAR_H, this.title);
 
         int top = listTop();
         int bottom = listBottom();
@@ -170,9 +172,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
 
         if (options.isEmpty()) {
             Component empty = Component.translatable(KEY_EMPTY);
-            DnUiTheme.drawStringWithShadow(gg, this.font, empty,
+            gg.drawString(this.font, empty,
                     x + (w - this.font.width(empty)) / 2, top + viewHeight() / 2 - 4,
-                    DnUiTheme.TEXT_MUTED);
+                    DnTokens.GLASS_TEXT_FAINT, false);
         } else {
             for (int i = 0; i < options.size(); i++) {
                 int rowY = top + i * ROW_H - scroll;
@@ -192,57 +194,56 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
                                 : (i % 2 == 0 ? ROW_BACKGROUND : ROW_BACKGROUND_ALT));
                 if (isHover) {
                     gg.fill(x + 4, rowY, x + w - 14, rowY + ROW_H - 1, ROW_HOVER);
-                    gg.fill(x + 4, rowY, x + w - 14, rowY + 1, DnUiTheme.HOVER_BORDER);
+                    gg.fill(x + 4, rowY, x + w - 14, rowY + 1, DnTokens.GLASS_ACCENT);
                     gg.fill(x + 4, rowY + ROW_H - 2, x + w - 14, rowY + ROW_H - 1,
-                            DnUiTheme.HOVER_BORDER);
+                            DnTokens.GLASS_ACCENT);
                 }
                 // 当前已选：左侧金色小方块
                 if (isCurrent) {
-                    gg.fill(x + 6, rowY + 6, x + 10, rowY + 12, DnUiTheme.HOVER_BORDER);
+                    gg.fill(x + 6, rowY + 6, x + 10, rowY + 12, DnTokens.GLASS_ACCENT);
                 }
 
                 String label = labelOf(option);
                 String id = option.id();
                 int textX = x + 14;
-                int textColor = isCurrent ? DnUiTheme.HOVER_BORDER
-                        : (isHover ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED);
+                int textColor = isCurrent ? DnTokens.GLASS_ACCENT
+                        : (isHover ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_SECONDARY);
                 if (!id.equals(label)) {
                     // 有独立显示名：左侧名称、右侧灰色 id
                     int idW = this.font.width(id);
                     int roomForLabel = w - 28 - idW - 8;
                     if (roomForLabel > 24 && idW < w / 2) {
-                        DnUiTheme.drawStringWithShadow(gg, this.font,
-                                DnUiTheme.truncatePx(this.font, label, roomForLabel),
-                                textX, rowY + 5, textColor);
-                        DnUiTheme.drawStringWithShadow(gg, this.font,
-                                DnUiTheme.truncatePx(this.font, id, w / 2),
-                                x + w - 18 - idW, rowY + 5, DnUiTheme.TEXT_MUTED);
+                        gg.drawString(this.font,
+                                DnConfigChrome.ellipsize(this.font, label, roomForLabel),
+                                textX, rowY + 5, textColor, false);
+                        gg.drawString(this.font,
+                                DnConfigChrome.ellipsize(this.font, id, w / 2),
+                                x + w - 18 - idW, rowY + 5, DnTokens.GLASS_TEXT_FAINT, false);
                         continue;
                     }
                 }
-                DnUiTheme.drawStringWithShadow(gg, this.font,
-                        DnUiTheme.truncatePx(this.font, label, w - 34), textX, rowY + 5, textColor);
+                gg.drawString(this.font,
+                        DnConfigChrome.ellipsize(this.font, label, w - 34), textX, rowY + 5,
+                        textColor, false);
             }
 
             int max = maxScroll();
             if (max > 0) {
                 int viewH = viewHeight();
-                int thumbH = DnUiTheme.thumbHeight(viewH, options.size() * ROW_H, 12);
-                int thumbY = DnUiTheme.thumbY(top, viewH, thumbH, scroll, max);
-                DnUiTheme.drawScrollbar(gg, x + w - 10, top, bottom, thumbY, thumbH, false);
+                DnConfigChrome.glassScrollbar(gg, x + w - 10, top, viewH,
+                        options.size() * ROW_H, scroll, false);
             }
         }
 
         // 底栏：当前已选 + 操作提示
         int footerY = bottom + 6;
         if (!current.isEmpty()) {
-            DnUiTheme.drawStringWithShadow(gg, this.font,
-                    Component.translatable(KEY_CURRENT, current),
-                    x + 11, footerY, DnUiTheme.SECTION_TEXT);
+            gg.drawString(this.font, Component.translatable(KEY_CURRENT, current),
+                    x + 11, footerY, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
         Component hint = Component.translatable(KEY_HINT);
-        DnUiTheme.drawStringWithShadow(gg, this.font, hint,
-                x + (w - this.font.width(hint)) / 2, footerY + 11, DnUiTheme.TEXT_MUTED);
+        gg.drawString(this.font, hint,
+                x + (w - this.font.width(hint)) / 2, footerY + 11, DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     /**
@@ -276,7 +277,7 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
         int index = rowAt(mouseX, mouseY);
         if (index < 0) {
             // 点面板外关闭
-            if (!DnUiTheme.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
+            if (!DnConfigChrome.inRect(mouseX, mouseY, panelX(), panelY(), panelWidth(), panelHeight())) {
                 this.onClose();
                 return true;
             }

@@ -37,8 +37,7 @@ public class ExtractLeverTests {
     // JSON 往返
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void leversOwnPointsRoundTrip(GameTestHelper helper) {
+    private void run_leversOwnPointsRoundTrip(GameTestHelper helper) {
         JsonObject leversJson = new JsonObject();
         leversJson.addProperty("point_group", " old_group ");
         leversJson.addProperty("need_all", true);
@@ -113,15 +112,13 @@ public class ExtractLeverTests {
             helper.fail("老配置的 point_group 必须保留，实际 " + old.pointGroup());
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 匹配语义
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void ownTargetsSkipsDisabled(GameTestHelper helper) {
+    private void run_ownTargetsSkipsDisabled(GameTestHelper helper) {
         ExtractRequirement.Levers levers = new ExtractRequirement.Levers("", false, 0, List.of(
                 new ExtractRequirement.LeverPoint("on", 0.0D, 64.0D, 0.0D, 0.0D, true),
                 new ExtractRequirement.LeverPoint("off", 1.0D, 64.0D, 0.0D, 0.0D, false),
@@ -139,11 +136,9 @@ public class ExtractLeverTests {
             helper.fail("null 输入应返回空表而不是抛异常");
             return;
         }
-        helper.succeed();
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void matchTargetUsesRadiusAndNearest(GameTestHelper helper) {
+    private void run_matchTargetUsesRadiusAndNearest(GameTestHelper helper) {
         List<ExtractLeverService.LeverTarget> targets = List.of(
                 new ExtractLeverService.LeverTarget("a", 0.0D, 64.0D, 0.0D, 0.0D),
                 new ExtractLeverService.LeverTarget("b", 5.0D, 64.0D, 0.0D, 3.0D),
@@ -191,15 +186,13 @@ public class ExtractLeverTests {
             helper.fail("两点都可命中时应取更近的 d，实际 " + ExtractLeverService.matchTarget(near, new BlockPos(1, 64, 0)));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 需求摘要
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void summaryUsesOwnPointsKey(GameTestHelper helper) {
+    private void run_summaryUsesOwnPointsKey(GameTestHelper helper) {
         ExtractService.clearForTests();
         JsonObject requirementJson = new JsonObject();
         requirementJson.addProperty("mode", "lever");
@@ -250,7 +243,6 @@ public class ExtractLeverTests {
             return;
         }
         ExtractService.clearForTests();
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -286,5 +278,23 @@ public class ExtractLeverTests {
         json.addProperty("radius", radius);
         json.addProperty("enabled", enabled);
         return json;
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：leversOwnPointsRoundTrip / ownTargetsSkipsDisabled（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void leversOwnPoints(GameTestHelper helper) {
+        run_leversOwnPointsRoundTrip(helper);
+        run_ownTargetsSkipsDisabled(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：matchTargetUsesRadiusAndNearest / summaryUsesOwnPointsKey（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void leversMatchAndSummary(GameTestHelper helper) {
+        run_matchTargetUsesRadiusAndNearest(helper);
+        run_summaryUsesOwnPointsKey(helper);
+        helper.succeed();
     }
 }

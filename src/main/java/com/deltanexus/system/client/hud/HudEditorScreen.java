@@ -1,7 +1,8 @@
 package com.deltanexus.system.client.hud;
 
+import com.deltanexus.system.client.gui.DnConfigChrome;
+import com.deltanexus.system.client.gui.DnHubScreen;
 import com.deltanexus.system.client.gui.DnTokens;
-import com.deltanexus.system.client.gui.DnUiTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -15,7 +16,7 @@ import java.util.List;
  * W7 模块二：统一 HUD 布局编辑器（客户端界面，无服务端交互）。
  *
  * <p>入口：客户端命令 {@code /dn hud}，或按键 {@code key.dn.open_hud_editor}（默认不绑定）。
- * 界面自绘（不用会被拉伸的 vanilla Button，配色沿用 {@link DnUiTheme}），逐项编辑
+ * 界面自绘（不用会被拉伸的 vanilla Button，白透玻璃画法见 {@link DnConfigChrome}），逐项编辑
  * {@link DnHudConfig}：</p>
  * <ul>
  *   <li>总开关 {unified}（只控制右上角战局面板）；</li>
@@ -56,6 +57,9 @@ public final class HudEditorScreen extends Screen {
     private int panelX;
     private int panelY;
     private int panelH;
+    /** 上一帧鼠标位置（屏幕绝对坐标），只给按钮悬停态用。 */
+    private int hoverX = -1;
+    private int hoverY = -1;
 
     @Override
     protected void init() {
@@ -165,16 +169,14 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // 全屏压暗 + 面板底色，避免编辑器后面的世界闪动干扰阅读。
-        // ★ B12-D：压暗层改成 DnTokens 派生（与其它全屏自绘界面同一套遮罩）。
-        graphics.fill(0, 0, this.width, this.height,
-                DnTokens.withAlpha(DnTokens.BG_BASE, 0x88));
-        DnUiTheme.drawPanelShell(graphics, panelX, panelY, PANEL_W, panelH);
-        graphics.fill(panelX + 1, panelY + 1, panelX + PANEL_W - 1, panelY + TITLE_H,
-                DnUiTheme.HEADER_BACKGROUND);
-        DnUiTheme.drawStringWithShadow(graphics, this.font,
-                Component.translatable("gui.dn.hud.title"),
-                panelX + PAD, panelY + 5, DnUiTheme.SECTION_TEXT);
+        this.hoverX = mouseX;
+        this.hoverY = mouseY;
+        // 全屏压暗 + 白透玻璃面板，避免编辑器后面的世界闪动干扰阅读。
+        graphics.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(graphics, panelX, panelY, PANEL_W, panelH);
+        DnConfigChrome.glassHeader(graphics, panelX, panelY, PANEL_W, TITLE_H);
+        DnConfigChrome.glassTitle(graphics, this.font, panelX + 4, panelY, PANEL_W - 8, TITLE_H,
+                Component.translatable("gui.dn.hud.title"));
 
         int rowY = panelY + TITLE_H + 6;
         int x = panelX + TEXT_LEFT;
@@ -183,14 +185,14 @@ public final class HudEditorScreen extends Screen {
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.unified"),
                 Component.translatable(config.unified() ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                config.unified() ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                config.unified() ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
         rowY += ROW_H;
 
         // 2) 锚点
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.anchor"),
                 Component.translatable("gui.dn.hud.anchor." + config.anchor().id()),
-                DnUiTheme.TEXT_PRIMARY);
+                DnTokens.GLASS_TEXT);
         rowY += ROW_H;
 
         // 3-5) 数值行（右侧 - / + 框）
@@ -207,7 +209,7 @@ public final class HudEditorScreen extends Screen {
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.offset"),
                 Component.literal(config.offsetX() + ", " + config.offsetY()),
-                DnUiTheme.TEXT_PRIMARY);
+                DnTokens.GLASS_TEXT);
         rowY += ROW_H;
 
         // 7-8) 撤离点行增强开关（B8-4：方向箭头 / 距离）
@@ -215,13 +217,13 @@ public final class HudEditorScreen extends Screen {
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.extract_arrow"),
                 Component.translatable(arrowOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                arrowOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                arrowOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
         rowY += ROW_H;
         boolean distOn = config.extractShowDistance();
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.extract_distance"),
                 Component.translatable(distOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                distOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                distOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
         rowY += ROW_H;
 
         // 9-10) 撤离点范围框 / 标记图标开关（B11）
@@ -229,13 +231,13 @@ public final class HudEditorScreen extends Screen {
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.extract_range"),
                 Component.translatable(rangeOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                rangeOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                rangeOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
         rowY += ROW_H;
         boolean markerOn = config.extractShowMarker();
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.extract_marker"),
                 Component.translatable(markerOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                markerOn ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                markerOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
         rowY += ROW_H;
 
         // 11-13) 元素开关（战局/撤离点/子弹等级）
@@ -244,36 +246,37 @@ public final class HudEditorScreen extends Screen {
             drawRow(graphics, x, rowY,
                     Component.translatable(element.langKey()),
                     Component.translatable(on ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                    on ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                    on ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
             rowY += ROW_H;
         }
 
-        DnUiTheme.drawStringWithShadow(graphics, this.font,
-                Component.translatable("gui.dn.hud.footer"),
+        graphics.drawString(this.font, Component.translatable("gui.dn.hud.footer"),
                 panelX + PAD, panelY + panelH - FOOTER_H,
-                DnUiTheme.TEXT_MUTED);
+                DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     private void drawRow(GuiGraphics graphics, int x, int y, Component label, Component value,
                          int valueColor) {
-        DnUiTheme.drawStringWithShadow(graphics, this.font, label, x, y + 4, DnUiTheme.TEXT_PRIMARY);
+        graphics.drawString(this.font, label, x, y + 4, DnTokens.GLASS_TEXT, false);
         int valueWidth = this.font.width(value);
-        DnUiTheme.drawStringWithShadow(graphics, this.font, value,
-                panelX + PANEL_W - TEXT_LEFT - valueWidth, y + 4, valueColor);
+        graphics.drawString(this.font, value,
+                panelX + PANEL_W - TEXT_LEFT - valueWidth, y + 4, valueColor, false);
     }
 
     private void drawStepper(GuiGraphics graphics, int x, int y, String labelKey, String value) {
-        DnUiTheme.drawStringWithShadow(graphics, this.font,
-                Component.translatable(labelKey), x, y + 4, DnUiTheme.TEXT_PRIMARY);
+        graphics.drawString(this.font, Component.translatable(labelKey), x, y + 4,
+                DnTokens.GLASS_TEXT, false);
         int minusX = panelX + TEXT_LEFT + 130;
-        DnUiTheme.drawSlotFrame(graphics, minusX - 2, y);
-        DnUiTheme.drawStringWithShadow(graphics, this.font, "-", minusX + 5, y + 4, DnUiTheme.TEXT_PRIMARY);
+        DnConfigChrome.glassButton(graphics, this.font, minusX - 2, y, BTN_W, ROW_H,
+                Component.literal("-"),
+                DnConfigChrome.inRect(hoverX, hoverY, minusX - 2, y, BTN_W, ROW_H), true);
         int plusX = panelX + TEXT_LEFT + 150;
-        DnUiTheme.drawSlotFrame(graphics, plusX - 2, y);
-        DnUiTheme.drawStringWithShadow(graphics, this.font, "+", plusX + 5, y + 4, DnUiTheme.TEXT_PRIMARY);
+        DnConfigChrome.glassButton(graphics, this.font, plusX - 2, y, BTN_W, ROW_H,
+                Component.literal("+"),
+                DnConfigChrome.inRect(hoverX, hoverY, plusX - 2, y, BTN_W, ROW_H), true);
         int valueWidth = this.font.width(value);
-        DnUiTheme.drawStringWithShadow(graphics, this.font, value,
-                panelX + PANEL_W - TEXT_LEFT - valueWidth, y + 4, DnUiTheme.HOVER_BORDER);
+        graphics.drawString(this.font, value,
+                panelX + PANEL_W - TEXT_LEFT - valueWidth, y + 4, DnTokens.GLASS_ACCENT, false);
     }
 
     @Override
@@ -320,7 +323,7 @@ public final class HudEditorScreen extends Screen {
     @Override
     public void onClose() {
         config.save();
-        Minecraft.getInstance().setScreen(null);
+        DnHubScreen.open();
     }
 
     @Override

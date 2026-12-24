@@ -17,8 +17,8 @@ import java.util.Locale;
 /**
  * 电脑 · 解密界面（0.6.0Beta）。
  *
- * <p>由 FlowGUI 导出稿 {@code XIAOB-export} 落地，配色统一到模组的战术面板
- * （{@link DnUiTheme}，与仓库界面同一套色板）。玩法见 {@link DecryptPuzzle}：</p>
+ * <p>由 FlowGUI 导出稿 {@code XIAOB-export} 落地，配色统一到白透玻璃面板
+ * （{@link DnConfigChrome} 的 glass 系列，与地图配置面板同一套）。玩法见 {@link DecryptPuzzle}：</p>
  * <ul>
  *   <li>左侧面板：顶部显示<b>加密数据</b>（真密码的摩斯串），下面是 0-9 的<b>摩斯对照表</b>；</li>
  *   <li>右侧面板：输入格 + 0-9 数字键盘；</li>
@@ -48,8 +48,8 @@ public class ComputerDecryptScreen extends Screen {
             {-1, 0, -1}
     };
 
-    /** 「当前目标」底色（强调金，半透明）。★ B12-D：由字面量改为从 {@link DnTokens#ACCENT} 派生。 */
-    private static final int TARGET_TINT = DnTokens.withAlpha(DnTokens.ACCENT, 0x40);
+    /** 「当前目标」底色（选中金，半透明）。 */
+    private static final int TARGET_TINT = DnTokens.GLASS_CARD_SELECTED;
 
     private final DecryptPuzzleSource source;
     private DecryptBoard board;
@@ -95,9 +95,10 @@ public class ComputerDecryptScreen extends Screen {
         panelX = (width - PANEL_W) / 2;
         panelY = (height - PANEL_H) / 2;
         leftX = panelX + 10;
-        leftY = panelY + 20;
+        // 玻璃标题带 24px 压在面板顶上，两块子面板要从它下面开始，否则标题文字会盖住内容。
+        leftY = panelY + DnConfigChrome.HEADER_BAR_H + 2;
         rightX = panelX + 220;
-        rightY = panelY + 20;
+        rightY = leftY;
         // 与保险箱密码锁不同：导出稿这里是 291x10 的细长条，压在面板最底部。
         barX = panelX + 19;
         barY = panelY + 209;
@@ -150,11 +151,14 @@ public class ComputerDecryptScreen extends Screen {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        renderBackground(gg);
+        // 玻璃面板直接压在世界上（不调 renderBackground：那层模糊/泥土底会把世界盖住）。
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
         DecryptPuzzle puzzle = board.puzzle();
 
-        DnUiTheme.drawPanelShell(gg, panelX, panelY, PANEL_W, PANEL_H);
-        DnUiTheme.drawTacticalLabel(gg, font, source.title(), panelX + 9, panelY + 7, PANEL_W - 90);
+        DnConfigChrome.glassPanel(gg, panelX, panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, panelX, panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, font, panelX, panelY, PANEL_W - 60,
+                DnConfigChrome.HEADER_BAR_H, source.title());
 
         renderDataPanel(gg, puzzle, mouseX, mouseY);
         renderLegend(gg, puzzle);
@@ -167,30 +171,28 @@ public class ComputerDecryptScreen extends Screen {
 
     /** 左侧：加密数据（摩斯串）+ 摩斯对照表。 */
     private void renderDataPanel(GuiGraphics gg, DecryptPuzzle puzzle, int mouseX, int mouseY) {
-        DnUiTheme.drawPanelShell(gg, leftX, leftY, LEFT_W, LEFT_H);
-        DnUiTheme.drawSectionLabel(gg, font, Component.translatable("gui.dn.decrypt.section.data"),
-                leftX + 8, leftY + 12, LEFT_W - 20, DnUiTheme.SECTION_TEXT);
+        DnConfigChrome.glassPanel(gg, leftX, leftY, LEFT_W, LEFT_H);
+        DnConfigChrome.glassSectionHeader(gg, font, leftX + 8, leftY + 10, LEFT_W - 20,
+                Component.translatable("gui.dn.decrypt.section.data"));
 
         int bx = leftX + 8;
         int by = leftY + 30;
         int bw = LEFT_W - 16;
         int bh = 28;
-        gg.fill(bx, by, bx + bw, by + bh, DnUiTheme.SLOT_BACKGROUND);
-        gg.fill(bx, by, bx + bw, by + 1, DnUiTheme.EDGE_DARK);
-        gg.fill(bx, by + bh - 1, bx + bw, by + bh, DnUiTheme.EDGE_DARK);
+        gg.fill(bx, by, bx + bw, by + bh, DnTokens.GLASS_CARD);
         // 判断错了的瞬间把「加密数据」框描红，提示这串数据才是要看的。
-        int border = flashMs > 0.0 && lastWrong ? DnUiTheme.TEXT_WARNING : DnUiTheme.EDGE_DARK;
+        int border = flashMs > 0.0 && lastWrong ? DnTokens.GLASS_DANGER : DnTokens.GLASS_EDGE;
         gg.renderOutline(bx, by, bw, bh, border);
 
         List<FormattedCharSequence> lines = font.split(Component.literal(puzzle.morse()), bw - 8);
         int ty = by + (bh - lines.size() * 10) / 2 + 1;
         for (FormattedCharSequence line : lines) {
             int lx = bx + (bw - font.width(line)) / 2;
-            gg.drawString(font, line, lx, ty, DnUiTheme.HOVER_BORDER, false);
+            gg.drawString(font, line, lx, ty, DnTokens.GLASS_ACCENT, false);
             ty += 10;
         }
 
-        if (DnUiTheme.inRect(mouseX, mouseY, bx, by, bw, bh)) {
+        if (DnConfigChrome.inRect(mouseX, mouseY, bx, by, bw, bh)) {
             gg.renderTooltip(font, List.of(Component.translatable("gui.dn.decrypt.data_tip")),
                     java.util.Optional.empty(), mouseX, mouseY);
         }
@@ -198,8 +200,8 @@ public class ComputerDecryptScreen extends Screen {
 
     /** 0-9 的摩斯对照表：两列 × 五行；下一位待解的数字高亮成金色。 */
     private void renderLegend(GuiGraphics gg, DecryptPuzzle puzzle) {
-        DnUiTheme.drawSectionLabel(gg, font, Component.translatable("gui.dn.decrypt.section.legend"),
-                leftX + 8, leftY + 72, LEFT_W - 20, DnUiTheme.SECTION_TEXT);
+        DnConfigChrome.glassSectionHeader(gg, font, leftX + 8, leftY + 70, LEFT_W - 20,
+                Component.translatable("gui.dn.decrypt.section.legend"));
 
         int colW = (LEFT_W - 22) / 2;
         int focused = board.focusedDigit();
@@ -212,19 +214,19 @@ public class ComputerDecryptScreen extends Screen {
             if (target) {
                 gg.fill(x, y, x + colW - 4, y + 15, TARGET_TINT);
             } else {
-                gg.fill(x, y, x + colW - 4, y + 15, DnUiTheme.SLOT_BACKGROUND);
+                gg.fill(x, y, x + colW - 4, y + 15, DnTokens.GLASS_CARD);
             }
             String text = DecryptPuzzle.morseOfDigit(digit) + "  " + digit;
-            DnUiTheme.drawStringWithShadow(gg, font, text, x + 5, y + 4,
-                    target ? DnUiTheme.HOVER_BORDER : DnUiTheme.TACTICAL_TEXT);
+            gg.drawString(font, text, x + 5, y + 4,
+                    target ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_SECONDARY, false);
         }
     }
 
     /** 右侧：输入格 + 数字键盘 + 已输入位数。 */
     private void renderInputPanel(GuiGraphics gg, DecryptPuzzle puzzle, int mouseX, int mouseY) {
-        DnUiTheme.drawPanelShell(gg, rightX, rightY, RIGHT_W, RIGHT_H);
-        DnUiTheme.drawSectionLabel(gg, font, Component.translatable("gui.dn.decrypt.section.input"),
-                rightX + 8, rightY + 12, RIGHT_W - 20, DnUiTheme.SECTION_TEXT);
+        DnConfigChrome.glassPanel(gg, rightX, rightY, RIGHT_W, RIGHT_H);
+        DnConfigChrome.glassSectionHeader(gg, font, rightX + 8, rightY + 10, RIGHT_W - 20,
+                Component.translatable("gui.dn.decrypt.section.input"));
 
         boolean running = board.phase() == DecryptBoard.Phase.RUNNING;
         boolean wrongFlash = flashMs > 0.0 && lastWrong;
@@ -232,14 +234,13 @@ public class ComputerDecryptScreen extends Screen {
             int x = inputX + i * (cellW + cellGap);
             boolean filled = i < board.typedCount();
             boolean current = running && i == board.typedCount();
-            gg.fill(x, inputY, x + cellW, inputY + 16, DnUiTheme.SLOT_BACKGROUND);
-            int outline = wrongFlash ? DnUiTheme.TEXT_WARNING
-                    : current ? DnUiTheme.HOVER_BORDER : DnUiTheme.EDGE_DARK;
+            gg.fill(x, inputY, x + cellW, inputY + 16, DnTokens.GLASS_CARD);
+            int outline = wrongFlash ? DnTokens.GLASS_DANGER
+                    : current ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_EDGE;
             gg.renderOutline(x, inputY, cellW, 16, outline);
             String text = filled ? String.valueOf(puzzle.digitAt(i)) : "_";
-            int color = filled ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED;
-            DnUiTheme.drawStringWithShadow(gg, font, text,
-                    x + (cellW - font.width(text)) / 2, inputY + 4, color);
+            int color = filled ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_FAINT;
+            gg.drawString(font, text, x + (cellW - font.width(text)) / 2, inputY + 4, color, false);
         }
 
         for (int row = 0; row < KEYPAD.length; row++) {
@@ -250,26 +251,30 @@ public class ComputerDecryptScreen extends Screen {
                 }
                 int x = keypadX + col * (KEY_W + KEY_GAP);
                 int y = keypadY + row * (KEY_H + KEY_GAP);
-                boolean hovered = running && DnUiTheme.inRect(mouseX, mouseY, x, y, KEY_W, KEY_H);
+                boolean hovered = running && DnConfigChrome.inRect(mouseX, mouseY, x, y, KEY_W, KEY_H);
                 drawKey(gg, x, y, digit, hovered, running);
             }
         }
 
         String typed = Component.translatable("gui.dn.decrypt.typed",
                 board.typedCount(), puzzle.length()).getString();
-        DnUiTheme.drawStringWithShadow(gg, font, typed,
-                rightX + (RIGHT_W - font.width(typed)) / 2, rightY + 168, DnUiTheme.TEXT_MUTED);
+        gg.drawString(font, typed,
+                rightX + (RIGHT_W - font.width(typed)) / 2, rightY + 168,
+                DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     /** 单个数字键：仓库按钮同款底色，悬停描金。 */
     private void drawKey(GuiGraphics gg, int x, int y, int digit, boolean hovered, boolean enabled) {
-        gg.fill(x, y, x + KEY_W, y + KEY_H, hovered ? DnUiTheme.HEADER_BACKGROUND : DnUiTheme.SLOT_BACKGROUND);
-        gg.fill(x, y, x + KEY_W, y + 1, DnUiTheme.EDGE_LIGHT);
-        gg.renderOutline(x, y, KEY_W, KEY_H, hovered ? DnUiTheme.HOVER_BORDER : DnUiTheme.EDGE_DARK);
+        int bg = !enabled ? DnTokens.GLASS_BUTTON_DISABLED
+                : hovered ? DnTokens.GLASS_BUTTON_HOVER : DnTokens.GLASS_BUTTON;
+        gg.fill(x, y, x + KEY_W, y + KEY_H, bg);
+        gg.renderOutline(x, y, KEY_W, KEY_H,
+                hovered && enabled ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_EDGE);
         String label = String.valueOf(digit);
-        int color = !enabled ? DnUiTheme.TEXT_MUTED : hovered ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY;
-        DnUiTheme.drawStringWithShadow(gg, font, label,
-                x + (KEY_W - font.width(label)) / 2, y + (KEY_H - 8) / 2, color);
+        int color = !enabled ? DnTokens.GLASS_TEXT_FAINT
+                : hovered ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT;
+        gg.drawString(font, label,
+                x + (KEY_W - font.width(label)) / 2, y + (KEY_H - 8) / 2, color, false);
     }
 
     /**
@@ -278,23 +283,21 @@ public class ComputerDecryptScreen extends Screen {
      * <p>与保险箱密码锁一致：底槽用槽位色，填充用主题金，结束后按结果换色。</p>
      */
     private void renderAutoCrack(GuiGraphics gg, DecryptPuzzle puzzle) {
-        gg.fill(barX, barY, barX + barW, barY + barH, DnUiTheme.SLOT_BACKGROUND);
-        gg.fill(barX, barY, barX + barW, barY + 1, DnUiTheme.EDGE_DARK);
-        gg.fill(barX, barY + barH - 1, barX + barW, barY + barH, DnUiTheme.EDGE_DARK);
+        gg.fill(barX, barY, barX + barW, barY + barH, DnTokens.GLASS_CARD);
         int filled = (int) Math.round(barW * board.autoCrackProgress());
         int color = switch (board.phase()) {
-            case RUNNING, AUTO_CRACKED -> DnUiTheme.HOVER_BORDER;
-            case CRACKED -> DnUiTheme.TACTICAL_TEXT;
-            case FAILED -> DnUiTheme.TEXT_WARNING;
+            case RUNNING, AUTO_CRACKED -> DnTokens.GLASS_ACCENT;
+            case CRACKED -> DnTokens.GLASS_SUCCESS;
+            case FAILED -> DnTokens.GLASS_DANGER;
         };
         if (filled > 0) {
             gg.fill(barX, barY, barX + filled, barY + barH, color);
         }
-        gg.renderOutline(barX, barY, barW, barH, DnUiTheme.EDGE_DARK);
+        gg.renderOutline(barX, barY, barW, barH, DnTokens.GLASS_EDGE);
 
         // 状态行压在进度条上方 9px（左右两块面板到底为止，正好留出这一行）。
         String left = Component.translatable("gui.dn.decrypt.auto_crack").getString();
-        DnUiTheme.drawStringWithShadow(gg, font, left, barX, barY - 9, DnUiTheme.TEXT_MUTED);
+        gg.drawString(font, left, barX, barY - 9, DnTokens.GLASS_TEXT_FAINT, false);
         String right;
         if (!puzzle.autoCrackEnabled()) {
             right = Component.translatable("gui.dn.decrypt.off").getString();
@@ -303,9 +306,9 @@ public class ComputerDecryptScreen extends Screen {
         } else {
             right = String.format(Locale.ROOT, "%.1fs", board.autoCrackRemainingMs() / 1000.0);
         }
-        DnUiTheme.drawStringWithShadow(gg, font, right,
+        gg.drawString(font, right,
                 barX + barW - font.width(right), barY - 9,
-                board.isAutoCracked() ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                board.isAutoCracked() ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     /** 结束横幅：底图与文字共用同一个矩形（居中于左侧数据面板，不压右侧键盘）。 */
@@ -322,19 +325,19 @@ public class ComputerDecryptScreen extends Screen {
         };
         boolean ok = phase != DecryptBoard.Phase.FAILED;
         String msg = Component.translatable(key).getString();
-        int color = ok ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_WARNING;
+        int color = ok ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_DANGER;
         int bh = 26;
         int bw = Math.min(LEFT_W - 8, font.width(msg) + 24);
         int bx = leftX + (LEFT_W - bw) / 2;
         int by = leftY + 70;
-        DnUiTheme.drawPanelShell(gg, bx, by, bw, bh);
-        gg.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, DnUiTheme.HEADER_BACKGROUND);
+        DnConfigChrome.glassPanel(gg, bx, by, bw, bh);
         gg.renderOutline(bx, by, bw, bh, color);
-        gg.drawCenteredString(font, msg, bx + bw / 2, by + (bh - 8) / 2, color);
+        DnUiTheme.drawCenteredString(gg, font, msg, bx + bw / 2, by + (bh - 8) / 2, color);
 
         String hint = Component.translatable("gui.dn.decrypt.retry_hint").getString();
-        DnUiTheme.drawStringWithShadow(gg, font, hint,
-                leftX + (LEFT_W - font.width(hint)) / 2, by + bh + 4, DnUiTheme.TEXT_MUTED);
+        gg.drawString(font, hint,
+                leftX + (LEFT_W - font.width(hint)) / 2, by + bh + 4,
+                DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     // ------------------------------------------------------------------
@@ -345,7 +348,7 @@ public class ComputerDecryptScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
             if (board.phase() != DecryptBoard.Phase.RUNNING) {
-                if (DnUiTheme.inRect(mouseX, mouseY, panelX, panelY, PANEL_W, PANEL_H)) {
+                if (DnConfigChrome.inRect(mouseX, mouseY, panelX, panelY, PANEL_W, PANEL_H)) {
                     restart();
                     return true;
                 }
@@ -359,7 +362,7 @@ public class ComputerDecryptScreen extends Screen {
                     }
                     int x = keypadX + col * (KEY_W + KEY_GAP);
                     int y = keypadY + row * (KEY_H + KEY_GAP);
-                    if (DnUiTheme.inRect(mouseX, mouseY, x, y, KEY_W, KEY_H)) {
+                    if (DnConfigChrome.inRect(mouseX, mouseY, x, y, KEY_W, KEY_H)) {
                         pressDigit(digit);
                         return true;
                     }

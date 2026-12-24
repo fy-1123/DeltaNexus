@@ -48,8 +48,7 @@ public final class SpawnStrategyTests {
      *
      * <p>换不同种子必须给出同一结果——顺序策略掷骰子就说明实现走错了分支。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void sequentialFollowsListOrder(GameTestHelper helper) {
+    private void run_sequentialFollowsListOrder(GameTestHelper helper) {
         List<RaidDefinition.SpawnPoint> points = List.of(
                 point(1.0D, 2.0D, 3.0D),
                 point(4.0D, 5.0D, 6.0D),
@@ -86,7 +85,6 @@ public final class SpawnStrategyTests {
         check(helper, points.contains(negative), "顺序策略：负数序号应回绕到合法点，实际 " + describe(negative));
 
         // GameTest 必须显式上报结果：只 fail 不 succeed 会一直挂到 timeoutTicks 才判超时。
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -99,8 +97,7 @@ public final class SpawnStrategyTests {
      * <p>这里不断言"落在哪个点"——权重随机的具体取值是实现的自由；只锁两件事：
      * 确定性（重连可复现）与分散性（不会所有玩家挤一个点）。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void randomStaysDeterministicAndSpread(GameTestHelper helper) {
+    private void run_randomStaysDeterministicAndSpread(GameTestHelper helper) {
         List<RaidDefinition.SpawnPoint> points = List.of(
                 point(1.0D, 0.0D, 0.0D),
                 point(2.0D, 0.0D, 0.0D),
@@ -133,7 +130,6 @@ public final class SpawnStrategyTests {
         RaidDefinition.SpawnPoint explicit =
                 SpawnAllocator.pick(points, 3, 99L, SpawnStrategy.RANDOM, null);
         check(helper, legacy == explicit, "三参数 pick 必须等价于 random 策略（旧行为不能变）");
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -146,8 +142,7 @@ public final class SpawnStrategyTests {
      * <p>用默认 {@code TeamAllocator} 的队伍 id 形态 {@code team-1/2/3} 断言"按队号错开"，
      * 这是玩家最直观的期望：一队一处，三队三处。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void teamStrategySharesOnePointPerTeam(GameTestHelper helper) {
+    private void run_teamStrategySharesOnePointPerTeam(GameTestHelper helper) {
         List<RaidDefinition.SpawnPoint> points = List.of(
                 point(10.0D, 0.0D, 0.0D),
                 point(20.0D, 0.0D, 0.0D),
@@ -184,7 +179,6 @@ public final class SpawnStrategyTests {
         RaidDefinition.SpawnPoint customAgain = SpawnAllocator.pick(points, 3, 5L, SpawnStrategy.TEAM, "alpha");
         check(helper, custom != null && custom == customAgain,
                 "自定义队名也必须同队一处，实际 " + describe(custom) + " / " + describe(customAgain));
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -196,8 +190,7 @@ public final class SpawnStrategyTests {
      *
      * <p>缺省必须是 random 而不是 sequential——老配置文件没有这个键，语义必须与升级前一致。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void definitionCarriesStrategy(GameTestHelper helper) {
+    private void run_definitionCarriesStrategy(GameTestHelper helper) {
         // 缺省：老配置没有 spawn_strategy → random（旧行为）。
         RaidDefinition plain = RaidDefinition.fromJson(RaidDefinition.defaultJson("b4plain", true), "b4plain");
         check(helper, plain != null, "defaultJson 应能解析");
@@ -239,7 +232,6 @@ public final class SpawnStrategyTests {
         check(helper, fallback != null && fallback.spawnStrategy() == SpawnStrategy.RANDOM,
                 "未知策略值应回落 random 且定义仍可用，实际 "
                         + (fallback == null ? "null" : fallback.spawnStrategy()));
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -260,8 +252,7 @@ public final class SpawnStrategyTests {
      * <p>本用例锁三件事：① 复用实例再开一局，种子必须变；② 同一局内同玩家恒定（重连可复现）；
      * ③ {@link SpawnAllocator#mixSeed} 把相邻毫秒种子打散成统计独立的种子。</p>
      */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void roundSeedChangesEveryMatch(GameTestHelper helper) {
+    private void run_roundSeedChangesEveryMatch(GameTestHelper helper) {
         RaidDefinition def = RaidDefinition.fromJson(RaidDefinition.defaultJson("b11seed", true), "b11seed");
         check(helper, def != null, "defaultJson 应能解析");
         if (def == null) {
@@ -324,7 +315,6 @@ public final class SpawnStrategyTests {
         }
         check(helper, buckets.size() == 4,
                 "1000 个相邻毫秒种子应覆盖全部 4 个出生点，实际只用到 " + buckets.size() + " 个");
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -343,5 +333,24 @@ public final class SpawnStrategyTests {
         if (!condition) {
             helper.fail(message);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：sequentialFollowsListOrder / randomStaysDeterministicAndSpread / teamStrategySharesOnePointPerTeam（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void spawnStrategies(GameTestHelper helper) {
+        run_sequentialFollowsListOrder(helper);
+        run_randomStaysDeterministicAndSpread(helper);
+        run_teamStrategySharesOnePointPerTeam(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：definitionCarriesStrategy / roundSeedChangesEveryMatch（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void spawnStrategyConfig(GameTestHelper helper) {
+        run_definitionCarriesStrategy(helper);
+        run_roundSeedChangesEveryMatch(helper);
+        helper.succeed();
     }
 }

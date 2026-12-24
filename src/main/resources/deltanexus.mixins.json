@@ -13,11 +13,14 @@
     "dfs.DfsWorkbenchStatMixin"
   ],
   "client": [
+    "EditBoxShadowMixin",
     "GuiAccessor",
+    "XaeroMapMixin",
     "dfs.DfsGtiScreenMixin",
     "dfs.DfsReselectMixin",
     "dfs.DfsStartGameMixin",
-    "dfs.DfsHomeMixin"
+    "dfs.DfsHomeMixin",
+    "dfs.DfsClientReselectMixin"
   ],
   "server": [],
   "injectors": {

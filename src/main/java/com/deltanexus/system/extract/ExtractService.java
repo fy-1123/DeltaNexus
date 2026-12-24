@@ -11,6 +11,7 @@ import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
 import com.deltanexus.system.server.CurrencyManager;
 import com.deltanexus.system.server.DnGate;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
@@ -230,6 +231,17 @@ public final class ExtractService {
             double[] geometry = geometryOf(point);
             // B11 第 6 条：usable = 条件是否满足（与玩家位置无关，用户 m09194 定的判据）
             boolean usable = requirementSatisfied(player, raid, point);
+            // B12-F：把拉闸点解析成坐标一起下发（自带坐标优先，老配置回落刷兵点位组）
+            List<ExtractLeverService.LeverTarget> leverTargets = List.of();
+            if (point.requirement() != null
+                    && point.requirement().mode() == ExtractRequirement.Mode.LEVER) {
+                ExtractRequirement.Levers levers = point.requirement().levers();
+                if (levers != null) {
+                    leverTargets = levers.hasOwnPoints()
+                            ? ExtractLeverService.ownTargets(levers)
+                            : ExtractLeverService.groupTargets((ServerLevel) player.level(), levers.pointGroup());
+                }
+            }
             views.add(new ExtractStateView(
                     point.id(),
                     point.displayNameKey(),
@@ -241,7 +253,8 @@ public final class ExtractService {
                     point.shape() == null ? "" : point.shape().id(),
                     usable,
                     geometry[0], geometry[1], geometry[2],
-                    geometry[3], geometry[4], geometry[5]));
+                    geometry[3], geometry[4], geometry[5],
+                    leverTargets));
         }
         return List.copyOf(views);
     }
@@ -259,6 +272,11 @@ public final class ExtractService {
         List<ExtractStateView> views = statesFor(player);
         List<S2CExtractionStatesPacket.Entry> entries = new ArrayList<>(views.size());
         for (ExtractStateView view : views) {
+            List<S2CExtractionStatesPacket.Lever> levers = new ArrayList<>(view.levers().size());
+            for (ExtractLeverService.LeverTarget lever : view.levers()) {
+                levers.add(new S2CExtractionStatesPacket.Lever(
+                        lever.key(), lever.x(), lever.y(), lever.z()));
+            }
             entries.add(new S2CExtractionStatesPacket.Entry(
                     view.pointId(),
                     view.displayNameKey(),
@@ -276,7 +294,8 @@ public final class ExtractService {
                     view.g2(),
                     view.g3(),
                     view.g4(),
-                    view.g5()));
+                    view.g5(),
+                    levers));
         }
         Integer previous = LAST_SENT_SIZE.get(player.getUUID());
         if (entries.isEmpty() && previous == null) {
@@ -576,7 +595,8 @@ public final class ExtractService {
                                    double g2,
                                    double g3,
                                    double g4,
-                                   double g5) {
+                                   double g5,
+                                   List<ExtractLeverService.LeverTarget> levers) {
     }
 
     /**

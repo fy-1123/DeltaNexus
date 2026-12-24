@@ -70,6 +70,8 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
     private PlayerLayout cachedLayout;
     private int cachedW = -1;
     private int cachedH = -1;
+    /** 0.6.15 常驻顶栏高度也参与缓存键（管理员回包后顶栏可能变两行）。 */
+    private int cachedBarH = -1;
 
     // ---- 交易行卖出（0.2.0Beta）：出售模式 / 多选 / 二次确认 ----
     /** 出售模式开关（开启后点击仓库格为选中而非拖拽）。 */
@@ -173,12 +175,14 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
 
     /** 本帧布局（几何固定，按窗口尺寸缓存）。 */
     private PlayerLayout layout() {
-        if (cachedLayout == null || cachedW != width || cachedH != height) {
+        int barH = DnShellNav.barHeight();
+        if (cachedLayout == null || cachedW != width || cachedH != height || cachedBarH != barH) {
             int safeRows = Math.max(1, (menu.safeCount() + Math.max(1, menu.safeW) - 1) / Math.max(1, menu.safeW));
             cachedLayout = PlayerLayout.compute(width, height, safeRows,
-                    Math.min(unlockedRows(), WarehouseMenu.WAREHOUSE_ROWS));
+                    Math.min(unlockedRows(), WarehouseMenu.WAREHOUSE_ROWS), barH);
             cachedW = width;
             cachedH = height;
+            cachedBarH = barH;
         }
         return cachedLayout;
     }
@@ -466,7 +470,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         if (sync != null && sync.currencyUsable) {
             String money = currencyLabel() + ": " + FormatUtil.compact(sync.currencyCount);
             gg.drawString(font, money, L.whPanelX + PlayerLayout.RIGHT_W - 26 - font.width(money),
-                    L.whLabelY + 5, DnTokens.ACCENT_BRIGHT);
+                    L.whLabelY + 5, DnTokens.ACCENT_BRIGHT, false);
         }
         // 行信息：起始行-结束行 / 已解锁行数（2.0.10Alpha：看玩家解锁了多少，而非仓库总行数）
         int unlocked = Math.max(0, unlockedRows());
@@ -478,7 +482,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 ? Component.translatable("gui.dn.trade.sell.estimate", FormatUtil.compact(estimateTotal())).getString()
                 : rowInfo;
         gg.drawString(font, rightText, L.whPanelX + PlayerLayout.RIGHT_W - 26 - font.width(rightText),
-                infoStripY() + 5, DnUiTheme.SECTION_TEXT);
+                infoStripY() + 5, DnUiTheme.SECTION_TEXT, false);
     }
 
     /** 分组标签（列内左对齐，整列宽度）。 */
@@ -564,6 +568,8 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
         DnUiTheme.drawHoveredSlot(gg, this.hoveredSlot, 0, 0);
         // 出售高亮改由 GridClientRendering.renderSellHighlight 在网格渲染之后调用（否则被 class 背景墙盖住）
         // 提示不在这里画：原版时机早于网格渲染，会被跨格物品的大图标盖住（见 dnRenderTooltips）
+        // 0.6.15：常驻顶栏（最后画，盖在页面之上）
+        DnShellNav.render(gg, font, width, this, DnShellNav.WAREHOUSE, mouseX, mouseY);
     }
 
     /** 原版槽位高亮置空（改用统一的悬停金框，见 render 末尾的 {@code drawHoveredSlot}）。 */
@@ -926,7 +932,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                         : DnTokens.BG_SURFACE);
         gg.fillGradient(r.x, r.y, r.x + r.w, r.y + r.h, top, bot);
         gg.renderOutline(r.x, r.y, r.w, r.h, sellConfirm ? DnTokens.DANGER : DnTokens.BORDER_STRONG);
-        gg.drawCenteredString(font, label, r.x + r.w / 2, r.y + (r.h - 8) / 2,
+        DnUiTheme.drawCenteredString(gg, font, label, r.x + r.w / 2, r.y + (r.h - 8) / 2,
                 sellConfirm ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_SECONDARY);
     }
 
@@ -1009,7 +1015,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                 gg.pose().pushPose();
                 gg.pose().translate(slot.x + 1, slot.y + 9, 200);
                 gg.pose().scale(0.5f, 0.5f, 1f);
-                gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, true);
+                gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, false);
                 gg.pose().popPose();
             } else {
                 gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18,
@@ -1054,7 +1060,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                     gg.pose().pushPose();
                     gg.pose().translate(x + 1, y + 9, 200);
                     gg.pose().scale(0.5f, 0.5f, 1f);
-                    gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, true);
+                    gg.drawString(font, badge, 0, 0, DnTokens.ACCENT_BRIGHT, false);
                     gg.pose().popPose();
                 } else {
                     gg.renderOutline(x - 1, y - 1, 18, 18,
@@ -1066,6 +1072,10 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        // 0.6.15：常驻顶栏优先消费点击
+        if (DnShellNav.mouseClicked(this, DnShellNav.WAREHOUSE, mx, my, button)) {
+            return true;
+        }
         // 装备槽（胸挂 / 背包本体）：左键打开（空槽且光标持同类装备时装备）；
         // 点击 = 卸下；出售模式下吞掉点击
         GearKind gear = gearAt(mx, my);
@@ -1289,6 +1299,11 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             } else {
                 clearSellState();
             }
+            return true;
+        }
+        // 0.6.16（15期）：仓库首页 ESC 直接关闭界面；出售模式 ESC 仍退出出售模式
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            this.onClose();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

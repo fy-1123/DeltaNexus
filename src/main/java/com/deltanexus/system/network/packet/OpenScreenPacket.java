@@ -14,7 +14,6 @@ import java.util.function.Supplier;
  *   <li>{@link #SCREEN_MANUFACTURE} —— 单个工作台制造界面（旧路径，保留兼容）；</li>
  *   <li>{@link #SCREEN_WORKBENCH}   —— 工作台总览（G 键同款全屏 UI）；</li>
  *   <li>{@link #SCREEN_SPECIAL}     —— 特勤处（2.0.4Alpha：/dn open special 指令路径）；</li>
- *   <li>{@link #SCREEN_TERMINAL}    —— P 键终端面板（服务端判 OP 2 后回包）。</li>
  * </ul>
  *
  * <p>2.0.7Alpha：客户端处理移入 {@link ClientHandler}（@OnlyIn(Dist.CLIENT)），
@@ -29,8 +28,6 @@ public class OpenScreenPacket {
     public static final int SCREEN_SPECIAL = 2;
     /** 交易行（0.2.0Beta；目录经 SyncTradeCatalogPacket 先行下发）。 */
     public static final int SCREEN_TRADE = 3;
-    /** P 键终端面板（服务端判 OP 2 后回此包；见 {@code TerminalService}）。 */
-    public static final int SCREEN_TERMINAL = 4;
 
     public final int screenType;
     public final String workbenchId;
@@ -75,9 +72,6 @@ public class OpenScreenPacket {
             } else if (msg.screenType == SCREEN_TRADE) {
                 // 交易行（0.2.0Beta）：目录已由 SyncTradeCatalogPacket 先行送达
                 com.deltanexus.system.client.gui.TradeScreen.open();
-            } else if (msg.screenType == SCREEN_TERMINAL) {
-                // P 键终端面板：权限由服务端（TerminalService）判定，客户端只负责开界面
-                com.deltanexus.system.client.gui.TerminalScreen.open();
             }
         }
     }

@@ -35,30 +35,25 @@ public final class ConfigSceneTests {
     }
 
     /** 场景 id 契约：前缀与分隔符是协议的一部分，改了要同步客户端。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void sceneIdsAreStable(GameTestHelper helper) {
+    private void run_sceneIdsAreStable(GameTestHelper helper) {
         check(helper, "extract".equals(ConfigSceneService.SCENE_EXTRACT),
                 "撤离点场景 id 应是 extract");
         check(helper, "raid:".equals(ConfigSceneService.SCENE_RAID_PREFIX),
                 "战局场景前缀应是 raid:");
         check(helper, "spawner".equals(ConfigSceneService.SCENE_SPAWNER),
                 "刷兵场景 id 应是 spawner");
-        helper.succeed();
     }
 
     /** 空场景 / null 一律回空包，不能抛异常（玩家关界面时发的是空串）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void emptySceneIsSafe(GameTestHelper helper) {
+    private void run_emptySceneIsSafe(GameTestHelper helper) {
         check(helper, ConfigSceneService.build(null, "extract").isEmpty(),
                 "null 玩家应回空包");
         check(helper, ConfigSceneService.build(null, "").isEmpty(),
                 "空场景应回空包");
-        helper.succeed();
     }
 
     /** 包体编解码往返：几何、标签、颜色、标记位一个都不能丢。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void packetRoundTrips(GameTestHelper helper) {
+    private void run_packetRoundTrips(GameTestHelper helper) {
         List<WorldObject> objects = new ArrayList<>();
         objects.add(new WorldObject(S2CConfigScenePacket.SHAPE_BOX,
                 -1.5D, 2.25D, 3.75D, 10.5D, 12.25D, 13.75D,
@@ -114,12 +109,10 @@ public final class ConfigSceneTests {
         // objectIndex 用 +1 编码，-1 必须原样回来（-1 = 「这条提示没有对应对象」）
         check(helper, negative.objectIndex() == -1,
                 "objectIndex = -1 应往返一致，实际 " + negative.objectIndex());
-        helper.succeed();
     }
 
     /** 容量上限：超长列表要截断而不是崩（恶意/异常客户端不该能把服务端拖垮）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void packetCapsLists(GameTestHelper helper) {
+    private void run_packetCapsLists(GameTestHelper helper) {
         List<WorldObject> objects = new ArrayList<>();
         for (int i = 0; i < S2CConfigScenePacket.MAX_OBJECTS + 40; i++) {
             objects.add(new WorldObject(S2CConfigScenePacket.SHAPE_POINT,
@@ -132,21 +125,17 @@ public final class ConfigSceneTests {
         S2CConfigScenePacket decoded = S2CConfigScenePacket.decode(buffer);
         check(helper, decoded.objects().size() == S2CConfigScenePacket.MAX_OBJECTS,
                 "对象数应被截到上限，实际 " + decoded.objects().size());
-        helper.succeed();
     }
 
     /** 空包：客户端收到它要能立刻清屏（关界面走的就是这条路）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void emptyPacketIsEmpty(GameTestHelper helper) {
+    private void run_emptyPacketIsEmpty(GameTestHelper helper) {
         S2CConfigScenePacket packet = S2CConfigScenePacket.empty();
         check(helper, packet.isEmpty(), "empty() 应该是空的");
         check(helper, packet.scene().isEmpty(), "empty() 的场景 id 应为空串");
-        helper.succeed();
     }
 
     /** 几何有效性：这是「世界里有问题」红框的唯一判据，判反了红框就会满屏。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void geometryValidity(GameTestHelper helper) {
+    private void run_geometryValidity(GameTestHelper helper) {
         // 合法 box
         WorldObject good = new WorldObject(S2CConfigScenePacket.SHAPE_BOX,
                 0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D, "", "", 0, 0);
@@ -167,22 +156,18 @@ public final class ConfigSceneTests {
         WorldObject nan = new WorldObject(S2CConfigScenePacket.SHAPE_BOX,
                 0.0D, 0.0D, 0.0D, Double.NaN, 1.0D, 1.0D, "", "", 0, 0);
         check(helper, !nan.hasGeometry(), "含 NaN 的 box 应判为无效");
-        helper.succeed();
     }
 
     /** 形状常量越界回落 SHAPE_POINT：解码端不能被一个坏字节带崩。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void unknownShapeFallsBack(GameTestHelper helper) {
+    private void run_unknownShapeFallsBack(GameTestHelper helper) {
         WorldObject object = new WorldObject(99,
                 1.0D, 2.0D, 3.0D, 0.0D, 0.0D, 0.0D, "x", "", 0, 0);
         check(helper, object.shape() == S2CConfigScenePacket.SHAPE_POINT,
                 "未知形状应回落 SHAPE_POINT，实际 " + object.shape());
-        helper.succeed();
     }
 
     /** 状态管理：进 / 出 / 清，一个玩家一个槽。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void sceneStateIsTracked(GameTestHelper helper) {
+    private void run_sceneStateIsTracked(GameTestHelper helper) {
         ConfigSceneService.clearForTests();
         java.util.UUID id = java.util.UUID.randomUUID();
         check(helper, ConfigSceneService.currentScene(id).isEmpty(),
@@ -192,12 +177,10 @@ public final class ConfigSceneTests {
         check(helper, ConfigSceneService.currentScene(id).isEmpty(),
                 "forget 后仍应为空");
         ConfigSceneService.clearForTests();
-        helper.succeed();
     }
 
     /** 两个常量必须互不相同，否则「未设置」和「有问题」在世界上分不出来。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void flagsAreDistinct(GameTestHelper helper) {
+    private void run_flagsAreDistinct(GameTestHelper helper) {
         check(helper, WorldObject.FLAG_UNSET != WorldObject.FLAG_BROKEN,
                 "未设置与有问题必须是不同的位");
         check(helper, WorldObject.FLAG_SELECTED != WorldObject.FLAG_UNSET
@@ -205,7 +188,6 @@ public final class ConfigSceneTests {
                 "选中位不能与状态位撞车");
         check(helper, (WorldObject.FLAG_UNSET & WorldObject.FLAG_BROKEN) == 0,
                 "状态位之间不能重叠（重叠就同时为真）");
-        helper.succeed();
     }
 
     private static boolean near(double actual, double expected) {
@@ -216,5 +198,28 @@ public final class ConfigSceneTests {
         if (!condition) {
             helper.fail(message);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：sceneIdsAreStable / emptySceneIsSafe / geometryValidity / unknownShapeFallsBack / flagsAreDistinct / sceneStateIsTracked（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void sceneModel(GameTestHelper helper) {
+        run_sceneIdsAreStable(helper);
+        run_emptySceneIsSafe(helper);
+        run_geometryValidity(helper);
+        run_unknownShapeFallsBack(helper);
+        run_flagsAreDistinct(helper);
+        run_sceneStateIsTracked(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：packetRoundTrips / packetCapsLists / emptyPacketIsEmpty（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void scenePackets(GameTestHelper helper) {
+        run_packetRoundTrips(helper);
+        run_packetCapsLists(helper);
+        run_emptyPacketIsEmpty(helper);
+        helper.succeed();
     }
 }

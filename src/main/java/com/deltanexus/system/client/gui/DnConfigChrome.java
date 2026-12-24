@@ -61,6 +61,151 @@ public final class DnConfigChrome {
         gg.renderOutline(x, y, w, h, DnTokens.BORDER);
     }
 
+    /** 白透玻璃面板（地图配置面板用；用户 m00932 要求学 TACZ-CS 的白透玻璃）。 */
+    public static void glassPanel(GuiGraphics gg, int x, int y, int w, int h) {
+        gg.fillGradient(x, y, x + w, y + h, DnTokens.GLASS_PANEL_TOP, DnTokens.GLASS_PANEL_BOTTOM);
+        gg.renderOutline(x, y, w, h, DnTokens.GLASS_EDGE);
+        gg.fill(x + 1, y + 1, x + w - 1, y + 2, DnTokens.GLASS_EDGE);
+    }
+
+    /** 白透玻璃标题带（不画文字）。 */
+    public static void glassHeader(GuiGraphics gg, int x, int y, int w, int h) {
+        gg.fill(x, y, x + w, y + h, DnTokens.GLASS_HEADER);
+        gg.fill(x, y + h - 1, x + w, y + h, DnTokens.GLASS_EDGE_FAINT);
+    }
+
+    /** 白透玻璃标题（左侧 2px 深金竖条 + 深色文字）。 */
+    public static int glassTitle(GuiGraphics gg, Font font, int x, int y, int w, int h, Component text) {
+        gg.fill(x, y + 4, x + 2, y + h - 5, DnTokens.GLASS_ACCENT);
+        int tx = x + 8;
+        String label = ellipsize(font, text.getString(), w - 12);
+        int ty = y + (h - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, tx, ty, DnTokens.GLASS_ACCENT, false);
+        return tx + font.width(label);
+    }
+
+    /** 白透玻璃按钮：浅白底 + 白描边 + 深色字；悬停提亮，禁用变淡。 */
+    public static void glassButton(GuiGraphics gg, Font font, int x, int y, int w, int h,
+                                   Component label, boolean hovered, boolean enabled) {
+        int bg = !enabled ? DnTokens.GLASS_BUTTON_DISABLED
+                : hovered ? DnTokens.GLASS_BUTTON_HOVER : DnTokens.GLASS_BUTTON;
+        gg.fill(x, y, x + w, y + h, bg);
+        gg.renderOutline(x, y, w, h, DnTokens.GLASS_EDGE);
+        String text = ellipsize(font, label.getString(), w - 4);
+        gg.drawString(font, text, x + (w - font.width(text)) / 2,
+                y + (h - font.lineHeight) / 2 + 1,
+                enabled ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_FAINT, false);
+    }
+
+    // ================================================================ 玻璃控件
+
+    /**
+     * 玻璃面板里的分组标题（深金字 + 发丝线）。
+     *
+     * <p>与 {@link #sectionHeader} 的差别只在配色：暗色版用 {@code TEXT_SECONDARY} + {@code ACCENT}，
+     * 浅底上要压深一档才够对比（{@code GLASS_TEXT_SECONDARY} + {@code GLASS_ACCENT}）。</p>
+     *
+     * @return 下一行的 y
+     */
+    public static int glassSectionHeader(GuiGraphics gg, Font font, int x, int y, int w, Component text) {
+        gg.fill(x, y + 2, x + 2, y + SECTION_H - 3, DnTokens.GLASS_ACCENT);
+        int tx = x + 7;
+        String label = ellipsize(font, text.getString(), w - 10);
+        int ty = y + (SECTION_H - font.lineHeight) / 2 + 1;
+        gg.drawString(font, label, tx, ty, DnTokens.GLASS_TEXT_SECONDARY, false);
+        int lineX = tx + font.width(label) + 6;
+        if (lineX < x + w) {
+            int lineY = ty + font.lineHeight / 2;
+            gg.fill(lineX, lineY, x + w, lineY + 1, DnTokens.GLASS_EDGE_FAINT);
+        }
+        return y + SECTION_H;
+    }
+
+    /**
+     * 玻璃面板里的开关。
+     *
+     * <p>★ <b>填充与边框必须不同色</b>（W18 事故，见 {@link #toggle}）：开态是浅金底 + 深金框，
+     * 关态是半透明白底 + 灰框。{@code DnTokenTests} 有断言守着
+     * {@code GLASS_TOGGLE_ON_BG != GLASS_TOGGLE_ON_EDGE}。</p>
+     */
+    public static void glassToggle(GuiGraphics gg, int x, int y, int size, boolean value, boolean hovered) {
+        int bg = value
+                ? (hovered ? DnTokens.GLASS_TOGGLE_ON_HOVER_BG : DnTokens.GLASS_TOGGLE_ON_BG)
+                : (hovered ? DnTokens.GLASS_TOGGLE_OFF_HOVER_BG : DnTokens.GLASS_TOGGLE_OFF_BG);
+        int edge = value ? DnTokens.GLASS_TOGGLE_ON_EDGE : DnTokens.GLASS_TOGGLE_OFF_EDGE;
+        gg.fill(x, y, x + size, y + size, bg);
+        gg.renderOutline(x, y, size, size, edge);
+        if (value) {
+            int inset = Math.max(2, size / 4);
+            gg.fill(x + inset, y + inset, x + size - inset, y + size - inset,
+                    DnTokens.GLASS_TOGGLE_ON_EDGE);
+        }
+    }
+
+    /** 玻璃面板里的危险动作按钮（删除类，深红字；悬停填满红底）。 */
+    public static void glassDangerButton(GuiGraphics gg, Font font, int x, int y, int w, int h,
+                                         Component label, boolean hovered) {
+        gg.fill(x, y, x + w, y + h, hovered ? DnTokens.GLASS_DANGER : DnTokens.GLASS_BUTTON);
+        gg.renderOutline(x, y, w, h, hovered ? DnTokens.GLASS_DANGER : DnTokens.GLASS_EDGE);
+        String text = ellipsize(font, label.getString(), w - 4);
+        int tx = x + (w - font.width(text)) / 2;
+        int ty = y + (h - font.lineHeight) / 2 + 1;
+        gg.drawString(font, text, tx, ty,
+                hovered ? DnTokens.GLASS_BUTTON_HOVER_TEXT : DnTokens.GLASS_DANGER, false);
+    }
+
+    /**
+     * 玻璃面板里的一排标签页。
+     *
+     * <p>选中页 = 浅金底 {@code GLASS_CARD_SELECTED} + 深金框 + 底部 2px 金线；其余页 = 半透明白底
+     * + 白框。★ 选中与未选中是两套显式配色，不依赖控件默认态（理由见 {@link #tabs}）。</p>
+     *
+     * @return 各标签页起始 x（命中用 {@link #tabHit} + {@link #tabWidth}）
+     */
+    public static int[] glassTabs(GuiGraphics gg, Font font, int x, int y, int w, int h,
+                                  Component[] labels, int current, int mouseX, int mouseY) {
+        int count = labels == null ? 0 : labels.length;
+        int[] xs = new int[count];
+        if (count == 0 || w <= 0) {
+            return xs;
+        }
+        int gap = 2;
+        int each = (w - gap * (count - 1)) / count;
+        for (int i = 0; i < count; i++) {
+            int tx = x + i * (each + gap);
+            xs[i] = tx;
+            boolean selected = i == current;
+            boolean hovered = inRect(mouseX, mouseY, tx, y, each, h);
+            int bg = selected ? DnTokens.GLASS_CARD_SELECTED
+                    : hovered ? DnTokens.GLASS_BUTTON_HOVER : DnTokens.GLASS_BUTTON;
+            int edge = selected ? DnTokens.GLASS_TOGGLE_ON_EDGE : DnTokens.GLASS_EDGE;
+            gg.fill(tx, y, tx + each, y + h, bg);
+            gg.renderOutline(tx, y, each, h, edge);
+            if (selected) {
+                gg.fill(tx, y + h - 2, tx + each, y + h, DnTokens.GLASS_TOGGLE_ON_EDGE);
+            }
+            String text = ellipsize(font, labels[i].getString(), each - 4);
+            int lx = tx + (each - font.width(text)) / 2;
+            int ly = y + (h - font.lineHeight) / 2 + 1;
+            gg.drawString(font, text, lx, ly,
+                    selected ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT, false);
+        }
+        return xs;
+    }
+
+    /** 玻璃面板里的滚动条（内容不足一屏时不画）。 */
+    public static void glassScrollbar(GuiGraphics gg, int x, int top, int viewH, int contentH,
+                                      int offset, boolean dragging) {
+        if (contentH <= viewH) {
+            return;
+        }
+        int thumbH = thumbHeight(viewH, contentH, 12);
+        int ty = thumbY(top, viewH, thumbH, offset, contentH - viewH);
+        gg.fill(x, top, x + 4, top + viewH, DnTokens.GLASS_SCROLL_TRACK);
+        gg.fill(x, ty, x + 4, ty + thumbH,
+                dragging ? DnTokens.GLASS_SCROLL_THUMB_DRAG : DnTokens.GLASS_SCROLL_THUMB);
+    }
+
     /** 画标题行（左对齐，金色）。返回下一行的 y。 */
     public static int title(GuiGraphics gg, Font font, int x, int y, int w, Component text) {
         gg.drawString(font, text, x, y, DnTokens.ACCENT, false);
@@ -189,7 +334,6 @@ public final class DnConfigChrome {
     }
 
     // ================================================================ 标签页
-
     /**
      * 画一排标签页按钮。
      *

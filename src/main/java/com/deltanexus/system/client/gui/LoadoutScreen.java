@@ -4,10 +4,10 @@ import com.deltanexus.system.client.TradeClientState;
 import com.deltanexus.system.client.loadout.ClientLoadoutState;
 import com.deltanexus.system.common.FormatUtil;
 import com.deltanexus.system.common.NbtMatcher;
-import com.deltanexus.system.compat.dfs.DfsScreens;
 import com.deltanexus.system.menu.LoadoutEquipSlot;
 import com.deltanexus.system.menu.LoadoutMenu;
 import com.deltanexus.system.menu.LoadoutSlot;
+import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.server.LoadoutService;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SLoadoutApplyPacket;
@@ -371,14 +371,15 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     }
 
     /**
-     * 每帧检查「保存回执到了没」，到了就关界面并回 DFS 开始游戏页（用户 m13853）。
+     * 每帧检查「保存回执到了没」，到了就关界面并回<b>搜打撤大厅</b>（用户 m13853 / m13190 第 8 条）。
      *
-     * <p><b>为什么放在 tick 里而不是直接在包处理里</b>：{@code S2CLoadoutStatePacket} 的客户端
-     * 处理器是静态的、不认识界面实例；让它反过来去找「当前界面是不是战备界面」会把网络层
-     * 和界面层缠在一起。这里用回执版本号做一次极轻的轮询（每帧一次 int 比较），
-     * 既不需要注册监听器，也不怕界面已经关掉。</p>
+     * <p><b>为什么是搜打撤大厅而不是 DFS 开始游戏页</b>：用户原话是
+     * <i>「怎么点他跳转到 dfs 的特勤处，我要跳到 raid 界面」</i>。原来的
+     * {@code DfsScreens.openStartGameScreen()} 把玩家丢回 DFS 自己的开始游戏页，
+     * 那正是「特勤处」那一套壳；保存完起装之后玩家真正要做的下一件事是<b>匹配进图</b>，
+     * 所以应该落在本模组的搜打撤大厅 {@link MatchLobbyScreen}。</p>
      *
-     * <p><b>为什么要先 {@code onClose()} 再开 DFS 页</b>：{@code onClose()} 会走原版的
+     * <p><b>为什么要先 {@code onClose()} 再开新界面</b>：{@code onClose()} 会走原版的
      * 「关菜单 + 回到上一屏」流程（发 {@code ServerboundContainerClosePacket}、把
      * {@code minecraft.screen} 置回 {@code null}）。不先关就 {@code setScreen}，
      * 服务端那边会认为容器还开着，下一次开战备界面时槽位号可能对不上。</p>
@@ -396,12 +397,11 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
         if (!pendingReturnToDfs || ClientLoadoutState.revision() == saveRevision) {
             return;
         }
-        // 回执到了（保存已落盘）：先按原版流程关掉容器，再回 DFS 的开始游戏页。
+        // 回执到了（保存已落盘）：先按原版流程关掉容器，再回搜打撤大厅。
         pendingReturnToDfs = false;
         onClose();
-        // 未装 DFS / 版本不含该入口时这里返回 false，界面已经关了——玩家回到世界，
-        // 保存本身是成功的，不需要额外提示（也不能在这里设 statusLine，界面已经关了）。
-        DfsScreens.openStartGameScreen();
+        // ★ open(...) 内部走 mc.execute，从 containerTick 调用是安全的；它会接管屏幕。
+        MatchLobbyScreen.open(MatchType.RAID);
     }
 
     // ---- 底部三按钮的几何：绘制与命中必须共用同一份算式 ----

@@ -25,15 +25,9 @@ import net.minecraft.commands.Commands;
  * 在 {@code /dn} 根已存在时会复用该根并递归合并子节点（见 {@code CommandNode#addChild}），
  * 因此客户端无需感知服务端是否已注册 {@code /dn}，也不会出现两个 {@code /dn} 根。</p>
  *
- * <p>子命令均为客户端本地执行，不需要 OP；
- * <b>唯一例外是裸 {@code /dn} 与 P 键</b>：它们打开的是配置终端面板，打开权限由服务端判 OP 2
- * （用户 m00004），客户端只发 {@code C2STerminalOpenPacket}。</p>
- *
- * <p><b>B8 主入口（用户 m03783）</b>：{@code /dn} 裸指令改为<b>打开终端界面</b>，不再打印一大段帮助。
- * 这靠的正是上面那条合并语义——客户端给 {@code /dn} 挂的 {@code executes} 会覆盖服务端
- * {@code CommandDN} 注册的 {@code executes(help)}（{@code ClientCommandHandler.mergeServerCommands}
- * 把客户端节点合进服务端副本，{@code addChild} 见同名节点时用后到的 command 覆盖）。
- * 帮助文案没丢：终端界面里每个入口都写清了它对应的旧指令，{@code /dn help} 也照旧可用。</p>
+ * <p>子命令均为客户端本地执行，不需要 OP。P 键终端与 Web 编辑器已废除，配置入口保留为
+ * <b>指令</b>（{@code /dn config ...}）与 <b>J 键地图配置</b>；裸 {@code /dn} 不再挂
+ * {@code executes}，因此回落到服务端注册的 {@code /dn help}。</p>
  */
 public final class DnClientCommands {
 
@@ -43,13 +37,6 @@ public final class DnClientCommands {
     /** 在 {@code RegisterClientCommandsEvent} 中调用。 */
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("dn")
-                // B8：裸 /dn 打开终端界面（覆盖服务端的 executes(help)，见类 javadoc）。
-                // 用户 m00004：面板打开权限在服务端判 OP 2（与 P 键同一条链路），客户端只发请求。
-                .executes(context -> {
-                    com.deltanexus.system.network.PacketHandler.sendToServer(
-                            new com.deltanexus.system.network.packet.C2STerminalOpenPacket());
-                    return 1;
-                })
                 .then(ClientRaidCommand.node())
                 .then(com.deltanexus.system.client.hud.ClientHudCommand.node())
                 // W16：游戏内配置页（B12-B 起界面全自绘，不再有前置库；服务端环境下只回一条提示）

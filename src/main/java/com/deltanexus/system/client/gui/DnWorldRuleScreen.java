@@ -104,8 +104,9 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
         super.init();
         this.panelX = (this.width - PANEL_W) / 2;
         this.panelY = (this.height - PANEL_H) / 2;
-        this.listTop = this.panelY + 62;
-        this.listHeight = PANEL_H - 62 - STATUS_H - PAD;
+        // 玻璃标题带 24 + 两行说明（维度 / 提示）后再留 4px 间隙。
+        this.listTop = this.panelY + DnConfigChrome.HEADER_BAR_H + 30;
+        this.listHeight = PANEL_H - (DnConfigChrome.HEADER_BAR_H + 30) - STATUS_H - PAD;
         this.buildRows();
         this.layout();
     }
@@ -164,23 +165,28 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
-        DnConfigChrome.panel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, this.panelX, this.panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, this.font, this.panelX, this.panelY, PANEL_W,
+                DnConfigChrome.HEADER_BAR_H, Component.translatable("msg.dn.config.world.title"));
 
-        int y = DnConfigChrome.title(gg, this.font, this.panelX + PAD, this.panelY + 6,
-                PANEL_W - PAD * 2, Component.translatable("msg.dn.config.world.title"));
-        DnConfigChrome.hint(gg, this.font, this.panelX + PAD, y, PANEL_W - PAD * 2,
-                Component.translatable("msg.dn.config.world.dimension", currentDimensionId()));
+        int y = this.panelY + DnConfigChrome.HEADER_BAR_H + 4;
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font,
+                        Component.translatable("msg.dn.config.world.dimension", currentDimensionId()).getString(),
+                        PANEL_W - PAD * 2),
+                this.panelX + PAD, y, DnTokens.GLASS_TEXT_SECONDARY, false);
         y += this.font.lineHeight + 2;
-        DnConfigChrome.hint(gg, this.font, this.panelX + PAD, y, PANEL_W - PAD * 2,
-                Component.translatable("msg.dn.config.world.hint"));
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font,
+                        Component.translatable("msg.dn.config.world.hint").getString(), PANEL_W - PAD * 2),
+                this.panelX + PAD, y, DnTokens.GLASS_TEXT_FAINT, false);
 
         this.renderRows(gg, mouseX, mouseY);
         this.renderScrollbar(gg);
 
         if (!this.statusText.isEmpty()) {
             gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, this.statusText, PANEL_W - PAD * 2),
-                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.TEXT_MUTED, false);
+                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
         super.render(gg, mouseX, mouseY, partialTick);
     }
@@ -210,10 +216,10 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     private void renderGroupHeader(GuiGraphics gg, WorldSystem group, int ry) {
         int x = this.panelX + PAD;
         int w = PANEL_W - PAD * 2;
-        gg.fill(x, ry, x + w, ry + GROUP_H - 2, DnTokens.BG_HEADER);
-        gg.fill(x, ry, x + 2, ry + GROUP_H - 2, DnTokens.ACCENT);
+        gg.fill(x, ry, x + w, ry + GROUP_H - 2, DnTokens.GLASS_CARD);
+        gg.fill(x, ry, x + 2, ry + GROUP_H - 2, DnTokens.GLASS_ACCENT);
         gg.drawString(this.font, Component.translatable("msg.dn.world.system." + group.id()),
-                x + 6, ry + 4, DnTokens.ACCENT, false);
+                x + 6, ry + 4, DnTokens.GLASS_ACCENT, false);
     }
 
     private void renderFeatureRow(GuiGraphics gg, WorldFeature feature, int x, int ry, int w,
@@ -222,7 +228,7 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
         boolean hovered = DnConfigChrome.inRect(mouseX, mouseY,
                 x, ry, w, ROW_H - 2) && inListViewport(mouseY);
         if (hovered) {
-            gg.fill(x, ry, x + w, ry + ROW_H - 2, DnTokens.BG_RAISED);
+            gg.fill(x, ry, x + w, ry + ROW_H - 2, DnTokens.GLASS_CARD_HOVER);
         }
         int toggleX = x + 6;
         int toggleY = ry + (ROW_H - 2 - TOGGLE_SIZE) / 2;
@@ -233,11 +239,11 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
         int budget = x + w - textX - 42;
         gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, label, budget),
                 textX, ry + (ROW_H - 2 - this.font.lineHeight) / 2 + 1,
-                enabled ? DnTokens.TEXT_PRIMARY : DnTokens.TEXT_MUTED, false);
+                enabled ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_FAINT, false);
         String state = Component.translatable(enabled ? "gui.dn.cfg.on" : "gui.dn.cfg.off").getString();
         gg.drawString(this.font, state, x + w - 6 - this.font.width(state),
                 ry + (ROW_H - 2 - this.font.lineHeight) / 2 + 1,
-                enabled ? DnTokens.SUCCESS : DnTokens.TEXT_FAINT, false);
+                enabled ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     private boolean inListViewport(double mouseY) {
@@ -329,7 +335,7 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            DnHubScreen.open();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

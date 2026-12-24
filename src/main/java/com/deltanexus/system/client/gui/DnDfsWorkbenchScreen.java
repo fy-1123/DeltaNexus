@@ -35,7 +35,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     // ================================================================ 几何
 
     private static final int PANEL_W = 360;
-    private static final int PANEL_H = 190;
+    private static final int PANEL_H = 200;
     private static final int PAD = 8;
     private static final int ROW_H = 20;
     private static final int LABEL_W = 120;
@@ -46,10 +46,10 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     private static final int STATUS_H = 16;
 
     /** 开关行顶（相对面板）。 */
-    private static final int TOGGLE_TOP = 32;
+    private static final int TOGGLE_TOP = 40;
 
     /** 第一个数字行的顶（相对面板）。 */
-    private static final int FIRST_ROW_TOP = 52;
+    private static final int FIRST_ROW_TOP = 60;
 
     /** DFS 原版行为：降 1 步换 2 点、最多降 75%、提升沿用原公式（-2 表示走原版公式）。 */
     private static final String VANILLA_GAIN = "2";
@@ -122,7 +122,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         box.setFilter(s -> s.matches("-?[0-9]*\\.?[0-9]*"));
         box.setValue(value);
         box.setBordered(false);
-        box.setTextColor(DnTokens.TEXT_PRIMARY);
+        box.setTextColor(DnTokens.GLASS_TEXT);
         this.addRenderableWidget(box);
         this.boxes.add(box);
     }
@@ -135,15 +135,18 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
-        DnConfigChrome.panel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        DnConfigChrome.glassPanel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, this.panelX, this.panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, this.font, this.panelX, this.panelY, PANEL_W,
+                DnConfigChrome.HEADER_BAR_H, Component.translatable("msg.dn.config.dfs.title"));
 
-        int y = DnConfigChrome.title(gg, this.font, this.panelX + PAD, this.panelY + 6,
-                PANEL_W - PAD * 2, Component.translatable("msg.dn.config.dfs.title"));
+        int y = this.panelY + DnConfigChrome.HEADER_BAR_H + 4;
         Component hint = ClientDfsWorkbenchState.dfsLoaded()
                 ? Component.translatable("msg.dn.config.dfs.hint")
                 : Component.translatable("msg.dn.config.dfs.dfs_missing");
-        DnConfigChrome.hint(gg, this.font, this.panelX + PAD, y, PANEL_W - PAD * 2, hint);
+        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, hint.getString(), PANEL_W - PAD * 2),
+                this.panelX + PAD, y, DnTokens.GLASS_TEXT_SECONDARY, false);
 
         // ---- 总开关（改动立即提交）
         int toggleY = this.panelY + TOGGLE_TOP;
@@ -154,7 +157,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         gg.drawString(this.font, Component.translatable("msg.dn.config.dfs.enabled"),
                 this.panelX + PAD + TOGGLE_SIZE + 6,
                 toggleY + (TOGGLE_SIZE - this.font.lineHeight) / 2 + 1,
-                DnTokens.TEXT_PRIMARY, false);
+                DnTokens.GLASS_TEXT, false);
 
         // ---- 三个数字字段的标签 + 输入框底（输入框本体由 EditBox 自己画）
         this.drawNumberRow(gg, 0, "msg.dn.config.dfs.gain");
@@ -165,17 +168,17 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
         int btnX = this.panelX + PAD;
         boolean editable = ClientDfsWorkbenchState.editable();
-        DnConfigChrome.button(gg, this.font, btnX, btnY, 72, BTN_H,
+        DnConfigChrome.glassButton(gg, this.font, btnX, btnY, 72, BTN_H,
                 Component.translatable("msg.dn.config.dfs.save"),
                 DnConfigChrome.inRect(mouseX, mouseY, btnX, btnY, 72, BTN_H), editable);
-        DnConfigChrome.button(gg, this.font, btnX + 78, btnY, 96, BTN_H,
+        DnConfigChrome.glassButton(gg, this.font, btnX + 78, btnY, 96, BTN_H,
                 Component.translatable("msg.dn.config.dfs.vanilla"),
                 DnConfigChrome.inRect(mouseX, mouseY, btnX + 78, btnY, 96, BTN_H), editable);
 
         if (!this.statusText.isEmpty()) {
             gg.drawString(this.font,
                     DnConfigChrome.ellipsize(this.font, this.statusText, PANEL_W - PAD * 2),
-                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.TEXT_MUTED, false);
+                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
         super.render(gg, mouseX, mouseY, partialTick);
     }
@@ -184,10 +187,10 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         int y = this.rowY(index);
         gg.drawString(this.font, Component.translatable(labelKey),
                 this.panelX + PAD, y + (FIELD_H - this.font.lineHeight) / 2 + 1,
-                DnTokens.TEXT_MUTED, false);
+                DnTokens.GLASS_TEXT_SECONDARY, false);
         int bx = this.panelX + PAD + LABEL_W;
-        gg.fill(bx, y, bx + FIELD_W, y + FIELD_H, DnTokens.BG_RAISED);
-        gg.renderOutline(bx, y, FIELD_W, FIELD_H, DnTokens.BORDER_FAINT);
+        gg.fill(bx, y, bx + FIELD_W, y + FIELD_H, DnTokens.GLASS_CARD);
+        gg.renderOutline(bx, y, FIELD_W, FIELD_H, DnTokens.GLASS_EDGE);
     }
 
     // ================================================================ 输入
@@ -267,7 +270,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            DnHubScreen.open();
             return true;
         }
         for (EditBox box : this.boxes) {

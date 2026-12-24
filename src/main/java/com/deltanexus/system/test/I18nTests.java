@@ -75,8 +75,7 @@ public class I18nTests {
     // 1) 文件存在且可解析
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_lang_files_parse(GameTestHelper helper) {
+    private void run_i18n_lang_files_parse(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -86,15 +85,13 @@ public class I18nTests {
             helper.fail("语言文件解析后为空：zh=" + zh.size() + " en=" + en.size());
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 2) 中英键集完全镜射（漏键是本模块发版门禁）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_key_sets_match(GameTestHelper helper) {
+    private void run_i18n_key_sets_match(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -105,7 +102,6 @@ public class I18nTests {
         onlyEn.removeAll(zh.keySet());
         boolean ok = onlyZh.isEmpty() && onlyEn.isEmpty();
         if (ok) {
-            helper.succeed();
             return;
         }
         DeltaNexus.LOGGER.warn("[DN][i18n] 仅 zh_cn 有（{} 键）：{}", onlyZh.size(), String.join(", ", onlyZh));
@@ -118,8 +114,7 @@ public class I18nTests {
     // 3) 不允许空值 / 键名兜底
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_values_not_empty(GameTestHelper helper) {
+    private void run_i18n_values_not_empty(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -131,15 +126,13 @@ public class I18nTests {
             helper.fail("语言值存在空白/键名兜底（共 " + blank.size() + " 项）：" + head(blank, 10));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 4) 占位符数量中英一致（否则 UI 会显示 %s 或缺参）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_placeholders_match(GameTestHelper helper) {
+    private void run_i18n_placeholders_match(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -161,15 +154,13 @@ public class I18nTests {
             helper.fail("占位符数量中英不一致（共 " + mismatched.size() + " 键）：" + head(mismatched, 10));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 5) 核心前缀覆盖（gui / msg / tooltip / item）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_core_prefixes_present(GameTestHelper helper) {
+    private void run_i18n_core_prefixes_present(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -187,15 +178,13 @@ public class I18nTests {
             helper.fail("核心前缀缺失：" + String.join(", ", missing));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 6) 键总数下限（防止整段语言文件被误删/覆盖）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_key_count_floor(GameTestHelper helper) {
+    private void run_i18n_key_count_floor(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -204,15 +193,13 @@ public class I18nTests {
             helper.fail("键总数低于基线 " + MIN_KEY_COUNT + "：zh=" + zh.size() + " en=" + en.size());
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
     // 7) 无重复键 + W5/W6 新功能前缀审计（WARN 记日志）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_no_duplicate_keys(GameTestHelper helper) {
+    private void run_i18n_no_duplicate_keys(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -233,7 +220,6 @@ public class I18nTests {
             helper.fail("语言文件存在重复键（Gson 会静默覆盖，共 " + duplicates.size() + " 项）：" + head(duplicates, 10));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -260,8 +246,7 @@ public class I18nTests {
             "msg.dn.config.world.set"
     };
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void i18n_w16_config_ui_keys_present(GameTestHelper helper) {
+    private void run_i18n_w16_config_ui_keys_present(GameTestHelper helper) {
         if (!ensureLoaded()) {
             helper.fail(loadError);
             return;
@@ -287,7 +272,6 @@ public class I18nTests {
             helper.fail("W16 配置页语言键缺失（共 " + missing.size() + " 项）：" + head(missing, 12));
             return;
         }
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -414,5 +398,27 @@ public class I18nTests {
             index++;
         }
         return builder.toString();
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：i18n_lang_files_parse / i18n_key_sets_match / i18n_values_not_empty / i18n_placeholders_match / i18n_no_duplicate_keys（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void langFilesIntegrity(GameTestHelper helper) {
+        run_i18n_lang_files_parse(helper);
+        run_i18n_key_sets_match(helper);
+        run_i18n_values_not_empty(helper);
+        run_i18n_placeholders_match(helper);
+        run_i18n_no_duplicate_keys(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：i18n_core_prefixes_present / i18n_key_count_floor / i18n_w16_config_ui_keys_present（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void langCoverage(GameTestHelper helper) {
+        run_i18n_core_prefixes_present(helper);
+        run_i18n_key_count_floor(helper);
+        run_i18n_w16_config_ui_keys_present(helper);
+        helper.succeed();
     }
 }

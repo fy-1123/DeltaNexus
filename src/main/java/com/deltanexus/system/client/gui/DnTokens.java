@@ -59,41 +59,41 @@ public final class DnTokens {
      * 用户 m13850「还是有轻微错位」的截图里樱花树和草地清楚透上来，根因就是遮罩太浅
      * 加上面板底 alpha 只有 {@code 0x65}，两层半透明叠起来等于没底。</p>
      */
-    public static final int SCRIM = 0xC8060910;
+    public static final int SCRIM = 0xD8060C10;
 
     /** 面板底（第一级）：最底下的整块面板。不透明，保证内容永远可读。 */
-    public static final int BG_BASE = 0xF00C0E14;
+    public static final int BG_BASE = 0xFF0B1114;
 
     /** 分区底（第二级）：面板内的分组区 / 列表区。 */
-    public static final int BG_SURFACE = 0xF414171F;
+    public static final int BG_SURFACE = 0xFF121B20;
 
     /** 抬起面（第三级）：卡片 / 槽位 / 输入框这类「浮在分区上」的元素。 */
-    public static final int BG_RAISED = 0xFF1B1F29;
+    public static final int BG_RAISED = 0xFF182329;
 
     /** 抬起面悬停态。 */
-    public static final int BG_RAISED_HOVER = 0xFF232833;
+    public static final int BG_RAISED_HOVER = 0xFF203038;
 
     /** 抬起面禁用态。 */
-    public static final int BG_RAISED_DISABLED = 0xFF14161D;
+    public static final int BG_RAISED_DISABLED = 0xFF121A1E;
 
     /** 标题条底：比分区再亮一档，靠明度区分而不是靠颜色。 */
-    public static final int BG_HEADER = 0xFF232A36;
+    public static final int BG_HEADER = 0xFF162127;
 
     /** 顶部高光线：面板 / 卡片最上面那 1px 的提亮。 */
-    public static final int HIGHLIGHT = 0x1EFFFFFF;
+    public static final int HIGHLIGHT = 0x33FFFFFF;
 
     // ================================================================
     // 描边
     // ================================================================
 
     /** 常规 1px 描边（冷灰）。 */
-    public static final int BORDER = 0xFF2E3440;
+    public static final int BORDER = 0xFF2E3D44;
 
     /** 强描边：需要「这块是独立的」时用（外框 / 焦点框）。 */
-    public static final int BORDER_STRONG = 0xFF3D4553;
+    public static final int BORDER_STRONG = 0xFF4A5F68;
 
     /** 弱描边：分组之间的分隔线。 */
-    public static final int BORDER_FAINT = 0xFF232833;
+    public static final int BORDER_FAINT = 0xFF243238;
 
     // ================================================================
     // 强调：单金
@@ -105,26 +105,26 @@ public final class DnTokens {
      * <p>只用在三处：当前选中的目标、可点击的主按钮、悬停框。不做装饰性描边——
      * 一旦金色到处都是，它就抢不到注意力了。</p>
      */
-    public static final int ACCENT = 0xFFE2A94F;
+    public static final int ACCENT = 0xFFF0C64A;
 
     /** 强调金的悬停 / 高亮档（更亮）。 */
-    public static final int ACCENT_BRIGHT = 0xFFFFE0A2;
+    public static final int ACCENT_BRIGHT = 0xFFFFDD7A;
 
     /** 强调金的暗档（用作填充底）。 */
-    public static final int ACCENT_DIM = 0xFF3A2F14;
+    public static final int ACCENT_DIM = 0xFF3A3320;
 
     // ================================================================
     // 文字：四级
     // ================================================================
 
     /** 主文本：标题、主要读数。 */
-    public static final int TEXT_PRIMARY = 0xFFF2F2EF;
+    public static final int TEXT_PRIMARY = 0xFFF2F5F6;
 
     /** 次级文本：正文、字段值。 */
-    public static final int TEXT_SECONDARY = 0xFFD6DAE0;
+    public static final int TEXT_SECONDARY = 0xFFC7D2D6;
 
     /** 弱文本：说明、单位、标签。 */
-    public static final int TEXT_MUTED = 0xFF9EA4AC;
+    public static final int TEXT_MUTED = 0xFFA3B4BA;
 
     /**
      * 最弱文本：占位符、「未设置」标记。
@@ -133,42 +133,42 @@ public final class DnTokens {
      * 对 {@link #BG_RAISED} <b>4.80:1</b>，都过 WCAG AA 的 4.5:1。第一版取 {@code 0x6E747C}
      * 只有 3.80:1，等于「最弱的那档干脆看不清」——弱是层次，不是可读性的豁免。</p>
      */
-    public static final int TEXT_FAINT = 0xFF8A8A90;
+    public static final int TEXT_FAINT = 0xFF8CA0A6;
 
     /** 文字投影（硬 1px）。 */
-    public static final int TEXT_SHADOW = 0xFF0A0B0E;
+    public static final int TEXT_SHADOW = 0x55000000;
 
     // ================================================================
     // 语义色（与品质色严格分开）
     // ================================================================
 
     /** 成功 / 可买 / 已启用。 */
-    public static final int SUCCESS = 0xFF83CA97;
+    public static final int SUCCESS = 0xFF5FD68A;
 
     /** 危险 / 不可用 / 删除。 */
-    public static final int DANGER = 0xFFE8737B;
+    public static final int DANGER = 0xFFF2706B;
 
     /** 警告 / 需要注意。 */
-    public static final int WARN = 0xFFF5C576;
+    public static final int WARN = 0xFFE8A33D;
 
     /** 信息 / 链接 / 中性强调。 */
-    public static final int INFO = 0xFF83C2F0;
+    public static final int INFO = 0xFF5FC9D6;
 
     // ================================================================
     // 品质色（物品稀有度，五档）
     // ================================================================
 
     /** 品质 0（普通 / 灰白）。 */
-    public static final int QUALITY_COMMON = 0xFFD0D4D8;
+    public static final int QUALITY_COMMON = 0xFFA3B4BA;
 
     /** 品质 1（优良 / 青绿）。 */
-    public static final int QUALITY_UNCOMMON = 0xFF8EC8BC;
+    public static final int QUALITY_UNCOMMON = 0xFF4FD1C5;
 
     /** 品质 2（稀有 / 紫）。 */
-    public static final int QUALITY_RARE = 0xFFBA9FD0;
+    public static final int QUALITY_RARE = 0xFF7AA2F7;
 
     /** 品质 3（史诗 / 金）。 */
-    public static final int QUALITY_EPIC = 0xFFD4B77A;
+    public static final int QUALITY_EPIC = 0xFFC084FC;
 
     /**
      * 品质 4（传说）。
@@ -177,7 +177,7 @@ public final class DnTokens {
      * 与危险红 {@code #FFD43B46} 撞色，玩家分不清「好东西」和「不能点」。这里用橙金，
      * 与 {@link #DANGER} 的色相拉开。</p>
      */
-    public static final int QUALITY_LEGENDARY = 0xFFE8A15C;
+    public static final int QUALITY_LEGENDARY = 0xFFF0A040;
 
     // ================================================================
     // 开关（W18 事故的不变量：填充 != 边框）
@@ -190,7 +190,7 @@ public final class DnTokens {
     public static final int TOGGLE_ON_EDGE = ACCENT;
 
     /** 开关开态悬停填充。 */
-    public static final int TOGGLE_ON_HOVER_BG = 0xFF4E3F1B;
+    public static final int TOGGLE_ON_HOVER_BG = 0xFF4A4128;
 
     /** 开关关态填充。 */
     public static final int TOGGLE_OFF_BG = BG_RAISED;
@@ -206,26 +206,26 @@ public final class DnTokens {
     // ================================================================
 
     /** 空槽底。 */
-    public static final int SLOT_BG = 0xFF15181F;
+    public static final int SLOT_BG = 0xFF10181C;
 
     /** 槽位描边。 */
-    public static final int SLOT_EDGE = 0xFF2A303A;
+    public static final int SLOT_EDGE = 0xFF2E3D44;
 
     /** 槽位悬停框（金色，与 {@link #ACCENT} 一致）。 */
     public static final int SLOT_HOVER = ACCENT;
 
     /** 槽位禁用（锁定 / 未解锁）。 */
-    public static final int SLOT_LOCKED = 0xFF101218;
+    public static final int SLOT_LOCKED = 0xFF0C1215;
 
     // ================================================================
     // 滚动条
     // ================================================================
 
     /** 滚动条轨道。 */
-    public static final int SCROLL_TRACK = 0xFF1A1E26;
+    public static final int SCROLL_TRACK = 0xFF162127;
 
     /** 滚动条滑块。 */
-    public static final int SCROLL_THUMB = 0xFF3D4553;
+    public static final int SCROLL_THUMB = 0xFF3A4D54;
 
     /** 滚动条滑块（拖拽中）。 */
     public static final int SCROLL_THUMB_DRAG = ACCENT;
@@ -254,6 +254,98 @@ public final class DnTokens {
 
     /** 子字段缩进（像素 / 层）。 */
     public static final int INDENT = 8;
+
+    // ================================================================
+    // 白透玻璃（地图配置面板，用户 m00932；对照 TACZ-CS 的 roundedGlass）
+    // ================================================================
+    public static final int GLASS_PANEL_TOP = 0xE60D1519;
+    public static final int GLASS_PANEL_BOTTOM = 0xD80B1114;
+    public static final int GLASS_HEADER = 0xE6141F24;
+    public static final int GLASS_EDGE = 0x44FFFFFF;
+    public static final int GLASS_EDGE_FAINT = 0x22FFFFFF;
+    public static final int GLASS_CARD = 0x1AFFFFFF;
+    public static final int GLASS_CARD_HOVER = 0x2EFFFFFF;
+    public static final int GLASS_CARD_SELECTED = 0x33F0C64A;
+    public static final int GLASS_BUTTON = 0x24FFFFFF;
+    public static final int GLASS_BUTTON_HOVER = 0x3CFFFFFF;
+    public static final int GLASS_BUTTON_DISABLED = 0x12FFFFFF;
+    /** 地图配置面板背后的压暗层：玻璃面板是浅色，白天/雪原上需要压一下才不刺眼。 */
+    public static final int GLASS_SCRIM = 0x80000000;
+    public static final int GLASS_TEXT = 0xFFF2F5F6;
+    public static final int GLASS_TEXT_SECONDARY = 0xFFC7D2D6;
+    public static final int GLASS_TEXT_FAINT = 0xFF9FB0B6;
+    public static final int GLASS_ACCENT = 0xFFF0C64A;
+    public static final int GLASS_DANGER = 0xFFF2706B;
+    /** 玻璃底上的「开启 / 成功」绿：比暗色主题的 {@link #SUCCESS} 深两档，浅底上才够对比。 */
+    public static final int GLASS_SUCCESS = 0xFF5FD68A;
+
+    // ---- 玻璃界面里的控件（开关 / 滚动条 / 输入框底）
+
+    /**
+     * 玻璃开关开态填充。
+     *
+     * <p>★ 与 {@link #GLASS_TOGGLE_ON_EDGE} 必须不同（AGENTS.md §3 第 15 条的 W18 事故：
+     * 填充 = 边框时多开几个开关就连成一片纯色）。{@code DnTokenTests.glassToggleFillDiffersFromEdge}
+     * 有断言守着。</p>
+     */
+    public static final int GLASS_TOGGLE_ON_BG = 0x33F0C64A;
+    /** 玻璃开关开态边框（深金，浅底上才看得出边界）。 */
+    public static final int GLASS_TOGGLE_ON_EDGE = 0xFFF0C64A;
+    /** 玻璃开关开态悬停填充。 */
+    public static final int GLASS_TOGGLE_ON_HOVER_BG = 0x55F0C64A;
+    /** 玻璃开关关态填充。 */
+    public static final int GLASS_TOGGLE_OFF_BG = 0x24FFFFFF;
+    /** 玻璃开关关态边框。 */
+    public static final int GLASS_TOGGLE_OFF_EDGE = 0xFF8CA0A6;
+    /** 玻璃开关关态悬停填充。 */
+    public static final int GLASS_TOGGLE_OFF_HOVER_BG = 0x3CFFFFFF;
+    /** 玻璃危险按钮悬停时的文字色（红底上必须用近白，否则深红压深红看不清）。 */
+    public static final int GLASS_BUTTON_HOVER_TEXT = 0xFFFFF4F2;
+    /** 玻璃滚动条轨道。 */
+    public static final int GLASS_SCROLL_TRACK = 0x1FFFFFFF;
+    /** 玻璃滚动条滑块。 */
+    public static final int GLASS_SCROLL_THUMB = 0x50FFFFFF;
+    /** 玻璃滚动条滑块（拖动中）。 */
+    public static final int GLASS_SCROLL_THUMB_DRAG = 0x88FFFFFF;
+
+    // ================================================================
+    // 界面细节色（0.6.16：从 DnUiTheme / GearScreen 的硬编码色值收编，整套随深色主题）
+    // ================================================================
+
+    /** 战术标签条左端强调块。 */
+    public static final int TACTICAL_BAR = ACCENT;
+    /** 缺失装备提示：底 / 边 / 文字。 */
+    public static final int MISSING_BG = 0x33D0342C;
+    /** 缺失装备提示边框。 */
+    public static final int MISSING_EDGE = 0xFFE5675E;
+    /** 缺失装备提示文字。 */
+    public static final int MISSING_TEXT = 0xFFF28B84;
+    /** 空块提示：底 / 边 / 文字。 */
+    public static final int EMPTY_BLOCK_BG = 0x66283238;
+    /** 空块提示边框。 */
+    public static final int EMPTY_BLOCK_EDGE = 0xFF46585F;
+    /** 空块提示文字。 */
+    public static final int EMPTY_BLOCK_TEXT = TEXT_MUTED;
+    /** 生命迷你指示。 */
+    public static final int STAT_HEALTH = 0xFF6FD97A;
+    /** 饥饿迷你指示。 */
+    public static final int STAT_HUNGER = 0xFFE8D6A0;
+    /** 护甲迷你指示。 */
+    public static final int STAT_ARMOR = 0xFF78BCD4;
+    /** 槽位框：外亮边。 */
+    public static final int SLOT_FRAME_OUTER = 0xFF46585F;
+    /** 槽位框：暗环。 */
+    public static final int SLOT_FRAME_DARK = 0xFF111A1E;
+    /** 槽位框：内亮环。 */
+    public static final int SLOT_FRAME_MID = 0xFF2E3D44;
+    /** 槽位框：内底。 */
+    public static final int SLOT_FRAME_INNER = 0xFF28353C;
+    /** 稀有度槽位半透明底：优良。 */
+    public static final int RARITY_UNCOMMON_BG = 0x334FD1C5;
+    /** 稀有度槽位半透明底：稀有。 */
+    public static final int RARITY_RARE_BG = 0x337AA2F7;
+    /** 稀有度槽位半透明底：史诗。 */
+    public static final int RARITY_EPIC_BG = 0x33C084FC;
 
     // ================================================================
     // 派生工具

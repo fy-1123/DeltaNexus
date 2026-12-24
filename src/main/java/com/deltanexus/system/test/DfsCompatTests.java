@@ -42,18 +42,15 @@ public final class DfsCompatTests {
     // ------------------------------------------------------------------
 
     /** 未安装 DFS 时 {@link DfsCompat#isLoaded()} 必须为 {@code false}。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void dfsNotInstalled(GameTestHelper helper) {
+    private void run_dfsNotInstalled(GameTestHelper helper) {
         check(helper, !DfsCompat.isLoaded(),
                 "测试环境未安装 dealt_force_skills，DfsCompat.isLoaded() 应为 false");
         check(helper, !DfsCompat.isLoaded(),
                 "DfsCompat.isLoaded() 结果应被缓存且稳定为 false");
-        helper.succeed();
     }
 
     /** 体力读取在未安装时返回 -1 且绝不抛异常（含 null 玩家）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void staminaUnavailable(GameTestHelper helper) {
+    private void run_staminaUnavailable(GameTestHelper helper) {
         check(helper, DfsCompat.staminaPercent(null) == -1,
                 "null 玩家的体力百分比应为 -1");
         ServerPlayer player = makeTestPlayer(helper);
@@ -62,23 +59,19 @@ public final class DfsCompatTests {
         // 重复调用验证缓存路径也不抛异常。
         check(helper, DfsCompat.staminaPercent(player) == -1,
                 "重复读取体力仍应安全返回 -1");
-        helper.succeed();
     }
 
     /** 技能重置在未安装时返回 false 且绝不抛异常。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void resetSkillsUnavailable(GameTestHelper helper) {
+    private void run_resetSkillsUnavailable(GameTestHelper helper) {
         check(helper, !DfsCompat.resetSkills(null),
                 "null 玩家的技能重置应返回 false");
         ServerPlayer player = makeTestPlayer(helper);
         check(helper, !DfsCompat.resetSkills(player),
                 "未安装 DFS 时技能重置应返回 false");
-        helper.succeed();
     }
 
     /** 干员 id / 名称读取在未安装时返回 null 且绝不抛异常。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void characterUnavailable(GameTestHelper helper) {
+    private void run_characterUnavailable(GameTestHelper helper) {
         check(helper, DfsCompat.selectedCharacterId(null) == null,
                 "null 玩家的干员 id 应为 null");
         check(helper, DfsCompat.selectedCharacterName(null) == null,
@@ -88,12 +81,10 @@ public final class DfsCompatTests {
                 "未安装 DFS 时干员 id 应为 null");
         check(helper, DfsCompat.selectedCharacterName(player) == null,
                 "未安装 DFS 时干员名应为 null");
-        helper.succeed();
     }
 
     /** 未安装状态下的探测缓存：多次调用结果一致且不抛异常。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void probeCacheStable(GameTestHelper helper) {
+    private void run_probeCacheStable(GameTestHelper helper) {
         boolean first = DfsCompat.isLoaded();
         boolean second = DfsCompat.isLoaded();
         boolean third = DfsCompat.isLoaded();
@@ -105,12 +96,10 @@ public final class DfsCompatTests {
             check(helper, DfsCompat.staminaPercent(player) == -1,
                     "缓存路径下体力读取仍应为 -1（第 " + (i + 1) + " 次）");
         }
-        helper.succeed();
     }
 
     /** {@link DfsCompat#clearCacheForTests()} 后可重新探测，降级语义不变。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void clearCacheReProbe(GameTestHelper helper) {
+    private void run_clearCacheReProbe(GameTestHelper helper) {
         ServerPlayer player = makeTestPlayer(helper);
         DfsCompat.clearCacheForTests();
         check(helper, !DfsCompat.isLoaded(),
@@ -121,7 +110,6 @@ public final class DfsCompatTests {
                 "清缓存后技能重置仍应返回 false 且不抛异常");
         check(helper, DfsCompat.selectedCharacterId(player) == null,
                 "清缓存后干员 id 仍应为 null");
-        helper.succeed();
     }
 
     // ------------------------------------------------------------------
@@ -141,5 +129,25 @@ public final class DfsCompatTests {
         if (!ok) {
             helper.fail(message);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：dfsNotInstalled / staminaUnavailable / resetSkillsUnavailable / characterUnavailable（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void dfsUnavailableSemantics(GameTestHelper helper) {
+        run_dfsNotInstalled(helper);
+        run_staminaUnavailable(helper);
+        run_resetSkillsUnavailable(helper);
+        run_characterUnavailable(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：probeCacheStable / clearCacheReProbe（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void dfsProbeAndCacheReset(GameTestHelper helper) {
+        run_probeCacheStable(helper);
+        run_clearCacheReProbe(helper);
+        helper.succeed();
     }
 }

@@ -85,7 +85,15 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            // 0.6.16（15期）：二级详情 ESC 先回列表；列表（首页）ESC 直接关闭界面
+            if (detailGoodId != null) {
+                detailGoodId = null;
+                if (qtyBox != null) {
+                    qtyBox.setFocused(false);
+                }
+            } else {
+                this.onClose();
+            }
             return true;
         }
         if (detailGoodId != null && qtyBox != null && qtyBox.isFocused()) {
@@ -143,6 +151,10 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     public boolean mouseClicked(double mx, double my, int button) {
         if (button != 0) {
             return super.mouseClicked(mx, my, button);
+        }
+        // 0.6.15：常驻顶栏优先消费点击
+        if (DnShellNav.mouseClicked(this, DnShellNav.TRADE, mx, my, button)) {
+            return true;
         }
         int x = (int) mx;
         int y = (int) my;
@@ -247,9 +259,10 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         renderBackground(gg);
-        gg.drawCenteredString(font, Component.translatable("gui.dn.trade.title").getString(),
-                width / 2, 6, DnPanelTheme.GOLD);
-        gg.fill(width / 2 - 60, 17, width / 2 + 60, 18, DnPanelTheme.TITLE_LINE);
+        int top = top();
+        DnUiTheme.drawCenteredString(gg, font, Component.translatable("gui.dn.trade.title").getString(),
+                width / 2, top + 6, DnPanelTheme.GOLD);
+        gg.fill(width / 2 - 60, top + 17, width / 2 + 60, top + 18, DnPanelTheme.TITLE_LINE);
 
         if (detailGoodId != null) {
             renderDetail(gg, mouseX, mouseY, partialTick);
@@ -257,6 +270,8 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
             renderList(gg, mouseX, mouseY);
         }
         super.render(gg, mouseX, mouseY, partialTick);
+        // 0.6.15：常驻顶栏（最后画）
+        DnShellNav.render(gg, font, width, this, DnShellNav.TRADE, mouseX, mouseY);
     }
 
     private void renderList(GuiGraphics gg, int mouseX, int mouseY) {
@@ -297,7 +312,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
             // ★ B12-D：选中分类原来是纯蓝 0xFF2563EB（全模组唯一一处蓝），改走强调色系。
             int bg = selected ? DnTokens.ACCENT_DIM : hover ? DnPanelTheme.CELL_HOVER : DnPanelTheme.CELL_BG;
             gg.fill(side.x + 4, by, side.x + side.w - 4, by + 18, bg);
-            gg.drawCenteredString(font, trunc(label, side.w - 20), side.x + side.w / 2, by + 5,
+            DnUiTheme.drawCenteredString(gg, font, trunc(label, side.w - 20), side.x + side.w / 2, by + 5,
                     selected ? DnTokens.TEXT_PRIMARY : DnPanelTheme.TEXT_MAIN);
             by += CAT_ROW_H;
         }
@@ -318,7 +333,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         List<SyncTradeCatalogPacket.Good> goods = filteredGoods();
         if (goods.isEmpty()) {
             boolean loading = !TradeClientState.hasCatalog();
-            gg.drawCenteredString(font,
+            DnUiTheme.drawCenteredString(gg, font,
                     Component.translatable(loading ? "gui.dn.trade.loading" : "gui.dn.trade.empty").getString(),
                     main.x + main.w / 2, main.y + main.h / 2, DnPanelTheme.TEXT_DIM);
             return;
@@ -358,7 +373,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
                     renderIconInBox(gg, iconStack, iconBoxX, iconBoxY, iconBox);
                 }
                 int tx = iconBoxX + iconBox + 8;
-                gg.drawString(font, trunc(g.displayName, cx + cellW - 8 - tx), tx, cy + 6, DnPanelTheme.TEXT_MAIN);
+                gg.drawString(font, trunc(g.displayName, cx + cellW - 8 - tx), tx, cy + 6, DnPanelTheme.TEXT_MAIN, false);
 
                 int priceY = cy + cellH - 14;
                 String priceText;
@@ -371,9 +386,9 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
                     priceText = buyStateText(g);
                     color = g.buyCode == 3 ? DnPanelTheme.TEXT_RED : DnPanelTheme.TEXT_DIM;
                 }
-                gg.drawString(font, trunc(priceText, cellW - 10), cx + 6, priceY, color);
+                gg.drawString(font, trunc(priceText, cellW - 10), cx + 6, priceY, color, false);
                 gg.drawString(font, stockShort(g),
-                        cx + cellW - 8 - font.width(stockShort(g)), priceY, DnPanelTheme.TEXT_DIM);
+                        cx + cellW - 8 - font.width(stockShort(g)), priceY, DnPanelTheme.TEXT_DIM, false);
             }
         }
         gg.disableScissor();
@@ -390,7 +405,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         }
         // 底部统计
         gg.drawString(font, Component.translatable("gui.dn.trade.count", goods.size()).getString(),
-                main.x + 10, main.y + main.h - 12, DnPanelTheme.TEXT_DIM);
+                main.x + 10, main.y + main.h - 12, DnPanelTheme.TEXT_DIM, false);
     }
 
     private void renderDetail(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
@@ -400,9 +415,17 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
 
         SyncTradeCatalogPacket.Good g = currentDetailGood();
         Rect body = detailBodyRect();
+        // 0.6.15：顶栏行数变化时（管理员回包）输入框位置跟着面板走
+        if (qtyBox != null) {
+            Rect boxRect = qtyBoxRect(body);
+            if (qtyBox.getX() != boxRect.x || qtyBox.getY() != boxRect.y) {
+                qtyBox.setX(boxRect.x);
+                qtyBox.setY(boxRect.y);
+            }
+        }
         DnPanelTheme.drawPanel(gg, body.x, body.y, body.w, body.h);
         if (g == null) {
-            gg.drawCenteredString(font,
+            DnUiTheme.drawCenteredString(gg, font,
                     Component.translatable("gui.dn.trade.gone").getString(),
                     body.x + body.w / 2, body.y + body.h / 2, DnPanelTheme.TEXT_DIM);
             return;
@@ -438,17 +461,17 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         int noteY = ly + rowH * 4;
         if (g.unitCount > 1) {
             gg.drawString(font, Component.translatable("gui.dn.trade.per_unit",
-                    g.unitCount).getString(), lx, noteY, DnPanelTheme.TEXT_DIM);
+                    g.unitCount).getString(), lx, noteY, DnPanelTheme.TEXT_DIM, false);
             noteY += 12;
         }
         if (g.buyCode != 0) {
-            gg.drawString(font, buyStatusLine(g), lx, noteY, g.buyCode == 3 ? DnPanelTheme.TEXT_RED : DnPanelTheme.TEXT_DIM);
+            gg.drawString(font, buyStatusLine(g), lx, noteY, g.buyCode == 3 ? DnPanelTheme.TEXT_RED : DnPanelTheme.TEXT_DIM, false);
         }
 
         // 底部两行：第一行数量输入，第二行合计 + 买入（互不重叠）
         Rect boxR = qtyBoxRect(body);
         String qtyLabel = Component.translatable("gui.dn.trade.qty").getString();
-        gg.drawString(font, qtyLabel, body.x + 24, boxR.y + 4, DnPanelTheme.TEXT_MAIN);
+        gg.drawString(font, qtyLabel, body.x + 24, boxR.y + 4, DnPanelTheme.TEXT_MAIN, false);
         Rect minus = minusRect(body);
         Rect plus = plusRect(body);
         // 实时可购上限（成交/补货后目录刷新，底部“最多 N”随之更新）
@@ -467,7 +490,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         int maxSpace = buyR.x - (plus.x + plus.w + 10);
         if (maxSpace >= 24) {
             gg.drawString(font, trunc(maxTxt, maxSpace), plus.x + plus.w + 10,
-                    boxR.y + 4, DnPanelTheme.TEXT_DIM);
+                    boxR.y + 4, DnPanelTheme.TEXT_DIM, false);
         }
 
         int total = Math.max(1, qty);
@@ -475,7 +498,7 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
         String totalText = Component.translatable("gui.dn.trade.total_price",
                 FormatUtil.plain(unit * total)).getString();
         gg.drawString(font, trunc(totalText, buyR.x - (body.x + 24) - 10),
-                body.x + 24, buyR.y + 7, DnPanelTheme.GOLD);
+                body.x + 24, buyR.y + 7, DnPanelTheme.GOLD, false);
         boolean canBuy = g.buyCode == 0;
         DnPanelTheme.drawButton(gg, font, buyR.x, buyR.y, buyR.w, buyR.h,
                 Component.translatable("gui.dn.trade.buy").getString(),
@@ -483,8 +506,8 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     }
 
     private void infoRow(GuiGraphics gg, int x, int y, String label, String value, int valueColor) {
-        gg.drawString(font, label, x, y + 4, DnPanelTheme.TEXT_DIM);
-        gg.drawString(font, value, x + 150, y + 4, valueColor);
+        gg.drawString(font, label, x, y + 4, DnPanelTheme.TEXT_DIM, false);
+        gg.drawString(font, value, x + 150, y + 4, valueColor, false);
     }
 
     // ==================================================================
@@ -614,11 +637,18 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     // ==================================================================
 
     private Rect sidebarRect() {
-        return new Rect(8, 26, 120, height - 36);
+        int top = top();
+        return new Rect(8, top + 26, 120, height - top - 36);
     }
 
     private Rect mainRect() {
-        return new Rect(136, 26, width - 144, height - 36);
+        int top = top();
+        return new Rect(136, top + 26, width - 144, height - top - 36);
+    }
+
+    /** 0.6.15：常驻顶栏高度（所有内容下移让出顶栏）。 */
+    private int top() {
+        return DnShellNav.barHeight();
     }
 
     private Rect gridRect(Rect main) {
@@ -638,13 +668,15 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     }
 
     private Rect detailBodyRect() {
+        int top = top();
+        int areaH = Math.max(1, height - top);
         int w = Math.min(520, width - 40);
-        int h = Math.min(300, height - 40);
-        return new Rect(Math.max(8, (width - w) / 2), Math.max(28, (height - h) / 2), w, h);
+        int h = Math.min(300, areaH - 40);
+        return new Rect(Math.max(8, (width - w) / 2), top + Math.max(8, (areaH - h) / 2), w, h);
     }
 
     private Rect backRect() {
-        return new Rect(8, 8, 60, 16);
+        return new Rect(8, top() + 8, 60, 16);
     }
 
     private Rect qtyBoxRect(Rect body) {

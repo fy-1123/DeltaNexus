@@ -70,4 +70,44 @@ public class DfsReselectMixin {
             // 注入点绝不抛。静默放行，DFS 原行为不变。
         }
     }
+
+    /**
+     * 开关打开时吞掉「长按打开 DFS 主壳（开始游戏页）」的请求。
+     *
+     * <p><b>用户原话</b>（m13190 反馈 1 期第 7 条）：<i>「在禁用了之后长按按键还是可以打开」</i>，
+     * 截图落在 {@code DFGUI_MAIN}。</p>
+     *
+     * <p><b>★ 为什么 {@link #dn$blockOperator} 拦不住它（javap 取证）</b>：
+     * 长按和短按走的是<b>两个不同的入口</b>。{@code SpecialOperationsBaseInputHandler.tick}
+     * 的字节码：</p>
+     * <pre>
+     * // 按住 CHARACTER_SELECT 且 mc.screen == null，heldTicks 累加
+     * 82: bipush 15
+     * 84: if_icmplt 148            // 不足 15 tick 就不算长按
+     * 87: iconst_1
+     * 88: putstatic longTriggered
+     * 91: invokestatic DFGUI_MAIN.openToStart:()V      ← 长按走这里
+     * ...
+     * // 松开且没触发过长按
+     * 126: ifeq 135
+     * 129: invokestatic DFGUI_MAIN.openToOperator:()V  ← 短按走这里（已拦）
+     * </pre>
+     * <p>也就是说：短按进「特战干员」页（{@code openToOperator}），长按进「开始游戏」页
+     * （{@code openToStart}）。只拦前者，玩家按住不放照样能打开整个 DFS 主壳——
+     * 看起来就是「禁用了还是能开」。</p>
+     *
+     * <p><b>为什么拦 {@code openToStart} 不会误伤</b>：本注入只在
+     * {@link DfsLinkConfig#specialOpsDisabled()} 为真时生效，而该开关的语义是
+     * 「禁用 DFS 特勤处界面，包括换角色」——玩家主动要求整块关掉，长按绕过显然属于漏网。</p>
+     */
+    @Inject(method = "openToStart", at = @At("HEAD"), cancellable = true, require = 0)
+    private static void dn$blockStartPage(CallbackInfo ci) {
+        try {
+            if (DfsLinkConfig.specialOpsDisabled()) {
+                ci.cancel();
+            }
+        } catch (Throwable ignored) {
+            // 注入点绝不抛。静默放行，DFS 原行为不变。
+        }
+    }
 }

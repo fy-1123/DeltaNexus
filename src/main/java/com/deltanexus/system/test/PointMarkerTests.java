@@ -55,8 +55,7 @@ public final class PointMarkerTests {
     // 投影
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void projectionCenterAndBehind(GameTestHelper helper) {
+    private void run_projectionCenterAndBehind(GameTestHelper helper) {
         try {
             // 摄像机朝 -Z、无旋转：正前方 10 格的点应落在屏幕正中央，深度 = 10
             PointProjection.Screen front = PointProjection.project(0.0D, 0.0D, -10.0D,
@@ -75,14 +74,12 @@ public final class PointMarkerTests {
             // 紧贴镜头（深度 0）也不能画，避免除零
             check(helper, !PointProjection.project(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 1.0D,
                     70.0D, 1920, 1080).visible(), "零深度点位必须不可见");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("projectionCenterAndBehind: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void projectionOffsetAndFov(GameTestHelper helper) {
+    private void run_projectionOffsetAndFov(GameTestHelper helper) {
         try {
             // 右前方 10 格（x=+10，深度 10）：sx = 960 + 10 * f / 10 = 960 + f
             double f = PointProjection.fovScale(70.0D, 1080);
@@ -101,14 +98,12 @@ public final class PointMarkerTests {
             checkNear(helper, PointProjection.fovScale(Double.NaN, 1080), f, 1.0E-6D,
                     "NaN 视野角应回退到 70");
             check(helper, PointProjection.fovScale(70.0D, 1080) > 0.0D, "fovScale 必须为正");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("projectionOffsetAndFov: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void projectionYawRotation(GameTestHelper helper) {
+    private void run_projectionYawRotation(GameTestHelper helper) {
         try {
             // 绕 Y 轴 +90° 的四元数：把「正前方 (0,0,-1)」旋到「(-1,0,0)」
             double half = Math.toRadians(90.0D) / 2.0D;
@@ -129,14 +124,12 @@ public final class PointMarkerTests {
             PointProjection.Screen turned = PointProjection.project(0.0D, 0.0D, -10.0D,
                     0.0D, s, 0.0D, c, 70.0D, 1920, 1080);
             check(helper, Math.abs(turned.x() - 960.0D) > 100.0D, "相机转向后点位不应仍在屏幕中心");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("projectionYawRotation: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void distanceText(GameTestHelper helper) {
+    private void run_distanceText(GameTestHelper helper) {
         try {
             checkNear(helper, PointProjection.distance(3.0D, 4.0D, 0.0D), 5.0D, 1.0E-9D, "3-4-5 距离应为 5");
             check(helper, "12.3m".equals(PointProjection.formatDistance(12.34D)),
@@ -145,7 +138,6 @@ public final class PointMarkerTests {
                     "超过 1000 格应取整，实际 " + PointProjection.formatDistance(1204.4D));
             check(helper, "0.0m".equals(PointProjection.formatDistance(-5.0D)),
                     "负数应夹到 0，实际 " + PointProjection.formatDistance(-5.0D));
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("distanceText: " + e);
         }
@@ -155,8 +147,7 @@ public final class PointMarkerTests {
     // 过滤 / 类型
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void filterByRadiusAndType(GameTestHelper helper) {
+    private void run_filterByRadiusAndType(GameTestHelper helper) {
         try {
             List<MarkerPoint> points = List.of(
                     PointMarkersTypes.of(PointMarkersTypes.TYPE_EXTRACT, 0.0D, 64.0D, 0.0D, "near"),
@@ -182,14 +173,12 @@ public final class PointMarkerTests {
                     "按类型过滤应只剩 1 个刷兵点");
             check(helper, PointMarkersTypes.ofType(points, PointMarkersTypes.TYPE_COUNT).isEmpty(),
                     "越界类型（TYPE_COUNT）应返回空表");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("filterByRadiusAndType: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void typesAndColors(GameTestHelper helper) {
+    private void run_typesAndColors(GameTestHelper helper) {
         try {
             check(helper, PointMarkersTypes.validType(PointMarkersTypes.TYPE_SPAWN), "TYPE_SPAWN 应合法");
             check(helper, PointMarkersTypes.validType(PointMarkersTypes.TYPE_COUNT - 1), "最后一个类型应合法");
@@ -223,14 +212,12 @@ public final class PointMarkerTests {
                     longLabel.toString(), 0);
             check(helper, truncated.label().length() == PointMarkersTypes.MAX_LABEL,
                     "超长 label 应截断到 " + PointMarkersTypes.MAX_LABEL);
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("typesAndColors: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void dimensionMatching(GameTestHelper helper) {
+    private void run_dimensionMatching(GameTestHelper helper) {
         try {
             check(helper, PointMarkersTypes.matchesDimension("minecraft:overworld", "minecraft:overworld"),
                     "同维度应匹配");
@@ -242,7 +229,6 @@ public final class PointMarkerTests {
                     "本地维度为空不应匹配");
             check(helper, PointMarkersTypes.matchesDimension(" minecraft:overworld ", "minecraft:overworld"),
                     "维度 id 首尾空白应被忽略");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("dimensionMatching: " + e);
         }
@@ -252,8 +238,7 @@ public final class PointMarkerTests {
     // 网络包往返
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void packetRoundTrip(GameTestHelper helper) {
+    private void run_packetRoundTrip(GameTestHelper helper) {
         try {
             List<MarkerPoint> points = List.of(
                     PointMarkersTypes.of(PointMarkersTypes.TYPE_EXTRACT, 12.5D, 64.0D - 1.5D, -30.25D, "extract_a"),
@@ -276,14 +261,12 @@ public final class PointMarkerTests {
             check(helper, decoded.points().get(1).type() == PointMarkersTypes.TYPE_SPAWNER,
                     "第二个点类型往返失败");
             buf.release();
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("packetRoundTrip: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void packetCaps(GameTestHelper helper) {
+    private void run_packetCaps(GameTestHelper helper) {
         try {
             List<MarkerPoint> many = new ArrayList<>();
             for (int i = 0; i < PointMarkersPacket.MAX_MARKERS + 50; i++) {
@@ -304,7 +287,6 @@ public final class PointMarkerTests {
             check(helper, decoded.count() == 0, "空表往返应仍为 0 条");
             check(helper, "minecraft:overworld".equals(decoded.dimension()), "空表的维度仍应保留");
             buf.release();
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("packetCaps: " + e);
         }
@@ -314,8 +296,7 @@ public final class PointMarkerTests {
     // 选项值（传送棒 / 维度归一化）
     // ------------------------------------------------------------------
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void teleportOptionRoundTrip(GameTestHelper helper) {
+    private void run_teleportOptionRoundTrip(GameTestHelper helper) {
         try {
             MarkerPoint point = PointMarkersTypes.of(PointMarkersTypes.TYPE_EXTRACT,
                     12.5D, 64.0D, -30.25D, "extract_a");
@@ -337,14 +318,12 @@ public final class PointMarkerTests {
                     "非数字坐标应解析失败");
             check(helper, PointMarkerService.decodeOption("dim|NaN|1|2") == null,
                     "NaN 坐标应解析失败");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("teleportOptionRoundTrip: " + e);
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void dimensionNormalization(GameTestHelper helper) {
+    private void run_dimensionNormalization(GameTestHelper helper) {
         try {
             check(helper, "minecraft:overworld".equals(PointMarkerService.normalizeDimension(null)),
                     "null 应归一成 minecraft:overworld");
@@ -356,9 +335,39 @@ public final class PointMarkerTests {
                     "应小写并去空白");
             check(helper, "minecraft:the_nether".equals(PointMarkerService.normalizeDimension("minecraft:the_nether")),
                     "已带命名空间应保持不变");
-            helper.succeed();
         } catch (Exception e) {
             helper.fail("dimensionNormalization: " + e);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：projectionCenterAndBehind / projectionOffsetAndFov / projectionYawRotation（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void projection(GameTestHelper helper) {
+        run_projectionCenterAndBehind(helper);
+        run_projectionOffsetAndFov(helper);
+        run_projectionYawRotation(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：distanceText / filterByRadiusAndType / typesAndColors / dimensionMatching / dimensionNormalization（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void markerBasics(GameTestHelper helper) {
+        run_distanceText(helper);
+        run_filterByRadiusAndType(helper);
+        run_typesAndColors(helper);
+        run_dimensionMatching(helper);
+        run_dimensionNormalization(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：packetRoundTrip / packetCaps / teleportOptionRoundTrip（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void markerPackets(GameTestHelper helper) {
+        run_packetRoundTrip(helper);
+        run_packetCaps(helper);
+        run_teleportOptionRoundTrip(helper);
+        helper.succeed();
     }
 }

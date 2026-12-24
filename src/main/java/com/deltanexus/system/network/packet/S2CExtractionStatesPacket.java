@@ -25,6 +25,10 @@ import java.util.function.Supplier;
  */
 public final class S2CExtractionStatesPacket {
 
+    /** 单个拉闸点（B12-F：Xaero 地图上画拉闸点用）。 */
+    public record Lever(String key, double x, double y, double z) {
+    }
+
     /** 单个撤离点在网络上的状态。 */
     public record Entry(String pointId,
                         String displayNameKey,
@@ -42,10 +46,28 @@ public final class S2CExtractionStatesPacket {
                         double g2,
                         double g3,
                         double g4,
-                        double g5) {
+                        double g5,
+                        List<Lever> levers) {
+
+        public Entry {
+            levers = levers == null ? List.of() : List.copyOf(levers);
+        }
 
         /**
-         * 旧七参构造（B11 之前的调用点用）。
+         * B12-F 之前的十七参构造（几何齐全、无拉闸点）。
+         */
+        public Entry(String pointId, String displayNameKey, int phaseOrdinal,
+                     String requirementSummary, int secondsRemaining,
+                     double centerX, double centerY, double centerZ, String dimension,
+                     String shape, boolean usable,
+                     double g0, double g1, double g2, double g3, double g4, double g5) {
+            this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
+                    centerX, centerY, centerZ, dimension, shape, usable,
+                    g0, g1, g2, g3, g4, g5, List.of());
+        }
+
+        /**
+         * 旧九参构造（B11 之前的调用点用）。
          *
          * <p>几何缺失时 {@code shape} 为空串、{@code usable} 为 false、六个几何分量全 0——
          * 客户端据此<b>不画范围框</b>（画一个 0 体积的框没有意义，还会在原点闪一个白点）。</p>
@@ -55,7 +77,7 @@ public final class S2CExtractionStatesPacket {
                      double centerX, double centerY, double centerZ, String dimension) {
             this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
                     centerX, centerY, centerZ, dimension, "", false,
-                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, List.of());
         }
 
         /** @return 是否是盒形范围（{@code g0..g5} = minX/minY/minZ/maxX/maxY/maxZ）。 */
@@ -82,12 +104,15 @@ public final class S2CExtractionStatesPacket {
 
     /** 列表长度上限（防御异常数据）。 */
     public static final int MAX_ENTRIES = 64;
+    /** 单个撤离点附带的拉闸点上限。 */
+    public static final int MAX_LEVERS = 32;
     /** 字段长度上限。 */
     private static final int MAX_POINT_ID_LEN = 64;
     private static final int MAX_DISPLAY_KEY_LEN = 96;
     private static final int MAX_SUMMARY_LEN = 256;
     private static final int MAX_DIMENSION_LEN = 96;
     private static final int MAX_SHAPE_LEN = 16;
+    private static final int MAX_LEVER_KEY_LEN = 96;
 
     /** 撤离点状态列表（永不 null）。 */
     public final List<Entry> entries;
@@ -129,7 +154,27 @@ public final class S2CExtractionStatesPacket {
                 safe(entry.g2()),
                 safe(entry.g3()),
                 safe(entry.g4()),
-                safe(entry.g5()));
+                safe(entry.g5()),
+                normalizeLevers(entry.levers()));
+    }
+
+    /** 拉闸点归一化：坏元素丢弃、超长截断、坐标非有限值置 0。 */
+    private static List<Lever> normalizeLevers(List<Lever> levers) {
+        if (levers == null || levers.isEmpty()) {
+            return List.of();
+        }
+        List<Lever> copy = new ArrayList<>(Math.min(levers.size(), MAX_LEVERS));
+        for (Lever lever : levers) {
+            if (lever == null) {
+                continue;
+            }
+            copy.add(new Lever(clamp(lever.key(), MAX_LEVER_KEY_LEN),
+                    safe(lever.x()), safe(lever.y()), safe(lever.z())));
+            if (copy.size() >= MAX_LEVERS) {
+                break;
+            }
+        }
+        return List.copyOf(copy);
     }
 
     /** NaN / 无穷大统一成 0：写进 buf 的 double 若为 NaN，客户端算距离会得到 NaN 并画出乱码箭头。 */
@@ -166,6 +211,14 @@ public final class S2CExtractionStatesPacket {
             buf.writeDouble(entry.g3());
             buf.writeDouble(entry.g4());
             buf.writeDouble(entry.g5());
+            // B12-F：拉闸点（Xaero 地图画点 / 点击标记）
+            buf.writeVarInt(entry.levers().size());
+            for (Lever lever : entry.levers()) {
+                buf.writeUtf(nullToEmpty(lever.key()), MAX_LEVER_KEY_LEN);
+                buf.writeDouble(lever.x());
+                buf.writeDouble(lever.y());
+                buf.writeDouble(lever.z());
+            }
         }
     }
 
@@ -195,9 +248,18 @@ public final class S2CExtractionStatesPacket {
             double g3 = buf.readDouble();
             double g4 = buf.readDouble();
             double g5 = buf.readDouble();
+            int leverCount = Math.min(Math.max(0, buf.readVarInt()), MAX_LEVERS);
+            List<Lever> levers = new ArrayList<>(leverCount);
+            for (int j = 0; j < leverCount; j++) {
+                String leverKey = buf.readUtf(MAX_LEVER_KEY_LEN);
+                double lx = buf.readDouble();
+                double ly = buf.readDouble();
+                double lz = buf.readDouble();
+                levers.add(new Lever(leverKey, lx, ly, lz));
+            }
             entries.add(new Entry(pointId, displayNameKey, phaseOrdinal, requirementSummary,
                     secondsRemaining, centerX, centerY, centerZ, dimension,
-                    shape, usable, g0, g1, g2, g3, g4, g5));
+                    shape, usable, g0, g1, g2, g3, g4, g5, levers));
         }
         return new S2CExtractionStatesPacket(entries);
     }
@@ -218,6 +280,12 @@ public final class S2CExtractionStatesPacket {
             List<com.deltanexus.system.client.extract.ClientExtractState.Entry> mapped =
                     new ArrayList<>(msg.entries.size());
             for (Entry entry : msg.entries) {
+                List<com.deltanexus.system.client.extract.ClientExtractState.Lever> levers =
+                        new ArrayList<>(entry.levers().size());
+                for (Lever lever : entry.levers()) {
+                    levers.add(new com.deltanexus.system.client.extract.ClientExtractState.Lever(
+                            lever.key(), lever.x(), lever.y(), lever.z()));
+                }
                 mapped.add(new com.deltanexus.system.client.extract.ClientExtractState.Entry(
                         entry.pointId(),
                         entry.displayNameKey(),
@@ -235,7 +303,8 @@ public final class S2CExtractionStatesPacket {
                         entry.g2(),
                         entry.g3(),
                         entry.g4(),
-                        entry.g5()));
+                        entry.g5(),
+                        levers));
             }
             com.deltanexus.system.client.extract.ClientExtractState.setStates(mapped);
         }

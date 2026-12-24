@@ -17,6 +17,13 @@ import java.util.List;
  */
 public final class ClientExtractState {
 
+    /** 单个拉闸点（B12-F：Xaero 地图 / HUD 用）。 */
+    public record Lever(String key, double x, double y, double z) {
+        public Lever {
+            key = key == null ? "" : key;
+        }
+    }
+
     /** 单个撤离点在客户端的显示状态。 */
     public record Entry(String pointId,
                         String displayNameKey,
@@ -34,7 +41,25 @@ public final class ClientExtractState {
                         double g2,
                         double g3,
                         double g4,
-                        double g5) {
+                        double g5,
+                        List<Lever> levers) {
+
+        public Entry {
+            levers = levers == null ? List.of() : List.copyOf(levers);
+        }
+
+        /**
+         * B12-F 之前的十七参构造（几何齐全、无拉闸点）。
+         */
+        public Entry(String pointId, String displayNameKey, int phaseOrdinal,
+                     String requirementSummary, int secondsRemaining,
+                     double centerX, double centerY, double centerZ, String dimension,
+                     String shape, boolean usable,
+                     double g0, double g1, double g2, double g3, double g4, double g5) {
+            this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
+                    centerX, centerY, centerZ, dimension, shape, usable,
+                    g0, g1, g2, g3, g4, g5, List.of());
+        }
 
         /**
          * 旧九参构造（B11 之前的调用点用）。
@@ -47,7 +72,20 @@ public final class ClientExtractState {
                      double centerX, double centerY, double centerZ, String dimension) {
             this(pointId, displayNameKey, phaseOrdinal, requirementSummary, secondsRemaining,
                     centerX, centerY, centerZ, dimension, "", false,
-                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D);
+                    0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, List.of());
+        }
+
+        /** 按 key 找拉闸点，找不到返回 null。 */
+        public Lever lever(String key) {
+            if (key == null) {
+                return null;
+            }
+            for (Lever lever : levers) {
+                if (key.equals(lever.key())) {
+                    return lever;
+                }
+            }
+            return null;
         }
 
         /** @return 是否是盒形范围（{@code g0..g5} = minX/minY/minZ/maxX/maxY/maxZ）。 */
@@ -215,6 +253,67 @@ public final class ClientExtractState {
         return !markedPointId.isEmpty();
     }
 
+    /** 已标记的拉闸点：撤离点 id + '\u0000' + 点位 key；空串 = 没标记。 */
+    private static volatile String markedLeverId = "";
+
+    /** 一个被标记的拉闸点（所属撤离点 + 点位坐标）。 */
+    public record LeverMark(Entry point, Lever lever) {
+    }
+
+    private static String leverId(String pointId, String key) {
+        if (pointId == null || pointId.isEmpty() || key == null || key.isEmpty()) {
+            return "";
+        }
+        return pointId + '\u0000' + key;
+    }
+
+    /**
+     * 标记/取消一个拉闸点（B12-F）。
+     *
+     * <p>与撤离点标记互相独立：可以同时标记一个撤离点和一个拉闸点。传 null/空 = 取消。</p>
+     */
+    public static void markLever(String pointId, String key) {
+        markedLeverId = leverId(pointId, key);
+    }
+
+    /** 取消拉闸点标记。 */
+    public static void clearLeverMark() {
+        markedLeverId = "";
+    }
+
+    /** @return 已标记拉闸点的复合 id；没标记返回空串。 */
+    public static String markedLeverId() {
+        return markedLeverId;
+    }
+
+    /** @return 是否有拉闸点标记。 */
+    public static boolean hasLeverMark() {
+        return !markedLeverId.isEmpty();
+    }
+
+    /** @return 某拉闸点是否就是当前标记；pointId/key 任一为空返回 false。 */
+    public static boolean isLeverMarked(String pointId, String key) {
+        String id = leverId(pointId, key);
+        return !id.isEmpty() && id.equals(markedLeverId);
+    }
+
+    /** @return 已标记的拉闸点（带所属撤离点）；点位已不存在时返回 null。 */
+    public static LeverMark markedLever() {
+        if (markedLeverId.isEmpty()) {
+            return null;
+        }
+        int split = markedLeverId.indexOf('\u0000');
+        if (split <= 0) {
+            return null;
+        }
+        Entry point = entry(markedLeverId.substring(0, split));
+        if (point == null) {
+            return null;
+        }
+        Lever lever = point.lever(markedLeverId.substring(split + 1));
+        return lever == null ? null : new LeverMark(point, lever);
+    }
+
     /**
      * 某点位是否就是当前标记的那一个。
      *
@@ -233,5 +332,6 @@ public final class ClientExtractState {
         states = List.of();
         result = null;
         markedPointId = "";
+        markedLeverId = "";
     }
 }

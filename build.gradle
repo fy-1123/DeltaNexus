@@ -74,6 +74,8 @@ minecraft {
             // "REGISTRIES": For firing of registry events.
             // "REGISTRYDUMP": For getting the contents of all registries.
             property 'forge.logging.markers', 'REGISTRIES'
+            // Xaero 的 refmap 在开发环境需要运行时从 SRG 重映射到 official。
+            property 'mixin.env.remapRefMap', 'true'
 
             // Recommended logging level for the console
             // You can set various levels here.

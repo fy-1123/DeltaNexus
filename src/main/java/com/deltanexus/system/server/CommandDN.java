@@ -775,13 +775,6 @@ public final class CommandDN {
                                 .then(Commands.argument("item_id", net.minecraft.commands.arguments.ResourceLocationArgument.id()).suggests(ITEM_IDS)
                                         .executes(ctx -> gridUnsetClass(ctx.getSource(),
                                                 net.minecraft.commands.arguments.ResourceLocationArgument.getId(ctx, "item_id").toString())))))
-                // web（网页编辑器，安全配置仅可改文件；on 每次开启刷新令牌）
-                .then(Commands.literal("web")
-                        .requires(s -> s.hasPermission(4))
-                        .executes(ctx -> webStatus(ctx.getSource()))
-                        .then(Commands.literal("on").executes(ctx -> webOn(ctx.getSource())))
-                        .then(Commands.literal("off").executes(ctx -> webOff(ctx.getSource())))
-                        .then(Commands.literal("help").executes(ctx -> helpWeb(ctx.getSource()))))
                 // trade（0.2.0Beta：交易行管理：分类/商品/价格/上下限/补货/外部源）
                 .then(TradeAdminHandler.tradeNode().requires(s -> s.hasPermission(2)))
                 // gear（0.5.0Beta：格子背包装备登记/穿戴/打开）
@@ -1064,11 +1057,7 @@ public final class CommandDN {
         // 其他
         sb.append("§a[其他]§r\n");
         int online = source.getServer() != null ? source.getServer().getPlayerList().getPlayers().size() : 0;
-        sb.append("  §7在线玩家§r: §f").append(online).append("§r")
-                .append("  §7Web 编辑器§r: §f")
-                .append(com.deltanexus.system.web.WebEditorServer.isRunning()
-                        ? "运行中 " + com.deltanexus.system.web.WebEditorServer.urlWithToken()
-                        : "未启动，/dn web on 启动").append("§r\n");
+        sb.append("  §7在线玩家§r: §f").append(online).append("§r\n");
         sb.append("  §7模组版本§r: §f").append(modVersion()).append("§r\n");
 
         source.sendSuccess(() -> Component.literal(sb.toString()), false);
@@ -2041,50 +2030,6 @@ public final class CommandDN {
         return applied > 0 ? 1 : 0;
     }
 
-    /** 查看 Web 编辑器状态与访问地址（可点击跳转）。 */
-    private static int webStatus(CommandSourceStack source) {
-        if (com.deltanexus.system.web.WebEditorServer.isRunning()) {
-            sendWebMessage(source, "msg.dn.web.running", com.deltanexus.system.web.WebEditorServer.urlWithToken());
-        } else {
-            source.sendSuccess(() -> Component.translatable("msg.dn.web.not_running"), true);
-        }
-        return 1;
-    }
-
-    /** 启动 Web 网页编辑器（每次开启重新生成内存令牌）。**不写配置、重启后不自动启动**（用户 m01413）。 */
-    private static int webOn(CommandSourceStack source) {
-        if (!com.deltanexus.system.web.WebEditorServer.start()) {
-            source.sendFailure(Component.translatable("msg.dn.web.start_failed"));
-            return 0;
-        }
-        sendWebMessage(source, "msg.dn.web.started", com.deltanexus.system.web.WebEditorServer.urlWithToken());
-        source.sendSuccess(() -> Component.translatable("msg.dn.web.session_only"), true);
-        return 1;
-    }
-
-    /** 停止 Web 网页编辑器（不写配置；它本来也不会自动启动）。 */
-    private static int webOff(CommandSourceStack source) {
-        if (!com.deltanexus.system.web.WebEditorServer.isRunning()) {
-            source.sendFailure(Component.translatable("msg.dn.web.off_not_running"));
-            return 0;
-        }
-        com.deltanexus.system.web.WebEditorServer.stop();
-        source.sendSuccess(() -> Component.translatable("msg.dn.web.stopped"), true);
-        return 1;
-    }
-
-    /** 发送「前缀 + 可点击链接 + 提示」消息（点击链接在客户端浏览器打开网页）。 */
-    private static void sendWebMessage(CommandSourceStack source, String prefixKey, String url) {
-        source.sendSuccess(() -> Component.translatable(prefixKey)
-                .append(Component.literal(url).withStyle(style -> style
-                        .withColor(net.minecraft.ChatFormatting.AQUA)
-                        .withUnderlined(true)
-                        .withClickEvent(new net.minecraft.network.chat.ClickEvent(
-                                net.minecraft.network.chat.ClickEvent.Action.OPEN_URL, url))))
-                .append(Component.literal("\n"))
-                .append(Component.translatable("msg.dn.web.hint")), true);
-    }
-
     // ------------------------------------------------------------------
     // help 系统：/dn help 列出所有同级指令简述，/dn <指令> help 展开该指令详情
     // ------------------------------------------------------------------
@@ -2156,11 +2101,6 @@ public final class CommandDN {
 
     private static int helpFeature(CommandSourceStack source) {
         source.sendSuccess(() -> Component.translatable("msg.dn.help.feature"), false);
-        return 1;
-    }
-
-    private static int helpWeb(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.translatable("msg.dn.help.web"), false);
         return 1;
     }
 

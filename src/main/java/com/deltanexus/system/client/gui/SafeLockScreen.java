@@ -47,11 +47,11 @@ public class SafeLockScreen extends Screen {
 
     // ---------------- 文字带配色（全部取自仓库系战术主题，不再自带色板） ----------------
     /** 未聚焦列底：仓库槽位底色。 */
-    private static final int COLUMN_BG = DnUiTheme.SLOT_BACKGROUND;
+    private static final int COLUMN_BG = DnTokens.GLASS_CARD;
     /** 聚焦 / 已固定列底：与仓库分区标题条同色，比底槽亮一档。 */
-    private static final int COLUMN_BG_ACTIVE = DnUiTheme.HEADER_BACKGROUND;
+    private static final int COLUMN_BG_ACTIVE = DnTokens.GLASS_CARD_SELECTED;
     /** 锁定线所在行的高亮底。 */
-    private static final int BAND_BG = DnUiTheme.HEADER_BACKGROUND;
+    private static final int BAND_BG = DnTokens.GLASS_CARD_HOVER;
 
     private LockPuzzleSource source;
     private LockBoard board;
@@ -111,13 +111,15 @@ public class SafeLockScreen extends Screen {
         // 进度条 (…,324,5)。减去主面板原点 (width/2-165, height/2-106) 得到下面的相对偏移。
         int totalW = colW * n + COL_GAP * (n - 1);
         gridX = panelX + 11 + Math.max(0, (GRID_W - totalW) / 2);
-        gridY = panelY + 34;
+        // 玻璃标题带 24px 压在面板顶上，网格与状态面板要从它下面开始。
+        gridY = panelY + DnConfigChrome.HEADER_BAR_H + 16;
 
         infoX = panelX + 225;
-        infoY = panelY + 34;
+        infoY = gridY;
 
         buttonX = panelX + 245;
-        buttonY = panelY + 86;
+        // 状态面板整体下移了 6px（让开玻璃标题带），按钮跟着下移，仍是「四行状态之后」的位置。
+        buttonY = panelY + 92;
 
         barX = panelX + 4;
         barY = panelY + 205;
@@ -156,14 +158,16 @@ public class SafeLockScreen extends Screen {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         this.lastPartialTick = partialTick;
-        renderBackground(gg);
+        // 玻璃面板直接压在世界上（不调 renderBackground：那层模糊/泥土底会把世界盖住）。
+        gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
 
         LockPuzzle puzzle = board.puzzle();
         int n = puzzle.columnCount();
 
-        DnUiTheme.drawPanelShell(gg, panelX, panelY, PANEL_W, PANEL_H);
-        // 标题走战术标签条（仓库的「口袋 / 胸挂 / 背包 / 安全箱」同款），文本来自盘面源，可配置。
-        DnUiTheme.drawTacticalLabel(gg, font, source.title(), panelX + 9, panelY + 7, PANEL_W - 90);
+        DnConfigChrome.glassPanel(gg, panelX, panelY, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, panelX, panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
+        DnConfigChrome.glassTitle(gg, font, panelX, panelY, PANEL_W - 60,
+                DnConfigChrome.HEADER_BAR_H, source.title());
 
         renderColumnHeaders(gg, puzzle);
         for (int i = 0; i < n; i++) {
@@ -188,11 +192,11 @@ public class SafeLockScreen extends Screen {
             if (!puzzle.showsHintFor(i, board.activeColumn())) {
                 continue;
             }
-            String text = DnUiTheme.truncatePx(font, puzzle.requiredText(i), colW);
+            String text = DnConfigChrome.ellipsize(font, puzzle.requiredText(i), colW);
             int x = columnX(i) + (colW - font.width(text)) / 2;
             boolean locked = board.isLocked(i);
-            int color = locked ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY;
-            DnUiTheme.drawStringWithShadow(gg, font, text, x, panelY + 22, color);
+            int color = locked ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT;
+            gg.drawString(font, text, x, panelY + DnConfigChrome.HEADER_BAR_H + 4, color, false);
         }
     }
 
@@ -234,18 +238,18 @@ public class SafeLockScreen extends Screen {
         gg.disableScissor();
 
         // 列框 + 锁定线（画在文字之上，位置在行内空白处，不遮字）
-        int frame = locked ? DnUiTheme.HOVER_BORDER
+        int frame = locked ? DnTokens.GLASS_ACCENT
                 : flashing ? (board.lastHit() == LockBoard.Hit.WRONG
-                        ? DnUiTheme.TEXT_WARNING : DnUiTheme.HOVER_BORDER)
-                : focused ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.EDGE_DARK;
+                        ? DnTokens.GLASS_DANGER : DnTokens.GLASS_ACCENT)
+                : focused ? DnTokens.GLASS_TEXT : DnTokens.GLASS_EDGE;
         gg.renderOutline(x, y, w, h, frame);
-        gg.fill(x, bandTop, x + w, bandTop + 2, DnUiTheme.HOVER_BORDER);
-        gg.fill(x, bandTop + rowH - 2, x + w, bandTop + rowH, DnUiTheme.HOVER_BORDER);
+        gg.fill(x, bandTop, x + w, bandTop + 2, DnTokens.GLASS_ACCENT);
+        gg.fill(x, bandTop + rowH - 2, x + w, bandTop + rowH, DnTokens.GLASS_ACCENT);
     }
 
     /** 居中画一行候选文字（超宽按像素截断）。 */
     private void drawRow(GuiGraphics gg, String text, int x, int w, int ty, int color) {
-        String clipped = DnUiTheme.truncatePx(font, text, w - 4);
+        String clipped = DnConfigChrome.ellipsize(font, text, w - 4);
         gg.drawString(font, clipped, x + (w - font.width(clipped)) / 2, ty, color, false);
     }
 
@@ -253,35 +257,35 @@ public class SafeLockScreen extends Screen {
     private int rowColor(LockPuzzle puzzle, int column, int candidateIndex, boolean locked, boolean focused) {
         boolean correct = candidateIndex == puzzle.columns().get(column).correctIndex();
         if (locked) {
-            return correct ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED;
+            return correct ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_FAINT;
         }
         if (correct && puzzle.showsHintFor(column, board.activeColumn())) {
-            return DnUiTheme.HOVER_BORDER;
+            return DnTokens.GLASS_ACCENT;
         }
-        return focused ? DnUiTheme.TEXT_PRIMARY : DnUiTheme.TEXT_MUTED;
+        return focused ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_FAINT;
     }
 
     /** 右侧状态面板：固定 / 失误 / 用时 / 自动解锁倒计时；下半留给「锁定」大按钮。 */
     private void renderInfoPanel(GuiGraphics gg, LockPuzzle puzzle) {
-        DnUiTheme.drawPanelShell(gg, infoX, infoY, INFO_W, INFO_H);
+        DnConfigChrome.glassPanel(gg, infoX, infoY, INFO_W, INFO_H);
         int tx = infoX + 5;
         int ty = infoY + 6;
 
         drawStat(gg, tx, ty, "gui.dn.lock.stat.locked",
-                board.lockedCount() + "/" + puzzle.columnCount(), DnUiTheme.TEXT_PRIMARY);
+                board.lockedCount() + "/" + puzzle.columnCount(), DnTokens.GLASS_TEXT);
         ty += LINE_H;
         drawStat(gg, tx, ty, "gui.dn.lock.stat.miss",
                 String.valueOf(board.missCount()),
-                board.missCount() > 0 ? DnUiTheme.TEXT_WARNING : DnUiTheme.TEXT_MUTED);
+                board.missCount() > 0 ? DnTokens.GLASS_DANGER : DnTokens.GLASS_TEXT_FAINT);
         ty += LINE_H;
         drawStat(gg, tx, ty, "gui.dn.lock.stat.time",
                 String.format(java.util.Locale.ROOT, "%.1fs", board.elapsedMs() / 1000.0),
-                DnUiTheme.TEXT_MUTED);
+                DnTokens.GLASS_TEXT_FAINT);
         if (puzzle.autoUnlockEnabled()) {
             ty += LINE_H;
             drawStat(gg, tx, ty, "gui.dn.lock.stat.auto",
                     String.format(java.util.Locale.ROOT, "%.1fs", board.autoUnlockRemainingMs() / 1000.0),
-                    board.isAutoUnlocked() ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_MUTED);
+                    board.isAutoUnlocked() ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_TEXT_FAINT);
         }
     }
 
@@ -291,7 +295,8 @@ public class SafeLockScreen extends Screen {
     }
 
     private void drawStat(GuiGraphics gg, int x, int y, String key, String value, int valueColor) {
-        gg.drawString(font, Component.translatable(key).getString(), x, y, DnUiTheme.TEXT_MUTED, false);
+        gg.drawString(font, Component.translatable(key).getString(), x, y,
+                DnTokens.GLASS_TEXT_FAINT, false);
         gg.drawString(font, value, x + 34, y, valueColor, false);
     }
 
@@ -301,20 +306,20 @@ public class SafeLockScreen extends Screen {
         gg.fill(barX, barY, barX + barW, barY + barH, COLUMN_BG);
         int filled = (int) Math.round(barW * board.autoUnlockProgress());
         int color = switch (board.phase()) {
-            case OPENED -> DnUiTheme.HOVER_BORDER;
-            case FAILED -> DnUiTheme.TEXT_WARNING;
-            case RUNNING -> DnUiTheme.HOVER_BORDER;
+            case OPENED -> DnTokens.GLASS_SUCCESS;
+            case FAILED -> DnTokens.GLASS_DANGER;
+            case RUNNING -> DnTokens.GLASS_ACCENT;
         };
         if (filled > 0) {
             gg.fill(barX, barY, barX + filled, barY + barH, color);
         }
-        gg.renderOutline(barX, barY, barW, barH, DnUiTheme.EDGE_DARK);
+        gg.renderOutline(barX, barY, barW, barH, DnTokens.GLASS_EDGE);
     }
 
     /**
      * 正方「锁定」大按钮；一盘结束后变成「再来一次」，按错冷却期间变灰并显示剩余秒数。
      *
-     * <p>按钮面与仓库界面的按钮是同一组颜色（{@code DnPanelTheme.drawButton}）。</p>
+     * <p>按钮面与其它玻璃界面同款（{@link DnConfigChrome#glassButton}）。</p>
      */
     private void renderActionButton(GuiGraphics gg, int mouseX, int mouseY) {
         boolean done = board.phase() != LockBoard.Phase.RUNNING;
@@ -322,10 +327,11 @@ public class SafeLockScreen extends Screen {
         String label = cooling
                 ? String.format(java.util.Locale.ROOT, "%.1fs", board.cooldownRemainingMs() / 1000.0)
                 : Component.translatable(done ? "gui.dn.lock.retry" : "gui.dn.lock.lock").getString();
-        DnPanelTheme.drawButton(gg, font, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE,
-                label, cooling ? DnUiTheme.TEXT_MUTED : DnUiTheme.TEXT_PRIMARY, !cooling, mouseX, mouseY);
+        DnConfigChrome.glassButton(gg, font, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE,
+                Component.literal(label), !cooling && DnConfigChrome.inRect(mouseX, mouseY,
+                        buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE), !cooling);
 
-        if (!cooling && DnUiTheme.inRect(mouseX, mouseY, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE)) {
+        if (!cooling && DnConfigChrome.inRect(mouseX, mouseY, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE)) {
             gg.renderTooltip(font, List.of(Component.translatable("gui.dn.lock.tip")),
                     java.util.Optional.empty(), mouseX, mouseY);
         }
@@ -348,16 +354,15 @@ public class SafeLockScreen extends Screen {
                 ? (board.isAutoUnlocked() ? "gui.dn.lock.auto_opened" : "gui.dn.lock.opened")
                 : "gui.dn.lock.failed";
         String msg = Component.translatable(key).getString();
-        int color = opened ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_WARNING;
+        int color = opened ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_DANGER;
         int bh = 24;
         int bw = Math.min(GRID_W, font.width(msg) + 24);
         int bx = gridX + (GRID_W - bw) / 2;
         int by = panelY + 100;
-        // 与仓库面板同款外壳 + 标题条底色，状态色只用在描边与文字上。
-        DnUiTheme.drawPanelShell(gg, bx, by, bw, bh);
-        gg.fill(bx + 1, by + 1, bx + bw - 1, by + bh - 1, DnUiTheme.HEADER_BACKGROUND);
+        // 玻璃外壳，状态色只用在描边与文字上。
+        DnConfigChrome.glassPanel(gg, bx, by, bw, bh);
         gg.renderOutline(bx, by, bw, bh, color);
-        gg.drawCenteredString(font, msg, bx + bw / 2, by + (bh - 8) / 2, color);
+        DnUiTheme.drawCenteredString(gg, font, msg, bx + bw / 2, by + (bh - 8) / 2, color);
     }
 
     // ------------------------------------------------------------------
@@ -366,7 +371,8 @@ public class SafeLockScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && DnUiTheme.inRect(mouseX, mouseY, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE)) {
+        if (button == 0 && DnConfigChrome.inRect(mouseX, mouseY, buttonX, buttonY,
+                BUTTON_SIZE, BUTTON_SIZE)) {
             pressLock();
             return true;
         }

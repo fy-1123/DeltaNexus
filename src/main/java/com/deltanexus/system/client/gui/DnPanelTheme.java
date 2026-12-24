@@ -96,7 +96,7 @@ public final class DnPanelTheme {
 
     /** 面板标题：居中文字 + 下划线。 */
     public static void drawTitle(GuiGraphics gg, Font font, int x, int y, int w, String title, int color) {
-        gg.drawCenteredString(font, title, x + w / 2, y + 5, color);
+        DnUiTheme.drawCenteredString(gg, font, title, x + w / 2, y + 5, color);
         gg.fill(x + 8, y + 17, x + w - 8, y + 18, TITLE_LINE);
     }
 
@@ -120,7 +120,7 @@ public final class DnPanelTheme {
         int border = !active ? BORDER_DISABLED : hot ? ACCENT : PANEL_BORDER_IN;
         gg.fillGradient(x, y, x + w, y + h, bgTop, bgBot);
         gg.renderOutline(x, y, w, h, border);
-        gg.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, !active ? TEXT_DIM : textColor);
+        DnUiTheme.drawCenteredString(gg, font, label, x + w / 2, y + (h - 8) / 2, !active ? TEXT_DIM : textColor);
     }
 
     /**

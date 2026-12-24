@@ -116,7 +116,7 @@ public final class DnUiTheme {
         gg.fill(x + 3, y + 24, x + w - 3, y + 25, DnTokens.BORDER_FAINT);
         gg.fill(x + 6, y + 6, x + w - 6, y + 10, DnTokens.HIGHLIGHT);
         gg.fill(x + 6, y + 20, x + w - 6, y + 21, DnTokens.BORDER_STRONG);
-        drawStringWithShadow(gg, font, title, x + 11, y + 8, titleColor);
+        drawString(gg, font, title, x + 11, y + 8, titleColor);
     }
 
     // ------------------------------------------------------------------
@@ -128,8 +128,8 @@ public final class DnUiTheme {
         String label = font.substrByWidth(text, Math.max(1, w - 12)).getString();
         int width = Math.min(w, Math.max(44, font.width(label) + 12));
         gg.fill(x, y - 3, x + width, y + 11, HEADER_BACKGROUND);
-        gg.fill(x, y - 3, x + 1, y + 11, -1280065606);
-        drawStringWithShadow(gg, font, label, x + 5, y, TACTICAL_TEXT);
+        gg.fill(x, y - 3, x + 1, y + 11, DnTokens.TACTICAL_BAR);
+        drawString(gg, font, label, x + 5, y, TACTICAL_TEXT);
     }
 
     /** 缺失装备提示块。 */
@@ -138,12 +138,12 @@ public final class DnUiTheme {
         int blockW = Math.min(w - 4, Math.max(112, font.width(label) + 30));
         int px = x + (w - blockW) / 2;
         int py = y + 13;
-        gg.fill(px, py, px + blockW, py + 26, -2010445560);
-        gg.fill(px, py, px + blockW, py + 1, -1886432);
-        gg.fill(px, py + 25, px + blockW, py + 26, -1886432);
-        gg.fill(px, py, px + 1, py + 26, -1886432);
-        gg.fill(px + blockW - 1, py, px + blockW, py + 26, -1886432);
-        drawStringWithShadow(gg, font, label, px + 14, py + 8, -1085344);
+        gg.fill(px, py, px + blockW, py + 26, DnTokens.MISSING_BG);
+        gg.fill(px, py, px + blockW, py + 1, DnTokens.MISSING_EDGE);
+        gg.fill(px, py + 25, px + blockW, py + 26, DnTokens.MISSING_EDGE);
+        gg.fill(px, py, px + 1, py + 26, DnTokens.MISSING_EDGE);
+        gg.fill(px + blockW - 1, py, px + blockW, py + 26, DnTokens.MISSING_EDGE);
+        drawString(gg, font, label, px + 14, py + 8, DnTokens.MISSING_TEXT);
     }
 
     /** 空块提示：浅底 + 上下暗边 + 居中文字。 */
@@ -151,11 +151,11 @@ public final class DnUiTheme {
         String label = text.getString();
         int blockW = Math.min(w - 18, Math.max(112, font.width(label) + 24));
         int h = 18;
-        gg.fill(x, y, x + blockW, y + h, 1108019981);
-        gg.fill(x, y, x + blockW, y + 1, -6344656);
-        gg.fill(x, y + h - 1, x + blockW, y + h, -8773086);
+        gg.fill(x, y, x + blockW, y + h, DnTokens.EMPTY_BLOCK_BG);
+        gg.fill(x, y, x + blockW, y + 1, DnTokens.EMPTY_BLOCK_EDGE);
+        gg.fill(x, y + h - 1, x + blockW, y + h, DnTokens.EMPTY_BLOCK_EDGE);
         int tx = x + (blockW - font.width(label)) / 2;
-        drawStringWithShadow(gg, font, label, tx, y + 5, -2069396);
+        drawString(gg, font, label, tx, y + 5, DnTokens.EMPTY_BLOCK_TEXT);
     }
 
     /** 迷你状态指示：3x3 影 + 3x3 彩块。 */
@@ -178,7 +178,7 @@ public final class DnUiTheme {
                         p.getFoodData().getFoodLevel(), 20).getString(),
                 Component.translatable("gui.dn.status.armor",
                         p.getArmorValue(), 20).getString()};
-        int[] colors = {-5253032, -1844046, -8864556};
+        int[] colors = {DnTokens.STAT_HEALTH, DnTokens.STAT_HUNGER, DnTokens.STAT_ARMOR};
         int x = panelX + 5;
         int y0 = panelY + 222;
         for (int i = 0; i < texts.length; i++) {
@@ -279,10 +279,10 @@ public final class DnUiTheme {
         int y0 = y - 1;
         int x1 = x0 + DnUiLayout.SLOT_SIZE;
         int y1 = y0 + DnUiLayout.SLOT_SIZE;
-        gg.fill(x0, y0, x1, y1, -9670532);
-        gg.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, -14013131);
-        gg.fill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, -11381148);
-        gg.fill(x0 + 3, y0 + 3, x1 - 3, y1 - 3, -11841700);
+        gg.fill(x0, y0, x1, y1, DnTokens.SLOT_FRAME_OUTER);
+        gg.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, DnTokens.SLOT_FRAME_DARK);
+        gg.fill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, DnTokens.SLOT_FRAME_MID);
+        gg.fill(x0 + 3, y0 + 3, x1 - 3, y1 - 3, DnTokens.SLOT_FRAME_INNER);
     }
 
     /** 槽位悬停高亮。 */
@@ -316,17 +316,17 @@ public final class DnUiTheme {
         int bg = SLOT_BACKGROUND;
         if (stack != null && !stack.isEmpty()) {
             bg = switch (stack.getRarity()) {
-                case UNCOMMON -> 1884964882;
-                case RARE -> 1881160036;
-                case EPIC -> 1884299874;
+                case UNCOMMON -> DnTokens.RARITY_UNCOMMON_BG;
+                case RARE -> DnTokens.RARITY_RARE_BG;
+                case EPIC -> DnTokens.RARITY_EPIC_BG;
                 default -> SLOT_BACKGROUND;
             };
         }
         gg.fill(x, y, x + 16, y + 16, bg);
-        gg.fill(x - 1, y - 1, x + 17, y, -2142612140);
-        gg.fill(x - 1, y + 16, x + 17, y + 17, -2142612140);
-        gg.fill(x - 1, y, x, y + 16, -2142612140);
-        gg.fill(x + 16, y, x + 17, y + 16, -2142612140);
+        gg.fill(x - 1, y - 1, x + 17, y, DnTokens.SLOT_EDGE);
+        gg.fill(x - 1, y + 16, x + 17, y + 17, DnTokens.SLOT_EDGE);
+        gg.fill(x - 1, y, x, y + 16, DnTokens.SLOT_EDGE);
+        gg.fill(x + 16, y, x + 17, y + 16, DnTokens.SLOT_EDGE);
     }
 
     /** 槽位底（16x16 内填充 + 1px 深色描边）。 */
@@ -347,13 +347,13 @@ public final class DnUiTheme {
         int bottom = top + 18;
         int width = Math.max(font.width(label) + 22, minW);
         gg.fill(x - 3, top, x - 3 + width, bottom, HEADER_BACKGROUND);
-        gg.fill(x - 3, bottom - 1, x - 3 + width, bottom, -15000286);
-        drawStringWithShadow(gg, font, label, x + 5, y, textColor);
+        gg.fill(x - 3, bottom - 1, x - 3 + width, bottom, DnTokens.BORDER_FAINT);
+        drawString(gg, font, label, x + 5, y, textColor);
         // 行尾延伸线（首段 x+6+文本宽+10 起，最长 96）
         int lineX = x + 6 + font.width(label) + 10;
         int lineW = Mth.clamp(x - 3 + width - 6 - lineX, 0, 96);
         if (lineW > 0) {
-            gg.fill(lineX, y + 4, lineX + lineW, y + 5, -15000286);
+            gg.fill(lineX, y + 4, lineX + lineW, y + 5, DnTokens.BORDER_FAINT);
         }
     }
 
@@ -394,6 +394,30 @@ public final class DnUiTheme {
     /** 带投影的纯文本（投影走原版 {@code Font} 自带的 25% 亮度重绘，不是硬叠一层）。 */
     public static void drawStringWithShadow(GuiGraphics gg, Font font, String text, int x, int y, int color) {
         gg.drawString(font, text, x, y, color, true);
+    }
+
+    // ------------------------------------------------------------------
+    // 无阴影文字（0.6.16：界面深色底上原版投影会发糊，所有 GUI 统一走这里）
+    // ------------------------------------------------------------------
+
+    /** 界面用无阴影文本（组件）。{@code shadow = false}。 */
+    public static void drawString(GuiGraphics gg, Font font, Component text, int x, int y, int color) {
+        gg.drawString(font, text, x, y, color, false);
+    }
+
+    /** 界面用无阴影文本（字符串）。{@code shadow = false}。 */
+    public static void drawString(GuiGraphics gg, Font font, String text, int x, int y, int color) {
+        gg.drawString(font, text, x, y, color, false);
+    }
+
+    /** 界面用水平居中无阴影文本（字符串）。{@code centerX} 是中心点。 */
+    public static void drawCenteredString(GuiGraphics gg, Font font, String text, int centerX, int y, int color) {
+        gg.drawString(font, text, centerX - font.width(text) / 2, y, color, false);
+    }
+
+    /** 界面用水平居中无阴影文本（组件）。{@code centerX} 是中心点。 */
+    public static void drawCenteredString(GuiGraphics gg, Font font, Component text, int centerX, int y, int color) {
+        drawCenteredString(gg, font, text.getString(), centerX, y, color);
     }
 
     // ------------------------------------------------------------------
@@ -441,11 +465,11 @@ public final class DnUiTheme {
     // ------------------------------------------------------------------
 
     /** 滚动条轨道底。 */
-    private static final int SCROLL_TRACK = -2010105284;
+    private static final int SCROLL_TRACK = DnTokens.SCROLL_TRACK;
     /** 滚动条滑块（常态）。 */
-    private static final int SCROLL_THUMB = -6978976;
+    private static final int SCROLL_THUMB = DnTokens.SCROLL_THUMB;
     /** 滚动条滑块（拖拽中）。 */
-    private static final int SCROLL_THUMB_DRAG = -1853869;
+    private static final int SCROLL_THUMB_DRAG = DnTokens.SCROLL_THUMB_DRAG;
 
     /** 滑块高度：按可视 / 内容比例缩放，并保证不小于 {@code minH}。 */
     public static int thumbHeight(int viewH, int contentH, int minH) {

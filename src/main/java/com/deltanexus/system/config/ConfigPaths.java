@@ -208,6 +208,7 @@ public final class ConfigPaths {
             new KnownFile(Module.CORE, "global_lore.json", false, false),
             new KnownFile(Module.CORE, "safe_box_restrictions.json", false, false),
             new KnownFile(Module.CORE, "workbenches.json", false, false),
+            new KnownFile(Module.CORE, "map_preview.json", false, false),
             new KnownFile(Module.GRID, "upgrade_tree.json", false, false),
             new KnownFile(Module.GRID, "recipes", true, false),
             new KnownFile(Module.GRID, "deltanexus-sizes.json", false, true),

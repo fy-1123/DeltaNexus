@@ -37,8 +37,8 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
     /** 内边距。 */
     private static final int PAD = 12;
 
-    /** 标题栏高度（与 {@code DnUiTheme#drawPanel} 一致）。 */
-    private static final int HEADER_H = 28;
+    /** 标题栏高度（与 {@link DnConfigChrome#glassHeader} 一致）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
 
     /** 按钮高。 */
     private static final int BTN_H = 18;
@@ -57,22 +57,13 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
     // 所以教程页的步骤点与其它界面的强调色一直有细微色差。
 
     /** 面板外遮罩。 */
-    private static final int BACKDROP = DnTokens.withAlpha(DnTokens.BG_BASE, 0xCC);
-
-    /** 按钮底色（常态）。 */
-    private static final int BTN_BG = DnTokens.BG_RAISED;
-
-    /** 按钮底色（悬停）。 */
-    private static final int BTN_BG_HOVER = DnTokens.BG_RAISED_HOVER;
-
-    /** 按钮描边。 */
-    private static final int BTN_EDGE = DnTokens.BORDER;
+    private static final int BACKDROP = DnTokens.GLASS_SCRIM;
 
     /** 步骤点（未到）。 */
-    private static final int DOT_IDLE = DnTokens.BORDER;
+    private static final int DOT_IDLE = DnTokens.GLASS_EDGE_FAINT;
 
     /** 步骤点（已到）。 */
-    private static final int DOT_DONE = DnTokens.ACCENT;
+    private static final int DOT_DONE = DnTokens.GLASS_ACCENT;
 
     /** 步骤点的直径。 */
     private static final int DOT_SIZE = 6;
@@ -155,7 +146,7 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
     private int buttonAt(double mouseX, double mouseY) {
         for (int i = 0; i < 3; i++) {
             int[] r = buttonRect(i);
-            if (DnUiTheme.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3])) {
+            if (DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3])) {
                 return i;
             }
         }
@@ -172,20 +163,23 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
         int y = panelY();
 
         gg.fill(0, 0, this.width, this.height, BACKDROP);
-        DnUiTheme.drawPanel(gg, this.font, x, y, PANEL_W, PANEL_H, this.title);
+        DnConfigChrome.glassPanel(gg, x, y, PANEL_W, PANEL_H);
+        DnConfigChrome.glassHeader(gg, x, y, PANEL_W, HEADER_H);
+        DnConfigChrome.glassTitle(gg, this.font, x, y, PANEL_W, HEADER_H, this.title);
 
         int step = Math.max(0, Math.min(TutorialState.step(), STEPS.length - 1));
         String[] pair = STEPS[step];
 
         // 步骤序号（右上角）
         Component counter = Component.translatable(KEY_STEP, step + 1, STEPS.length);
-        DnUiTheme.drawStringWithShadow(gg, this.font, counter,
-                x + PANEL_W - 11 - this.font.width(counter), y + 8, DnUiTheme.TEXT_MUTED);
+        gg.drawString(this.font, counter,
+                x + PANEL_W - 11 - this.font.width(counter), y + (HEADER_H - 8) / 2,
+                DnTokens.GLASS_TEXT_SECONDARY, false);
 
         // 步骤标题
         int cursorY = y + HEADER_H + PAD;
-        DnUiTheme.drawSectionLabel(gg, this.font, Component.translatable(pair[0]),
-                x + PAD, cursorY + 4, PANEL_W - PAD * 2, DnUiTheme.SECTION_TEXT);
+        DnConfigChrome.glassSectionHeader(gg, this.font, x + PAD, cursorY + 4,
+                PANEL_W - PAD * 2, Component.translatable(pair[0]));
         cursorY += 22;
 
         // 正文：按 \n 拆行，逐行按像素截断
@@ -193,9 +187,9 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
         String[] lines = body.split("\n");
         int lineW = PANEL_W - PAD * 2 - 4;
         for (int i = 0; i < lines.length && i < MAX_LINES; i++) {
-            DnUiTheme.drawStringWithShadow(gg, this.font,
-                    DnUiTheme.truncatePx(this.font, lines[i], lineW),
-                    x + PAD + 2, cursorY + i * LINE_H, DnUiTheme.TEXT_PRIMARY);
+            gg.drawString(this.font,
+                    DnConfigChrome.ellipsize(this.font, lines[i], lineW),
+                    x + PAD + 2, cursorY + i * LINE_H, DnTokens.GLASS_TEXT, false);
         }
 
         // 步骤点：居中排列
@@ -217,23 +211,18 @@ public class TutorialScreen extends Screen implements DnScreenFeedback {
 
         // 底注
         Component hint = Component.translatable(KEY_HINT);
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                DnUiTheme.truncatePx(this.font, hint.getString(), PANEL_W - PAD * 2),
+        gg.drawString(this.font,
+                DnConfigChrome.ellipsize(this.font, hint.getString(), PANEL_W - PAD * 2),
                 x + (PANEL_W - this.font.width(hint)) / 2, panelY() + PANEL_H - PAD - BTN_H - 30,
-                DnUiTheme.TEXT_MUTED);
+                DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     /** 画一个教程按钮（{@code enabled == false} 时压暗且不响应）。 */
     private void drawButton(GuiGraphics gg, int index, String label, boolean enabled) {
         int[] r = buttonRect(index);
         boolean hot = enabled && index == this.hovered;
-        gg.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], hot ? BTN_BG_HOVER : BTN_BG);
-        gg.renderOutline(r[0], r[1], r[2], r[3], hot ? DnUiTheme.HOVER_BORDER : BTN_EDGE);
-        int color = !enabled ? DnUiTheme.TEXT_MUTED
-                : (hot ? DnUiTheme.HOVER_BORDER : DnUiTheme.TEXT_PRIMARY);
-        DnUiTheme.drawStringWithShadow(gg, this.font,
-                DnUiTheme.truncatePx(this.font, label, r[2] - 8),
-                r[0] + (r[2] - this.font.width(label)) / 2, r[1] + (r[3] - 8) / 2, color);
+        DnConfigChrome.glassButton(gg, this.font, r[0], r[1], r[2], r[3],
+                Component.literal(label), hot, enabled);
     }
 
     // ------------------------------------------------------------------

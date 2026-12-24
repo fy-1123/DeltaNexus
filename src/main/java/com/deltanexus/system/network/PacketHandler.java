@@ -17,6 +17,12 @@ import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SCfgArrayPacket;
 import com.deltanexus.system.network.packet.C2SCfgEditPacket;
 import com.deltanexus.system.network.packet.C2SCfgRequestPacket;
+import com.deltanexus.system.network.packet.C2SHubPermissionQueryPacket;
+import com.deltanexus.system.network.packet.S2CHubPermissionPacket;
+import com.deltanexus.system.network.packet.C2SAdminItemQueryPacket;
+import com.deltanexus.system.network.packet.C2SAdminItemActionPacket;
+import com.deltanexus.system.network.packet.S2CAdminItemStatePacket;
+import com.deltanexus.system.network.packet.C2SMapConfigActionPacket;
 import com.deltanexus.system.network.packet.C2SConfigScenePacket;
 import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
 import com.deltanexus.system.network.packet.C2SDoorEditPacket;
@@ -36,7 +42,6 @@ import com.deltanexus.system.network.packet.C2SSellModePacket;
 import com.deltanexus.system.network.packet.C2STradeBuyPacket;
 import com.deltanexus.system.network.packet.C2STradeOpenPacket;
 import com.deltanexus.system.network.packet.C2STradeSellPacket;
-import com.deltanexus.system.network.packet.C2STerminalOpenPacket;
 import com.deltanexus.system.network.packet.C2SUpgradeSafeBoxPacket;
 import com.deltanexus.system.network.packet.C2SUpgradeWarehousePacket;
 import com.deltanexus.system.network.packet.C2SWarehouseScrollPacket;
@@ -73,6 +78,7 @@ import com.deltanexus.system.network.packet.S2CMatchJoinResultPacket;
 import com.deltanexus.system.network.packet.C2SExtractInteractPacket;
 import com.deltanexus.system.network.packet.C2SMatchValueQueryPacket;
 import com.deltanexus.system.network.packet.S2CExtractionStatesPacket;
+import com.deltanexus.system.network.packet.S2CMapConfigPacket;
 import com.deltanexus.system.network.packet.S2CMatchResultPacket;
 import com.deltanexus.system.network.packet.S2CMatchValuePacket;
 import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
@@ -165,10 +171,6 @@ public final class PacketHandler {
                 C2SRequestSafeBoxPacket::encode, C2SRequestSafeBoxPacket::decode, C2SRequestSafeBoxPacket::handle);
         c2s(C2SSafeBoxClickPacket.class,
                 C2SSafeBoxClickPacket::encode, C2SSafeBoxClickPacket::decode, C2SSafeBoxClickPacket::handle);
-        // P 键终端面板（用户 m00004）：打开权限由服务端判 OP 2，通过后回 SCREEN_TERMINAL
-        c2s(C2STerminalOpenPacket.class,
-                C2STerminalOpenPacket::encode, C2STerminalOpenPacket::decode,
-                C2STerminalOpenPacket::handle);
         // 格式背包（2.0.0Alpha）：旋转光标物品（R 键）
         c2s(RotationPacket.class, RotationPacket::encode, RotationPacket::decode, RotationPacket::handle);
         // 格式背包（2.0.3Alpha）：点击跨格物品非左上角格 -> 捡起整件到光标
@@ -293,6 +295,13 @@ public final class PacketHandler {
                 S2CMatchResultPacket::encode, S2CMatchResultPacket::decode, S2CMatchResultPacket::handle);        s2c(S2CExtractionStatesPacket.class,
                 S2CExtractionStatesPacket::encode, S2CExtractionStatesPacket::decode,
                 S2CExtractionStatesPacket::handle);
+        // B12-F：地图配置面板（列表 / 新建 / 删除 / 脚下记录 A、B / 启停）
+        c2s(C2SMapConfigActionPacket.class,
+                C2SMapConfigActionPacket::encode, C2SMapConfigActionPacket::decode,
+                C2SMapConfigActionPacket::handle);
+        s2c(S2CMapConfigPacket.class,
+                S2CMapConfigPacket::encode, S2CMapConfigPacket::decode,
+                S2CMapConfigPacket::handle);
         // 0.6.0Beta（W21）：容器搜刮改为服务端权威的「开箱逐格揭开」，
         // 旧的 S2CSearchProgressPacket / S2CLootRevealPacket 已删除（槽位同步走原版 broadcastChanges）。
         // 0.6.0Beta（W5-C）：解谜挑战下发 / 失败回执
@@ -381,6 +390,23 @@ public final class PacketHandler {
         s2c(S2CConfigScenePacket.class,
                 S2CConfigScenePacket::encode, S2CConfigScenePacket::decode,
                 S2CConfigScenePacket::handle);
+        // 0.6.13：统一功能大厅的 OP 权限询问（专用服务器客户端拿不到 OP 等级，只能问服务端）
+        c2s(C2SHubPermissionQueryPacket.class,
+                C2SHubPermissionQueryPacket::encode, C2SHubPermissionQueryPacket::decode,
+                C2SHubPermissionQueryPacket::handle);
+        s2c(S2CHubPermissionPacket.class,
+                S2CHubPermissionPacket::encode, S2CHubPermissionPacket::decode,
+                S2CHubPermissionPacket::handle);
+        // 0.6.14：管理员物品属性后台（查询 / 修改动作 / 状态快照）
+        c2s(C2SAdminItemQueryPacket.class,
+                C2SAdminItemQueryPacket::encode, C2SAdminItemQueryPacket::decode,
+                C2SAdminItemQueryPacket::handle);
+        c2s(C2SAdminItemActionPacket.class,
+                C2SAdminItemActionPacket::encode, C2SAdminItemActionPacket::decode,
+                C2SAdminItemActionPacket::handle);
+        s2c(S2CAdminItemStatePacket.class,
+                S2CAdminItemStatePacket::encode, S2CAdminItemStatePacket::decode,
+                S2CAdminItemStatePacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

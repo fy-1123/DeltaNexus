@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,11 +73,12 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         super.init();
         this.sync = WarehouseScreen.lastSync;
 
-        // 两张升级卡片并排居中（每张宽 300）
+        // 两张升级卡片并排居中（每张宽 300）；0.6.16（15期）：内容让出顶栏 + 子标签栏
+        int navTop = DnShellNav.barHeight() + DnShellNav.subBarHeight();
         cardW = 300;
-        cardH = Math.max(220, height - 60);
+        cardH = Math.max(220, height - navTop - 48);
         cardX = Math.max(8, (width - cardW * 2 - 24) / 2);
-        cardY = Math.max(8, (height - cardH) / 2 - 8);
+        cardY = Math.max(navTop + 8, navTop + (height - navTop - cardH) / 2);
         matCols = Math.max(3, (cardW - 20) / MAT_CELL_W);
         matRows = Math.max(2, (cardH - 130) / MAT_CELL_H);
         // 底排两个按钮：「补全缺失材料」+「升级」（各占一半宽度，8px 间距）
@@ -107,14 +109,13 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         renderBackground(gg);
-        // 标题
-        gg.drawCenteredString(font, Component.translatable("gui.dn.special.title").getString(),
-                width / 2, 10, DnPanelTheme.GOLD);
-        gg.fill(width / 2 - 60, 22, width / 2 + 60, 23, DnPanelTheme.TITLE_LINE);
+        // 0.6.16（15期）：常驻顶栏 + 特勤处子标签（设施升级 / 制作台）
+        DnShellNav.renderSubBar(gg, font, width, DnShellNav.SUB_OPS, mouseX, mouseY);
 
         if (sync == null) {
-            gg.drawCenteredString(font, Component.translatable("gui.dn.workbench_ui.loading").getString(),
+            DnUiTheme.drawCenteredString(gg, font, Component.translatable("gui.dn.workbench_ui.loading").getString(),
                     width / 2, height / 2, DnPanelTheme.TEXT_DIM);
+            DnShellNav.render(gg, font, width, this, DnShellNav.SPECIAL, mouseX, mouseY);
             return;
         }
 
@@ -149,6 +150,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         hoverLines = null;
 
         super.render(gg, mouseX, mouseY, partialTick);
+        DnShellNav.render(gg, font, width, this, DnShellNav.SPECIAL, mouseX, mouseY);
     }
 
     /** 渲染一张升级卡片（等级头 + 货币行 + 材料网格 + 升级/补全按钮）。 */
@@ -156,12 +158,12 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
                             int nextLevel, int nextCost, List<SyncWarehousePacket.Material> materials,
                             int scroll, boolean warehouse, int btnX, int btnY, int fillX) {
         if (nextLevel <= 0) {
-            gg.drawCenteredString(font, Component.translatable("gui.dn.warehouse.maxed").getString(),
+            DnUiTheme.drawCenteredString(gg, font, Component.translatable("gui.dn.warehouse.maxed").getString(),
                     x + cardW / 2, y + 40, DnPanelTheme.TEXT_DIM);
             return;
         }
         String lv = "§7Lv" + (nextLevel - 1) + "§r ➜ §eLv" + nextLevel;
-        gg.drawCenteredString(font, lv, x + cardW / 2, y + 26, DnTokens.TEXT_PRIMARY);
+        DnUiTheme.drawCenteredString(gg, font, lv, x + cardW / 2, y + 26, DnTokens.TEXT_PRIMARY);
 
         // 货币行
         int cy = y + 44;
@@ -172,18 +174,18 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
                     gg.renderItem(money, x + 12, cy);
                 }
                 String text = FormatUtil.compactNeed(sync.currencyCount, nextCost);
-                gg.drawString(font, text, x + 34, cy + 4, needColor(sync.currencyCount, nextCost));
+                gg.drawString(font, text, x + 34, cy + 4, needColor(sync.currencyCount, nextCost), false);
                 if (!money.isEmpty() && isHovered(x + 12, cy, 16, 16, mouseX, mouseY)) {
                     setHover(money, x + 12, cy,
                             Component.literal("§7" + FormatUtil.compactNeed(sync.currencyCount, nextCost)));
                 }
             } else {
                 String text = currencyLabel() + ": " + FormatUtil.compactNeed(sync.currencyCount, nextCost);
-                gg.drawString(font, text, x + 14, cy + 4, needColor(sync.currencyCount, nextCost));
+                gg.drawString(font, text, x + 14, cy + 4, needColor(sync.currencyCount, nextCost), false);
             }
         } else {
             gg.drawString(font, Component.translatable("gui.dn.currency.unavailable").getString(),
-                    x + 14, cy + 4, DnTokens.DANGER);
+                    x + 14, cy + 4, DnTokens.DANGER, false);
         }
 
         // 材料网格
@@ -193,7 +195,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         int s = Math.max(0, Math.min(maxScroll, scroll));
         String matTitle = Component.translatable("gui.dn.warehouse.materials").getString()
                 + " " + (materials.size() > perPage ? (s + 1) + "-" + Math.min(materials.size(), s + perPage) + "/" : "") + materials.size();
-        gg.drawString(font, matTitle, x + 12, gy, DnPanelTheme.GOLD);
+        gg.drawString(font, matTitle, x + 12, gy, DnPanelTheme.GOLD, false);
         gy += 12;
 
         int gridBottom = gy + matRows * MAT_CELL_H;
@@ -215,7 +217,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
                 gg.renderItem(stack, mx + 2, my + 2);
             }
             gg.drawString(font, FormatUtil.compactNeed(m.held, m.needed), mx + 21, my + 6,
-                    needColor(m.held, m.needed));
+                    needColor(m.held, m.needed), false);
             if (!stack.isEmpty() && hov) {
                 setHover(stack, mx + 2, my + 2,
                         Component.literal("§7" + Component.translatable("gui.dn.warehouse.material_need",
@@ -225,7 +227,7 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
             }
         }
         if (materials.size() > perPage) {
-            gg.drawCenteredString(font, Component.translatable("gui.dn.warehouse.material_scroll").getString(),
+            DnUiTheme.drawCenteredString(gg, font, Component.translatable("gui.dn.warehouse.material_scroll").getString(),
                     x + cardW / 2, gridBottom + 2, DnPanelTheme.TEXT_DIM);
         }
 
@@ -260,6 +262,13 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // 0.6.16（15期）：顶栏 / 子标签优先消费点击
+        if (DnShellNav.mouseClickedSubBar(this, DnShellNav.SUB_OPS, mouseX, mouseY, button)) {
+            return true;
+        }
+        if (DnShellNav.mouseClicked(this, DnShellNav.SPECIAL, mouseX, mouseY, button)) {
+            return true;
+        }
         if (sync != null) {
             if (sync.nextLevel > 0 && isHovered(whBtnX, whBtnY, btnW, btnH, mouseX, mouseY)) {
                 PacketHandler.sendToServer(new C2SUpgradeWarehousePacket());
@@ -286,6 +295,9 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (mouseY < DnShellNav.barHeight() + DnShellNav.subBarHeight()) {
+            return false;
+        }
         int step = delta > 0 ? -1 : 1;
         int perPage = matCols * matRows;
         // 材料区滚轮（按鼠标所在卡片）
@@ -300,6 +312,16 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            // 0.6.16（15期）：特勤处 ESC 退回上一层（开始游戏首页）
+            DnShellNav.openTab(DnShellNav.MATCH, this);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

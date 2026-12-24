@@ -53,8 +53,7 @@ public class ItemValueLoreTests {
     // ==================================================================
 
     /** A1) 标准写法 / 千分位 / 半角与全角冒号 / '=' 分隔 / 货币前缀。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreValueBasic(GameTestHelper helper) {
+    private void run_loreValueBasic(GameTestHelper helper) {
         check(helper, ItemValueService.parseLoreValue(List.of("价格: 1,234"), "价格") == 1234L,
                 "「价格: 1,234」应解析为 1234");
         check(helper, ItemValueService.parseLoreValue(List.of("价格：1234"), "价格") == 1234L,
@@ -65,12 +64,10 @@ public class ItemValueLoreTests {
                 "'$' 前缀 + 空格应解析为 5000");
         check(helper, ItemValueService.parseLoreValue(List.of("价格: ¥7"), "价格") == 7L,
                 "'¥' 前缀应解析为 7");
-        helper.succeed();
     }
 
     /** A2) 颜色码、&伪码、关键字大小写不敏感、自定义关键字、取第一条命中行。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreValueColorAndKeyword(GameTestHelper helper) {
+    private void run_loreValueColorAndKeyword(GameTestHelper helper) {
         check(helper, ItemValueService.parseLoreValue(List.of("§6价格§r: §e2,500"), "价格") == 2500L,
                 "§ 颜色码应被剥离后解析为 2500");
         check(helper, ItemValueService.parseLoreValue(List.of("&a价格&7: &f88"), "价格") == 88L,
@@ -82,12 +79,10 @@ public class ItemValueLoreTests {
         check(helper, ItemValueService.parseLoreValue(
                         List.of("价格: 10", "价格: 20"), "价格") == 10L,
                 "应取第一条命中行（10）");
-        helper.succeed();
     }
 
     /** A3) 无效行：负数、0、NaN、无分隔符、关键字嵌在句中、空输入。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreValueInvalid(GameTestHelper helper) {
+    private void run_loreValueInvalid(GameTestHelper helper) {
         check(helper, ItemValueService.parseLoreValue(List.of("价格: -50"), "价格") == -1L,
                 "负数应视为无效");
         check(helper, ItemValueService.parseLoreValue(List.of("价格: 0"), "价格") == -1L,
@@ -106,17 +101,14 @@ public class ItemValueLoreTests {
                 "null lore 应返回 -1");
         check(helper, ItemValueService.parseLoreValue(java.util.Arrays.asList((String) null), "价格") == -1L,
                 "null 行应跳过");
-        helper.succeed();
     }
 
     /** A4) 小数取整（截断）与下划线分隔符。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreValueDecimal(GameTestHelper helper) {
+    private void run_loreValueDecimal(GameTestHelper helper) {
         check(helper, ItemValueService.parseLoreValue(List.of("价格: 1,234.75"), "价格") == 1234L,
                 "小数应截断为 1234");
         check(helper, ItemValueService.parseLoreValue(List.of("价格: 1_000"), "价格") == 1000L,
                 "下划线分隔应解析为 1000");
-        helper.succeed();
     }
 
     // ==================================================================
@@ -124,8 +116,7 @@ public class ItemValueLoreTests {
     // ==================================================================
 
     /** B1) 物品 NBT 的 display.Lore（JSON 文本组件）应被读取为价值。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreFromItemNbt(GameTestHelper helper) {
+    private void run_loreFromItemNbt(GameTestHelper helper) {
         ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("minecraft:stone")));
         CompoundTag display = new CompoundTag();
         ListTag lore = new ListTag();
@@ -138,12 +129,10 @@ public class ItemValueLoreTests {
                 "应收集到 2 行 lore，实际 " + ItemValueService.collectLoreLines(stack).size());
         check(helper, ItemValueService.loreUnitValue(stack) == 1234L,
                 "物品 lore 应解析为 1234，实际 " + ItemValueService.loreUnitValue(stack));
-        helper.succeed();
     }
 
     /** B2) 无 lore / 空栈 / 无价格行 → -1（表示未命中，继续走交易行价与 default 兜底）。 */
-    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void loreMissFallback(GameTestHelper helper) {
+    private void run_loreMissFallback(GameTestHelper helper) {
         ItemStack plain = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("minecraft:dirt")));
         check(helper, ItemValueService.loreUnitValue(plain) == -1L,
                 "无 lore 物品应返回 -1（未命中）");
@@ -151,7 +140,6 @@ public class ItemValueLoreTests {
                 "空栈应返回 -1");
         check(helper, ItemValueService.loreUnitValue(null) == -1L,
                 "null 栈应返回 -1");
-        helper.succeed();
     }
 
     // ==================================================================
@@ -163,5 +151,25 @@ public class ItemValueLoreTests {
         if (!ok) {
             helper.fail(message);
         }
+    }
+
+    // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
+
+    /** 合并用例：loreValueBasic / loreValueColorAndKeyword / loreValueInvalid / loreValueDecimal（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void loreParseRules(GameTestHelper helper) {
+        run_loreValueBasic(helper);
+        run_loreValueColorAndKeyword(helper);
+        run_loreValueInvalid(helper);
+        run_loreValueDecimal(helper);
+        helper.succeed();
+    }
+
+    /** 合并用例：loreFromItemNbt / loreMissFallback（断言原样保留，只是少开几次测试）。 */
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
+    public void loreFromNbtAndFallback(GameTestHelper helper) {
+        run_loreFromItemNbt(helper);
+        run_loreMissFallback(helper);
+        helper.succeed();
     }
 }

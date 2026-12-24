@@ -69,7 +69,9 @@ public interface MatchWorldProvider {
         if (definition == null) {
             return select();
         }
-        if (MatchGlobalConfig.get().world().multiInstance() && definition.bounds() != null) {
+        MatchDefinition.Bounds bounds = definition.bounds();
+        if (MatchGlobalConfig.get().world().multiInstance()
+                && bounds != null && !bounds.isSingleBlock()) {
             return VoidMatchWorldProvider.instance();
         }
         return FixedMatchWorldProvider.instance();

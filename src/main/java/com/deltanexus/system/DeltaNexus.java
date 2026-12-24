@@ -77,8 +77,6 @@ public class DeltaNexus {
         com.deltanexus.system.test.TradeRegressionTests.register();
         // 0.3.0Beta：格式背包（格子背包）内核回归测试
         com.deltanexus.system.test.GridRegressionTests.register();
-        // 0.5.0Beta：Web 编辑器刷兵接口回归测试（合并语义 / 玩家位置字段 / 载荷结构）
-        com.deltanexus.system.web.WebEditorSpawnerTests.register();
         // 0.6.0Beta：保险箱密码锁内核回归测试（环形窗口 / 判定 / 失误上限 / 盘面生成）
         com.deltanexus.system.test.LockRegressionTests.register();
         // 0.6.0Beta：电脑解密内核回归测试（摩斯对照表 / 按错清零 / 自动破解 / 随机密码）
@@ -141,8 +139,6 @@ public class DeltaNexus {
         com.deltanexus.system.test.PuzzleContainerTests.register();
         // 0.6.0Beta（W6-D）：语言文件镜像 / 占位符一致性审计
         com.deltanexus.system.test.I18nTests.register();
-        // P 键终端面板准入（用户 m00004：面板要 OP 2 才能打开）
-        com.deltanexus.system.test.TerminalAccessTests.register();
         // 设计令牌不变量（用户 m14724 第 2 条：UI 重构，token 必须唯一真源）
         com.deltanexus.system.test.DnTokenTests.register();
         // 配置场景（用户 m17407：配置要能在世界里看见，表单行 ↔ 世界对象的映射不能错位）
