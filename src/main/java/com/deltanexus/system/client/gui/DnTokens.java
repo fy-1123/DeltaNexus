@@ -155,6 +155,31 @@ public final class DnTokens {
     public static final int INFO = 0xFF5FC9D6;
 
     // ================================================================
+    // 撤离点内提示框（0.6.21，屏幕上方居中的「即将撤离」提示）
+    // ================================================================
+
+    /** 提示框外框 / 虚线。 */
+    public static final int PROMPT_EDGE = 0xFF4CD07A;
+
+    /** 提示框标题条底色（深绿）。 */
+    public static final int PROMPT_HEADER = 0xFF0F3B24;
+
+    /** 提示框面板底色（压暗的墨绿）。 */
+    public static final int PROMPT_BACKGROUND = 0xF00A1F14;
+
+    /** 提示框倒计时数码管（亮绿）。 */
+    public static final int PROMPT_DIGIT = 0xFF5FD68A;
+
+    /** 提示框分隔虚线。 */
+    public static final int PROMPT_DASH = 0xFF2F8F55;
+
+    /** 提示框「等待中…」文字。 */
+    public static final int PROMPT_WAITING = 0xFF9FE8B8;
+
+    /** 提示框标题文字。 */
+    public static final int PROMPT_TITLE = 0xFFEAFBF0;
+
+    // ================================================================
     // 品质色（物品稀有度，五档）
     // ================================================================
 

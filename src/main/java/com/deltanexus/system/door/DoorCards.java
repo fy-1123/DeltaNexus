@@ -18,7 +18,9 @@ import javax.annotation.Nullable;
  * <p>NBT 键（固定，改了就断存档兼容）：</p>
  * <ul>
  *   <li>{@code deltanexus.keycard.id}——卡 id（对应 {@link DoorCardDef#id}）；</li>
- *   <li>{@code deltanexus.keycard.uses}——耐久卡剩余次数（永久/一次性卡不写）。</li>
+ *   <li>{@code deltanexus.keycard.uses}——耐久卡剩余次数（永久/一次性卡不写）；</li>
+ *   <li>{@code deltanexus.keycard.max_uses}——耐久卡耐久上限（0.6.21 起由 {@link #create} 写入，
+ *       旧卡没有这个键时靠客户端 {@code ClientDoorConfigState} 的卡定义兜底）。</li>
  * </ul>
  *
  * <p><b>不写 lore</b>：显示名与剩余次数由客户端 {@code ItemTooltipEvent} 渲染
@@ -30,6 +32,8 @@ public final class DoorCards {
     public static final String KEY_ID = "deltanexus.keycard.id";
     /** 剩余次数的 NBT 键（耐久卡）。 */
     public static final String KEY_USES = "deltanexus.keycard.uses";
+    /** 耐久上限的 NBT 键（耐久卡，0.6.21 起写入）。 */
+    public static final String KEY_MAX_USES = "deltanexus.keycard.max_uses";
 
     private DoorCards() {
     }
@@ -53,6 +57,7 @@ public final class DoorCards {
         setCardId(stack, def.id);
         if (def.kind == DoorCardDef.Kind.DURABLE) {
             setUses(stack, def.maxUses());
+            setMaxUses(stack, def.maxUses());
         }
         return stack;
     }
@@ -147,6 +152,38 @@ public final class DoorCards {
             return fallback;
         }
         return Math.max(0, tag.getInt(KEY_USES));
+    }
+
+    /**
+     * 写耐久上限。
+     *
+     * @param stack 物品堆
+     * @param maxUses 耐久上限（至少 1）
+     */
+    public static void setMaxUses(ItemStack stack, int maxUses) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        stack.getOrCreateTag().putInt(KEY_MAX_USES, Math.max(1, maxUses));
+    }
+
+    /**
+     * 读耐久上限。
+     *
+     * @param stack 物品堆
+     * @param fallback 没有该键时的返回值
+     * @return 耐久上限；没有键返回 {@code fallback}
+     */
+    public static int maxUsesOf(ItemStack stack, int fallback) {
+        if (stack == null || stack.isEmpty()) {
+            return fallback;
+        }
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(KEY_MAX_USES)) {
+            return fallback;
+        }
+        int value = tag.getInt(KEY_MAX_USES);
+        return value <= 0 ? fallback : value;
     }
 
     /**

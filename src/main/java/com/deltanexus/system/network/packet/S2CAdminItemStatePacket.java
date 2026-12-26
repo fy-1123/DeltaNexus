@@ -32,12 +32,15 @@ public final class S2CAdminItemStatePacket {
     public static final int MAX_KIND = 16;
     public static final int MAX_CATEGORIES = 64;
     public static final int MAX_GOODS = 64;
+    public static final int MAX_NBT = 8192;
 
     public final boolean ok;
     public final String messageKey;
     public final String messageArg;
     /** 规范化后的物品/物品 id（空串 = 无法解析）。 */
     public final String itemId;
+    /** 本次查询/操作的目标变体模板（SNBT，空串 = 物品级）。 */
+    public final String nbt;
     /** 物品是否真实存在（不是 air）。 */
     public final boolean itemValid;
     public final int sizeW;
@@ -53,7 +56,7 @@ public final class S2CAdminItemStatePacket {
     public final long suggestedPrice;
 
     public S2CAdminItemStatePacket(boolean ok, String messageKey, String messageArg,
-                                   String itemId, boolean itemValid,
+                                   String itemId, String nbt, boolean itemValid,
                                    int sizeW, int sizeH, boolean sizeCustom,
                                    String gearKind, int gearW, int gearH,
                                    List<Cat> categories, List<Good> goods, long suggestedPrice) {
@@ -61,6 +64,7 @@ public final class S2CAdminItemStatePacket {
         this.messageKey = clamp(messageKey, MAX_MESSAGE);
         this.messageArg = clamp(messageArg, MAX_ARG);
         this.itemId = clamp(itemId, MAX_ID);
+        this.nbt = clamp(nbt, MAX_NBT);
         this.itemValid = itemValid;
         this.sizeW = sizeW;
         this.sizeH = sizeH;
@@ -120,6 +124,11 @@ public final class S2CAdminItemStatePacket {
         return this.itemId;
     }
 
+    /** 目标变体模板（SNBT，空串 = 物品级）。 */
+    public String nbt() {
+        return this.nbt;
+    }
+
     public boolean itemValid() {
         return this.itemValid;
     }
@@ -165,6 +174,7 @@ public final class S2CAdminItemStatePacket {
         buf.writeUtf(msg.messageKey, MAX_MESSAGE);
         buf.writeUtf(msg.messageArg, MAX_ARG);
         buf.writeUtf(msg.itemId, MAX_ID);
+        buf.writeUtf(msg.nbt, MAX_NBT);
         buf.writeBoolean(msg.itemValid);
         buf.writeVarInt(msg.sizeW);
         buf.writeVarInt(msg.sizeH);
@@ -191,6 +201,7 @@ public final class S2CAdminItemStatePacket {
         String messageKey = buf.readUtf(MAX_MESSAGE);
         String messageArg = buf.readUtf(MAX_ARG);
         String itemId = buf.readUtf(MAX_ID);
+        String nbt = buf.readUtf(MAX_NBT);
         boolean itemValid = buf.readBoolean();
         int sizeW = buf.readVarInt();
         int sizeH = buf.readVarInt();
@@ -209,7 +220,7 @@ public final class S2CAdminItemStatePacket {
             gs.add(new Good(buf.readUtf(MAX_ID), buf.readUtf(MAX_NAME), buf.readBoolean()));
         }
         long suggestedPrice = buf.readLong();
-        return new S2CAdminItemStatePacket(ok, messageKey, messageArg, itemId, itemValid,
+        return new S2CAdminItemStatePacket(ok, messageKey, messageArg, itemId, nbt, itemValid,
                 sizeW, sizeH, sizeCustom, gearKind, gearW, gearH, cats, gs, suggestedPrice);
     }
 

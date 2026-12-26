@@ -108,7 +108,7 @@ public final class ItemValueService {
         String itemId = key == null ? "" : key.toString();
 
         // ItemSizeConfig.sizeOf 永不返回 null（未配置 = 1x1）。
-        GridSize size = ItemSizeConfig.sizeOf(item);
+        GridSize size = ItemSizeConfig.sizeOf(stack);
 
         Set<String> tags = new HashSet<>();
         stack.getTags().forEach(tag -> tags.add("#" + tag.location()));

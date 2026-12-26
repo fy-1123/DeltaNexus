@@ -51,7 +51,7 @@ public record GridEntry(ItemStack stack, GridSize size, boolean rotated) {
         if (stack == null || stack.isEmpty()) {
             return GridSize.SINGLE;
         }
-        return ItemSizeConfig.sizeOf(stack.getItem());
+        return ItemSizeConfig.sizeOf(stack);
     }
 
     public boolean isEmpty() {

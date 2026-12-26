@@ -169,29 +169,33 @@ public class DnHubScreen extends Screen {
         int cardW = (contentWidth - CARD_GAP * (cols - 1)) / cols;
 
         int y = contentTop;
-        int col = cols;
+        int col = 0;
+        int bottom = contentTop;
         String lastSection = null;
         for (Card card : cards) {
             if (!card.section().equals(lastSection)) {
+                // 换分组：先把上一组的半行收尾，再留分组间距 + 新分组标题高度
                 if (lastSection != null) {
-                    y += SECTION_H + 2;
+                    if (col > 0) {
+                        y += CARD_H + CARD_GAP;
+                    }
+                    y += CARD_GAP + 4;
                 }
                 lastSection = card.section();
-                col = cols;
+                y += SECTION_H;
+                col = 0;
             }
             if (col >= cols) {
-                y += SECTION_H;
+                y += CARD_H + CARD_GAP;
                 col = 0;
             }
             int x = contentLeft + col * (cardW + CARD_GAP);
             cardRects.add(new int[]{x, y, cardW, CARD_H});
             rectActions.add(card.action());
+            bottom = y + CARD_H;
             col++;
-            if (col >= cols) {
-                y += CARD_H + CARD_GAP;
-            }
         }
-        contentHeight = y + (col < cols ? CARD_H : 0) - contentTop;
+        contentHeight = Math.max(0, bottom - contentTop);
         int maxScroll = maxScroll();
         scroll = Math.max(0, Math.min(maxScroll, scroll));
     }

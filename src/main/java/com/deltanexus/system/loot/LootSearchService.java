@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.container.LootContainerMenu;
+import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleService;
 
@@ -133,6 +134,22 @@ public final class LootSearchService {
     /** tick 计数（诊断用）。 */
     private static final AtomicLong TICK_COUNTER = new AtomicLong();
 
+    /**
+     * 战局 id → 本局内打开过的容器 UUID（{@link #resetForRaid} 开局 / 终局整批清理用）。
+     *
+     * <p>多实例空维度里，容器坐标会随战局格子平移；按「战局 id」记一份打开过的容器，
+     * 就能在开局与终局两处都无条件清掉本局记录，不依赖能不能算出实际坐标范围。</p>
+     */
+    private static final Map<String, Set<UUID>> RAID_CONTAINERS = new ConcurrentHashMap<>();
+
+    /**
+     * 「每局一次」表（{@code reset_mode = match}）里搜空的容器键。
+     *
+     * <p>搜空后写进这里，直到 {@link #resetForRaid} / {@link #clearContainerRecords} 清掉之前
+     * 不再允许重新掷表；玩家重开只能看到上次没拿走的剩货（{@link #LEFTOVERS}）。</p>
+     */
+    private static final Set<String> MATCH_LOCKED = ConcurrentHashMap.newKeySet();
+
     private LootSearchService() {
     }
 
@@ -172,8 +189,9 @@ public final class LootSearchService {
         }
         registerContainer(containerId, pos);
         registerTableId(containerId, tableId);
+        registerMatchContainer(player.getUUID(), containerId);
         UUID playerId = player.getUUID();
-        String key = searchKey(containerId, playerId);
+        String key = stateKey(containerId, playerId);
         LootContainerMenu menu = menuOf(player);
         if (menu == null) {
             DeltaNexus.LOGGER.debug("[DN][战利品] 玩家 {} 当前菜单不是战利品容器，跳过开箱揭格",
@@ -187,6 +205,14 @@ public final class LootSearchService {
             announceCooldown(player, cooling);
             if (!hasLeftovers(containerId, playerId)) {
                 // 不掷表、不铺占位：容器保持空的，玩家看到的是「空箱子 + 冷却提示」
+                return false;
+            }
+        }
+        // 每局一次：本局内搜空过 → 不再掷表；有剩货就摆回剩货（玩家可以回来拿东西）
+        LootTable boundTable = tableId == null || tableId.isBlank() ? null : LootConfig.table(tableId);
+        if (boundTable != null && boundTable.matchOnce() && MATCH_LOCKED.contains(key)) {
+            if (!hasLeftovers(containerId, playerId)) {
+                announceMatchEmpty(player);
                 return false;
             }
         }
@@ -369,7 +395,7 @@ public final class LootSearchService {
             // 已搜完、只是回来拿东西：把「拿走后剩下什么」记下来
             UUID containerId = menu == null ? null : containerIdOf(player, null);
             if (containerId != null) {
-                String key = searchKey(containerId, playerId);
+                String key = stateKey(containerId, playerId);
                 Set<Integer> searched = SEARCHED.get(key);
                 if (searched != null && !searched.isEmpty()) {
                     LEFTOVERS.put(key,
@@ -379,7 +405,7 @@ public final class LootSearchService {
             return false;
         }
         session.pause(System.currentTimeMillis());
-        String key = searchKey(session.containerId(), playerId);
+        String key = stateKey(session.containerId(), playerId);
         PAUSED.put(key, session);
         // 容器内容此刻就是「这一局剩下的东西」：占位跳过，真物品快照留着重开摆回
         if (menu != null) {
@@ -402,7 +428,9 @@ public final class LootSearchService {
         LootSearchSession session = SESSIONS.remove(playerId);
         PLAYERS.remove(playerId);
         String suffix = '|' + playerId.toString();
-        PAUSED.keySet().removeIf(key -> key.endsWith(suffix));
+        // 共享表（global=true）的暂停键只有容器 UUID，按会话归属精确清；非共享按 playerId 后缀清
+        PAUSED.entrySet().removeIf(entry -> entry.getKey().endsWith(suffix)
+                || playerId.equals(entry.getValue().playerId()));
         LEFTOVERS.keySet().removeIf(key -> key.endsWith(suffix));
         if (session == null) {
             return false;
@@ -498,12 +526,15 @@ public final class LootSearchService {
         String tableId = session.tableId();
         LootTable table = tableId == null ? null : LootConfig.table(tableId);
         UUID playerId = player.getUUID();
-        String key = searchKey(session.containerId(), playerId);
+        String key = stateKey(session.containerId(), playerId);
         LootContainerMenu menu = menuOf(player);
         if (menu != null) {
             LEFTOVERS.put(key, snapshotOf(menu.container(), menu.container().getContainerSize()));
         }
-        if (table != null && table.resets()) {
+        if (table != null && table.matchOnce()) {
+            // 每局一次：搜空即锁，本局内不再掷表；开局 / 终局由 resetForRaid 解锁
+            MATCH_LOCKED.add(key);
+        } else if (table != null && table.resets()) {
             startCooldown(session.containerId(), playerId, table.resetSeconds(),
                     table.global(), nowMs);
             announceCooldown(player, table.resetSeconds() * 1000L);
@@ -701,13 +732,13 @@ public final class LootSearchService {
         if (containerId == null || playerId == null) {
             return false;
         }
-        Set<Integer> slots = SEARCHED.get(searchKey(containerId, playerId));
+        Set<Integer> slots = SEARCHED.get(stateKey(containerId, playerId));
         return slots != null && slots.contains(slot);
     }
 
     /** 标记已搜过（幂等）。 */
     private static void markSearched(UUID containerId, UUID playerId, int slot) {
-        SEARCHED.computeIfAbsent(searchKey(containerId, playerId),
+        SEARCHED.computeIfAbsent(stateKey(containerId, playerId),
                 key -> ConcurrentHashMap.newKeySet()).add(slot);
     }
 
@@ -722,7 +753,7 @@ public final class LootSearchService {
         if (containerId == null || playerId == null) {
             return Collections.emptySet();
         }
-        Set<Integer> slots = SEARCHED.get(searchKey(containerId, playerId));
+        Set<Integer> slots = SEARCHED.get(stateKey(containerId, playerId));
         return slots == null ? Collections.emptySet()
                 : Collections.unmodifiableSet(new LinkedHashSet<>(slots));
     }
@@ -741,7 +772,7 @@ public final class LootSearchService {
         if (containerId == null || playerId == null) {
             return false;
         }
-        List<ItemStack> leftovers = LEFTOVERS.get(searchKey(containerId, playerId));
+        List<ItemStack> leftovers = LEFTOVERS.get(stateKey(containerId, playerId));
         if (leftovers == null || leftovers.isEmpty()) {
             return false;
         }
@@ -824,11 +855,13 @@ public final class LootSearchService {
             return;
         }
         if (global) {
+            // 共享表的键是裸容器 UUID（stateKey），旧数据还可能有 containerId|playerId 形态
             String prefix = containerId + "|";
-            COOLDOWN_UNTIL.keySet().removeIf(key -> key.startsWith(prefix));
-            SEARCHED.keySet().removeIf(key -> key.startsWith(prefix));
-            PAUSED.keySet().removeIf(key -> key.startsWith(prefix));
-            LEFTOVERS.keySet().removeIf(key -> key.startsWith(prefix));
+            String bare = containerId.toString();
+            COOLDOWN_UNTIL.keySet().removeIf(key -> key.startsWith(prefix) || key.equals(bare));
+            SEARCHED.keySet().removeIf(key -> key.startsWith(prefix) || key.equals(bare));
+            PAUSED.keySet().removeIf(key -> key.startsWith(prefix) || key.equals(bare));
+            LEFTOVERS.keySet().removeIf(key -> key.startsWith(prefix) || key.equals(bare));
             return;
         }
         if (playerId == null) {
@@ -854,6 +887,78 @@ public final class LootSearchService {
     }
 
     /**
+     * 搜刮状态键（已搜格 / 暂停会话 / 剩货 / 每局一次锁共用）。
+     *
+     * <p>{@code global=true} 的表用裸容器 UUID（全服 / 全队共享一份状态）；
+     * 否则用 {@code containerId|playerId}（每人独立）。</p>
+     *
+     * @param containerId 容器 UUID
+     * @param playerId    玩家 UUID
+     * @return 状态键
+     */
+    private static String stateKey(UUID containerId, UUID playerId) {
+        return sharedFor(containerId) ? containerId.toString() : searchKey(containerId, playerId);
+    }
+
+    /**
+     * @param containerId 容器 UUID
+     * @return 该容器当前绑定的表是否 {@code global=true}（共享一份搜刮状态）
+     */
+    private static boolean sharedFor(UUID containerId) {
+        if (containerId == null) {
+            return false;
+        }
+        String tableId = CONTAINER_TABLES.get(containerId);
+        if (tableId == null) {
+            return false;
+        }
+        LootTable table = LootConfig.table(tableId);
+        return table != null && table.global();
+    }
+
+    /**
+     * 把容器记到玩家当前所在战局的账下（战局开局 / 终局整批清空用）。
+     *
+     * <p>玩家不在任何战局里（大厅里开箱子）时什么也不记。</p>
+     *
+     * @param playerId    玩家 UUID
+     * @param containerId 容器 UUID
+     */
+    private static void registerMatchContainer(UUID playerId, UUID containerId) {
+        if (playerId == null || containerId == null) {
+            return;
+        }
+        MatchManager.byPlayer(playerId).ifPresent(match ->
+                RAID_CONTAINERS.computeIfAbsent(match.id(), id -> ConcurrentHashMap.newKeySet())
+                        .add(containerId));
+    }
+
+    /**
+     * 清空某个战局内打开过的全部容器的搜刮记录（开局 / 终局清场用）。
+     *
+     * <p>配合 {@code MatchEvents} 在「进入 RUNNING」与「进入 ENDED」两处调用：
+     * 一局开始前与本局结束后，本局碰过的容器重新变回「没搜过」，包括
+     * {@code reset_mode = match} 的每局一次锁。战局 id 没有记录时返回 0。</p>
+     *
+     * @param raidId 战局 id
+     * @return 清掉的记录条数
+     */
+    public static int resetForRaid(String raidId) {
+        if (raidId == null || raidId.isBlank()) {
+            return 0;
+        }
+        Set<UUID> containers = RAID_CONTAINERS.remove(raidId.trim());
+        if (containers == null || containers.isEmpty()) {
+            return 0;
+        }
+        int removed = 0;
+        for (UUID containerId : containers) {
+            removed += clearContainerRecords(containerId);
+        }
+        return removed;
+    }
+
+    /**
      * 给玩家弹一条「冷却中」提示（{@code msg.dn.loot.search.cooling}）。
      *
      * @param player      玩家（null → 忽略）
@@ -872,6 +977,18 @@ public final class LootSearchService {
         player.displayClientMessage(
                 Component.translatable("msg.dn.loot.search.cooling", durationComponent(seconds)),
                 true);
+    }
+
+    /**
+     * 给玩家弹一条「本局已经搜过」提示（{@code msg.dn.loot.search.match_empty}）。
+     *
+     * @param player 玩家（null / 假玩家无连接 → 忽略）
+     */
+    public static void announceMatchEmpty(ServerPlayer player) {
+        if (player == null || player.connection == null) {
+            return;
+        }
+        player.displayClientMessage(Component.translatable("msg.dn.loot.search.match_empty"), true);
     }
 
     /**
@@ -996,28 +1113,36 @@ public final class LootSearchService {
             return 0;
         }
         String prefix = containerId + "|";
+        String bare = containerId.toString();
         int removed = 0;
         for (String key : new ArrayList<>(SEARCHED.keySet())) {
-            if (key.startsWith(prefix)) {
+            if (key.startsWith(prefix) || key.equals(bare)) {
                 SEARCHED.remove(key);
                 removed++;
             }
         }
         for (String key : new ArrayList<>(PAUSED.keySet())) {
-            if (key.startsWith(prefix)) {
+            if (key.startsWith(prefix) || key.equals(bare)) {
                 PAUSED.remove(key);
                 removed++;
             }
         }
         for (String key : new ArrayList<>(LEFTOVERS.keySet())) {
-            if (key.startsWith(prefix)) {
+            if (key.startsWith(prefix) || key.equals(bare)) {
                 LEFTOVERS.remove(key);
                 removed++;
             }
         }
         for (String key : new ArrayList<>(COOLDOWN_UNTIL.keySet())) {
-            if (key.startsWith(prefix) || key.equals(containerId.toString())) {
+            if (key.startsWith(prefix) || key.equals(bare)) {
                 COOLDOWN_UNTIL.remove(key);
+                removed++;
+            }
+        }
+        // 每局一次锁也随容器记录一起清（战局重置 / 管理员重置 / 改表）
+        for (String key : new ArrayList<>(MATCH_LOCKED)) {
+            if (key.startsWith(prefix) || key.equals(bare)) {
+                MATCH_LOCKED.remove(key);
                 removed++;
             }
         }
@@ -1114,6 +1239,7 @@ public final class LootSearchService {
         collectContainerIds(PAUSED.keySet(), live);
         collectContainerIds(LEFTOVERS.keySet(), live);
         collectContainerIds(COOLDOWN_UNTIL.keySet(), live);
+        collectContainerIds(MATCH_LOCKED, live);
         for (LootSearchSession session : SESSIONS.values()) {
             live.add(session.containerId());
         }
@@ -1155,6 +1281,8 @@ public final class LootSearchService {
         POSITION_IDS.clear();
         SEARCHED.clear();
         COOLDOWN_UNTIL.clear();
+        MATCH_LOCKED.clear();
+        RAID_CONTAINERS.clear();
         MENU_IDS.clear();
         TICK_COUNTER.set(0L);
     }
@@ -1198,7 +1326,7 @@ public final class LootSearchService {
             return Collections.emptyMap();
         }
         Map<Integer, ItemStack> out = new LinkedHashMap<>();
-        LootSearchSession session = PAUSED.get(searchKey(containerId, playerId));
+        LootSearchSession session = PAUSED.get(stateKey(containerId, playerId));
         if (session == null) {
             session = SESSIONS.get(playerId);
             if (session != null && !containerId.equals(session.containerId())) {

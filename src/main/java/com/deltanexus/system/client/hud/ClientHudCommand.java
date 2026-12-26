@@ -16,17 +16,17 @@ import java.util.Locale;
  * <pre>
  * /dn hud                         打开 HUD 布局编辑器
  * /dn hud editor                  同上（便于脚本/键位一致）
- * /dn hud toggle &lt;element&gt;        开关某个元素（raid_info/extract_points）
+ * /dn hud toggle &lt;element&gt;        开关某个元素（raid_info）
  * /dn hud anchor &lt;anchor&gt;         设置锚点（top_left/top_right/bottom_left/bottom_right）
  * /dn hud offset &lt;x&gt; &lt;y&gt;          设置像素偏移（各轴 -64~64）
- * /dn hud page &lt;size&gt; &lt;seconds&gt;   设置撤离点每页数量与自动翻页间隔
- * /dn hud info                    打印当前配置
+ * /dn hud info                    打印当前配置（含撤离点提示框偏移/缩放）
  * /dn hud reload                  从磁盘重新读取
  * /dn hud save                    立即写盘
  * </pre>
  *
  * <p>纯客户端命令（不经过服务端），由 {@code DnClientCommands} 合并进 {@code /dn} 根；
- * 与旧 HUD 的关系：关掉 {@code unified} 只关闭右上角战局面板，撤离点/子弹等级面板始终独立显示。</p>
+ * 与旧 HUD 的关系：关掉 {@code unified} 只关闭右上角战局面板；0.6.23 起撤离点旧列表面板与
+ * {@code page} 子命令已删除，提示框位置/缩放改用 HUD 编辑器调整。</p>
  */
 public final class ClientHudCommand {
 
@@ -35,8 +35,6 @@ public final class ClientHudCommand {
     private static final String ARG_ANCHOR = "anchor";
     private static final String ARG_X = "x";
     private static final String ARG_Y = "y";
-    private static final String ARG_SIZE = "size";
-    private static final String ARG_SECONDS = "seconds";
 
     private ClientHudCommand() {
     }
@@ -61,14 +59,6 @@ public final class ClientHudCommand {
                                         .executes(context -> offset(context.getSource(),
                                                 IntegerArgumentType.getInteger(context, ARG_X),
                                                 IntegerArgumentType.getInteger(context, ARG_Y))))))
-                .then(Commands.literal("page")
-                        .then(Commands.argument(ARG_SIZE, IntegerArgumentType.integer(
-                                        DnHudConfig.MIN_PAGE_SIZE, DnHudConfig.MAX_PAGE_SIZE))
-                                .then(Commands.argument(ARG_SECONDS, IntegerArgumentType.integer(
-                                                DnHudConfig.MIN_PAGE_INTERVAL, DnHudConfig.MAX_PAGE_INTERVAL))
-                                        .executes(context -> page(context.getSource(),
-                                                IntegerArgumentType.getInteger(context, ARG_SIZE),
-                                                IntegerArgumentType.getInteger(context, ARG_SECONDS))))))
                 .then(Commands.literal("info")
                         .executes(context -> info(context.getSource())))
                 .then(Commands.literal("reload")
@@ -112,23 +102,17 @@ public final class ClientHudCommand {
                 config.offsetX(), config.offsetY()));
     }
 
-    private static int page(CommandSourceStack source, int size, int seconds) {
-        DnHudConfig config = DnHudConfig.get();
-        config.setExtractPageSize(size);
-        config.setExtractPageIntervalSeconds(seconds);
-        config.save();
-        return reply(source, Component.translatable("msg.dn.hud.page_set",
-                config.extractPageSize(), config.extractPageIntervalSeconds()));
-    }
-
     private static int info(CommandSourceStack source) {
         DnHudConfig config = DnHudConfig.get();
         reply(source, Component.translatable("msg.dn.hud.info.header",
                 Component.translatable(config.unified() ? "gui.dn.hud.on" : "gui.dn.hud.off"),
                 Component.translatable("gui.dn.hud.anchor." + config.anchor().id()),
                 config.offsetX(), config.offsetY(),
-                config.panelWidth(), config.extractPageSize(),
-                config.extractPageIntervalSeconds()));
+                config.panelWidth()));
+        reply(source, Component.translatable("msg.dn.hud.info.prompt",
+                Component.translatable(config.extractShowPrompt() ? "gui.dn.hud.on" : "gui.dn.hud.off"),
+                config.extractPromptOffsetX(), config.extractPromptOffsetY(),
+                config.extractPromptScalePercent() + "%"));
         for (HudElement element : HudElement.values()) {
             reply(source, Component.translatable("msg.dn.hud.info.element",
                     Component.translatable(element.langKey()),

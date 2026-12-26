@@ -502,7 +502,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
 
     /** 命中测试：返回被点中的装备种类（未命中 = null）。 */
     private GearKind gearAt(double mx, double my) {
-        PlayerLayout L = PlayerLayout.compute(width, height);
+        PlayerLayout L = layout();
         for (GearKind kind : GearKind.values()) {
             if (hit(mx, my, L.gearX, gearY(L, kind), PlayerLayout.PITCH, PlayerLayout.PITCH)) {
                 return kind;
@@ -698,7 +698,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
      * 否则低等级玩家（解锁行数少、面板更短）会看到按钮悬在面板下方的空白处。</p>
      */
     private int infoStripY() {
-        PlayerLayout L = PlayerLayout.compute(width, height);
+        PlayerLayout L = layout();
         int rows = Math.max(1, Math.min(unlockedRows(), WarehouseMenu.WAREHOUSE_ROWS));
         return L.whY + rows * PlayerLayout.PITCH;
     }
@@ -711,7 +711,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
      * 自网格底沿下 1px 起、垂直居中于 18px 行信息条；左侧与网格首列取齐（原为网格左外 4px）。</p>
      */
     private BtnRect sellBtnRect() {
-        PlayerLayout L = PlayerLayout.compute(width, height);
+        PlayerLayout L = layout();
         return new BtnRect(L.whX + 2, infoStripY() + 1, 54, 17);
     }
 

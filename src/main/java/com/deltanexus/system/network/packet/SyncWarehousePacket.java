@@ -43,7 +43,8 @@ public class SyncWarehousePacket {
     public final long[] unlocked;
     public final int warehouseLevel;
     public final int maxLevel;
-    public final int currencyCount;
+    /** 当前货币余额（long：N币 / Vault / 点券余额可能超过 int 范围）。 */
+    public final long currencyCount;
     public final String currencyItem;
     public final boolean isAdmin;
     public final int nextLevel;
@@ -55,7 +56,7 @@ public class SyncWarehousePacket {
     public final int scrollRow;
     /** 仓库总行数（= 容量 / 9）。 */
     public final int totalRows;
-    /** 货币类型（item/scoreboard/vault）。 */
+    /** 货币类型（scoreboard/vault/playerpoints/nexus；item 已移除）。 */
     public final String currencyType;
     /** 货币是否可用（vault 未安装时为 false，客户端不显示货币行）。 */
     public final boolean currencyUsable;
@@ -80,7 +81,7 @@ public class SyncWarehousePacket {
     public final List<Material> safeNextMaterials;
 
     public SyncWarehousePacket(int capacity, long[] unlocked, int warehouseLevel, int maxLevel,
-                               int currencyCount, String currencyItem, boolean isAdmin,
+                               long currencyCount, String currencyItem, boolean isAdmin,
                                int nextLevel, int nextCostMoney, int nextUnlockSlots,
                                List<Material> nextMaterials, int scrollRow, int totalRows,
                                String currencyType, boolean currencyUsable,
@@ -122,7 +123,7 @@ public class SyncWarehousePacket {
         }
         buf.writeVarInt(msg.warehouseLevel);
         buf.writeVarInt(msg.maxLevel);
-        buf.writeVarInt(msg.currencyCount);
+        buf.writeLong(msg.currencyCount);
         buf.writeUtf(msg.currencyItem);
         buf.writeBoolean(msg.isAdmin);
         buf.writeVarInt(msg.nextLevel);
@@ -168,7 +169,7 @@ public class SyncWarehousePacket {
         }
         int warehouseLevel = buf.readVarInt();
         int maxLevel = buf.readVarInt();
-        int currencyCount = buf.readVarInt();
+        long currencyCount = buf.readLong();
         String currencyItem = buf.readUtf();
         boolean isAdmin = buf.readBoolean();
         int nextLevel = buf.readVarInt();

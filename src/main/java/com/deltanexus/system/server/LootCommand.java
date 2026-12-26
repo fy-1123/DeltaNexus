@@ -111,6 +111,17 @@ public final class LootCommand {
                                 .then(Commands.argument("seconds",
                                                 IntegerArgumentType.integer(0, (int) LootTable.MAX_RESET_SECONDS))
                                         .executes(LootCommand::setTableResetSeconds))))
+                .then(Commands.literal("reset-mode")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .then(Commands.argument("mode", StringArgumentType.word())
+                                        .suggests((context, builder) -> {
+                                            builder.suggest("time");
+                                            builder.suggest("match");
+                                            builder.suggest("never");
+                                            return builder.buildFuture();
+                                        })
+                                        .executes(LootCommand::setTableResetMode))))
                 .then(Commands.literal("global")
                         .then(Commands.argument("id", StringArgumentType.string())
                                 .suggests(TABLE_ID_SUGGESTIONS)
@@ -333,9 +344,13 @@ public final class LootCommand {
                 : Component.translatable("gui.dn.duration.none");
         source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.cooldown",
                 cooldownText), false);
-        if (bound != null && bound.resets()) {
+        if (bound != null) {
             source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
-                    "reset_seconds", String.valueOf(bound.resetSeconds())), false);
+                    "reset_mode", bound.resetModeId()), false);
+            if (bound.resets()) {
+                source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                        "reset_seconds", String.valueOf(bound.resetSeconds())), false);
+            }
             source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
                     "global", String.valueOf(bound.global())), false);
         }
@@ -484,6 +499,8 @@ public final class LootCommand {
                 "collections", String.valueOf(table.collectionCount())), false);
         source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
                 "entries", String.valueOf(table.entryCount())), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                "reset_mode", table.resetModeId()), false);
         appendNodes(source, table.lootList(), 0);
         return 1;
     }
@@ -500,7 +517,7 @@ public final class LootCommand {
         if (table == null) {
             return notFound(context, id);
         }
-        return applyFields(context, id, title, table.resetSeconds(), table.global());
+        return applyFields(context, id, title, table.resetSeconds(), table.resetModeId(), table.global());
     }
 
     /** {@code /dn loot table clear-name <id>}：清掉容器标题，回落默认标题。 */
@@ -510,10 +527,14 @@ public final class LootCommand {
         if (table == null) {
             return notFound(context, id);
         }
-        return applyFields(context, id, "", table.resetSeconds(), table.global());
+        return applyFields(context, id, "", table.resetSeconds(), table.resetModeId(), table.global());
     }
 
-    /** {@code /dn loot table reset-seconds <id> <秒>}：只改搜空后冷却。 */
+    /**
+     * {@code /dn loot table reset-seconds <id> <秒>}：改搜空后冷却秒数。
+     *
+     * <p>{@code seconds > 0} → 刷新方式切到 {@code time}；{@code 0} → 切到 {@code never}。</p>
+     */
     private static int setTableResetSeconds(CommandContext<CommandSourceStack> context) {
         String id = StringArgumentType.getString(context, "id");
         int seconds = IntegerArgumentType.getInteger(context, "seconds");
@@ -521,7 +542,37 @@ public final class LootCommand {
         if (table == null) {
             return notFound(context, id);
         }
-        return applyFields(context, id, table.displayName(), seconds, table.global());
+        String mode = seconds > 0 ? "time" : "never";
+        return applyFields(context, id, table.displayName(), seconds, mode, table.global());
+    }
+
+    /**
+     * {@code /dn loot table reset-mode <id> <time|match|never>}：改刷新方式。
+     *
+     * <p>切到 {@code time} 时若原秒数为 0（之前是永不刷新 / 每局一次），默认给 600 秒，
+     * 之后可用 {@code reset-seconds} 再改。</p>
+     */
+    private static int setTableResetMode(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        String raw = StringArgumentType.getString(context, "mode");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        LootTable.ResetMode mode = LootTable.ResetMode.parse(raw);
+        if (mode == null) {
+            context.getSource().sendFailure(
+                    Component.translatable("msg.dn.loot.admin.fields.bad_mode", raw));
+            return 0;
+        }
+        long seconds;
+        if (mode == LootTable.ResetMode.TIME) {
+            seconds = table.resetSeconds() > 0L
+                    ? Math.min(table.resetSeconds(), LootTable.MAX_RESET_SECONDS) : 600L;
+        } else {
+            seconds = 0L;
+        }
+        return applyFields(context, id, table.displayName(), seconds, mode.id(), table.global());
     }
 
     /** {@code /dn loot table global <id> <true|false>}：只改全服共享开关。 */
@@ -532,26 +583,27 @@ public final class LootCommand {
         if (table == null) {
             return notFound(context, id);
         }
-        return applyFields(context, id, table.displayName(), table.resetSeconds(), value);
+        return applyFields(context, id, table.displayName(), table.resetSeconds(), table.resetModeId(), value);
     }
 
     /**
-     * 四个表级字段指令的统一落点：合并「只改一个字段」的三元组，交给
+     * 表级字段指令的统一落点：合并「只改一个字段」的当前值，交给
      * {@link LootConfig#updateTableFields} 写盘并回读校验。
      *
      * @return 命令返回值（成功 1 / 失败 0）
      */
     private static int applyFields(CommandContext<CommandSourceStack> context, String id,
-                                   String displayName, long resetSeconds, boolean global) {
+                                   String displayName, long resetSeconds, String resetMode, boolean global) {
         CommandSourceStack source = context.getSource();
-        if (!LootConfig.updateTableFields(id, displayName, resetSeconds, global)) {
+        if (!LootConfig.updateTableFields(id, displayName, resetSeconds, resetMode, global)) {
             source.sendFailure(Component.translatable("msg.dn.loot.admin.fields.failed", id));
             return 0;
         }
         LootTable updated = LootConfig.table(id);
         String title = updated == null ? "" : (updated.hasDisplayName() ? updated.displayName() : "");
+        String mode = updated == null ? resetMode : updated.resetModeId();
         source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.fields.ok",
-                id, title, String.valueOf(updated == null ? 0L : updated.resetSeconds()),
+                id, title, String.valueOf(updated == null ? 0L : updated.resetSeconds()), mode,
                 String.valueOf(updated != null && updated.global())), true);
         return 1;
     }

@@ -24,9 +24,11 @@ import java.util.Map;
  *   <li>{@code anchor}：战局面板的锚点（{@code top_left/top_right/bottom_left/bottom_right}）；</li>
  *   <li>{@code offset_x}/{@code offset_y}：相对锚点的像素偏移（子弹等级小框也用它做微调）；</li>
  *   <li>{@code panel_width}：面板宽度（120~320 夹取）；</li>
- *   <li>{@code elements}：三个元素各自的开关（战局信息/撤离点/子弹等级）；</li>
- *   <li>{@code extract_page_size}/{@code extract_page_interval_seconds}：右侧撤离点列表的分页大小与自动翻页间隔；</li>
- *   <li>{@code extract_show_arrow}/{@code extract_show_distance}：撤离点行里是否画方向箭头 / 距离（B8-4）。</li>
+ *   <li>{@code elements}：元素开关（当前只剩战局信息 {@code raid_info}）；</li>
+ *   <li>{@code extract_show_range}/{@code extract_show_marker}：世界里是否画撤离点范围 / 已标记点图标；</li>
+ *   <li>{@code extract_show_prompt}：站进撤离点范围时是否显示「即将撤离」提示框；</li>
+ *   <li>{@code extract_prompt_offset_x}/{@code extract_prompt_offset_y}/{@code extract_prompt_scale}：
+ *       提示框相对默认位置（屏幕上方居中）的像素偏移与缩放百分比（50%~200%）。</li>
  * </ul>
  */
 public final class DnHudConfig {
@@ -38,13 +40,14 @@ public final class DnHudConfig {
     public static final int MIN_PANEL_WIDTH = 120;
     public static final int MAX_PANEL_WIDTH = 320;
 
-    /** 撤离点每页点位数量合法区间。 */
-    public static final int MIN_PAGE_SIZE = 1;
-    public static final int MAX_PAGE_SIZE = 8;
+    /** 撤离点警告框位置偏移合法区间（GUI 像素）。 */
+    public static final int MIN_PROMPT_OFFSET = -2000;
+    public static final int MAX_PROMPT_OFFSET = 2000;
 
-    /** 自动翻页间隔合法区间（秒）。 */
-    public static final int MIN_PAGE_INTERVAL = 2;
-    public static final int MAX_PAGE_INTERVAL = 60;
+    /** 撤离点警告框缩放百分比合法区间。 */
+    public static final int MIN_PROMPT_SCALE = 50;
+    public static final int MAX_PROMPT_SCALE = 200;
+    public static final int DEFAULT_PROMPT_SCALE = 100;
 
     private static volatile DnHudConfig instance;
 
@@ -89,16 +92,17 @@ public final class DnHudConfig {
     private int offsetX = 0;
     private int offsetY = 0;
     private int panelWidth = 176;
-    private int extractPageSize = 3;
-    private int extractPageIntervalSeconds = 5;
-    /** B8-4：撤离点行是否画方向箭头（以玩家朝向为上方）。 */
-    private boolean extractShowArrow = true;
-    /** B8-4：撤离点行是否画水平距离。 */
-    private boolean extractShowDistance = true;
     /** B11：是否在世界里画撤离点范围（box 边框 / cylinder 地面圆）。 */
     private boolean extractShowRange = true;
     /** B11：是否在屏幕上画已标记撤离点的图标与距离。 */
     private boolean extractShowMarker = true;
+    /** 0.6.21：站在撤离点范围内时，屏幕上方是否显示「即将撤离」倒计时提示框。 */
+    private boolean extractShowPrompt = true;
+    /** 0.6.23：提示框相对默认位置（屏幕上方居中）的像素偏移。 */
+    private int extractPromptOffsetX = 0;
+    private int extractPromptOffsetY = 0;
+    /** 0.6.23：提示框缩放百分比（100 = 原始 200x112）。 */
+    private int extractPromptScalePercent = DEFAULT_PROMPT_SCALE;
     private final Map<HudElement, Boolean> elements = new EnumMap<>(HudElement.class);
 
     private DnHudConfig() {
@@ -173,14 +177,15 @@ public final class DnHudConfig {
         offsetX = clampInt(intOr(json, "offset_x", offsetX), -64, 64);
         offsetY = clampInt(intOr(json, "offset_y", offsetY), -64, 64);
         panelWidth = clampInt(intOr(json, "panel_width", panelWidth), MIN_PANEL_WIDTH, MAX_PANEL_WIDTH);
-        extractPageSize = clampInt(intOr(json, "extract_page_size", extractPageSize),
-                MIN_PAGE_SIZE, MAX_PAGE_SIZE);
-        extractPageIntervalSeconds = clampInt(intOr(json, "extract_page_interval_seconds",
-                extractPageIntervalSeconds), MIN_PAGE_INTERVAL, MAX_PAGE_INTERVAL);
-        extractShowArrow = boolOr(json, "extract_show_arrow", extractShowArrow);
-        extractShowDistance = boolOr(json, "extract_show_distance", extractShowDistance);
         extractShowRange = boolOr(json, "extract_show_range", extractShowRange);
         extractShowMarker = boolOr(json, "extract_show_marker", extractShowMarker);
+        extractShowPrompt = boolOr(json, "extract_show_prompt", extractShowPrompt);
+        extractPromptOffsetX = clampInt(intOr(json, "extract_prompt_offset_x", extractPromptOffsetX),
+                MIN_PROMPT_OFFSET, MAX_PROMPT_OFFSET);
+        extractPromptOffsetY = clampInt(intOr(json, "extract_prompt_offset_y", extractPromptOffsetY),
+                MIN_PROMPT_OFFSET, MAX_PROMPT_OFFSET);
+        extractPromptScalePercent = clampInt(intOr(json, "extract_prompt_scale", extractPromptScalePercent),
+                MIN_PROMPT_SCALE, MAX_PROMPT_SCALE);
         if (json.has("elements") && json.get("elements").isJsonObject()) {
             JsonObject enabled = json.getAsJsonObject("elements");
             for (HudElement element : HudElement.values()) {
@@ -199,12 +204,12 @@ public final class DnHudConfig {
         json.addProperty("offset_x", offsetX);
         json.addProperty("offset_y", offsetY);
         json.addProperty("panel_width", panelWidth);
-        json.addProperty("extract_page_size", extractPageSize);
-        json.addProperty("extract_page_interval_seconds", extractPageIntervalSeconds);
-        json.addProperty("extract_show_arrow", extractShowArrow);
-        json.addProperty("extract_show_distance", extractShowDistance);
         json.addProperty("extract_show_range", extractShowRange);
         json.addProperty("extract_show_marker", extractShowMarker);
+        json.addProperty("extract_show_prompt", extractShowPrompt);
+        json.addProperty("extract_prompt_offset_x", extractPromptOffsetX);
+        json.addProperty("extract_prompt_offset_y", extractPromptOffsetY);
+        json.addProperty("extract_prompt_scale", extractPromptScalePercent);
         JsonObject enabled = new JsonObject();
         for (HudElement element : HudElement.values()) {
             enabled.addProperty(element.id(), enabled(element));
@@ -270,38 +275,29 @@ public final class DnHudConfig {
         this.panelWidth = clampInt(width, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH);
     }
 
-    public int extractPageSize() {
-        return extractPageSize;
+    /** 0.6.23：提示框水平偏移（相对屏幕上方居中的默认位置）。 */
+    public int extractPromptOffsetX() {
+        return extractPromptOffsetX;
     }
 
-    public void setExtractPageSize(int size) {
-        this.extractPageSize = clampInt(size, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+    /** 0.6.23：提示框垂直偏移。 */
+    public int extractPromptOffsetY() {
+        return extractPromptOffsetY;
     }
 
-    public int extractPageIntervalSeconds() {
-        return extractPageIntervalSeconds;
+    /** 0.6.23：设置提示框偏移（各轴 -320~320）。 */
+    public void setExtractPromptOffset(int x, int y) {
+        this.extractPromptOffsetX = clampInt(x, MIN_PROMPT_OFFSET, MAX_PROMPT_OFFSET);
+        this.extractPromptOffsetY = clampInt(y, MIN_PROMPT_OFFSET, MAX_PROMPT_OFFSET);
     }
 
-    public void setExtractPageIntervalSeconds(int seconds) {
-        this.extractPageIntervalSeconds = clampInt(seconds, MIN_PAGE_INTERVAL, MAX_PAGE_INTERVAL);
+    /** 0.6.23：提示框缩放百分比（100 = 原始尺寸）。 */
+    public int extractPromptScalePercent() {
+        return extractPromptScalePercent;
     }
 
-    /** B8-4：撤离点行是否画方向箭头。 */
-    public boolean extractShowArrow() {
-        return extractShowArrow;
-    }
-
-    public void setExtractShowArrow(boolean value) {
-        this.extractShowArrow = value;
-    }
-
-    /** B8-4：撤离点行是否画水平距离。 */
-    public boolean extractShowDistance() {
-        return extractShowDistance;
-    }
-
-    public void setExtractShowDistance(boolean value) {
-        this.extractShowDistance = value;
+    public void setExtractPromptScalePercent(int percent) {
+        this.extractPromptScalePercent = clampInt(percent, MIN_PROMPT_SCALE, MAX_PROMPT_SCALE);
     }
 
     /** B11：是否在世界里画撤离点范围。 */
@@ -320,6 +316,15 @@ public final class DnHudConfig {
 
     public void setExtractShowMarker(boolean value) {
         this.extractShowMarker = value;
+    }
+
+    /** 0.6.21：站在撤离点范围内时是否显示「即将撤离」倒计时提示框。 */
+    public boolean extractShowPrompt() {
+        return extractShowPrompt;
+    }
+
+    public void setExtractShowPrompt(boolean value) {
+        this.extractShowPrompt = value;
     }
 
     /** 测试用：丢弃缓存实例。 */

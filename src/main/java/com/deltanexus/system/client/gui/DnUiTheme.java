@@ -446,7 +446,8 @@ public final class DnUiTheme {
     }
 
     /**
-     * 货币类型显示名（{@code scoreboard}/{@code vault}/{@code playerpoints} 用翻译键，其余按物品货币）。
+     * 货币类型显示名（{@code scoreboard}/{@code vault}/{@code playerpoints}/{@code nexus}
+     * 用翻译键，其余按物品货币）。
      *
      * @param currencyType 服务端同步的货币类型；{@code null} 由调用方自行决定默认值
      */
@@ -454,7 +455,8 @@ public final class DnUiTheme {
         if (currencyType == null) {
             return "";
         }
-        if ("scoreboard".equals(currencyType) || "vault".equals(currencyType) || "playerpoints".equals(currencyType)) {
+        if ("scoreboard".equals(currencyType) || "vault".equals(currencyType)
+                || "playerpoints".equals(currencyType) || "nexus".equals(currencyType)) {
             return Component.translatable("gui.dn.currency." + currencyType).getString();
         }
         return Component.translatable("gui.dn.currency.item").getString();

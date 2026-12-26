@@ -104,7 +104,7 @@ public final class CfgSchemas {
         fields.add(CfgField.integer("invulnerable_seconds", "invulnerable_seconds",
                 "cfg.raid.invulnerable_seconds", "cfg.raid.invulnerable_seconds.hint", 0, 3_600));
         fields.add(CfgField.enums("spawn_strategy", "spawn_strategy", "cfg.raid.spawn_strategy",
-                "cfg.raid.spawn_strategy.hint", "random", "sequential", "team"));
+                "cfg.raid.spawn_strategy.hint", List.of("random", "sequential", "team")));
 
         // 出生点数组
         fields.add(CfgField.list("spawns", "spawns", "cfg.raid.spawns", "cfg.raid.spawns.hint",
@@ -276,7 +276,8 @@ public final class CfgSchemas {
         List<CfgField> perms = new ArrayList<>();
         for (String key : com.deltanexus.system.match.core.MatchPermissions.KEYS) {
             perms.add(CfgField.enums(key, "match_permissions." + key,
-                    "cfg.matchglobal.perm." + key, "cfg.matchglobal.perm.hint", "inherit", "allow", "deny"));
+                    "cfg.matchglobal.perm." + key, "cfg.matchglobal.perm.hint",
+                    List.of("inherit", "allow", "deny")));
         }
         fields.add(CfgField.object("match_permissions", "match_permissions", "cfg.matchglobal.match_permissions",
                 "cfg.matchglobal.match_permissions.hint", perms));
@@ -302,12 +303,12 @@ public final class CfgSchemas {
                         CfgField.text("dimension", "points.<id>.dimension", "cfg.extract.point.dimension"),
                         CfgField.bool("enabled", "points.<id>.enabled", "cfg.extract.point.enabled"),
                         CfgField.enums("shape", "points.<id>.shape", "cfg.extract.point.shape", "",
-                                "box", "cylinder"),
+                                List.of("box", "cylinder")),
                         boxFields("points.<id>.box"),
                         cylinderFields("points.<id>.cylinder"),
                         timeFields("points.<id>.time"),
                         CfgField.enums("settlement", "points.<id>.settlement", "cfg.extract.point.settlement",
-                                "cfg.extract.point.settlement.hint", "stay", "round_end"),
+                                "cfg.extract.point.settlement.hint", List.of("stay", "round_end")),
                         requirementFields("points.<id>.requirement")))));
 
         return CfgSchema.of("extract", "msg.dn.config.page.extract", "msg.dn.config.page.extract.desc", "EXTRACT", "points.json", fields);
@@ -350,7 +351,7 @@ public final class CfgSchemas {
     private static CfgField requirementFields(String base) {
         return CfgField.object("requirement", base, "cfg.extract.point.requirement", "", List.of(
                 CfgField.enums("mode", base + ".mode", "cfg.extract.point.requirement.mode",
-                        "cfg.extract.point.requirement.mode.hint", "none", "lever", "item", "currency"),
+                        "cfg.extract.point.requirement.mode.hint", List.of("none", "lever", "item", "currency")),
                 leverFields(base + ".levers"),
                 requirementItemsFields(base + ".items"),
                 requirementCurrencyFields(base + ".currency")));
@@ -412,6 +413,9 @@ public final class CfgSchemas {
         fields.add(CfgField.map("tables", "tables", "cfg.loot.tables", "cfg.loot.tables.hint",
                 CfgField.object(null, "tables.<id>", "", "", List.of(
                         CfgField.text("display_name", "tables.<id>.display_name", "cfg.loot.table.display_name"),
+                        CfgField.enums("reset_mode", "tables.<id>.reset_mode",
+                                "cfg.loot.table.reset_mode", "cfg.loot.table.reset_mode.hint",
+                                List.of("time", "match", "never")),
                         CfgField.integer("reset_seconds", "tables.<id>.reset_seconds",
                                 "cfg.loot.table.reset_seconds", "", 0, 864_000),
                         CfgField.bool("global", "tables.<id>.global", "cfg.loot.table.global"),
@@ -435,7 +439,7 @@ public final class CfgSchemas {
     private static List<CfgField> lootNodeFields(String base) {
         return List.of(
                 CfgField.enums("type", base + ".type", "cfg.loot.node.type", "cfg.loot.node.type.hint",
-                        "collection", "item", "currency", "command"),
+                        List.of("collection", "item", "currency", "command")),
                 CfgField.text("name", base + ".name", "cfg.loot.node.name"),
                 CfgField.decimal("probability", base + ".probability", "cfg.loot.node.probability",
                         "cfg.loot.node.probability.hint", 0.0D, 100.0D),
@@ -533,7 +537,7 @@ public final class CfgSchemas {
         fields.add(CfgField.map("containers", "containers", "cfg.puzzle.containers", "cfg.puzzle.containers.hint",
                 CfgField.object(null, "containers.<block>", "", "", List.of(
                         CfgField.enums("kind", "containers.<block>.kind", "cfg.puzzle.container.kind", "",
-                                "none", "computer", "safe", "lock"),
+                                List.of("none", "computer", "safe", "lock")),
                         CfgField.text("loot_table", "containers.<block>.loot_table",
                                 "cfg.puzzle.container.loot_table"),
                         CfgField.integer("slots", "containers.<block>.slots", "cfg.puzzle.container.slots",
@@ -564,7 +568,8 @@ public final class CfgSchemas {
                         "cfg.trade.settings.eval_timeout_ms", "", 1, 60_000),
                 CfgField.bool("sell_enabled", "settings.sell_enabled", "cfg.trade.settings.sell_enabled"),
                 CfgField.enums("sell_spread_guard", "settings.sell_spread_guard",
-                        "cfg.trade.settings.sell_spread_guard", "", "off", "warn", "block"),
+                        "cfg.trade.settings.sell_spread_guard", "",
+                        List.of("off", "warn", "block")),
                 CfgField.integer("refill_amount", "settings.refill_amount",
                         "cfg.trade.settings.refill_amount", "", 0, 999),
                 CfgField.bool("empty_refill_enabled", "settings.empty_refill_enabled",
@@ -604,7 +609,7 @@ public final class CfgSchemas {
                                                 "cfg.trade.good.item.unit_count", "", 1, 64),
                                         CfgField.enums("match_mode", "goods[].item.match_mode",
                                                 "cfg.trade.good.item.match_mode", "",
-                                                "id", "full_nbt", "partial_nbt"),
+                                                List.of("id", "full_nbt", "partial_nbt")),
                                         CfgField.multiline("nbt", "goods[].item.nbt",
                                                 "cfg.trade.good.item.nbt", "cfg.trade.good.item.nbt.hint"))),
                         // prices 下三个方向同构：mode(fixed|formula|code) + value / expr / script
@@ -631,7 +636,8 @@ public final class CfgSchemas {
         return CfgField.object(key, base, "cfg.trade.good.prices." + key,
                 "cfg.trade.good.prices." + key + ".hint", List.of(
                         CfgField.enums("mode", base + ".mode", "cfg.trade.good.price.mode",
-                                "cfg.trade.good.price.mode.hint", "fixed", "formula", "code"),
+                                "cfg.trade.good.price.mode.hint",
+                                List.of("fixed", "formula", "code")),
                         CfgField.decimal("value", base + ".value", "cfg.trade.good.price.value",
                                 "cfg.trade.good.price.value.hint", 0.0D, null),
                         CfgField.text("expr", base + ".expr", "cfg.trade.good.price.expr",

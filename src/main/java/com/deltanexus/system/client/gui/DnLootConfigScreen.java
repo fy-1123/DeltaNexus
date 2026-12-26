@@ -1,120 +1,145 @@
 package com.deltanexus.system.client.gui;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-
 import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.loot.LootCollection;
 import com.deltanexus.system.loot.LootEntry;
 import com.deltanexus.system.loot.LootNode;
-import com.deltanexus.system.loot.LootTable;
 import com.deltanexus.system.loot.LootTreeEdit;
 import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
+import com.deltanexus.system.network.packet.C2SLootTableDetailRequestPacket;
+import com.deltanexus.system.network.packet.C2SLootTableEditPacket;
 import com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket;
 import com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket;
 import com.deltanexus.system.network.packet.S2CLootTablesPacket;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
 /**
- * 战利品表配置页（B12-B，用户 m14724 第 3 条：移除 ModularUI）。
+ * 战利品表全屏编辑器（17 期重构：左树右属性）。
  *
- * <p><b>它是什么</b>：两页——「表级字段」（容器显示名 / 搜空冷却 / 全服共享）与
- * 「条目树」（PhatLoots 式的递归结构：集合里还能套集合）。配置权威在服务端的
- * {@code loot/tables.json}，本界面读 {@link ClientLootConfigState}，写走
- * {@link C2SSetLootTableFieldsPacket}（表级）与 {@link C2SSetLootTableLootListPacket}（整棵树）。</p>
+ * <p>布局：顶栏下方标题行（表下拉 + 刷新）→ 左侧条目树（工具条 + 树）→ 右侧属性面板
+ * （选中节点改节点；未选中节点改表级字段）→ 底部状态条。ESC 回设置页。</p>
  *
- * <p><b>★ 为什么条目树整棵一起提交</b>：{@code tables.json} 里的 {@code loot_list} 是一个嵌套 JSON 数组，
- * 服务端没有「按路径改一个节点」的协议——{@link LootTreeEdit} 的 replace / remove / addChild 都是
- * <b>纯函数式的树变换</b>，改完把整棵序列化回去。所以本页的编辑分两步：点一行 → 打开浮层改 →
- * 「确定」只改本地草稿（状态行提示「未提交」）→ 点「提交条目」才发整棵树。
- * 这样做的好处是玩家可以在一次会话里连改好几个节点再一起提交，失败时只丢一次改动。</p>
- *
- * <p><b>★ 空表与「正在读取」必须分开显示</b>：{@code detailLoadedFor} 为空表示还没收到服务端明细，
- * 收到后即使树是空的也显示「这个表还没有条目」。用「树非空」判断加载状态会让空表永远显示
- * 「正在读取…」（B7 的 {@code ClientLootConfigState} javadoc 记过同类坑）。</p>
+ * <p>写入模型：节点编辑只改本地草稿（{@code roots}），「应用修改」更新草稿，
+ * 「保存条目」把整棵树发给服务端（{@link C2SSetLootTableLootListPacket}）；
+ * 表级字段走 {@link C2SSetLootTableFieldsPacket}。</p>
  */
 public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
 
-    // ================================================================ 几何
-
-    private static final int PANEL_W = 400;
-    private static final int PANEL_H = 288;
     private static final int PAD = 8;
-    private static final int TAB_H = 16;
-    private static final int TAB_COUNT = 2;
+    private static final int GAP = 8;
     private static final int ROW_H = 16;
-    private static final int FIELD_H = 16;
-    private static final int FIELD_W = 150;
-    private static final int BTN_H = 14;
-    private static final int STATUS_H = 16;
-    private static final int LIST_TOP = 112;
-    private static final int LIST_HEIGHT = 116;
+    private static final int FIELD_H = 14;
+    private static final int BTN_H = 18;
+    private static final int TOOLBAR_H = 18;
+    private static final int ADD_W = 42;
+    private static final int REMOVE_W = 54;
+    private static final int LABEL_W = 52;
+    private static final int INDENT = 10;
+    private static final int TITLE_H = 24;
+    private static final int STATUS_H = 14;
+    private static final int SCROLLBAR_W = 6;
+    private static final int PICK_W = 60;
+    private static final int DROPDOWN_ROWS = 8;
+    private static final int DROPDOWN_ROW_H = 18;
 
-    /** 浮层（节点编辑器）。 */
-    private static final int DIALOG_W = 300;
-    private static final int DIALOG_H = 250;
+    private final Map<String, EditBox> boxes = new LinkedHashMap<>();
+    private final Map<String, int[]> fieldRects = new LinkedHashMap<>();
+    private final Map<String, String> fieldLabels = new LinkedHashMap<>();
+    private final Map<String, int[]> hits = new LinkedHashMap<>();
+    private final Set<String> collapsed = new HashSet<>();
+    private final ItemPickerDialog picker = new ItemPickerDialog(this,
+            Component.translatable("gui.dn.loot.pick_item"), this::applyPickedItem);
 
-    private static final int PAGE_FIELDS = 0;
-    private static final int PAGE_ENTRIES = 1;
-
-    private static final Component[] TAB_LABELS = {
-            Component.translatable("msg.dn.config.loot.tab.fields"),
-            Component.translatable("msg.dn.config.loot.tab.entries")
-    };
-
-    // ================================================================ 状态
-
-    private int currentPage = PAGE_FIELDS;
-    private int panelX;
-    private int panelY;
-    private String statusText = "";
-    private int renderedVersion = -1;
-
-    /** 当前选中的表 id（空 = 还没选）。 */
+    private List<LootNode> roots = List.of();
+    private List<Integer> selectedPath;
     private String selectedTable = "";
+    private String wantedTable = "";
+    private String draftTable = "";
+    private String loadedJson;
+    private String requestedDetail = "";
+    private boolean dirty;
+    private boolean dropdownOpen;
+    private boolean newTableOpen;
+    private boolean confirmDelete;
+    private boolean draggingTreeScroll;
+    private int treeScroll;
+    private int dropdownScroll;
+    private String statusText = "";
+    private int statusColor = DnTokens.TEXT_SECONDARY;
 
-    /** 表级草稿。 */
-    private String draftDisplayName = "";
-    private long draftResetSeconds;
-    private boolean draftGlobal;
+    /** 不落盘的小开关草稿（点「应用修改」/「保存」时读）。 */
+    private boolean tableGlobal;
+    /** 刷新方式草稿：time / match / never，点一行在三档间循环。 */
+    private String tableResetMode = "never";
+    private boolean collRollForEach;
+    private boolean entryTiered;
+    private boolean entryAutoEnchant;
+    private boolean entryGenerateName;
 
-    /** 条目树草稿（{@code null} 表示还没从服务端明细解析出来）。 */
-    private List<LootNode> draftRoots;
-    private String detailLoadedFor = "";
+    // 布局
+    private int top;
+    private int titleY;
+    private int contentY;
+    private int contentBottom;
+    private int leftX;
+    private int leftY;
+    private int leftW;
+    private int leftH;
+    private int rightX;
+    private int rightY;
+    private int rightW;
+    private int rightH;
+    private int toolbarY;
+    private int treeX;
+    private int treeY;
+    private int treeW;
+    private int treeH;
+    private int tableBtnX;
+    private int tableBtnY;
+    private int tableBtnW;
+    private int tableBtnH;
+    private int refreshBtnX;
+    private int refreshBtnY;
+    private int refreshBtnW;
+    private int refreshBtnH;
+    private int rx;
+    private int rw;
+    private int dropX;
+    private int dropY;
+    private int dropW;
+    private int dropRowTop;
+    private int dropShown;
+    private int dropNewY;
+    private int dropDelY;
+    private int dropH;
+    private int dialogX;
+    private int dialogY;
+    private int dialogW;
+    private int dialogH;
 
-    /** 当前选中的节点路径（空 = 未选中）。 */
-    private List<Integer> selectedPath = List.of();
-
-    private int scroll;
-    private boolean draggingBar;
-    private int dragStartY;
-    private int dragStartScroll;
-
-    private int[] tabXs = new int[0];
-
-    /** 表级输入框。 */
-    private EditBox nameBox;
-    private EditBox resetBox;
-
-    /** 浮层状态：{@code editingPath == null} 表示浮层关着。 */
-    private List<Integer> editingPath;
-    private LootEntryDraft draft;
-
-    /** 浮层里的输入框（顺序与 {@link #DIALOG_FIELDS} 一致）。 */
-    private final List<EditBox> dialogBoxes = new ArrayList<>();
-
-    public DnLootConfigScreen() {
-        super(Component.translatable("msg.dn.config.loot.title"));
+    private DnLootConfigScreen() {
+        super(Component.translatable("gui.dn.loot.title"));
     }
 
-    /** 打开本界面（不指定默认选中的表：取清单第一张）。 */
     public static void open() {
         open("");
     }
@@ -122,893 +147,1305 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
     /**
      * 打开本界面并默认选中指定表。
      *
-     * <p>由战利品绑定器的「潜行右键改这张表」入口调用（{@code ClientConfigCommand.openLootFor}）——
-     * 玩家是对着某张表点的，进来还要在下拉里再找一遍就白点了。</p>
-     *
      * @param tableId 要默认选中的表 id（空串 = 取清单第一张）
      */
     public static void open(String tableId) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft == null) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
             return;
         }
         DnLootConfigScreen screen = new DnLootConfigScreen();
-        screen.selectedTable = tableId == null ? "" : tableId.trim();
-        minecraft.setScreen(screen);
+        screen.wantedTable = tableId == null ? "" : tableId.trim();
+        mc.setScreen(screen);
     }
 
     // ================================================================ 生命周期
 
     @Override
     protected void init() {
-        super.init();
-        this.panelX = (this.width - PANEL_W) / 2;
-        this.panelY = (this.height - PANEL_H) / 2;
-        if (this.selectedTable.isEmpty()) {
-            // 首选表由 ClientConfigCommand 提前写进静态状态；这里只做「没指定就取第一张」。
-            List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
-            if (!rows.isEmpty()) {
-                this.selectTable(rows.get(0).tableId());
-            }
-        } else {
-            this.applyRow(ClientLootConfigState.find(this.selectedTable));
-        }
-        this.rebuildFields();
+        DnShellNav.requestAdmin();
+        syncClientState();
+        rebuildFields();
     }
 
     @Override
     public void tick() {
-        super.tick();
-        this.syncDetail();
-        if (ClientLootConfigState.received() && this.selectedTable.isEmpty()) {
+        syncClientState();
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    /** 与客户端缓存对表：自动选表、拉详情、无脏改动时同步草稿。 */
+    private void syncClientState() {
+        if (!wantedTable.isEmpty() && ClientLootConfigState.find(wantedTable) != null
+                && !wantedTable.equals(selectedTable)) {
+            String target = wantedTable;
+            wantedTable = "";
+            selectTableInternal(target);
+            return;
+        }
+        if (selectedTable.isEmpty()) {
             List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
-            if (!rows.isEmpty()) {
-                this.selectTable(rows.get(0).tableId());
+            if (rows.isEmpty()) {
+                return;
             }
+            selectTableInternal(rows.get(0).tableId());
+            return;
+        }
+        if (ClientLootConfigState.find(selectedTable) == null) {
+            selectedTable = "";
+            draftTable = "";
+            loadedJson = null;
+            requestedDetail = "";
+            roots = List.of();
+            selectedPath = null;
+            dirty = false;
+            rebuildFields();
+            return;
+        }
+        if (!ClientLootConfigState.hasDetail(selectedTable)) {
+            if (!requestedDetail.equals(selectedTable)) {
+                requestedDetail = selectedTable;
+                PacketHandler.sendToServer(new C2SLootTableDetailRequestPacket(selectedTable));
+            }
+            return;
+        }
+        String json = ClientLootConfigState.detail(selectedTable);
+        if (!selectedTable.equals(draftTable) || (!dirty && !Objects.equals(json, loadedJson))) {
+            loadDraft();
         }
     }
 
-    /**
-     * 服务端明细到达后解析成草稿树。
-     *
-     * <p>只在「换了表」或「明细第一次到」时解析，避免把玩家正在改的草稿覆盖掉。</p>
-     */
-    private void syncDetail() {
-        if (this.selectedTable.isEmpty()) {
-            return;
-        }
-        if (this.selectedTable.equals(this.detailLoadedFor)) {
-            return;
-        }
-        if (!ClientLootConfigState.hasDetail(this.selectedTable)) {
-            return;
-        }
-        String json = ClientLootConfigState.detail(this.selectedTable);
-        this.draftRoots = LootTreeEdit.parse(json);
-        this.detailLoadedFor = this.selectedTable;
-        this.selectedPath = List.of();
-        this.scroll = 0;
+    private void selectTableInternal(String id) {
+        selectedTable = id == null ? "" : id;
+        selectedPath = null;
+        dirty = false;
+        draftTable = "";
+        loadedJson = null;
+        requestedDetail = "";
+        dropdownOpen = false;
+        newTableOpen = false;
+        confirmDelete = false;
+        treeScroll = 0;
+        collapsed.clear();
+        roots = List.of();
+        rebuildFields();
+        syncClientState();
     }
 
-    private void selectTable(String tableId) {
-        if (tableId == null || tableId.isEmpty() || tableId.equals(this.selectedTable)) {
-            return;
-        }
-        this.selectedTable = tableId;
-        this.applyRow(ClientLootConfigState.find(tableId));
-        this.draftRoots = null;
-        this.detailLoadedFor = "";
-        this.selectedPath = List.of();
-        this.scroll = 0;
-        this.rebuildFields();
+    private void loadDraft() {
+        String json = ClientLootConfigState.detail(selectedTable);
+        roots = LootTreeEdit.parse(json == null ? "[]" : json);
+        loadedJson = json == null ? "" : json;
+        draftTable = selectedTable;
+        dirty = false;
+        selectedPath = null;
+        collapsed.clear();
+        treeScroll = 0;
+        rebuildFields();
     }
 
-    private void applyRow(S2CLootTablesPacket.Row row) {
-        if (row == null) {
-            this.draftDisplayName = "";
-            this.draftResetSeconds = 0L;
-            this.draftGlobal = false;
-            return;
-        }
-        this.draftDisplayName = row.displayName();
-        this.draftResetSeconds = row.resetSeconds();
-        this.draftGlobal = row.global();
-    }
+    // ================================================================ 布局
 
     private void rebuildFields() {
-        this.clearWidgets();
-        this.nameBox = null;
-        this.resetBox = null;
-        if (this.currentPage != PAGE_FIELDS) {
+        for (EditBox box : new ArrayList<>(boxes.values())) {
+            removeWidget(box);
+        }
+        boxes.clear();
+        computeLayout();
+        buildFieldWidgets();
+    }
+
+    private void computeLayout() {
+        hits.clear();
+        fieldRects.clear();
+        fieldLabels.clear();
+        top = DnShellNav.barHeight();
+        titleY = top + 6;
+        contentY = top + TITLE_H;
+        contentBottom = height - STATUS_H - 2;
+        leftX = PAD;
+        leftY = contentY + 2;
+        leftW = Math.max(240, Math.min(460, (int) ((width - PAD * 2 - GAP) * 0.42)));
+        leftH = Math.max(40, contentBottom - leftY);
+        rightX = leftX + leftW + GAP;
+        rightY = leftY;
+        rightW = Math.max(200, width - rightX - PAD);
+        rightH = leftH;
+
+        int titleW = this.font.width(lbl("gui.dn.loot.title", "战利品表"));
+        tableBtnX = leftX + titleW + 14;
+        tableBtnY = titleY - 2;
+        tableBtnW = Math.max(120, Math.min(280, width - tableBtnX - 80));
+        tableBtnH = 18;
+        refreshBtnX = tableBtnX + tableBtnW + 6;
+        refreshBtnY = titleY - 2;
+        refreshBtnW = 52;
+        refreshBtnH = 18;
+        hits.put("table.dropdown", new int[]{tableBtnX, tableBtnY, tableBtnW, tableBtnH});
+        hits.put("table.refresh", new int[]{refreshBtnX, refreshBtnY, refreshBtnW, refreshBtnH});
+
+        if (newTableOpen) {
+            dialogW = 300;
+            dialogH = 100;
+            dialogX = (width - dialogW) / 2;
+            dialogY = (height - dialogH) / 2;
+            int fx = dialogX + LABEL_W + 14;
+            fieldRects.put("new_id", new int[]{fx, dialogY + 38, dialogW - LABEL_W - 30, FIELD_H});
+            fieldLabels.put("new_id", lbl("gui.dn.loot.new_id", "表 id"));
+            hits.put("dialog.create", new int[]{dialogX + dialogW - 136, dialogY + 66, 58, 18});
+            hits.put("dialog.cancel", new int[]{dialogX + dialogW - 72, dialogY + 66, 58, 18});
             return;
         }
-        this.nameBox = this.makeBox(this.panelX + PAD + 100, this.panelY + 50, FIELD_W,
-                this.draftDisplayName, 64, null);
-        this.resetBox = this.makeBox(this.panelX + PAD + 100, this.panelY + 74, 90,
-                Long.toString(this.draftResetSeconds), 10, "\\d{0,6}");
-    }
 
-    private EditBox makeBox(int x, int y, int w, String value, int maxLength, String regex) {
-        EditBox box = new EditBox(this.font, x + 2, y + 2, w - 4, FIELD_H - 4,
-                Component.literal(value));
-        box.setMaxLength(maxLength);
-        if (regex != null) {
-            box.setFilter(s -> s.matches(regex));
+        toolbarY = leftY + 24;
+        int bx = leftX + 8;
+        hits.put("add.item", new int[]{bx, toolbarY, ADD_W, TOOLBAR_H});
+        bx += ADD_W + 3;
+        hits.put("add.command", new int[]{bx, toolbarY, ADD_W, TOOLBAR_H});
+        bx += ADD_W + 3;
+        hits.put("add.currency", new int[]{bx, toolbarY, ADD_W, TOOLBAR_H});
+        bx += ADD_W + 3;
+        hits.put("add.collection", new int[]{bx, toolbarY, ADD_W, TOOLBAR_H});
+        bx += ADD_W + 3;
+        int delW = Math.min(REMOVE_W, Math.max(30, leftX + leftW - 8 - bx));
+        hits.put("node.remove", new int[]{bx, toolbarY, delW, TOOLBAR_H});
+        treeX = leftX + 6;
+        treeY = toolbarY + TOOLBAR_H + 6;
+        treeW = leftW - 12 - SCROLLBAR_W;
+        treeH = Math.max(20, leftY + leftH - treeY - 6);
+
+        layoutRight();
+
+        if (dropdownOpen) {
+            List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
+            dropX = tableBtnX;
+            dropY = tableBtnY + tableBtnH + 1;
+            dropW = Math.max(tableBtnW, 240);
+            dropShown = Math.max(0, Math.min(rows.size(), DROPDOWN_ROWS));
+            dropRowTop = dropY + 4;
+            dropNewY = dropRowTop + dropShown * DROPDOWN_ROW_H + 4;
+            dropDelY = dropNewY + DROPDOWN_ROW_H;
+            dropH = dropDelY + DROPDOWN_ROW_H + 4 - dropY;
         }
-        box.setValue(value == null ? "" : value);
-        box.setBordered(false);
-        box.setTextColor(DnTokens.TEXT_PRIMARY);
-        this.addRenderableWidget(box);
-        return box;
     }
 
-    // ================================================================ 数据
-
-    private int rowCount() {
-        if (this.currentPage != PAGE_ENTRIES || this.draftRoots == null) {
-            return 0;
+    private void layoutRight() {
+        rx = rightX + 10;
+        rw = Math.max(100, rightW - 20);
+        LootNode node = selectedNode();
+        S2CLootTablesPacket.Row row = selectedRow();
+        int y = rightY + 26;
+        if (node instanceof LootCollection c) {
+            addField("c_name", lbl("msg.dn.config.loot.edit.name", "集合名"), y);
+            y += 18;
+            addField("c_prob", lbl("msg.dn.config.loot.edit.probability", "概率 %"), y);
+            y += 18;
+            addField("c_min", lbl("msg.dn.config.loot.edit.lower", "最少抽取"), y);
+            y += 18;
+            addField("c_max", lbl("msg.dn.config.loot.edit.upper", "最多抽取"), y);
+            y += 18;
+            hits.put("coll.roll", new int[]{rx, y, rw, 14});
+            y += 22;
+            int bw = (rw - 6) / 2;
+            hits.put("node.apply", new int[]{rx, y, bw, BTN_H});
+            hits.put("node.save", new int[]{rx + bw + 6, y, rw - bw - 6, BTN_H});
+        } else if (node instanceof LootEntry e) {
+            y += 14;
+            switch (e.kind()) {
+                case ITEM -> {
+                    addField("e_item", lbl("gui.dn.loot.f.item", "物品"), y);
+                    int[] ir = fieldRects.get("e_item");
+                    ir[2] = Math.max(30, ir[2] - PICK_W - 4);
+                    hits.put("pick.item", new int[]{ir[0] + ir[2] + 4, ir[1], PICK_W, FIELD_H});
+                    y += 18;
+                    addField("e_prob", lbl("msg.dn.config.loot.edit.probability", "概率 %"), y);
+                    y += 18;
+                    addField("e_count_min", lbl("msg.dn.config.loot.edit.count_min", "最少数量"), y);
+                    y += 18;
+                    addField("e_count_max", lbl("msg.dn.config.loot.edit.count_max", "最多数量"), y);
+                    y += 18;
+                    addField("e_nbt", "NBT", y);
+                    y += 18;
+                    addField("e_name", lbl("gui.dn.loot.f.name", "显示名"), y);
+                    y += 18;
+                    addField("e_lore", "Lore", y);
+                    y += 18;
+                    int tw = (rw - 8) / 3;
+                    hits.put("entry.tiered", new int[]{rx, y, tw, 14});
+                    hits.put("entry.auto_enchant", new int[]{rx + tw + 4, y, tw, 14});
+                    hits.put("entry.generate_name", new int[]{rx + (tw + 4) * 2, y, rw - (tw + 4) * 2, 14});
+                    y += 22;
+                }
+                case CURRENCY -> {
+                    addField("e_prob", lbl("msg.dn.config.loot.edit.probability", "概率 %"), y);
+                    y += 18;
+                    addField("e_amt_min", lbl("msg.dn.config.loot.edit.amount_min", "最少金额"), y);
+                    y += 18;
+                    addField("e_amt_max", lbl("msg.dn.config.loot.edit.amount_max", "最多金额"), y);
+                    y += 18;
+                    addField("e_name", lbl("gui.dn.loot.f.name", "显示名"), y);
+                    y += 18;
+                }
+                case COMMAND -> {
+                    addField("e_prob", lbl("msg.dn.config.loot.edit.probability", "概率 %"), y);
+                    y += 18;
+                    addField("e_cmd", lbl("msg.dn.config.loot.edit.command", "指令"), y);
+                    y += 18;
+                    addField("e_name", lbl("gui.dn.loot.f.name", "显示名"), y);
+                    y += 18;
+                }
+            }
+            int bw = (rw - 6) / 2;
+            hits.put("node.apply", new int[]{rx, y, bw, BTN_H});
+            hits.put("node.save", new int[]{rx + bw + 6, y, rw - bw - 6, BTN_H});
+        } else if (row != null) {
+            addField("t_name", lbl("msg.dn.config.loot.display_name", "容器标题"), y);
+            y += 18;
+            addField("t_reset", lbl("msg.dn.config.loot.reset_seconds", "搜空冷却"), y);
+            y += 22;
+            hits.put("table.reset_mode", new int[]{rx, y, rw, 14});
+            y += 20;
+            hits.put("table.global", new int[]{rx, y, rw, 14});
+            y += 20;
+            hits.put("table.save", new int[]{rx, y, rw, BTN_H});
         }
-        return LootTreeEdit.flatten(this.draftRoots).size();
     }
 
-    private int maxScroll() {
-        return Math.max(0, this.rowCount() * ROW_H - LIST_HEIGHT);
+    private void addField(String key, String label, int y) {
+        fieldRects.put(key, new int[]{rx + LABEL_W, y, Math.max(30, rw - LABEL_W), FIELD_H});
+        fieldLabels.put(key, label);
+    }
+
+    private void buildFieldWidgets() {
+        LootNode node = selectedNode();
+        S2CLootTablesPacket.Row row = selectedRow();
+        if (node instanceof LootCollection c) {
+            collRollForEach = c.rollForEach();
+        }
+        if (node instanceof LootEntry e && e.kind() == LootEntry.Kind.ITEM) {
+            entryTiered = e.tiered();
+            entryAutoEnchant = e.autoEnchant();
+            entryGenerateName = e.generateName();
+        }
+        tableGlobal = row != null && row.global();
+        tableResetMode = row == null ? "never" : normalizeResetMode(row.resetMode(), row.resetSeconds());
+        for (Map.Entry<String, int[]> en : fieldRects.entrySet()) {
+            int[] r = en.getValue();
+            EditBox box = new EditBox(this.font, r[0], r[1], r[2], FIELD_H, Component.empty());
+            box.setBordered(false);
+            box.setMaxLength(maxLen(en.getKey()));
+            box.setValue(initial(en.getKey(), node, row));
+            box.setTextColor(DnTokens.TEXT_PRIMARY);
+            box.setTextColorUneditable(DnTokens.TEXT_FAINT);
+            addRenderableWidget(box);
+            boxes.put(en.getKey(), box);
+        }
+        if (newTableOpen && boxes.containsKey("new_id")) {
+            boxes.get("new_id").setFocused(true);
+        }
+    }
+
+    private static int maxLen(String key) {
+        return switch (key) {
+            case "e_nbt" -> 4096;
+            case "e_lore" -> 2048;
+            case "e_cmd" -> 512;
+            case "t_name", "e_name", "c_name", "e_item", "new_id" -> 128;
+            default -> 24;
+        };
+    }
+
+    private String initial(String key, LootNode node, S2CLootTablesPacket.Row row) {
+        return switch (key) {
+            case "t_name" -> row == null ? "" : row.displayName();
+            case "t_reset" -> row == null ? "0" : Long.toString(row.resetSeconds());
+            case "new_id" -> "";
+            case "c_name" -> node instanceof LootCollection c ? c.name() : "";
+            case "c_prob" -> fmt(node == null ? 0.0D : node.probability());
+            case "c_min" -> node instanceof LootCollection c ? Integer.toString(c.minLoots()) : "1";
+            case "c_max" -> node instanceof LootCollection c ? Integer.toString(c.maxLoots()) : "1";
+            case "e_prob" -> node == null ? "100" : fmt(node.probability());
+            case "e_item" -> node instanceof LootEntry e && e.itemId() != null ? e.itemId() : "";
+            case "e_count_min" -> node instanceof LootEntry e ? Integer.toString(e.countMin()) : "1";
+            case "e_count_max" -> node instanceof LootEntry e ? Integer.toString(e.countMax()) : "1";
+            case "e_nbt" -> node instanceof LootEntry e && e.nbt() != null ? e.nbt() : "";
+            case "e_name" -> node instanceof LootEntry e && e.name() != null ? e.name() : "";
+            case "e_lore" -> node instanceof LootEntry e ? String.join(" | ", e.lore()) : "";
+            case "e_amt_min" -> node instanceof LootEntry e ? Long.toString(e.amountMin()) : "0";
+            case "e_amt_max" -> node instanceof LootEntry e ? Long.toString(e.amountMax()) : "0";
+            case "e_cmd" -> node instanceof LootEntry e && e.command() != null ? e.command() : "";
+            default -> "";
+        };
     }
 
     // ================================================================ 渲染
 
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        gg.fill(0, 0, this.width, this.height, DnTokens.SCRIM);
-        DnConfigChrome.panel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
+        computeLayout();
+        gg.fill(0, 0, this.width, this.height, DnTokens.BG_BASE);
+        DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.title", "战利品表"), leftX + 2, titleY, DnTokens.ACCENT);
+        String tableLabel = lbl("gui.dn.loot.table", "表：")
+                + (selectedTable.isEmpty() ? lbl("gui.dn.loot.table.none", "（未选表）") : selectedTable);
+        DnConfigChrome.glassButton(gg, font, tableBtnX, tableBtnY, tableBtnW, tableBtnH,
+                Component.literal(DnConfigChrome.ellipsize(font, tableLabel, tableBtnW - 8)),
+                hit("table.dropdown", mouseX, mouseY), true);
+        DnConfigChrome.glassButton(gg, font, refreshBtnX, refreshBtnY, refreshBtnW, refreshBtnH,
+                Component.literal(lbl("gui.dn.loot.refresh", "刷新")), hit("table.refresh", mouseX, mouseY), true);
 
-        int y = DnConfigChrome.title(gg, this.font, this.panelX + PAD, this.panelY + 6,
-                PANEL_W - PAD * 2, Component.translatable("msg.dn.config.loot.title"));
-        DnConfigChrome.hint(gg, this.font, this.panelX + PAD, y, PANEL_W - PAD * 2,
-                Component.translatable("msg.dn.config.loot.hint"));
-
-        this.renderTableRow(gg, mouseX, mouseY);
-        this.tabXs = DnConfigChrome.tabs(gg, this.font, this.panelX + PAD, this.panelY + 70,
-                PANEL_W - PAD * 2, TAB_H, TAB_LABELS, this.currentPage, mouseX, mouseY);
-
-        if (this.currentPage == PAGE_FIELDS) {
-            this.renderFieldsPage(gg, mouseX, mouseY);
+        if (newTableOpen) {
+            renderNewTableDialog(gg, mouseX, mouseY);
         } else {
-            this.renderEntriesPage(gg, mouseX, mouseY);
+            renderLeft(gg, mouseX, mouseY);
+            renderRight(gg, mouseX, mouseY);
         }
-
-        if (!this.statusText.isEmpty()) {
-            gg.drawString(this.font,
-                    DnConfigChrome.ellipsize(this.font, this.statusText, PANEL_W - PAD * 2),
-                    this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.TEXT_MUTED, false);
+        if (!statusText.isEmpty()) {
+            DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, statusText, width - PAD * 2 - 8),
+                    PAD + 4, height - STATUS_H + 1, statusColor);
         }
         super.render(gg, mouseX, mouseY, partialTick);
-        if (this.editingPath != null) {
-            this.renderDialog(gg, mouseX, mouseY);
+        DnShellNav.render(gg, font, width, this, DnShellNav.SETTINGS, mouseX, mouseY);
+        if (dropdownOpen && !newTableOpen) {
+            renderDropdown(gg, mouseX, mouseY);
         }
+        picker.render(gg, mouseX, mouseY);
     }
 
-    private void renderTableRow(GuiGraphics gg, int mouseX, int mouseY) {
-        int x = this.panelX + PAD;
-        gg.drawString(this.font, Component.translatable("msg.dn.config.loot.table"),
-                x, this.panelY + 54, DnTokens.TEXT_MUTED, false);
-        String label = this.selectedTable.isEmpty()
-                ? Component.translatable("msg.dn.config.loot.no_table").getString()
-                : this.selectedTable;
-        int pickX = x + 100;
-        int pickW = FIELD_W;
-        DnConfigChrome.button(gg, this.font, pickX, this.panelY + 50, pickW, FIELD_H,
-                Component.literal(label),
-                DnConfigChrome.inRect(mouseX, mouseY, pickX, this.panelY + 50, pickW, FIELD_H),
-                ClientLootConfigState.rows().size() > 1);
-        int refreshX = pickX + pickW + 4;
-        DnConfigChrome.button(gg, this.font, refreshX, this.panelY + 50, 56, FIELD_H,
-                Component.translatable("msg.dn.config.loot.refresh"),
-                DnConfigChrome.inRect(mouseX, mouseY, refreshX, this.panelY + 50, 56, FIELD_H), true);
-    }
+    private void renderLeft(GuiGraphics gg, int mouseX, int mouseY) {
+        DnConfigChrome.glassPanel(gg, leftX, leftY, leftW, leftH);
+        DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.tree.title", "条目树"),
+                leftX + 8, leftY + 6, DnTokens.TEXT_MUTED);
+        drawHitButton(gg, font, "add.item", lbl("gui.dn.loot.add.item", "+物品"), mouseX, mouseY, true, false);
+        drawHitButton(gg, font, "add.command", lbl("gui.dn.loot.add.command", "+指令"), mouseX, mouseY, true, false);
+        drawHitButton(gg, font, "add.currency", lbl("gui.dn.loot.add.currency", "+货币"), mouseX, mouseY, true, false);
+        drawHitButton(gg, font, "add.collection", lbl("gui.dn.loot.add.collection", "+集合"), mouseX, mouseY, true, false);
+        drawHitButton(gg, font, "node.remove", lbl("gui.dn.loot.remove", "删除选中"), mouseX, mouseY, selectedPath != null, true);
 
-    private void renderFieldsPage(GuiGraphics gg, int mouseX, int mouseY) {
-        int x = this.panelX + PAD;
-        int top = this.panelY + LIST_TOP;
-        gg.drawString(this.font, Component.translatable("msg.dn.config.loot.display_name"),
-                x, top + 2, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + 100, top, FIELD_W);
-
-        gg.drawString(this.font, Component.translatable("msg.dn.config.loot.reset_seconds"),
-                x, top + 26, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + 100, top + 24, 90);
-        DnConfigChrome.hint(gg, this.font, x + 194, top + 26, PANEL_W - PAD * 2 - 194,
-                Component.translatable("msg.dn.config.loot.reset_seconds.hint"));
-
-        // 全服共享开关
-        int toggleY = top + 50;
-        boolean toggleHover = DnConfigChrome.inRect(mouseX, mouseY, x, toggleY, 120, FIELD_H);
-        DnConfigChrome.toggle(gg, x, toggleY + 2, 12, this.draftGlobal, toggleHover);
-        gg.drawString(this.font, Component.translatable("msg.dn.config.loot.global"),
-                x + 18, toggleY + 3, DnTokens.TEXT_PRIMARY, false);
-
-        int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
-        DnConfigChrome.button(gg, this.font, x, btnY, 72, BTN_H,
-                Component.translatable("msg.dn.config.loot.save"),
-                DnConfigChrome.inRect(mouseX, mouseY, x, btnY, 72, BTN_H),
-                !this.selectedTable.isEmpty());
-    }
-
-    private void renderEntriesPage(GuiGraphics gg, int mouseX, int mouseY) {
-        int x = this.panelX + PAD;
-        // ---- 工具栏：新增集合 / 新增条目 / 删除选中 / 提交条目
-        int btnY = this.panelY + LIST_TOP - 20;
-        String[] keys = {"msg.dn.config.loot.add_collection", "msg.dn.config.loot.add_entry",
-                "msg.dn.config.loot.remove_selected", "msg.dn.config.loot.save_entries"};
-        int[] widths = {72, 64, 64, 72};
-        int bx = x;
-        for (int i = 0; i < keys.length; i++) {
-            boolean danger = i == 2;
-            if (danger) {
-                DnConfigChrome.dangerButton(gg, this.font, bx, btnY, widths[i], BTN_H,
-                        Component.translatable(keys[i]),
-                        DnConfigChrome.inRect(mouseX, mouseY, bx, btnY, widths[i], BTN_H));
-            } else {
-                DnConfigChrome.button(gg, this.font, bx, btnY, widths[i], BTN_H,
-                        Component.translatable(keys[i]),
-                        DnConfigChrome.inRect(mouseX, mouseY, bx, btnY, widths[i], BTN_H), true);
-            }
-            bx += widths[i] + 3;
+        List<LootTreeEdit.FlatNode> rows = visibleFlat();
+        int contentH = rows.size() * ROW_H;
+        int maxScroll = Math.max(0, contentH - treeH);
+        if (treeScroll > maxScroll) {
+            treeScroll = maxScroll;
         }
-
-        int top = this.panelY + LIST_TOP;
-        int bottom = top + LIST_HEIGHT;
-        if (this.draftRoots == null) {
-            Component loading = Component.translatable("msg.dn.config.loot.entries.loading");
-            gg.drawString(this.font, loading, x, top + 4, DnTokens.TEXT_FAINT, false);
-            return;
-        }
-        List<LootTreeEdit.FlatNode> flat = LootTreeEdit.flatten(this.draftRoots);
-        if (flat.isEmpty()) {
-            gg.drawString(this.font, Component.translatable("msg.dn.config.loot.entries.empty"),
-                    x, top + 4, DnTokens.TEXT_FAINT, false);
-            return;
-        }
-        gg.enableScissor(this.panelX + 1, top, this.panelX + PANEL_W - 1, bottom);
-        try {
-            for (int i = 0; i < flat.size(); i++) {
-                int ry = top + i * ROW_H - this.scroll;
-                if (ry + ROW_H < top || ry > bottom) {
-                    continue;
+        gg.enableScissor(treeX, treeY, treeX + treeW, treeY + treeH);
+        int textY = treeY + 4;
+        if (selectedTable.isEmpty()) {
+            DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.tree.no_table", "先选或新建一张表"),
+                    treeX + 4, textY, DnTokens.TEXT_FAINT);
+        } else if (draftTable.isEmpty() && !ClientLootConfigState.hasDetail(selectedTable)) {
+            DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.loading", "正在读取条目树…"),
+                    treeX + 4, textY, DnTokens.TEXT_FAINT);
+        } else if (rows.isEmpty()) {
+            DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font,
+                    lbl("gui.dn.loot.tree.empty", "这张表还没有条目，点上面的 +物品 加一条"), treeW - 8),
+                    treeX + 4, textY, DnTokens.TEXT_FAINT);
+        } else {
+            int first = treeScroll / ROW_H;
+            int last = Math.min(rows.size() - 1, (treeScroll + treeH) / ROW_H);
+            for (int i = first; i <= last; i++) {
+                LootTreeEdit.FlatNode fn = rows.get(i);
+                int y = treeY + i * ROW_H - treeScroll;
+                boolean selected = selectedPath != null && selectedPath.equals(fn.path());
+                boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, treeX, y, treeW, ROW_H);
+                if (selected) {
+                    gg.fill(treeX, y, treeX + treeW, y + ROW_H, DnTokens.GLASS_CARD_SELECTED);
+                } else if (hovered) {
+                    gg.fill(treeX, y, treeX + treeW, y + ROW_H, DnTokens.GLASS_CARD_HOVER);
                 }
-                this.renderEntryRow(gg, flat.get(i), x, ry, mouseX, mouseY);
+                int arrowX = treeX + 3 + Math.min(fn.depth(), 8) * INDENT;
+                int textX = arrowX + 12;
+                if (fn.node() instanceof LootCollection) {
+                    boolean collapsedNow = collapsed.contains(pathKey(fn.path()));
+                    DnUiTheme.drawString(gg, font, collapsedNow ? "+" : "-", arrowX + 2, y + 4, DnTokens.TEXT_MUTED);
+                }
+                gg.fill(textX - 4, y + 3, textX - 2, y + ROW_H - 3, nodeColor(fn.node()));
+                if (fn.node() instanceof LootEntry en && en.kind() == LootEntry.Kind.ITEM) {
+                    ItemStack icon = iconFor(en.itemId());
+                    if (!icon.isEmpty()) {
+                        gg.renderItem(icon, textX, y);
+                        textX += 18;
+                    }
+                }
+                String label = treeLabel(fn.node());
+                String summary = treeSummary(fn.node());
+                int summaryW = font.width(summary);
+                int labelMaxW = Math.max(20, treeX + treeW - textX - summaryW - 10);
+                DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, label, labelMaxW), textX, y + 4,
+                        selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY);
+                DnUiTheme.drawString(gg, font, summary, treeX + treeW - summaryW - 2, y + 4, DnTokens.TEXT_MUTED);
             }
-        } finally {
-            gg.disableScissor();
         }
-        DnConfigChrome.scrollbar(gg, this.panelX + PANEL_W - 6, top, LIST_HEIGHT,
-                flat.size() * ROW_H, this.scroll, this.draggingBar);
-    }
-
-    private void renderEntryRow(GuiGraphics gg, LootTreeEdit.FlatNode flat, int x, int ry,
-                                int mouseX, int mouseY) {
-        int w = PANEL_W - PAD * 2 - 8;
-        int indent = flat.depth() * 8;
-        boolean selected = flat.path().equals(this.selectedPath);
-        boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, x, ry, w, ROW_H - 1)
-                && this.inList(mouseY);
-        if (selected) {
-            gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.ACCENT_DIM);
-        } else if (hovered) {
-            gg.fill(x, ry, x + w, ry + ROW_H - 1, DnTokens.BG_RAISED);
+        gg.disableScissor();
+        if (contentH > treeH) {
+            DnConfigChrome.glassScrollbar(gg, treeX + treeW + 2, treeY, treeH, contentH, treeScroll, draggingTreeScroll);
         }
-        if (flat.depth() > 0) {
-            gg.fill(x + indent - 4, ry + 2, x + indent - 3, ry + ROW_H - 3, DnTokens.BORDER_FAINT);
+    }
+
+    private void renderRight(GuiGraphics gg, int mouseX, int mouseY) {
+        DnConfigChrome.glassPanel(gg, rightX, rightY, rightW, rightH);
+        LootNode node = selectedNode();
+        S2CLootTablesPacket.Row row = selectedRow();
+        String header;
+        if (node instanceof LootCollection) {
+            header = lbl("gui.dn.loot.header.collection", "节点属性 · 集合");
+        } else if (node instanceof LootEntry e) {
+            header = lbl("gui.dn.loot.header." + e.kind().name().toLowerCase(Locale.ROOT), "节点属性");
+        } else if (row != null) {
+            header = lbl("gui.dn.loot.header.table", "表级字段");
+        } else {
+            header = lbl("gui.dn.loot.header.none", "未选中节点");
         }
-        String text = summaryOf(flat.node());
-        gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, text, w - indent - 8),
-                x + indent + 2, ry + (ROW_H - 1 - this.font.lineHeight) / 2 + 1,
-                selected ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY, false);
-    }
-
-    private void renderDialog(GuiGraphics gg, int mouseX, int mouseY) {
-        int x = this.panelX + (PANEL_W - DIALOG_W) / 2;
-        int y = this.panelY + (PANEL_H - DIALOG_H) / 2;
-        // 先压暗整块面板，浮层才有「在前面」的观感。
-        gg.fill(this.panelX, this.panelY, this.panelX + PANEL_W, this.panelY + PANEL_H,
-                DnTokens.withAlpha(DnTokens.BG_BASE, 0xB0));
-        DnConfigChrome.panel(gg, x, y, DIALOG_W, DIALOG_H);
-        DnConfigChrome.title(gg, this.font, x + PAD, y + 6, DIALOG_W - PAD * 2,
-                Component.translatable("msg.dn.config.loot.edit.title"));
-
-        String[] labels = dialogLabels();
-        for (int i = 0; i < labels.length; i++) {
-            int ly = dialogRowY(y, i);
-            gg.drawString(this.font, Component.translatable(labels[i]),
-                    x + PAD, ly + 4, DnTokens.TEXT_MUTED, false);
-            this.drawFieldBack(gg, x + PAD + 90, ly, DIALOG_W - PAD * 2 - 90);
+        DnUiTheme.drawString(gg, font, header, rightX + 10, rightY + 8, DnTokens.ACCENT);
+        if (selectedTable.isEmpty()) {
+            DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.no_table", "还没有选表：先在左上方选一张表，或新建表。"),
+                    rightX + 10, rightY + 30, DnTokens.TEXT_FAINT);
+            return;
         }
-        // 概率单独一行（小数）
-        int probY = dialogRowY(y, labels.length);
-        gg.drawString(this.font, Component.translatable("msg.dn.config.loot.edit.probability"),
-                x + PAD, probY + 4, DnTokens.TEXT_MUTED, false);
-        this.drawFieldBack(gg, x + PAD + 90, probY, 80);
-
-        int btnY = y + DIALOG_H - BTN_H - PAD;
-        DnConfigChrome.button(gg, this.font, x + PAD, btnY, 72, BTN_H,
-                Component.translatable("msg.dn.config.loot.edit.confirm"),
-                DnConfigChrome.inRect(mouseX, mouseY, x + PAD, btnY, 72, BTN_H), true);
-        DnConfigChrome.button(gg, this.font, x + PAD + 78, btnY, 72, BTN_H,
-                Component.translatable("msg.dn.config.loot.edit.cancel"),
-                DnConfigChrome.inRect(mouseX, mouseY, x + PAD + 78, btnY, 72, BTN_H), true);
+        if (node instanceof LootEntry e) {
+            DnUiTheme.drawString(gg, font, kindLabel(e), rx, rightY + 28, DnTokens.ACCENT_BRIGHT);
+        }
+        for (Map.Entry<String, int[]> en : fieldRects.entrySet()) {
+            int[] r = en.getValue();
+            gg.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], DnTokens.BG_RAISED);
+            gg.renderOutline(r[0], r[1], r[2], r[3], DnTokens.BORDER_STRONG);
+            DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, fieldLabels.getOrDefault(en.getKey(), ""), LABEL_W - 4),
+                    rx, r[1] + 3, DnTokens.TEXT_SECONDARY);
+        }
+        if (node instanceof LootCollection) {
+            drawToggleRow(gg, mouseX, mouseY, "coll.roll", collRollForEach,
+                    lbl("msg.dn.config.loot.edit.roll_for_each", "逐项掷骰"));
+            drawHitButton(gg, font, "node.apply", lbl("gui.dn.loot.apply", "应用修改"), mouseX, mouseY, true, false);
+            drawHitButton(gg, font, "node.save", lbl("msg.dn.config.loot.save_entries", "保存条目"), mouseX, mouseY, true, false);
+        } else if (node instanceof LootEntry e) {
+            if (e.kind() == LootEntry.Kind.ITEM) {
+                drawToggleRow(gg, mouseX, mouseY, "entry.tiered", entryTiered, lbl("cfg.field.tiered", "分级"));
+                drawToggleRow(gg, mouseX, mouseY, "entry.auto_enchant", entryAutoEnchant, lbl("cfg.field.auto_enchant", "自动附魔"));
+                drawToggleRow(gg, mouseX, mouseY, "entry.generate_name", entryGenerateName, lbl("cfg.field.generate_name", "自动生成名称"));
+                drawHitButton(gg, font, "pick.item", lbl("gui.dn.loot.pick_item", "选择物品…"), mouseX, mouseY, true, false);
+            }
+            drawHitButton(gg, font, "node.apply", lbl("gui.dn.loot.apply", "应用修改"), mouseX, mouseY, true, false);
+            drawHitButton(gg, font, "node.save", lbl("msg.dn.config.loot.save_entries", "保存条目"), mouseX, mouseY, true, false);
+        } else if (row != null) {
+            String modeLabel = lbl("msg.dn.config.loot.reset_mode", "刷新方式") + ": "
+                    + lbl("msg.dn.config.loot.reset_mode." + tableResetMode, tableResetMode);
+            drawCycleRow(gg, mouseX, mouseY, "table.reset_mode", modeLabel);
+            drawToggleRow(gg, mouseX, mouseY, "table.global", tableGlobal, lbl("msg.dn.config.loot.global", "全服共享"));
+            drawHitButton(gg, font, "table.save", lbl("gui.dn.loot.save_table", "保存表设置"), mouseX, mouseY, true, false);
+        }
     }
 
-    private int dialogRowY(int y, int index) {
-        return y + 28 + index * 20;
+    private void renderDropdown(GuiGraphics gg, int mouseX, int mouseY) {
+        List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
+        int maxScroll = Math.max(0, rows.size() - DROPDOWN_ROWS);
+        dropdownScroll = Math.max(0, Math.min(dropdownScroll, maxScroll));
+        gg.fill(dropX, dropY, dropX + dropW, dropY + dropH, DnTokens.BG_HEADER);
+        gg.renderOutline(dropX, dropY, dropW, dropH, DnTokens.BORDER_STRONG);
+        for (int i = 0; i < dropShown; i++) {
+            int idx = i + dropdownScroll;
+            if (idx >= rows.size()) {
+                break;
+            }
+            S2CLootTablesPacket.Row row = rows.get(idx);
+            int y = dropRowTop + i * DROPDOWN_ROW_H;
+            boolean hover = DnConfigChrome.inRect(mouseX, mouseY, dropX, y, dropW, DROPDOWN_ROW_H);
+            boolean sel = row.tableId().equals(selectedTable);
+            if (sel) {
+                gg.fill(dropX + 2, y, dropX + dropW - 2, y + DROPDOWN_ROW_H, DnTokens.GLASS_CARD_SELECTED);
+            } else if (hover) {
+                gg.fill(dropX + 2, y, dropX + dropW - 2, y + DROPDOWN_ROW_H, DnTokens.GLASS_CARD_HOVER);
+            }
+            String title = row.displayName().isEmpty() ? row.tableId() : row.tableId() + "  " + row.displayName();
+            DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, title, dropW - 64), dropX + 6, y + 5,
+                    sel ? DnTokens.ACCENT_BRIGHT : DnTokens.TEXT_PRIMARY);
+            String count = Integer.toString(row.entryCount());
+            DnUiTheme.drawString(gg, font, count, dropX + dropW - 6 - font.width(count), y + 5, DnTokens.TEXT_MUTED);
+        }
+        if (rows.size() > DROPDOWN_ROWS) {
+            DnConfigChrome.glassScrollbar(gg, dropX + dropW - 8, dropRowTop, dropShown * DROPDOWN_ROW_H,
+                    rows.size() * DROPDOWN_ROW_H, dropdownScroll, false);
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, dropX, dropNewY, dropW, DROPDOWN_ROW_H)) {
+            gg.fill(dropX + 2, dropNewY, dropX + dropW - 2, dropNewY + DROPDOWN_ROW_H, DnTokens.GLASS_CARD_HOVER);
+        }
+        DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.new_table_row", "＋ 新建表"), dropX + 6, dropNewY + 5, DnTokens.ACCENT);
+        if (DnConfigChrome.inRect(mouseX, mouseY, dropX, dropDelY, dropW, DROPDOWN_ROW_H)) {
+            gg.fill(dropX + 2, dropDelY, dropX + dropW - 2, dropDelY + DROPDOWN_ROW_H, DnTokens.GLASS_CARD_HOVER);
+        }
+        String delLabel = confirmDelete ? lbl("gui.dn.loot.delete_confirm", "再点一次确认删除当前表")
+                : lbl("gui.dn.loot.delete_table", "删除当前表");
+        DnUiTheme.drawString(gg, font, delLabel, dropX + 6, dropDelY + 5, DnTokens.DANGER);
     }
 
-    private void drawFieldBack(GuiGraphics gg, int x, int y, int w) {
-        gg.fill(x, y, x + w, y + FIELD_H, DnTokens.BG_RAISED);
-        gg.renderOutline(x, y, w, FIELD_H, DnTokens.BORDER_FAINT);
+    private void renderNewTableDialog(GuiGraphics gg, int mouseX, int mouseY) {
+        gg.fill(0, 0, width, height, DnTokens.SCRIM);
+        DnConfigChrome.glassPanel(gg, dialogX, dialogY, dialogW, dialogH);
+        DnConfigChrome.glassTitle(gg, font, dialogX, dialogY, dialogW, 22,
+                Component.literal(lbl("gui.dn.loot.new_table", "新建表")));
+        int[] r = fieldRects.get("new_id");
+        if (r != null) {
+            gg.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], DnTokens.BG_RAISED);
+            gg.renderOutline(r[0], r[1], r[2], r[3], DnTokens.BORDER_STRONG);
+            DnUiTheme.drawString(gg, font, fieldLabels.getOrDefault("new_id", ""), dialogX + 14, r[1] + 3, DnTokens.TEXT_SECONDARY);
+        }
+        DnUiTheme.drawString(gg, font, lbl("gui.dn.loot.new_id_hint", "小写字母 / 数字 / 下划线，1~32 位"),
+                dialogX + 14, dialogY + 84, DnTokens.TEXT_FAINT);
+        drawHitButton(gg, font, "dialog.create", lbl("gui.dn.loot.create", "创建"), mouseX, mouseY, true, false);
+        drawHitButton(gg, font, "dialog.cancel", lbl("gui.dn.loot.cancel", "取消"), mouseX, mouseY, true, false);
     }
 
-    private boolean inList(double mouseY) {
-        int top = this.panelY + LIST_TOP;
-        return mouseY >= top && mouseY < top + LIST_HEIGHT;
+    private void drawHitButton(GuiGraphics gg, net.minecraft.client.gui.Font f, String key, String label,
+                               int mouseX, int mouseY, boolean enabled, boolean danger) {
+        int[] r = hits.get(key);
+        if (r == null) {
+            return;
+        }
+        boolean hover = DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
+        if (danger) {
+            DnConfigChrome.glassDangerButton(gg, f, r[0], r[1], r[2], r[3], Component.literal(label), hover && enabled);
+        } else {
+            DnConfigChrome.glassButton(gg, f, r[0], r[1], r[2], r[3], Component.literal(label), hover, enabled);
+        }
+    }
+
+    private void drawToggleRow(GuiGraphics gg, int mouseX, int mouseY, String key, boolean value, String label) {
+        int[] r = hits.get(key);
+        if (r == null) {
+            return;
+        }
+        boolean hover = DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
+        DnConfigChrome.glassToggle(gg, r[0], r[1] + (r[3] - 12) / 2, 12, value, hover);
+        DnUiTheme.drawString(gg, font, label, r[0] + 17, r[1] + (r[3] - 8) / 2, DnTokens.TEXT_SECONDARY);
+    }
+
+    /** 三档循环行（点击切换，不是开关）：悬停高亮 + 当前档位文字。 */
+    private void drawCycleRow(GuiGraphics gg, int mouseX, int mouseY, String key, String label) {
+        int[] r = hits.get(key);
+        if (r == null) {
+            return;
+        }
+        boolean hover = DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
+        if (hover) {
+            gg.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], DnTokens.GLASS_CARD_HOVER);
+        }
+        DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, label, r[2] - 4),
+                r[0] + 2, r[1] + (r[3] - 8) / 2, DnTokens.TEXT_SECONDARY);
+    }
+
+    /** 把表摘要里的刷新方式规范成 time / match / never（未知 / 空串按 resetSeconds 推导）。 */
+    private static String normalizeResetMode(String mode, long resetSeconds) {
+        if ("time".equals(mode) || "match".equals(mode) || "never".equals(mode)) {
+            return mode;
+        }
+        return resetSeconds > 0L ? "time" : "never";
+    }
+
+    private static String nextResetMode(String mode) {
+        return switch (mode) {
+            case "time" -> "match";
+            case "match" -> "never";
+            default -> "time";
+        };
     }
 
     // ================================================================ 输入
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) {
+        if (picker.isOpen()) {
+            picker.mouseClicked(mouseX, mouseY, button);
+            return true;
+        }
+        if (DnShellNav.mouseClicked(this, DnShellNav.SETTINGS, mouseX, mouseY, button)) {
+            return true;
+        }
+        computeLayout();
+        if (newTableOpen) {
+            if (button == 0) {
+                if (hit("dialog.cancel", mouseX, mouseY)
+                        || !DnConfigChrome.inRect(mouseX, mouseY, dialogX, dialogY, dialogW, dialogH)) {
+                    closeNewTableDialog();
+                    return true;
+                }
+                if (hit("dialog.create", mouseX, mouseY)) {
+                    createTable();
+                    return true;
+                }
+            }
             return super.mouseClicked(mouseX, mouseY, button);
         }
-        if (this.editingPath != null) {
-            return this.clickDialog(mouseX, mouseY);
-        }
-        int x = this.panelX + PAD;
-        // ---- 表选择（点一下循环到下一张）
-        int pickX = x + 100;
-        if (DnConfigChrome.inRect(mouseX, mouseY, pickX, this.panelY + 50, FIELD_W, FIELD_H)) {
-            this.cycleTable();
+        if (dropdownOpen) {
+            handleDropdownClick(mouseX, mouseY);
             return true;
         }
-        int refreshX = pickX + FIELD_W + 4;
-        if (DnConfigChrome.inRect(mouseX, mouseY, refreshX, this.panelY + 50, 56, FIELD_H)) {
-            this.statusText = Component.translatable("msg.dn.config.loot.refreshing").getString();
-            return true;
-        }
-        // ---- 标签页
-        int each = DnConfigChrome.tabWidth(PANEL_W - PAD * 2, TAB_COUNT);
-        int hit = DnConfigChrome.tabHit(this.tabXs, each, this.panelY + 70, TAB_H, mouseX, mouseY);
-        if (hit >= 0 && hit != this.currentPage) {
-            this.currentPage = hit;
-            this.scroll = 0;
-            this.statusText = "";
-            this.rebuildFields();
-            return true;
-        }
-        return this.currentPage == PAGE_FIELDS
-                ? this.clickFieldsPage(mouseX, mouseY)
-                : this.clickEntriesPage(mouseX, mouseY);
-    }
-
-    private void cycleTable() {
-        List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
-        if (rows.size() < 2) {
-            return;
-        }
-        int index = 0;
-        for (int i = 0; i < rows.size(); i++) {
-            if (rows.get(i).tableId().equals(this.selectedTable)) {
-                index = i;
-                break;
+        if (button == 0) {
+            if (mouseX >= treeX + treeW && mouseX <= treeX + treeW + SCROLLBAR_W + 4
+                    && mouseY >= treeY && mouseY <= treeY + treeH) {
+                draggingTreeScroll = true;
+                scrollTreeFromMouse(mouseY);
+                return true;
             }
-        }
-        this.selectTable(rows.get((index + 1) % rows.size()).tableId());
-    }
-
-    private boolean clickFieldsPage(double mouseX, double mouseY) {
-        int x = this.panelX + PAD;
-        int top = this.panelY + LIST_TOP;
-        if (DnConfigChrome.inRect(mouseX, mouseY, x, top + 50, 120, FIELD_H)) {
-            this.draftGlobal = !this.draftGlobal;
-            return true;
-        }
-        int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
-        if (DnConfigChrome.inRect(mouseX, mouseY, x, btnY, 72, BTN_H)) {
-            this.saveFields();
-            return true;
-        }
-        return super.mouseClicked(mouseX, mouseY, 0);
-    }
-
-    private boolean clickEntriesPage(double mouseX, double mouseY) {
-        int x = this.panelX + PAD;
-        int btnY = this.panelY + LIST_TOP - 20;
-        int[] widths = {72, 64, 64, 72};
-        int bx = x;
-        for (int i = 0; i < widths.length; i++) {
-            if (DnConfigChrome.inRect(mouseX, mouseY, bx, btnY, widths[i], BTN_H)) {
-                switch (i) {
-                    case 0 -> this.addNode(true);
-                    case 1 -> this.addNode(false);
-                    case 2 -> this.removeSelected();
-                    default -> this.saveEntries();
+            if (hit("table.dropdown", mouseX, mouseY)) {
+                dropdownOpen = true;
+                dropdownScroll = 0;
+                confirmDelete = false;
+                return true;
+            }
+            if (hit("table.refresh", mouseX, mouseY)) {
+                refresh();
+                return true;
+            }
+            if (DnConfigChrome.inRect(mouseX, mouseY, treeX, treeY, treeW, treeH) && !selectedTable.isEmpty()) {
+                handleTreeClick(mouseX, mouseY);
+                return true;
+            }
+            if (hit("add.item", mouseX, mouseY)) {
+                addNode("item");
+                return true;
+            }
+            if (hit("add.command", mouseX, mouseY)) {
+                addNode("command");
+                return true;
+            }
+            if (hit("add.currency", mouseX, mouseY)) {
+                addNode("currency");
+                return true;
+            }
+            if (hit("add.collection", mouseX, mouseY)) {
+                addNode("collection");
+                return true;
+            }
+            if (hit("node.remove", mouseX, mouseY)) {
+                removeSelected();
+                return true;
+            }
+            if (hit("pick.item", mouseX, mouseY)) {
+                picker.open();
+                return true;
+            }
+            if (hit("coll.roll", mouseX, mouseY)) {
+                collRollForEach = !collRollForEach;
+                return true;
+            }
+            if (hit("entry.tiered", mouseX, mouseY)) {
+                entryTiered = !entryTiered;
+                return true;
+            }
+            if (hit("entry.auto_enchant", mouseX, mouseY)) {
+                entryAutoEnchant = !entryAutoEnchant;
+                return true;
+            }
+            if (hit("entry.generate_name", mouseX, mouseY)) {
+                entryGenerateName = !entryGenerateName;
+                return true;
+            }
+            if (hit("table.reset_mode", mouseX, mouseY)) {
+                tableResetMode = nextResetMode(tableResetMode);
+                if ("time".equals(tableResetMode)) {
+                    boolean[] bad = {false};
+                    long cur = readLong("t_reset", 0L, bad);
+                    EditBox box = boxes.get("t_reset");
+                    if (box != null && (bad[0] || cur <= 0L)) {
+                        box.setValue("600");
+                    }
                 }
                 return true;
             }
-            bx += widths[i] + 3;
-        }
-        // ---- 滚动条
-        int barX = this.panelX + PANEL_W - 8;
-        if (this.maxScroll() > 0
-                && DnConfigChrome.inRect(mouseX, mouseY, barX, this.panelY + LIST_TOP, 8, LIST_HEIGHT)) {
-            this.draggingBar = true;
-            this.dragStartY = (int) mouseY;
-            this.dragStartScroll = this.scroll;
-            return true;
-        }
-        // ---- 点行 → 打开浮层
-        if (this.inList(mouseY) && this.draftRoots != null) {
-            int top = this.panelY + LIST_TOP;
-            int index = (int) ((mouseY - top + this.scroll) / ROW_H);
-            List<LootTreeEdit.FlatNode> flat = LootTreeEdit.flatten(this.draftRoots);
-            if (index >= 0 && index < flat.size()) {
-                LootTreeEdit.FlatNode node = flat.get(index);
-                this.selectedPath = node.path();
-                this.openDialog(node.path());
+            if (hit("table.global", mouseX, mouseY)) {
+                tableGlobal = !tableGlobal;
+                return true;
+            }
+            if (hit("node.apply", mouseX, mouseY)) {
+                applyNode();
+                return true;
+            }
+            if (hit("node.save", mouseX, mouseY)) {
+                saveTree();
+                return true;
+            }
+            if (hit("table.save", mouseX, mouseY)) {
+                saveTableFields();
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, 0);
-    }
-
-    private boolean clickDialog(double mouseX, double mouseY) {
-        int x = this.panelX + (PANEL_W - DIALOG_W) / 2;
-        int y = this.panelY + (PANEL_H - DIALOG_H) / 2;
-        int btnY = y + DIALOG_H - BTN_H - PAD;
-        if (DnConfigChrome.inRect(mouseX, mouseY, x + PAD, btnY, 72, BTN_H)) {
-            this.confirmDialog();
-            return true;
-        }
-        if (DnConfigChrome.inRect(mouseX, mouseY, x + PAD + 78, btnY, 72, BTN_H)) {
-            this.closeDialog();
-            return true;
-        }
-        return true;
-    }
-
-    // ================================================================ 浮层
-
-    private void openDialog(List<Integer> path) {
-        LootNode node = nodeAt(path);
-        if (node == null) {
-            this.statusText = Component.translatable("msg.dn.config.loot.edit.missing").getString();
-            return;
-        }
-        this.editingPath = path;
-        this.draft = new LootEntryDraft(node);
-        this.rebuildDialog();
-    }
-
-    private void closeDialog() {
-        this.editingPath = null;
-        this.draft = null;
-        this.dialogBoxes.clear();
-        this.clearWidgets();
-        this.rebuildFields();
-    }
-
-    /** 按当前节点类型建浮层输入框。 */
-    private void rebuildDialog() {
-        this.clearWidgets();
-        this.dialogBoxes.clear();
-        if (this.draft == null) {
-            return;
-        }
-        int x = this.panelX + (PANEL_W - DIALOG_W) / 2;
-        int y = this.panelY + (PANEL_H - DIALOG_H) / 2;
-        int fx = x + PAD + 90;
-        int fw = DIALOG_W - PAD * 2 - 90;
-        for (int i = 0; i < dialogFields(); i++) {
-            int ly = dialogRowY(y, i);
-            String value = this.draft.value(i);
-            EditBox box = new EditBox(this.font, fx + 2, ly + 2, fw - 4, FIELD_H - 4,
-                    Component.literal(value));
-            box.setMaxLength(128);
-            box.setValue(value);
-            box.setBordered(false);
-            box.setTextColor(DnTokens.TEXT_PRIMARY);
-            this.addRenderableWidget(box);
-            this.dialogBoxes.add(box);
-        }
-        // 概率单独一行
-        int probY = dialogRowY(y, dialogFields());
-        EditBox prob = new EditBox(this.font, fx + 2, probY + 2, 76, FIELD_H - 4,
-                Component.literal(Double.toString(this.draft.probability())));
-        prob.setMaxLength(8);
-        prob.setFilter(s -> s.matches("\\d{0,3}(\\.\\d{0,2})?"));
-        prob.setValue(Double.toString(this.draft.probability()));
-        prob.setBordered(false);
-        prob.setTextColor(DnTokens.TEXT_PRIMARY);
-        this.addRenderableWidget(prob);
-        this.dialogBoxes.add(prob);
-    }
-
-    private void confirmDialog() {
-        if (this.draft == null || this.editingPath == null) {
-            return;
-        }
-        for (int i = 0; i < this.dialogBoxes.size(); i++) {
-            this.draft.set(i, this.dialogBoxes.get(i).getValue());
-        }
-        LootNode replacement = this.draft.build();
-        this.draftRoots = LootTreeEdit.replace(this.draftRoots, this.editingPath, replacement);
-        this.statusText = Component.translatable("msg.dn.config.loot.entries.dirty").getString();
-        this.closeDialog();
-    }
-
-    /** 浮层要显示几个字段（不含概率）。 */
-    private int dialogFields() {
-        return dialogLabels().length;
-    }
-
-    private String[] dialogLabels() {
-        if (this.draft == null) {
-            return new String[0];
-        }
-        return this.draft.labelKeys();
-    }
-
-    // ================================================================ 树操作
-
-    private void addNode(boolean collection) {
-        if (this.selectedTable.isEmpty() || this.draftRoots == null) {
-            this.statusText = Component.translatable("msg.dn.config.loot.entries.loading").getString();
-            return;
-        }
-        LootNode child = collection
-                ? new LootCollection("collection", 100.0D, 1, 1, false, List.of())
-                : LootEntry.item("minecraft:bread", 1, 1, 100.0D);
-        this.draftRoots = LootTreeEdit.addChild(this.draftRoots, parentCollectionPath(), child);
-        this.statusText = Component.translatable("msg.dn.config.loot.entries.dirty").getString();
-    }
-
-    /**
-     * 新节点该挂在哪：选中集合 → 挂进它；选中条目或未选中 → 挂到根层。
-     */
-    private List<Integer> parentCollectionPath() {
-        if (this.selectedPath.isEmpty()) {
-            return List.of();
-        }
-        LootNode node = nodeAt(this.selectedPath);
-        return node instanceof LootCollection ? this.selectedPath : List.of();
-    }
-
-    private void removeSelected() {
-        if (this.selectedPath.isEmpty()) {
-            this.statusText = Component.translatable("msg.dn.config.loot.select_hint").getString();
-            return;
-        }
-        this.draftRoots = LootTreeEdit.remove(this.draftRoots, this.selectedPath);
-        this.selectedPath = List.of();
-        this.statusText = Component.translatable("msg.dn.config.loot.entries.dirty").getString();
-    }
-
-    private LootNode nodeAt(List<Integer> path) {
-        List<LootNode> level = this.draftRoots;
-        LootNode current = null;
-        if (path == null) {
-            return null;
-        }
-        for (Integer index : path) {
-            if (level == null || index == null || index < 0 || index >= level.size()) {
-                return null;
-            }
-            current = level.get(index);
-            level = current instanceof LootCollection collection ? collection.lootList() : null;
-        }
-        return current;
-    }
-
-    // ================================================================ 提交
-
-    private void saveFields() {
-        if (this.selectedTable.isEmpty()) {
-            this.statusText = Component.translatable("msg.dn.config.loot.no_table").getString();
-            return;
-        }
-        String name = this.nameBox == null ? "" : this.nameBox.getValue();
-        long reset = 0L;
-        if (this.resetBox != null) {
-            try {
-                reset = Long.parseLong(this.resetBox.getValue().trim());
-            } catch (NumberFormatException ignored) {
-                reset = 0L;
-            }
-        }
-        reset = Math.max(0L, Math.min(LootTable.MAX_RESET_SECONDS, reset));
-        PacketHandler.sendToServer(new C2SSetLootTableFieldsPacket(
-                this.selectedTable, name, reset, this.draftGlobal));
-        this.statusText = Component.translatable("msg.dn.config.loot.saved", this.selectedTable).getString();
-    }
-
-    private void saveEntries() {
-        if (this.selectedTable.isEmpty()) {
-            this.statusText = Component.translatable("msg.dn.config.loot.no_table").getString();
-            return;
-        }
-        if (this.draftRoots == null) {
-            this.statusText = Component.translatable("msg.dn.config.loot.entries.loading").getString();
-            return;
-        }
-        PacketHandler.sendToServer(new C2SSetLootTableLootListPacket(this.selectedTable,
-                LootTreeEdit.toJson(this.draftRoots).toString()));
-        this.statusText = Component.translatable("msg.dn.config.loot.entries.saved",
-                this.selectedTable).getString();
-    }
-
-    // ================================================================ 摘要
-
-    /** 节点摘要：{@code [类型] 主体 · 概率}，集合额外带子项数量。 */
-    private static String summaryOf(LootNode node) {
-        if (node instanceof LootCollection collection) {
-            return Component.translatable("msg.dn.config.loot.kind.collection").getString()
-                    + " " + collection.name()
-                    + " · " + trimPercent(collection.probability()) + "%"
-                    + " · " + collection.minLoots() + "-" + collection.maxLoots() + " 项"
-                    + " · " + collection.lootList().size() + " 子";
-        }
-        if (node instanceof LootEntry entry) {
-            String head;
-            String body;
-            switch (entry.kind()) {
-                case CURRENCY -> {
-                    head = Component.translatable("msg.dn.config.loot.kind.currency").getString();
-                    body = entry.amountMin() + "-" + entry.amountMax();
-                }
-                case COMMAND -> {
-                    head = Component.translatable("msg.dn.config.loot.kind.command").getString();
-                    body = entry.command() == null ? "" : entry.command();
-                }
-                default -> {
-                    head = Component.translatable("msg.dn.config.loot.kind.item").getString();
-                    body = (entry.itemId() == null ? "" : entry.itemId())
-                            + " ×" + entry.countMin() + "-" + entry.countMax();
-                }
-            }
-            return head + " " + body + " · " + trimPercent(entry.probability()) + "%";
-        }
-        return node.displayName();
-    }
-
-    private static String trimPercent(double value) {
-        if (value == Math.floor(value)) {
-            return Long.toString((long) value);
-        }
-        return String.format(Locale.ROOT, "%.1f", value);
-    }
-
-    // ================================================================ 浮层草稿
-
-    /**
-     * 浮层字段草稿。
-     *
-     * <p>字段集合随节点类型变化：集合用 {@code name / lower / upper}，物品条目用
-     * {@code item_id / count_min / count_max}，货币用 {@code amount_min / amount_max}，
-     * 指令用 {@code command}。{@link #labelKeys()} 与 {@link #value(int)} / {@link #set(int, String)}
-     * 必须<b>按同一个下标顺序</b>，否则改一个字段会写到另一个上去。</p>
-     */
-    private static final class LootEntryDraft {
-
-        private final LootNode original;
-        private double probability;
-
-        private String name = "";
-        private int lower = 1;
-        private int upper = 1;
-        private String itemId = "";
-        private int countMin = 1;
-        private int countMax = 1;
-        private long amountMin;
-        private long amountMax;
-        private String command = "";
-
-        LootEntryDraft(LootNode original) {
-            this.original = original;
-            this.probability = original.probability();
-            if (original instanceof LootCollection collection) {
-                this.name = collection.name();
-                this.lower = collection.minLoots();
-                this.upper = collection.maxLoots();
-            } else if (original instanceof LootEntry entry) {
-                this.itemId = entry.itemId() == null ? "" : entry.itemId();
-                this.command = entry.command() == null ? "" : entry.command();
-                this.countMin = entry.countMin();
-                this.countMax = entry.countMax();
-                this.amountMin = entry.amountMin();
-                this.amountMax = entry.amountMax();
-            }
-        }
-
-        /** 当前节点该显示哪几行（顺序即 {@link #value(int)} 的下标）。 */
-        String[] labelKeys() {
-            if (this.original instanceof LootCollection) {
-                return new String[] {"msg.dn.config.loot.edit.name",
-                        "msg.dn.config.loot.edit.lower", "msg.dn.config.loot.edit.upper"};
-            }
-            if (this.original instanceof LootEntry entry) {
-                return switch (entry.kind()) {
-                    case CURRENCY -> new String[] {"msg.dn.config.loot.edit.amount_min",
-                            "msg.dn.config.loot.edit.amount_max"};
-                    case COMMAND -> new String[] {"msg.dn.config.loot.edit.command"};
-                    default -> new String[] {"msg.dn.config.loot.edit.item_id",
-                            "msg.dn.config.loot.edit.count_min", "msg.dn.config.loot.edit.count_max"};
-                };
-            }
-            return new String[0];
-        }
-
-        String value(int index) {
-            if (this.original instanceof LootCollection) {
-                return switch (index) {
-                    case 0 -> this.name;
-                    case 1 -> Integer.toString(this.lower);
-                    default -> Integer.toString(this.upper);
-                };
-            }
-            if (this.original instanceof LootEntry entry) {
-                return switch (entry.kind()) {
-                    case CURRENCY -> index == 0
-                            ? Long.toString(this.amountMin) : Long.toString(this.amountMax);
-                    case COMMAND -> this.command;
-                    default -> switch (index) {
-                        case 0 -> this.itemId;
-                        case 1 -> Integer.toString(this.countMin);
-                        default -> Integer.toString(this.countMax);
-                    };
-                };
-            }
-            return "";
-        }
-
-        void set(int index, String raw) {
-            String text = raw == null ? "" : raw.trim();
-            if (this.original instanceof LootCollection) {
-                switch (index) {
-                    case 0 -> this.name = text;
-                    case 1 -> this.lower = intOf(text, 1);
-                    default -> this.upper = intOf(text, 1);
-                }
-                return;
-            }
-            if (this.original instanceof LootEntry entry) {
-                switch (entry.kind()) {
-                    case CURRENCY -> {
-                        if (index == 0) {
-                            this.amountMin = longOf(text);
-                        } else {
-                            this.amountMax = longOf(text);
-                        }
-                    }
-                    case COMMAND -> this.command = text;
-                    default -> {
-                        switch (index) {
-                            case 0 -> this.itemId = text;
-                            case 1 -> this.countMin = intOf(text, 1);
-                            default -> this.countMax = intOf(text, 1);
-                        }
-                    }
-                }
-            }
-        }
-
-        /** 浮层最后一行（概率）的读写。 */
-        void probability(double value) {
-            this.probability = Math.max(0.0D, Math.min(100.0D, value));
-        }
-
-        double probability() {
-            return this.probability;
-        }
-
-        /**
-         * 生成新的节点。
-         *
-         * <p>集合用 {@link LootCollection} 的紧凑构造器（它会自己做上下界交换与子项截断）；
-         * 条目沿用原节点的其余字段（nbt / lore / tiered 等本页没暴露的项保持不变），
-         * 避免「改个概率把附魔配置丢了」。</p>
-         */
-        LootNode build() {
-            if (this.original instanceof LootCollection collection) {
-                return new LootCollection(this.name.isEmpty() ? collection.name() : this.name,
-                        this.probability, this.lower, this.upper, collection.rollForEach(),
-                        collection.lootList());
-            }
-            if (this.original instanceof LootEntry entry) {
-                return new LootEntry(entry.id(), entry.kind(), this.probability, this.itemId,
-                        this.countMin, this.countMax, this.command,
-                        this.amountMin, this.amountMax, entry.nbt(), entry.name(), entry.lore(),
-                        entry.tiered(), entry.autoEnchant(), entry.generateName());
-            }
-            return this.original;
-        }
-
-        private static int intOf(String text, int fallback) {
-            try {
-                return Integer.parseInt(text);
-            } catch (NumberFormatException ignored) {
-                return fallback;
-            }
-        }
-
-        private static long longOf(String text) {
-            try {
-                return Long.parseLong(text);
-            } catch (NumberFormatException ignored) {
-                return 0L;
-            }
-        }
-    }
-
-    // ================================================================ 滚动 / 键盘
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        this.draggingBar = false;
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (this.draggingBar) {
-            int max = this.maxScroll();
-            int travel = Math.max(1, LIST_HEIGHT
-                    - DnConfigChrome.thumbHeight(LIST_HEIGHT, this.rowCount() * ROW_H, 12));
-            this.scroll = Math.max(0, Math.min(max,
-                    this.dragStartScroll + (int) (((mouseY - this.dragStartY) * max) / travel)));
-            return true;
-        }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        if (this.inList(mouseY)) {
-            this.scroll = Math.max(0, Math.min(this.maxScroll(),
-                    this.scroll - (int) (delta * ROW_H * 2)));
+        if (picker.isOpen()) {
+            picker.mouseScrolled(mouseX, mouseY, delta);
+            return true;
+        }
+        computeLayout();
+        if (dropdownOpen) {
+            int max = Math.max(0, ClientLootConfigState.rows().size() - DROPDOWN_ROWS);
+            dropdownScroll = clamp(dropdownScroll - (int) Math.signum(delta), 0, max);
+            return true;
+        }
+        if (DnConfigChrome.inRect(mouseX, mouseY, treeX, treeY, treeW + SCROLLBAR_W + 4, treeH)) {
+            List<LootTreeEdit.FlatNode> rows = visibleFlat();
+            int max = Math.max(0, rows.size() * ROW_H - treeH);
+            treeScroll = clamp(treeScroll - (int) Math.signum(delta) * ROW_H * 3, 0, max);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            if (this.editingPath != null) {
-                this.closeDialog();
-            } else {
-                DnHubScreen.open();
-            }
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (draggingTreeScroll) {
+            scrollTreeFromMouse(mouseY);
             return true;
         }
-        for (var child : this.children()) {
-            if (child instanceof EditBox box && box.isFocused()) {
-                return box.keyPressed(keyCode, scanCode, modifiers);
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        draggingTreeScroll = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (picker.isOpen()) {
+            picker.keyPressed(keyCode, scanCode, modifiers);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (newTableOpen) {
+                closeNewTableDialog();
+                return true;
             }
+            if (dropdownOpen) {
+                dropdownOpen = false;
+                confirmDelete = false;
+                return true;
+            }
+            DnHubScreen.open();
+            return true;
+        }
+        if (newTableOpen && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            createTable();
+            return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        for (var child : this.children()) {
-            if (child instanceof EditBox box && box.isFocused()) {
-                return box.charTyped(codePoint, modifiers);
-            }
+        if (picker.isOpen()) {
+            picker.charTyped(codePoint, modifiers);
+            return true;
         }
         return super.charTyped(codePoint, modifiers);
     }
 
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+    // ================================================================ 交互动作
+
+    private boolean hit(String key, double mouseX, double mouseY) {
+        int[] r = hits.get(key);
+        return r != null && DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
+    }
+
+    private void handleTreeClick(double mouseX, double mouseY) {
+        List<LootTreeEdit.FlatNode> rows = visibleFlat();
+        int idx = (int) ((mouseY - treeY + treeScroll) / ROW_H);
+        if (idx < 0 || idx >= rows.size()) {
+            return;
+        }
+        LootTreeEdit.FlatNode fn = rows.get(idx);
+        int arrowX = treeX + 3 + Math.min(fn.depth(), 8) * INDENT;
+        if (fn.node() instanceof LootCollection && mouseX >= arrowX - 2 && mouseX <= arrowX + 12) {
+            String key = pathKey(fn.path());
+            if (!collapsed.remove(key)) {
+                collapsed.add(key);
+            }
+            return;
+        }
+        List<Integer> p = new ArrayList<>(fn.path());
+        if (selectedPath != null && selectedPath.equals(p)) {
+            selectedPath = null;
+        } else {
+            selectedPath = p;
+        }
+        rebuildFields();
+    }
+
+    private void handleDropdownClick(double mouseX, double mouseY) {
+        List<S2CLootTablesPacket.Row> rows = ClientLootConfigState.rows();
+        if (mouseX >= dropX && mouseX < dropX + dropW) {
+            if (mouseY >= dropRowTop && mouseY < dropRowTop + dropShown * DROPDOWN_ROW_H) {
+                int idx = (int) ((mouseY - dropRowTop) / DROPDOWN_ROW_H) + dropdownScroll;
+                if (idx >= 0 && idx < rows.size()) {
+                    selectTableInternal(rows.get(idx).tableId());
+                    return;
+                }
+            }
+            if (mouseY >= dropNewY && mouseY < dropNewY + DROPDOWN_ROW_H) {
+                openNewTableDialog();
+                return;
+            }
+            if (mouseY >= dropDelY && mouseY < dropDelY + DROPDOWN_ROW_H) {
+                deleteTable();
+                return;
+            }
+        }
+        dropdownOpen = false;
+        confirmDelete = false;
+    }
+
+    private void openNewTableDialog() {
+        newTableOpen = true;
+        dropdownOpen = false;
+        confirmDelete = false;
+        rebuildFields();
+    }
+
+    private void closeNewTableDialog() {
+        newTableOpen = false;
+        rebuildFields();
+    }
+
+    private void createTable() {
+        EditBox box = boxes.get("new_id");
+        String id = box == null ? "" : box.getValue().trim().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || !id.matches("[a-z0-9_]{1,32}")) {
+            setStatus(lbl("gui.dn.loot.err_bad_id", "表 id 只能用小写字母、数字、下划线（1~32 位）"), DnTokens.DANGER);
+            return;
+        }
+        PacketHandler.sendToServer(C2SLootTableEditPacket.create(id));
+        wantedTable = id;
+        newTableOpen = false;
+        setStatus(String.format(lbl("gui.dn.loot.sent_create", "已请求新建表 %s"), id), DnTokens.SUCCESS);
+        rebuildFields();
+    }
+
+    private void deleteTable() {
+        if (selectedTable.isEmpty()) {
+            dropdownOpen = false;
+            return;
+        }
+        if (!confirmDelete) {
+            confirmDelete = true;
+            return;
+        }
+        String id = selectedTable;
+        PacketHandler.sendToServer(C2SLootTableEditPacket.delete(id));
+        confirmDelete = false;
+        dropdownOpen = false;
+        selectedTable = "";
+        draftTable = "";
+        loadedJson = null;
+        requestedDetail = "";
+        roots = List.of();
+        selectedPath = null;
+        dirty = false;
+        setStatus(String.format(lbl("gui.dn.loot.sent_delete", "已请求删除表 %s"), id), DnTokens.SUCCESS);
+        rebuildFields();
+    }
+
+    private void refresh() {
+        PacketHandler.sendToServer(new C2SLootConfigRequestPacket());
+        requestedDetail = "";
+        setStatus(lbl("gui.dn.loot.refreshing", "正在重新拉取表清单…"), DnTokens.TEXT_SECONDARY);
+    }
+
+    private void addNode(String kind) {
+        if (selectedTable.isEmpty() || !ClientLootConfigState.hasDetail(selectedTable)) {
+            setStatus(lbl("gui.dn.loot.err_no_table", "先选一张表"), DnTokens.DANGER);
+            return;
+        }
+        List<Integer> parent = new ArrayList<>();
+        LootNode node = selectedNode();
+        if (node instanceof LootCollection && selectedPath != null) {
+            parent = new ArrayList<>(selectedPath);
+        }
+        int index = parent.isEmpty() ? roots.size()
+                : ((LootCollection) nodeAt(roots, parent)).lootList().size();
+        LootNode child = switch (kind) {
+            case "item" -> LootEntry.item("minecraft:bread", 1, 1, 100.0D);
+            case "command" -> LootEntry.command("say hi", 5.0D);
+            case "currency" -> LootEntry.currency(50L, 200L, 10.0D);
+            default -> new LootCollection("collection", 100.0D, 1, 1, false, List.of());
+        };
+        roots = LootTreeEdit.addChild(roots, parent, child);
+        collapsed.remove(pathKey(parent));
+        List<Integer> path = new ArrayList<>(parent);
+        path.add(index);
+        selectedPath = path;
+        dirty = true;
+        rebuildFields();
+        setStatus(lbl("gui.dn.loot.added", "已添加节点，改完后点「保存条目」"), DnTokens.TEXT_SECONDARY);
+    }
+
+    private void removeSelected() {
+        if (selectedPath == null || selectedTable.isEmpty()) {
+            return;
+        }
+        roots = LootTreeEdit.remove(roots, selectedPath);
+        List<Integer> parent = new ArrayList<>(selectedPath.subList(0, selectedPath.size() - 1));
+        selectedPath = parent.isEmpty() ? null : parent;
+        dirty = true;
+        rebuildFields();
+        setStatus(lbl("gui.dn.loot.removed", "已从本地草稿删除，记得点「保存条目」"), DnTokens.TEXT_SECONDARY);
+    }
+
+    private boolean applyNode() {
+        LootNode node = selectedNode();
+        if (node == null) {
+            return true;
+        }
+        boolean[] bad = {false};
+        if (node instanceof LootCollection c) {
+            String name = readText("c_name", c.name()).trim();
+            double prob = readDouble("c_prob", c.probability(), bad);
+            int min = readInt("c_min", c.minLoots(), bad);
+            int max = readInt("c_max", c.maxLoots(), bad);
+            if (bad[0]) {
+                setStatus(lbl("gui.dn.loot.err_number", "有数字不合法，未应用"), DnTokens.DANGER);
+                return false;
+            }
+            if (name.isEmpty()) {
+                name = c.name();
+            }
+            replaceSelected(new LootCollection(name, prob, min, max, collRollForEach, c.lootList()));
+            setStatus(lbl("gui.dn.loot.applied", "已应用到本地草稿，记得点「保存条目」"), DnTokens.TEXT_SECONDARY);
+            return true;
+        }
+        if (node instanceof LootEntry e) {
+            double prob = readDouble("e_prob", e.probability(), bad);
+            String itemId = e.itemId();
+            String nbt = e.nbt();
+            String cmd = e.command();
+            int cmin = e.countMin();
+            int cmax = e.countMax();
+            long amin = e.amountMin();
+            long amax = e.amountMax();
+            List<String> lore = e.lore();
+            String name = e.name();
+            boolean tiered = e.tiered();
+            boolean autoEnchant = e.autoEnchant();
+            boolean generateName = e.generateName();
+            switch (e.kind()) {
+                case ITEM -> {
+                    itemId = readText("e_item", e.itemId() == null ? "" : e.itemId()).trim();
+                    cmin = readInt("e_count_min", e.countMin(), bad);
+                    cmax = readInt("e_count_max", e.countMax(), bad);
+                    String n = readText("e_nbt", e.nbt() == null ? "" : e.nbt()).trim();
+                    nbt = n.isEmpty() ? null : n;
+                    name = blankToNull(readText("e_name", e.name() == null ? "" : e.name()));
+                    lore = parseLore(readText("e_lore", String.join(" | ", e.lore())));
+                    tiered = entryTiered;
+                    autoEnchant = entryAutoEnchant;
+                    generateName = entryGenerateName;
+                }
+                case CURRENCY -> {
+                    amin = readLong("e_amt_min", e.amountMin(), bad);
+                    amax = readLong("e_amt_max", e.amountMax(), bad);
+                    name = blankToNull(readText("e_name", e.name() == null ? "" : e.name()));
+                }
+                case COMMAND -> {
+                    cmd = readText("e_cmd", e.command() == null ? "" : e.command()).trim();
+                    name = blankToNull(readText("e_name", e.name() == null ? "" : e.name()));
+                }
+            }
+            if (bad[0]) {
+                setStatus(lbl("gui.dn.loot.err_number", "有数字不合法，未应用"), DnTokens.DANGER);
+                return false;
+            }
+            if (e.kind() == LootEntry.Kind.ITEM && (itemId == null || itemId.isEmpty())) {
+                setStatus(lbl("gui.dn.loot.err_item", "物品 id 不能为空"), DnTokens.DANGER);
+                return false;
+            }
+            if (e.kind() == LootEntry.Kind.COMMAND && (cmd == null || cmd.isEmpty())) {
+                setStatus(lbl("gui.dn.loot.err_command", "命令不能为空"), DnTokens.DANGER);
+                return false;
+            }
+            replaceSelected(new LootEntry(e.id(), e.kind(), prob, itemId, cmin, cmax, cmd,
+                    amin, amax, nbt, name, lore, tiered, autoEnchant, generateName));
+            setStatus(lbl("gui.dn.loot.applied", "已应用到本地草稿，记得点「保存条目」"), DnTokens.TEXT_SECONDARY);
+            return true;
+        }
+        return true;
+    }
+
+    private void replaceSelected(LootNode updated) {
+        if (selectedPath == null) {
+            return;
+        }
+        roots = LootTreeEdit.replace(roots, selectedPath, updated);
+        dirty = true;
+        rebuildFields();
+    }
+
+    private void saveTree() {
+        if (selectedTable.isEmpty()) {
+            setStatus(lbl("gui.dn.loot.err_no_table", "先选一张表"), DnTokens.DANGER);
+            return;
+        }
+        if (selectedNode() != null && !applyNode()) {
+            return;
+        }
+        String json = LootTreeEdit.toJson(roots).toString();
+        PacketHandler.sendToServer(new C2SSetLootTableLootListPacket(selectedTable, json));
+        dirty = false;
+        loadedJson = json;
+        setStatus(lbl("gui.dn.loot.saved_tree", "已发送条目树保存，等待服务器回包"), DnTokens.SUCCESS);
+    }
+
+    private void saveTableFields() {
+        if (selectedTable.isEmpty()) {
+            return;
+        }
+        boolean[] bad = {false};
+        String name = readText("t_name", "").trim();
+        long reset = readLong("t_reset", 0L, bad);
+        if (bad[0]) {
+            setStatus(lbl("gui.dn.loot.err_number", "有数字不合法，未应用"), DnTokens.DANGER);
+            return;
+        }
+        long seconds = "time".equals(tableResetMode)
+                ? Math.max(0L, Math.min(reset, 86_400L)) : 0L;
+        PacketHandler.sendToServer(new C2SSetLootTableFieldsPacket(
+                selectedTable, name, seconds, tableResetMode, tableGlobal));
+        setStatus(lbl("gui.dn.loot.saved_table", "已发送表设置保存，等待服务器回包"), DnTokens.SUCCESS);
+    }
+
+    private void applyPickedItem(String itemId, String nbt) {
+        EditBox itemBox = boxes.get("e_item");
+        if (itemBox != null) {
+            itemBox.setValue(itemId == null ? "" : itemId);
+        }
+        EditBox nbtBox = boxes.get("e_nbt");
+        if (nbtBox != null) {
+            nbtBox.setValue(nbt == null ? "" : nbt);
+        }
+    }
+
+    private void scrollTreeFromMouse(double mouseY) {
+        List<LootTreeEdit.FlatNode> rows = visibleFlat();
+        int max = Math.max(0, rows.size() * ROW_H - treeH);
+        if (max <= 0) {
+            treeScroll = 0;
+            return;
+        }
+        float ratio = (float) ((mouseY - treeY - 8.0D) / Math.max(1.0D, treeH - 16.0D));
+        treeScroll = clamp((int) (ratio * max), 0, max);
+    }
+
+    // ================================================================ 工具
+
+    private static String lbl(String key, String fallback) {
+        return DnConfigChrome.text(key, fallback);
+    }
+
+    private static String fmt(double v) {
+        if (v == Math.rint(v)) {
+            return Long.toString((long) v);
+        }
+        return String.format(Locale.ROOT, "%.1f", v);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private String readText(String key, String fallback) {
+        EditBox box = boxes.get(key);
+        return box == null ? fallback : box.getValue();
+    }
+
+    private int readInt(String key, int fallback, boolean[] bad) {
+        EditBox box = boxes.get(key);
+        if (box == null) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(box.getValue().trim());
+        } catch (Exception e) {
+            bad[0] = true;
+            return fallback;
+        }
+    }
+
+    private long readLong(String key, long fallback, boolean[] bad) {
+        EditBox box = boxes.get(key);
+        if (box == null) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(box.getValue().trim());
+        } catch (Exception e) {
+            bad[0] = true;
+            return fallback;
+        }
+    }
+
+    private double readDouble(String key, double fallback, boolean[] bad) {
+        EditBox box = boxes.get(key);
+        if (box == null) {
+            return fallback;
+        }
+        try {
+            return Double.parseDouble(box.getValue().trim());
+        } catch (Exception e) {
+            bad[0] = true;
+            return fallback;
+        }
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    private static List<String> parseLore(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isEmpty()) {
+            return out;
+        }
+        for (String line : raw.split("\\|")) {
+            String t = line.trim();
+            if (!t.isEmpty()) {
+                out.add(t);
+                if (out.size() >= LootEntry.MAX_LORE) {
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private LootNode selectedNode() {
+        if (selectedPath == null) {
+            return null;
+        }
+        return nodeAt(roots, selectedPath);
+    }
+
+    private static LootNode nodeAt(List<LootNode> roots, List<Integer> path) {
+        LootNode cur = null;
+        List<LootNode> layer = roots;
+        for (int idx : path) {
+            if (layer == null || idx < 0 || idx >= layer.size()) {
+                return null;
+            }
+            cur = layer.get(idx);
+            layer = cur instanceof LootCollection c ? c.lootList() : null;
+        }
+        return cur;
+    }
+
+    private S2CLootTablesPacket.Row selectedRow() {
+        return selectedTable.isEmpty() ? null : ClientLootConfigState.find(selectedTable);
+    }
+
+    private List<LootTreeEdit.FlatNode> visibleFlat() {
+        List<LootTreeEdit.FlatNode> all = LootTreeEdit.flatten(roots);
+        if (collapsed.isEmpty()) {
+            return all;
+        }
+        List<LootTreeEdit.FlatNode> out = new ArrayList<>();
+        for (LootTreeEdit.FlatNode fn : all) {
+            List<Integer> p = fn.path();
+            boolean hidden = false;
+            for (int i = 0; i < p.size() - 1; i++) {
+                if (collapsed.contains(pathKey(p.subList(0, i + 1)))) {
+                    hidden = true;
+                    break;
+                }
+            }
+            if (!hidden) {
+                out.add(fn);
+            }
+        }
+        return out;
+    }
+
+    private static String pathKey(List<Integer> path) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < path.size(); i++) {
+            if (i > 0) {
+                sb.append('.');
+            }
+            sb.append(path.get(i));
+        }
+        return sb.toString();
+    }
+
+    private ItemStack iconFor(String itemId) {
+        if (itemId == null || itemId.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        try {
+            ResourceLocation rl = ResourceLocation.tryParse(itemId);
+            if (rl == null) {
+                return ItemStack.EMPTY;
+            }
+            Item item = ForgeRegistries.ITEMS.getValue(rl);
+            return item == null ? ItemStack.EMPTY : new ItemStack(item);
+        } catch (Exception e) {
+            return ItemStack.EMPTY;
+        }
+    }
+
+    private static int nodeColor(LootNode node) {
+        if (node instanceof LootCollection) {
+            return DnTokens.ACCENT;
+        }
+        LootEntry e = (LootEntry) node;
+        return switch (e.kind()) {
+            case ITEM -> DnTokens.QUALITY_UNCOMMON;
+            case CURRENCY -> DnTokens.QUALITY_LEGENDARY;
+            case COMMAND -> DnTokens.QUALITY_EPIC;
+        };
+    }
+
+    private static String kindLabel(LootEntry e) {
+        return switch (e.kind()) {
+            case ITEM -> lbl("msg.dn.config.loot.kind.item", "物品");
+            case CURRENCY -> lbl("msg.dn.config.loot.kind.currency", "货币");
+            case COMMAND -> lbl("msg.dn.config.loot.kind.command", "指令");
+        };
+    }
+
+    private static String treeLabel(LootNode node) {
+        if (node instanceof LootCollection c) {
+            return lbl("msg.dn.config.loot.kind.collection", "集合") + " " + c.name();
+        }
+        LootEntry e = (LootEntry) node;
+        return switch (e.kind()) {
+            case ITEM -> lbl("msg.dn.config.loot.kind.item", "物品") + " " + (e.itemId() == null ? "" : e.itemId());
+            case CURRENCY -> lbl("msg.dn.config.loot.kind.currency", "货币");
+            case COMMAND -> lbl("msg.dn.config.loot.kind.command", "指令");
+        };
+    }
+
+    private static String treeSummary(LootNode node) {
+        if (node instanceof LootCollection c) {
+            return fmt(c.probability()) + "% · " + c.minLoots() + "~" + c.maxLoots() + " 项";
+        }
+        LootEntry e = (LootEntry) node;
+        String prob = fmt(e.probability()) + "%";
+        return switch (e.kind()) {
+            case ITEM -> prob + " · ×" + e.countMin() + (e.countMax() != e.countMin() ? "~" + e.countMax() : "");
+            case CURRENCY -> prob + " · " + e.amountMin() + "~" + e.amountMax();
+            case COMMAND -> {
+                String cmd = e.command() == null ? "" : e.command();
+                yield prob + " · " + (cmd.length() > 16 ? cmd.substring(0, 16) + "…" : cmd);
+            }
+        };
+    }
+
+    private void setStatus(String text, int color) {
+        this.statusText = text == null ? "" : text;
+        this.statusColor = color;
     }
 }

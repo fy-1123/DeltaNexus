@@ -137,7 +137,7 @@ public final class GearCommand {
     private static int equip(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack held = player.getMainHandItem();
-        if (held.isEmpty() || GearConfig.kindOf(held.getItem()) == null) {
+        if (held.isEmpty() || GearConfig.kindOf(held) == null) {
             source.sendFailure(Component.literal("§c手持物品不是已登记的背包/胸挂"));
             return 0;
         }

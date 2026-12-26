@@ -145,6 +145,8 @@ public class DeltaNexus {
         com.deltanexus.system.test.ConfigSceneTests.register();
         // 空维度多实例（用户 m18615：战局范围 + 边界间距 1024 + 复制分帧）
         com.deltanexus.system.test.VoidMatchWorldProviderTests.register();
+        // 模组内置 N币（用户 m01327：nexus 货币 / long 余额 / 转账原子性 / 持久化往返）
+        com.deltanexus.system.test.InternalEconomyTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
@@ -249,6 +251,8 @@ public class DeltaNexus {
                 case "playerpoints" -> status = CurrencyManager.isPlayerPointsAvailable()
                         ? "playerpoints，点券插件已连接"
                         : "playerpoints，插件不可用";
+                case com.deltanexus.system.server.InternalEconomy.CURRENCY_ID ->
+                        status = "nexus，模组内置 N币（economy.json）";
                 default -> status = "scoreboard，计分板 " + ModConfig.currencyScoreboard();
             }
             LOGGER.info("[DN] 货币系统就绪：{}", status);

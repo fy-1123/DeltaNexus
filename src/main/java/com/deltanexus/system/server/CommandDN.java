@@ -16,6 +16,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
@@ -245,7 +246,45 @@ public final class CommandDN {
                                 .then(Commands.literal("vault")
                                         .executes(ctx -> currencyVault(ctx.getSource())))
                                 .then(Commands.literal("playerpoints")
-                                        .executes(ctx -> currencyPlayerPoints(ctx.getSource())))))
+                                        .executes(ctx -> currencyPlayerPoints(ctx.getSource())))
+                                .then(Commands.literal("nexus")
+                                        .executes(ctx -> currencyNexus(ctx.getSource())))))
+                // econ（模组内置 N币：查余额 / 管理员增删改 / 玩家转账）
+                .then(Commands.literal("econ")
+                        .executes(ctx -> econSelf(ctx.getSource()))
+                        .then(Commands.literal("help").executes(ctx -> econHelp(ctx.getSource())))
+                        .then(Commands.literal("get")
+                                .executes(ctx -> econSelf(ctx.getSource()))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(ctx -> econGetAdmin(ctx.getSource(),
+                                                EntityArgument.getPlayer(ctx, "player")))))
+                        .then(Commands.literal("give")
+                                .requires(s -> s.hasPermission(2))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L, Long.MAX_VALUE))
+                                                .executes(ctx -> econGive(ctx.getSource(),
+                                                        EntityArgument.getPlayer(ctx, "player"),
+                                                        LongArgumentType.getLong(ctx, "amount"))))))
+                        .then(Commands.literal("take")
+                                .requires(s -> s.hasPermission(2))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L, Long.MAX_VALUE))
+                                                .executes(ctx -> econTake(ctx.getSource(),
+                                                        EntityArgument.getPlayer(ctx, "player"),
+                                                        LongArgumentType.getLong(ctx, "amount"))))))
+                        .then(Commands.literal("set")
+                                .requires(s -> s.hasPermission(2))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(0L, Long.MAX_VALUE))
+                                                .executes(ctx -> econSet(ctx.getSource(),
+                                                        EntityArgument.getPlayer(ctx, "player"),
+                                                        LongArgumentType.getLong(ctx, "amount"))))))
+                        .then(Commands.literal("pay")
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L, Long.MAX_VALUE))
+                                                .executes(ctx -> econPay(ctx.getSource(),
+                                                        EntityArgument.getPlayer(ctx, "player"),
+                                                        LongArgumentType.getLong(ctx, "amount")))))))
                 // warehouse
                 .then(Commands.literal("warehouse")
                         .requires(s -> s.hasPermission(2))
@@ -975,6 +1014,140 @@ public final class CommandDN {
         return 1;
     }
 
+    /** 切换为模组内置 N币（余额存当前存档，无外部插件依赖）。 */
+    private static int currencyNexus(CommandSourceStack source) {
+        if (!InternalEconomy.isReady()) {
+            InternalEconomy.ensureReady(source.getServer());
+        }
+        ModConfig.CURRENCY_TYPE.set(InternalEconomy.CURRENCY_ID);
+        ModConfig.SERVER_SPEC.save();
+        source.sendSuccess(() -> Component.translatable("msg.dn.config.set",
+                Component.translatable("gui.dn.config.currency").getString(), InternalEconomy.CURRENCY_ID), true);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------
+    // 模组内置 N币（/dn econ）
+    // ------------------------------------------------------------------
+
+    private static int econHelp(CommandSourceStack source) {
+        source.sendSuccess(() -> Component.translatable("msg.dn.econ.help"), false);
+        return 1;
+    }
+
+    /** /dn econ：查看自己的 N币 余额。 */
+    private static int econSelf(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.translatable("msg.dn.econ.player_required"));
+            return 0;
+        }
+        return econGet(source, player, true);
+    }
+
+    /** /dn econ get <玩家>：查他人余额需 OP2，查自己不需要。 */
+    private static int econGetAdmin(CommandSourceStack source, ServerPlayer target) {
+        ServerPlayer self = source.getPlayer();
+        boolean isSelf = self != null && self.getUUID().equals(target.getUUID());
+        if (!isSelf && !source.hasPermission(2)) {
+            source.sendFailure(Component.translatable("msg.dn.econ.no_permission"));
+            return 0;
+        }
+        return econGet(source, target, isSelf);
+    }
+
+    private static int econGet(CommandSourceStack source, ServerPlayer target, boolean self) {
+        if (!InternalEconomy.isReady()) {
+            source.sendFailure(Component.translatable("msg.dn.econ.not_ready"));
+            return 0;
+        }
+        long balance = InternalEconomy.get(target.getUUID());
+        if (self) {
+            source.sendSuccess(() -> Component.translatable("msg.dn.econ.self", balance), false);
+        } else {
+            source.sendSuccess(() -> Component.translatable("msg.dn.econ.balance",
+                    target.getGameProfile().getName(), balance), false);
+        }
+        return 1;
+    }
+
+    private static int econGive(CommandSourceStack source, ServerPlayer target, long amount) {
+        if (!InternalEconomy.isReady()) {
+            source.sendFailure(Component.translatable("msg.dn.econ.not_ready"));
+            return 0;
+        }
+        if (!InternalEconomy.add(target.getUUID(), amount)) {
+            source.sendFailure(Component.translatable("msg.dn.econ.failed"));
+            return 0;
+        }
+        long now = InternalEconomy.get(target.getUUID());
+        source.sendSuccess(() -> Component.translatable("msg.dn.econ.give",
+                target.getGameProfile().getName(), amount, now), true);
+        if (source.getPlayer() == null || !source.getPlayer().getUUID().equals(target.getUUID())) {
+            ServerFeedback.hotbar(target, "msg.dn.econ.received", amount, now);
+        }
+        return 1;
+    }
+
+    private static int econTake(CommandSourceStack source, ServerPlayer target, long amount) {
+        if (!InternalEconomy.isReady()) {
+            source.sendFailure(Component.translatable("msg.dn.econ.not_ready"));
+            return 0;
+        }
+        if (!InternalEconomy.subtract(target.getUUID(), amount)) {
+            source.sendFailure(Component.translatable("msg.dn.econ.failed"));
+            return 0;
+        }
+        long now = InternalEconomy.get(target.getUUID());
+        source.sendSuccess(() -> Component.translatable("msg.dn.econ.take",
+                target.getGameProfile().getName(), amount, now), true);
+        if (source.getPlayer() == null || !source.getPlayer().getUUID().equals(target.getUUID())) {
+            ServerFeedback.hotbar(target, "msg.dn.econ.taken", amount, now);
+        }
+        return 1;
+    }
+
+    private static int econSet(CommandSourceStack source, ServerPlayer target, long amount) {
+        if (!InternalEconomy.isReady()) {
+            source.sendFailure(Component.translatable("msg.dn.econ.not_ready"));
+            return 0;
+        }
+        if (!InternalEconomy.set(target.getUUID(), amount)) {
+            source.sendFailure(Component.translatable("msg.dn.econ.failed"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("msg.dn.econ.set",
+                target.getGameProfile().getName(), amount), true);
+        return 1;
+    }
+
+    private static int econPay(CommandSourceStack source, ServerPlayer target, long amount) {
+        ServerPlayer self = source.getPlayer();
+        if (self == null) {
+            source.sendFailure(Component.translatable("msg.dn.econ.player_required"));
+            return 0;
+        }
+        if (self.getUUID().equals(target.getUUID())) {
+            source.sendFailure(Component.translatable("msg.dn.econ.pay_self"));
+            return 0;
+        }
+        if (!InternalEconomy.isReady()) {
+            source.sendFailure(Component.translatable("msg.dn.econ.not_ready"));
+            return 0;
+        }
+        if (!InternalEconomy.transfer(self.getUUID(), target.getUUID(), amount)) {
+            source.sendFailure(Component.translatable("msg.dn.econ.pay_insufficient"));
+            return 0;
+        }
+        long selfNow = InternalEconomy.get(self.getUUID());
+        long targetNow = InternalEconomy.get(target.getUUID());
+        source.sendSuccess(() -> Component.translatable("msg.dn.econ.pay",
+                target.getGameProfile().getName(), amount, selfNow), false);
+        ServerFeedback.hotbar(target, "msg.dn.econ.pay_received",
+                self.getGameProfile().getName(), amount, targetNow);
+        return 1;
+    }
+
     private static int whRows(CommandSourceStack source, int rows) {
         ModConfig.WAREHOUSE_ROWS.set(rows);
         ModConfig.SERVER_SPEC.save();
@@ -1080,6 +1253,11 @@ public final class CommandDN {
             }
             case "scoreboard" -> {
                 return "scoreboard，计分板 " + ModConfig.currencyScoreboard();
+            }
+            case InternalEconomy.CURRENCY_ID -> {
+                return InternalEconomy.isReady()
+                        ? "nexus，模组内置 N币（economy.json 已加载）"
+                        : "nexus，模组内置 N币（余额存储未就绪）";
             }
             default -> {
                 return "scoreboard，计分板 " + ModConfig.currencyScoreboard();

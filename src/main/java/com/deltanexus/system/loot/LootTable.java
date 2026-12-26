@@ -49,13 +49,14 @@ import com.deltanexus.system.DeltaNexus;
  * @param id            表 id（map 键）
  * @param lootList      顶层节点（通常是集合）
  * @param displayName   容器界面标题；空白表示「没有自定义标题」（回落到表 id）
- * @param resetSeconds  搜空后重置秒数；{@code 0} = 永不重置
- * @param global        重置与已搜格是否全服共享（{@code false} = 每人独立）
+ * @param resetSeconds  时间冷却模式下的重置秒数；{@code 0} = 永不重置
+ * @param global        是否全服 / 全队共享（{@code false} = 每人独立）
+ * @param resetMode     刷新方式：按时间冷却 / 每局一次 / 永不刷新
  */
 public record LootTable(String id, List<LootNode> lootList, String displayName,
-                        long resetSeconds, boolean global) {
+                        long resetSeconds, boolean global, ResetMode resetMode) {
 
-    /** 当前配置版本。 */
+    // 当前配置版本。
     public static final int VERSION = 4;
 
     /** 顶层节点数量上限。 */
@@ -67,6 +68,48 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
     /** 重置秒数上限（24 小时）：防呆，避免误填一个天文数字变成「永不重置」的隐式语义。 */
     public static final long MAX_RESET_SECONDS = 86_400L;
 
+    /** 刷新方式：按时间冷却（{@code reset_seconds}）/ 每局一次 / 永不刷新。 */
+    public enum ResetMode {
+        TIME("time"),
+        MATCH("match"),
+        NEVER("never");
+
+        private final String id;
+
+        ResetMode(String id) {
+            this.id = id;
+        }
+
+        /** @return 配置与网络里使用的稳定 id：time / match / never */
+        public String id() {
+            return id;
+        }
+
+        /**
+         * 解析配置文本 {@code reset_mode}。
+         *
+         * @param raw 文本（大小写不敏感，允许首尾空白）
+         * @return 对应枚举；空白或未知值返回 {@code null}
+         */
+        public static ResetMode parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            String key = raw.trim().toLowerCase(java.util.Locale.ROOT);
+            for (ResetMode mode : values()) {
+                if (mode.id.equals(key)) {
+                    return mode;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** 旧 JSON 兼容：没有 {@code reset_mode} 时按秒数推导（&gt;0 视为时间冷却，否则永不刷新）。 */
+    private static ResetMode modeFromSeconds(long resetSeconds) {
+        return resetSeconds > 0L ? ResetMode.TIME : ResetMode.NEVER;
+    }
+
     /**
      * 两参数便捷构造（不带标题、不冷却、每人独立）——兼容 W12~W18 的既有调用点。
      *
@@ -74,13 +117,28 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
      * @param lootList 顶层节点
      */
     public LootTable(String id, List<LootNode> lootList) {
-        this(id, lootList, null, 0L, false);
+        this(id, lootList, null, 0L, false, ResetMode.NEVER);
+    }
+
+    /**
+     * 五参数构造（不指定刷新方式）：{@code resetSeconds > 0} 视为时间冷却，否则永不刷新。
+     */
+    public LootTable(String id, List<LootNode> lootList, String displayName, long resetSeconds, boolean global) {
+        this(id, lootList, displayName, resetSeconds, global, modeFromSeconds(resetSeconds));
     }
 
     public LootTable {
         id = id == null || id.isBlank() ? "unnamed" : id.trim();
         displayName = displayName == null || displayName.isBlank() ? null : displayName.trim();
         resetSeconds = Math.min(Math.max(0L, resetSeconds), MAX_RESET_SECONDS);
+        ResetMode mode = resetMode == null ? modeFromSeconds(resetSeconds) : resetMode;
+        if (mode != ResetMode.TIME) {
+            // 每局一次 / 永不刷新都不使用秒数，统一归一为 0，避免 JSON 里留着过期秒数
+            resetSeconds = 0L;
+        } else if (resetSeconds <= 0L) {
+            mode = ResetMode.NEVER;
+        }
+        resetMode = mode;
         if (lootList == null) {
             lootList = List.of();
         } else {
@@ -105,9 +163,19 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
         return displayName != null && !displayName.isBlank();
     }
 
-    /** @return 是否启用搜空后重置（{@code resetSeconds > 0}） */
+    /** @return 是否启用「按时间冷却」自动重置（仅 {@code resetMode == TIME} 且秒数 &gt; 0） */
     public boolean resets() {
-        return resetSeconds > 0L;
+        return resetMode == ResetMode.TIME && resetSeconds > 0L;
+    }
+
+    /** @return 是否「每局一次」：本局内搜空后该容器不再刷新，下一局开局 / 上局结束时清空 */
+    public boolean matchOnce() {
+        return resetMode == ResetMode.MATCH;
+    }
+
+    /** @return 刷新方式 id：time / match / never（用于网络与配置） */
+    public String resetModeId() {
+        return resetMode.id();
     }
 
     /**
@@ -160,7 +228,10 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
         if (hasDisplayName()) {
             json.addProperty("display_name", displayName);
         }
-        if (resetSeconds > 0L) {
+        if (resetMode != ResetMode.NEVER) {
+            json.addProperty("reset_mode", resetMode.id());
+        }
+        if (resetMode == ResetMode.TIME && resetSeconds > 0L) {
             json.addProperty("reset_seconds", resetSeconds);
         }
         if (global) {
@@ -197,13 +268,18 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
         String displayName = LootJson.str(json, "display_name");
         long resetSeconds = LootJson.longOr(json, "reset_seconds", 0L);
         boolean global = LootJson.boolOr(json, "global", false);
+        ResetMode resetMode = ResetMode.parse(LootJson.str(json, "reset_mode"));
+        if (resetMode == null) {
+            // 兼容旧配置：没有 reset_mode 时按 reset_seconds 推导
+            resetMode = modeFromSeconds(resetSeconds);
+        }
         try {
             List<LootNode> nodes = new ArrayList<>();
             collectRootNodes(json, "loot_list", nodes);
-            return new LootTable(id, nodes, displayName, resetSeconds, global);
+            return new LootTable(id, nodes, displayName, resetSeconds, global, resetMode);
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 战利品表 {} 解析失败，已回退为最小表：{}", id, e.toString());
-            return new LootTable(id, List.of(), displayName, resetSeconds, global);
+            return new LootTable(id, List.of(), displayName, resetSeconds, global, resetMode);
         }
     }
 
@@ -222,14 +298,17 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
      * {@code loot/tables.json} 就知道这两个字段怎么用（用户 m01413 第 5 条：标题要可配置、
      * 要有冷却间隔）。</p>
      *
+     * <p><b>0.6.23（反馈 21）</b>：示例里不再带 {@code command} 掉落（原来是
+     * {@code say %player% 摸到了战利品}）——新地图第一次开箱就被一条全服聊天暴露，
+     * 用户反馈这并不是他们想要的默认体验。管理员仍可自己加 kind=command 的词条。</p>
+     *
      * @return JSON 对象
      */
     public static JsonObject explicitExampleTableJson() {
         LootCollection main = new LootCollection("main", 100.0D, 1, 3, false, List.of(
                 LootEntry.item("minecraft:bread", 1, 2, 100.0D),
                 LootEntry.item("minecraft:iron_ingot", 1, 3, 50.0D),
-                LootEntry.currency(10L, 20L, 100.0D),
-                LootEntry.command("say %player% 摸到了战利品", 10.0D)));
+                LootEntry.currency(10L, 20L, 100.0D)));
         LootCollection treasure = new LootCollection("treasure", 15.0D, 1, 1, false, List.of(
                 LootEntry.item("minecraft:diamond", 1, 1, 40.0D)));
         return new LootTable("example", List.of(main, treasure), "示例补给箱", 600L, false).toJson();

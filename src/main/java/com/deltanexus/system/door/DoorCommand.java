@@ -378,7 +378,7 @@ public final class DoorCommand {
         if (!player.getInventory().add(stack)) {
             player.drop(stack, false);
         }
-        source.sendSuccess(() -> Component.translatable("msg.dn.door.card.given", id, count)
+        source.sendSuccess(() -> Component.translatable("msg.dn.door.card.given", count, def.label())
                 .withStyle(ChatFormatting.GREEN), false);
         return 1;
     }

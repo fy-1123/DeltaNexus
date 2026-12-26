@@ -5,7 +5,7 @@ import com.deltanexus.system.config.ModConfig;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * 货币管理器：支持三种货币来源（0.2.0Beta 起移除 item 物品货币）。
+ * 货币管理器：支持四种货币来源（0.2.0Beta 起移除 item 物品货币）。
  *
  * <ul>
  *   <li>{@code scoreboard}    —— 计分板货币（config currency_scoreboard 目标，默认 dn_money；
@@ -14,9 +14,12 @@ import net.minecraft.server.level.ServerPlayer;
  *                                Vault 本身不提供货币，需 EssentialsX/CMI 等插件注册经济提供者）</li>
  *   <li>{@code playerpoints}  —— PlayerPoints 点券（Bukkit 插件，反射访问 PlayerPointsAPI，
  *                                与 WarZDM 动态商店点券同一来源）</li>
+ *   <li>{@code nexus}         —— 模组内置 N币（{@link InternalEconomy}，余额存
+ *                               {@code saves/<世界>/deltanexus/economy.json}，long 存储，无外部依赖）</li>
  * </ul>
  *
- * <p>扣款 {@link #spend} 与收款 {@link #pay} 成对；计分板为 int 分数，收/扣均做溢出与负值保护。</p>
+ * <p>扣款 {@link #spend} 与收款 {@link #pay} 成对；计分板为 int 分数，收/扣均做溢出与负值保护；
+ * N币为 long，同样做溢出与负值保护。</p>
  */
 public final class CurrencyManager {
 
@@ -56,6 +59,7 @@ public final class CurrencyManager {
         return switch (type()) {
             case "vault" -> VaultBridge.getBalance(player);
             case "playerpoints" -> PlayerPointsBridge.look(player);
+            case InternalEconomy.CURRENCY_ID -> InternalEconomy.get(player.getUUID());
             default -> getScore(player);
         };
     }
@@ -73,11 +77,12 @@ public final class CurrencyManager {
         return switch (type()) {
             case "vault" -> VaultBridge.withdraw(player, amount);
             case "playerpoints" -> PlayerPointsBridge.take(player, amount);
+            case InternalEconomy.CURRENCY_ID -> InternalEconomy.subtract(player.getUUID(), amount);
             default -> spendScore(player, amount);
         };
     }
 
-    /** 收款能力预检（vault/playerpoints 需插件可用；计分板恒可用）。 */
+    /** 收款能力预检（vault/playerpoints 需插件可用；计分板 / N币 恒可用，N币需存档存储已绑定）。 */
     public static boolean canPay(ServerPlayer player, long amount) {
         if (amount < 0) {
             return false;
@@ -90,19 +95,22 @@ public final class CurrencyManager {
 
     /**
      * 当前货币类型的提供者就绪判定（{@link #isUsable()} 与 {@link #canPay} 共用）：
-     * vault 需经济提供者，playerpoints 需插件 API 可用，计分板及其它类型恒可用。
+     * vault 需经济提供者，playerpoints 需插件 API 可用，nexus 需存档余额存储已绑定，
+     * 计分板及其它类型恒可用。
      */
     private static boolean providerReady() {
         return switch (type()) {
             case "vault" -> VaultBridge.hasProvider();
             case "playerpoints" -> PlayerPointsBridge.isAvailable();
+            case InternalEconomy.CURRENCY_ID -> InternalEconomy.isReady();
             default -> true;
         };
     }
 
     /**
      * 给玩家加钱（卖出/奖励用），成功返回 true。
-     * <p>计分板：直接加分（溢出保护）；Vault：depositPlayer；PlayerPoints：give。</p>
+     * <p>计分板：直接加分（溢出保护）；Vault：depositPlayer；PlayerPoints：give；
+     * N币：{@link InternalEconomy#add}（long 溢出保护 + 写盘校验）。</p>
      */
     public static boolean pay(ServerPlayer player, long amount) {
         if (amount <= 0) {
@@ -111,6 +119,7 @@ public final class CurrencyManager {
         return switch (type()) {
             case "vault" -> VaultBridge.deposit(player, amount);
             case "playerpoints" -> PlayerPointsBridge.give(player, amount);
+            case InternalEconomy.CURRENCY_ID -> InternalEconomy.add(player.getUUID(), amount);
             default -> addScore(player, amount);
         };
     }
@@ -228,13 +237,15 @@ public final class CurrencyManager {
     }
 
     /**
-     * 服务器启动就绪：显式创建计分板货币目标（已存在则跳过）并打日志。
-     * 由 ServerStartedEvent 调用；非 scoreboard 货币时仅记录当前类型。
+     * 服务器启动就绪：绑定 / 加载存档的 N币 余额存储；scoreboard 时显式创建计分板货币目标
+     * （已存在则跳过）并打日志。由 ServerStartedEvent 调用。
      */
     public static void ensureReady(net.minecraft.server.MinecraftServer server) {
         if (server == null) {
             return;
         }
+        // N币存储始终随当前存档绑定加载，便于运行期 /dn setting currency nexus 立即生效
+        InternalEconomy.ensureReady(server);
         if (!"scoreboard".equals(type())) {
             DeltaNexus.LOGGER.info("[DN] 货币类型 {}，跳过计分板目标创建", type());
             return;

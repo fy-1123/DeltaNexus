@@ -9,6 +9,7 @@ import com.deltanexus.system.match.raid.RaidDefinition;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -1008,8 +1009,11 @@ public final class MapConfigService {
      * 写盘 + 回读校验（AGENTS.md §3 第 3 条：{@link JsonConfigWriter} 吞 {@code IOException}，
      * 写完必须回读确认文件真在、真能解析、内容与期望一致）。
      *
-     * <p>回读比对用 {@link JsonObject#equals}：Gson 的 {@code JsonPrimitive.equals} 对数字按数值比，
-     * pretty-print 的 {@code 1.0} / {@code 1} 差异不会误判。</p>
+     * <p>期望值先按「写出去再读回来」重新解析一遍再比：内存里的 float（如出生点 {@code yaw}
+     * 的 {@code 89.24995f}）写成 {@code 89.24995} 后，回读得到的是十进制数
+     * （doubleValue {@code 89.24995}），而 {@link com.google.gson.JsonPrimitive#equals}
+     * 按 doubleValue 比，会把它和 float 的 {@code 89.24994659423828} 判成不相等，
+     * 导致「写成功 + 回读失败」（19期反馈：添加出生点报保存失败、日志刷回读不一致）。</p>
      */
     private static boolean writeVerified(Path file, JsonObject expected) {
         JsonConfigWriter.writeJsonNow(file, expected);
@@ -1018,7 +1022,8 @@ public final class MapConfigService {
             DeltaNexus.LOGGER.warn("[DN] 配置回读失败 {}", file);
             return false;
         }
-        if (!back.equals(expected)) {
+        JsonElement normalized = JsonParser.parseString(expected.toString());
+        if (!back.equals(normalized)) {
             DeltaNexus.LOGGER.warn("[DN] 配置回读内容不一致 {}", file);
             return false;
         }

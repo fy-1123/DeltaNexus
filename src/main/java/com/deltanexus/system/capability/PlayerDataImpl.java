@@ -295,7 +295,7 @@ public class PlayerDataImpl implements IPlayerData, INBTSerializable<CompoundTag
         }
         ItemStack next = stack == null ? ItemStack.EMPTY : stack;
         // 种类校验：物品必须已被登记为该种类的装备（配置驱动），否则拒绝写入
-        if (!next.isEmpty() && com.deltanexus.system.grid.GearConfig.kindOf(next.getItem()) != kind) {
+        if (!next.isEmpty() && com.deltanexus.system.grid.GearConfig.kindOf(next) != kind) {
             return false;
         }
         equipped[kind.ordinal()] = next;

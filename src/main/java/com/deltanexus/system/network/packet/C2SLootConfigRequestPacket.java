@@ -63,7 +63,7 @@ public class C2SLootConfigRequestPacket {
             }
             out.add(new S2CLootTablesPacket.Row(id,
                     table.hasDisplayName() ? table.displayName() : "",
-                    table.resetSeconds(), table.global(), table.entryCount()));
+                    table.resetSeconds(), table.resetModeId(), table.global(), table.entryCount()));
         }
         return List.copyOf(out);
     }

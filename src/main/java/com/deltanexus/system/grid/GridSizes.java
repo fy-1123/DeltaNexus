@@ -24,7 +24,7 @@ public final class GridSizes {
         if (stack == null || stack.isEmpty()) {
             return GridDim.ONE;
         }
-        InventoryGridHandler.ItemDim cfg = ItemSizeConfig.getSize(stack.getItem());
+        InventoryGridHandler.ItemDim cfg = ItemSizeConfig.getSize(stack);
         if (cfg == null) {
             return GridDim.ONE;
         }

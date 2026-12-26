@@ -88,6 +88,7 @@ import com.deltanexus.system.network.packet.S2COpenLootConfigPacket;
 import com.deltanexus.system.network.packet.C2SLootTableDetailRequestPacket;
 import com.deltanexus.system.network.packet.S2CLootTableDetailPacket;
 import com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket;
+import com.deltanexus.system.network.packet.C2SLootTableEditPacket;
 import com.deltanexus.system.network.packet.S2CPuzzleChallengePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
@@ -350,6 +351,9 @@ public final class PacketHandler {
         c2s(C2SSetLootTableLootListPacket.class,
                 C2SSetLootTableLootListPacket::encode, C2SSetLootTableLootListPacket::decode,
                 C2SSetLootTableLootListPacket::handle);
+        c2s(C2SLootTableEditPacket.class,
+                C2SLootTableEditPacket::encode, C2SLootTableEditPacket::decode,
+                C2SLootTableEditPacket::handle);
         // B2：游戏内门禁配置页（拉快照 / 编辑门与卡）
         c2s(C2SDoorConfigRequestPacket.class,
                 C2SDoorConfigRequestPacket::encode, C2SDoorConfigRequestPacket::decode,

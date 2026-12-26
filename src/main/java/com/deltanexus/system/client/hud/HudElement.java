@@ -5,16 +5,12 @@ import java.util.Locale;
 /**
  * W7 模块二（HUD 集合整合）：统一 HUD 中可单独开关的元素。
  *
- * <p>历史包袱：0.6.0Beta 之前战局信息、撤离点状态分别由
- * {@code MatchHudOverlay} / {@code ExtractHudOverlay} 两个独立 overlay 各自绘制，
- * 版面互相推算 y 坐标，无法统一开关或换锚点。</p>
+ * <p>历史上战局信息、撤离点状态分别由 {@code MatchHudOverlay} / {@code ExtractHudOverlay}
+ * 两个独立 overlay 绘制；W15 布局起统一到 {@link DnHudOverlay} 面板。</p>
  *
- * <p><b>W15 布局</b>：{@link #RAID_INFO} 仍由 {@link DnHudOverlay} 统一面板绘制；
- * {@link #EXTRACT_POINTS} 改由 {@code ExtractHudOverlay} 在屏幕右侧画纯文字列表——
- * 旧 overlay 不再依赖 {@link DnHudOverlay#claims(HudElement)}，本枚举项就是它的开关。</p>
- *
- * <p><b>B12-A（用户 m14724）</b>：{@code BULLET_TIER} 已随子弹分级系统一起删除
- * （「砍掉子弹分级与弹甲系统，我们不需要了，别人实现的更好」）。</p>
+ * <p><b>0.6.23（反馈 21）</b>：{@code extract_points} 随旧撤离点列表一起删除（撤离点信息已由
+ * 世界内范围框 / 提示框与地图呈现，这个开关早已没有渲染器读取）；
+ * {@code bullet_tier} 在 B12-A 随子弹分级系统一起删除。现在只剩 {@link #RAID_INFO}。</p>
  *
  * <p>元素 id 同时是配置文件 {@code config/deltanexus/core/hud.json} 的键名（小写蛇形），
  * 供 {@code /dn hud toggle <id>} 与编辑器屏幕使用。</p>
@@ -22,10 +18,7 @@ import java.util.Locale;
 public enum HudElement {
 
     /** 战局头：战局 id、阶段、剩余时间、队伍。 */
-    RAID_INFO("raid_info"),
-
-    /** 撤离点：右侧纯文字列表（点位名/状态/倒计时，可自动分页）。 */
-    EXTRACT_POINTS("extract_points");
+    RAID_INFO("raid_info");
 
     /** 语言键前缀：{@code hud.dn.element.<id>}。 */
     private static final String LANG_PREFIX = "hud.dn.element.";

@@ -24,6 +24,8 @@ public class SyncGridSizesPacket {
 
     /** item_id -> {w, h}。 */
     public final Map<String, int[]> sizes;
+    /** 变体尺寸：{@code itemId|nbtTemplate} -> {w, h}（按 NBT 区分的物品，变体优先于物品级）。 */
+    public final Map<String, int[]> variantSizes;
     /** 快捷栏规则（可能为 null，客户端回退本地配置）。 */
     public final List<String> hotbarRules;
     /** 类名 -> RGB（2.0.3Alpha）。 */
@@ -31,16 +33,23 @@ public class SyncGridSizesPacket {
     /** 物品 -> 类名（2.0.3Alpha）。 */
     public final Map<String, String> itemClass;
 
-    public SyncGridSizesPacket(Map<String, int[]> sizes, List<String> hotbarRules,
+    public SyncGridSizesPacket(Map<String, int[]> sizes, Map<String, int[]> variantSizes, List<String> hotbarRules,
                                Map<String, int[]> classes, Map<String, String> itemClass) {
         this.sizes = sizes;
+        this.variantSizes = variantSizes;
         this.hotbarRules = hotbarRules;
         this.classes = classes;
         this.itemClass = itemClass;
     }
 
+    public SyncGridSizesPacket(Map<String, int[]> sizes, List<String> hotbarRules,
+                               Map<String, int[]> classes, Map<String, String> itemClass) {
+        this(sizes, null, hotbarRules, classes, itemClass);
+    }
+
     public static void encode(SyncGridSizesPacket msg, FriendlyByteBuf buf) {
         writeIntArrayMap(buf, msg.sizes, 2, 0);
+        writeIntArrayMap(buf, msg.variantSizes == null ? new LinkedHashMap<>() : msg.variantSizes, 2, 0);
         writeStringListOrNull(buf, msg.hotbarRules);
         // 2.0.3Alpha：类配置（2.0.4Alpha：增加透明度，固定 4 分量 RGBA）
         writeIntArrayMap(buf, msg.classes, 4, 255);
@@ -49,10 +58,11 @@ public class SyncGridSizesPacket {
 
     public static SyncGridSizesPacket decode(FriendlyByteBuf buf) {
         Map<String, int[]> sizes = readIntArrayMap(buf, 2);
+        Map<String, int[]> variantSizes = readIntArrayMap(buf, 2);
         List<String> rules = readStringListOrNull(buf);
         Map<String, int[]> classes = readIntArrayMap(buf, 4);
         Map<String, String> itemClass = readStringMap(buf);
-        return new SyncGridSizesPacket(sizes, rules, classes, itemClass);
+        return new SyncGridSizesPacket(sizes, variantSizes, rules, classes, itemClass);
     }
 
     // ------------------------------------------------------------------
@@ -144,7 +154,7 @@ public class SyncGridSizesPacket {
     @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
     private static class ClientHandler {
         static void handle(SyncGridSizesPacket msg) {
-            ItemSizeConfig.applyRuntime(msg.sizes);
+            ItemSizeConfig.applyRuntime(msg.sizes, msg.variantSizes);
             GridConfig.applyRuntime(msg.hotbarRules);
             com.deltanexus.system.grid.GridClassConfig.applyRuntime(msg.classes, msg.itemClass);
         }

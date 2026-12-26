@@ -15,27 +15,27 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * DFS 改枪台兑换规则配置页（B12-B，用户 m14724 第 3 条：移除 ModularUI）。
+ * DFS 联动配置页（B12-B，用户 m14724 第 3 条：移除 ModularUI；0.6.23 反馈 21 并入 dfs_link 四个开关）。
  *
- * <p><b>它是什么</b>：四个字段——总开关、兑换比（降 1 步换多少点）、最多降低百分比、最多提升百分比。
- * 配置权威在服务端的 {@code dfs_workbench.json}，本界面读 {@link ClientDfsWorkbenchState}、
- * 发 {@link C2SSetDfsWorkbenchConfigPacket}。</p>
+ * <p><b>它是什么</b>：上半是改枪台兑换规则四个字段——总开关、兑换比（降 1 步换多少点）、
+ * 最多降低百分比、最多提升百分比；下半是「三角联结」四个开关——搜打撤战局、接管可进入地区、
+ * 禁用 DFS 特勤处界面、换角色不需浮木。配置权威在服务端的 {@code dfs_workbench.json} 与
+ * {@code dfs_link.json}，本界面读 {@link ClientDfsWorkbenchState}、
+ * 发 {@link C2SSetDfsWorkbenchConfigPacket}（八个字段一次全传）。</p>
  *
- * <p><b>★ 开关改动立即提交，数字改动要按「保存」</b>：这是照旧版
- * （{@code DfsWorkbenchConfigScreen}）的行为刻意保留的——开关是布尔，玩家点一下心里就当它已经生效，
- * 若还要求再点保存，很容易出现「开了但没保存」的错觉；数字是连续量，边敲边发会把中间态
- * （{@code "1"} 打到一半的 {@code "-"}）当成配置写进去。</p>
+ * <p><b>★ 开关改动立即提交，数字改动要按「保存」</b>：开关是布尔，玩家点一下心里就当它已经生效；
+ * 数字是连续量，边敲边发会把中间态（{@code "1"} 打到一半的 {@code "-"}）当成配置写进去。</p>
  *
- * <p><b>「恢复原版」不是清空</b>：它把四个值写成 DFS 自己的出厂语义
- * （关总开关 / 兑换比 2 / 最多降低 75% / 提升沿用原公式 {@code -2}），并立刻提交。
- * 这三个数字是 DFS 原版行为，不是我们编的默认值。</p>
+ * <p><b>「恢复原版」不是清空</b>：它把改枪台四个值写成 DFS 自己的出厂语义
+ * （关总开关 / 兑换比 2 / 最多降低 75% / 提升沿用原公式 {@code -2}），并立刻提交；
+ * 下半的联动开关保持不变。</p>
  */
 public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
 
     // ================================================================ 几何
 
     private static final int PANEL_W = 360;
-    private static final int PANEL_H = 200;
+    private static final int PANEL_H = 300;
     private static final int PAD = 8;
     private static final int ROW_H = 20;
     private static final int LABEL_W = 120;
@@ -45,11 +45,25 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     private static final int BTN_H = 18;
     private static final int STATUS_H = 16;
 
-    /** 开关行顶（相对面板）。 */
-    private static final int TOGGLE_TOP = 40;
+    /** 总开关行顶（相对面板）。 */
+    private static final int TOGGLE_TOP = 46;
 
     /** 第一个数字行的顶（相对面板）。 */
-    private static final int FIRST_ROW_TOP = 60;
+    private static final int FIRST_ROW_TOP = 66;
+
+    /** 联动分区标题的顶（相对面板）。 */
+    private static final int LINK_TITLE_TOP = 132;
+
+    /** 第一个联动开关行的顶（相对面板），之后每行 +ROW_H。 */
+    private static final int LINK_TOP = 152;
+
+    /** 联动开关顺序与 {@link #LINK_KEYS} 下标一致。 */
+    private static final String[] LINK_KEYS = {
+            "msg.dn.config.dfs.link.raid",
+            "msg.dn.config.dfs.link.home",
+            "msg.dn.config.dfs.link.special",
+            "msg.dn.config.dfs.link.reselect",
+    };
 
     /** DFS 原版行为：降 1 步换 2 点、最多降 75%、提升沿用原公式（-2 表示走原版公式）。 */
     private static final String VANILLA_GAIN = "2";
@@ -131,6 +145,20 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         return this.panelY + FIRST_ROW_TOP + index * ROW_H;
     }
 
+    private int linkRowY(int index) {
+        return this.panelY + LINK_TOP + index * ROW_H;
+    }
+
+    /** 第 {@code index} 个联动开关的当前服务端快照值。 */
+    private static boolean linkValue(int index) {
+        return switch (index) {
+            case 0 -> ClientDfsWorkbenchState.raidEnabled();
+            case 1 -> ClientDfsWorkbenchState.homeTakeover();
+            case 2 -> ClientDfsWorkbenchState.specialOpsDisabled();
+            default -> ClientDfsWorkbenchState.unlimitedReselect();
+        };
+    }
+
     // ================================================================ 渲染
 
     @Override
@@ -148,7 +176,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, hint.getString(), PANEL_W - PAD * 2),
                 this.panelX + PAD, y, DnTokens.GLASS_TEXT_SECONDARY, false);
 
-        // ---- 总开关（改动立即提交）
+        // ---- 改枪台总开关（改动立即提交）
         int toggleY = this.panelY + TOGGLE_TOP;
         boolean enabled = ClientDfsWorkbenchState.enabled();
         boolean toggleHover = DnConfigChrome.inRect(mouseX, mouseY,
@@ -163,6 +191,22 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         this.drawNumberRow(gg, 0, "msg.dn.config.dfs.gain");
         this.drawNumberRow(gg, 1, "msg.dn.config.dfs.sacrifice");
         this.drawNumberRow(gg, 2, "msg.dn.config.dfs.improve");
+
+        // ---- 联动开关分区（dfs_link.json，改动立即提交）
+        gg.drawString(this.font, Component.translatable("msg.dn.config.dfs.link_title"),
+                this.panelX + PAD, this.panelY + LINK_TITLE_TOP,
+                DnTokens.GLASS_TEXT_SECONDARY, false);
+        for (int i = 0; i < LINK_KEYS.length; i++) {
+            int linkY = this.linkRowY(i);
+            boolean on = linkValue(i);
+            boolean hover = DnConfigChrome.inRect(mouseX, mouseY,
+                    this.panelX + PAD, linkY, LABEL_W + 20, FIELD_H);
+            DnConfigChrome.toggle(gg, this.panelX + PAD, linkY, TOGGLE_SIZE, on, hover);
+            gg.drawString(this.font, Component.translatable(LINK_KEYS[i]),
+                    this.panelX + PAD + TOGGLE_SIZE + 6,
+                    linkY + (TOGGLE_SIZE - this.font.lineHeight) / 2 + 1,
+                    DnTokens.GLASS_TEXT, false);
+        }
 
         // ---- 按钮行
         int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
@@ -206,20 +250,67 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         }
         int toggleY = this.panelY + TOGGLE_TOP;
         if (DnConfigChrome.inRect(mouseX, mouseY, this.panelX + PAD, toggleY, LABEL_W + 20, FIELD_H)) {
-            this.send(!ClientDfsWorkbenchState.enabled(), this.text(0), this.text(1), this.text(2));
+            this.sendWith(enabled -> !enabled, links -> links);
             return true;
+        }
+        // 联动四个开关：点哪个翻哪个，其余保持当前快照值。
+        for (int i = 0; i < LINK_KEYS.length; i++) {
+            int linkY = this.linkRowY(i);
+            if (DnConfigChrome.inRect(mouseX, mouseY, this.panelX + PAD, linkY, LABEL_W + 20, FIELD_H)) {
+                final int index = i;
+                this.sendWith(enabled -> enabled, links -> flip(links, index));
+                return true;
+            }
         }
         int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
         int btnX = this.panelX + PAD;
         if (DnConfigChrome.inRect(mouseX, mouseY, btnX, btnY, 72, BTN_H)) {
-            this.send(ClientDfsWorkbenchState.enabled(), this.text(0), this.text(1), this.text(2));
+            this.sendWith(enabled -> enabled, links -> links);
             return true;
         }
         if (DnConfigChrome.inRect(mouseX, mouseY, btnX + 78, btnY, 96, BTN_H)) {
-            this.send(false, VANILLA_GAIN, VANILLA_SACRIFICE, VANILLA_IMPROVE);
+            this.send(false, VANILLA_GAIN, VANILLA_SACRIFICE, VANILLA_IMPROVE, this.linkFlags());
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** 当前四个联动开关的数组（顺序同 {@link #LINK_KEYS}）。 */
+    private boolean[] linkFlags() {
+        return new boolean[] {
+                ClientDfsWorkbenchState.raidEnabled(),
+                ClientDfsWorkbenchState.homeTakeover(),
+                ClientDfsWorkbenchState.specialOpsDisabled(),
+                ClientDfsWorkbenchState.unlimitedReselect(),
+        };
+    }
+
+    private static boolean[] flip(boolean[] links, int index) {
+        boolean[] next = links.clone();
+        next[index] = !next[index];
+        return next;
+    }
+
+    /**
+     * 提交一份配置：改枪台总开关可按 {@code enabledFn} 翻转，联动开关可按 {@code linksFn} 修改，
+     * 三个数字取当前输入框文本。
+     */
+    private void sendWith(BooleanToggle enabledFn, LinkToggle linksFn) {
+        this.send(enabledFn.applyAsBoolean(ClientDfsWorkbenchState.enabled()),
+                this.text(0), this.text(1), this.text(2),
+                linksFn.apply(this.linkFlags()));
+    }
+
+    /** 改枪台总开关的翻转函数（{@code java.util.function} 没有 BooleanUnaryOperator，自定义一个）。 */
+    @FunctionalInterface
+    private interface BooleanToggle {
+        boolean applyAsBoolean(boolean value);
+    }
+
+    /** 联动开关数组的翻转函数。 */
+    @FunctionalInterface
+    private interface LinkToggle {
+        boolean[] apply(boolean[] links);
     }
 
     /** 取第 {@code index} 个输入框的文本（越界返回空串）。 */
@@ -236,13 +327,15 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
      * <p>解析失败一律回落到 DFS 原版默认值（{@code 2 / 75 / -2}），与旧版
      * {@code DfsWorkbenchConfigScreen.parse} 一致——服务端还会再夹一次范围。</p>
      */
-    private void send(boolean enabled, String gain, String sacrifice, String improve) {
+    private void send(boolean enabled, String gain, String sacrifice, String improve, boolean[] links) {
         if (!ClientDfsWorkbenchState.editable()) {
             this.statusText = Component.translatable("msg.dn.dfs.workbench.no_permission").getString();
             return;
         }
+        boolean[] safe = links == null || links.length < 4 ? this.linkFlags() : links;
         PacketHandler.sendToServer(new C2SSetDfsWorkbenchConfigPacket(
-                enabled, parse(gain, 2.0D), parse(sacrifice, 75.0D), parse(improve, -2.0D)));
+                enabled, parse(gain, 2.0D), parse(sacrifice, 75.0D), parse(improve, -2.0D),
+                safe[0], safe[1], safe[2], safe[3]));
         this.statusText = Component.translatable("msg.dn.config.dfs.requesting").getString();
     }
 

@@ -76,7 +76,8 @@ public class WarehouseMenu extends GridAwareMenu {
                 com.deltanexus.system.client.gui.WarehouseScreen.lastSync != null
                         ? com.deltanexus.system.client.gui.WarehouseScreen.lastSync.scrollRow : 0,
                 PlayerLayout.compute(net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledWidth(),
-                        net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledHeight()),
+                        net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledHeight(),
+                        3, 12, com.deltanexus.system.client.gui.DnShellNav.barHeight()),
                 resolveClientSafeHandler(inv),
                 clientSafeWidth());
         com.deltanexus.system.grid.InventoryGridHandler.CLIENT_WAREHOUSE_HANDLER = this.handler;

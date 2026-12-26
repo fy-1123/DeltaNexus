@@ -83,6 +83,6 @@ public enum LoadoutSlot {
         if (equipment != null) {
             return stack.canEquip(equipment, player);
         }
-        return gear != null && GearConfig.kindOf(stack.getItem()) == gear;
+        return gear != null && GearConfig.kindOf(stack) == gear;
     }
 }

@@ -50,6 +50,8 @@ public class C2SDoorEditPacket {
     public static final int SET_CARD = 4;
     /** 删除一种卡定义。 */
     public static final int REMOVE_CARD = 5;
+    /** 改一扇受管门认哪些卡（整份替换）。 */
+    public static final int SET_CARDS = 6;
 
     /** 与 {@code DoorCommand.LOOK_RANGE} 保持一致。 */
     private static final double LOOK_RANGE = 6.0D;
@@ -66,10 +68,17 @@ public class C2SDoorEditPacket {
     private final int uses;
     private final String itemId;
     private final int count;
+    private final String displayName;
 
     public C2SDoorEditPacket(int action, String dimension, int x, int y, int z, List<String> cards,
                              boolean onceOnly, String cardId, String kind, int uses, String itemId,
                              int count) {
+        this(action, dimension, x, y, z, cards, onceOnly, cardId, kind, uses, itemId, count, "");
+    }
+
+    public C2SDoorEditPacket(int action, String dimension, int x, int y, int z, List<String> cards,
+                             boolean onceOnly, String cardId, String kind, int uses, String itemId,
+                             int count, String displayName) {
         this.action = action;
         this.dimension = dimension == null ? "" : dimension;
         this.x = x;
@@ -82,11 +91,22 @@ public class C2SDoorEditPacket {
         this.uses = uses;
         this.itemId = itemId == null ? "" : itemId;
         this.count = count;
+        this.displayName = displayName == null ? "" : displayName;
     }
 
     /** 构造「加门」请求（服务端自己射线取坐标，其余字段留空）。 */
     public static C2SDoorEditPacket addLooked(List<String> cards) {
-        return new C2SDoorEditPacket(ADD_LOOKED, "", 0, 0, 0, cards, false, "", "", 0, "", 0);
+        return addLooked(cards, false);
+    }
+
+    /** 构造「加门」请求（带一次性标记；服务端自己射线取坐标）。 */
+    public static C2SDoorEditPacket addLooked(List<String> cards, boolean onceOnly) {
+        return new C2SDoorEditPacket(ADD_LOOKED, "", 0, 0, 0, cards, onceOnly, "", "", 0, "", 0);
+    }
+
+    /** 构造「改门认的卡」请求（整份替换）。 */
+    public static C2SDoorEditPacket setCards(String dimension, int x, int y, int z, List<String> cards) {
+        return new C2SDoorEditPacket(SET_CARDS, dimension, x, y, z, cards, false, "", "", 0, "", 0);
     }
 
     /** 构造「删门」请求。 */
@@ -104,9 +124,16 @@ public class C2SDoorEditPacket {
         return new C2SDoorEditPacket(GIVE_CARD, "", 0, 0, 0, List.of(), false, cardId, "", 0, "", count);
     }
 
-    /** 构造「写卡定义」请求。 */
+    /** 构造「写卡定义」请求（不传显示名：保留旧显示名，新建时回落 id）。 */
     public static C2SDoorEditPacket setCard(String cardId, String kind, int uses, String itemId) {
         return new C2SDoorEditPacket(SET_CARD, "", 0, 0, 0, List.of(), false, cardId, kind, uses, itemId, 0);
+    }
+
+    /** 构造「写卡定义」请求（带显示名；空白显示名在服务端回落旧值 / id）。 */
+    public static C2SDoorEditPacket setCard(String cardId, String displayName, String kind, int uses,
+                                            String itemId) {
+        return new C2SDoorEditPacket(SET_CARD, "", 0, 0, 0, List.of(), false, cardId, kind, uses, itemId,
+                0, displayName);
     }
 
     /** 构造「删卡定义」请求。 */
@@ -162,6 +189,10 @@ public class C2SDoorEditPacket {
         return count;
     }
 
+    public String displayName() {
+        return displayName;
+    }
+
     public static void encode(C2SDoorEditPacket msg, FriendlyByteBuf buf) {
         buf.writeVarInt(msg.action);
         buf.writeUtf(msg.dimension, 128);
@@ -178,6 +209,7 @@ public class C2SDoorEditPacket {
         buf.writeVarInt(msg.uses);
         buf.writeUtf(msg.itemId, 128);
         buf.writeVarInt(msg.count);
+        buf.writeUtf(msg.displayName, 64);
     }
 
     public static C2SDoorEditPacket decode(FriendlyByteBuf buf) {
@@ -197,18 +229,29 @@ public class C2SDoorEditPacket {
         int uses = buf.readVarInt();
         String itemId = buf.readUtf(128);
         int count = buf.readVarInt();
+        String displayName = buf.readUtf(64);
         return new C2SDoorEditPacket(action, dimension, x, y, z, cards, onceOnly, cardId, kind, uses,
-                itemId, count);
+                itemId, count, displayName);
     }
 
     public static void handle(C2SDoorEditPacket msg, Supplier<NetworkEvent.Context> ctx) {
         DnPacket.runOnServer(ctx, player -> {
             String statusKey = apply(player, msg);
+            DoorWorldStore store = DoorManager.world(player.serverLevel());
             if (statusKey != null) {
-                player.displayClientMessage(Component.translatable(statusKey), true);
+                // 20期反馈：发卡回执带占位符（「已发放 %s 张「%s」」），必须补参数，否则动作栏显示原始 %s
+                Component feedback;
+                if ("msg.dn.door.card.given".equals(statusKey)) {
+                    DoorCardDef def = store == null ? null : store.card(msg.cardId);
+                    int want = Math.max(1, Math.min(msg.count, 64));
+                    feedback = Component.translatable(statusKey, want,
+                            def == null ? msg.cardId : def.label());
+                } else {
+                    feedback = Component.translatable(statusKey);
+                }
+                player.displayClientMessage(feedback, true);
             }
             // 无论成功失败都回最新快照：失败时界面也能回到真实状态（避免本地显示已被拒绝的改动）。
-            DoorWorldStore store = DoorManager.world(player.serverLevel());
             PacketHandler.sendToPlayer(player, new S2CDoorConfigPacket(
                     C2SDoorConfigRequestPacket.doorRows(store),
                     C2SDoorConfigRequestPacket.cardRows(store)));
@@ -236,7 +279,7 @@ public class C2SDoorEditPacket {
         }
         switch (msg.action) {
             case ADD_LOOKED:
-                return addLooked(player, level, store, msg.cards);
+                return addLooked(player, level, store, msg.cards, msg.onceOnly);
             case REMOVE: {
                 boolean removed = store.removeDoor(msg.dimension, msg.x, msg.y, msg.z);
                 if (removed) {
@@ -251,6 +294,21 @@ public class C2SDoorEditPacket {
                 }
                 store.putDoor(new DoorEntry(existing.dimension, existing.x, existing.y, existing.z,
                         existing.cards, msg.onceOnly));
+                store.saveNow();
+                return "msg.dn.door.updated";
+            }
+            case SET_CARDS: {
+                DoorEntry existing = store.doorAt(msg.dimension, msg.x, msg.y, msg.z);
+                if (existing == null) {
+                    return "msg.dn.door.not_managed";
+                }
+                for (String card : msg.cards) {
+                    if (store.card(card) == null) {
+                        return "msg.dn.door.card.unknown";
+                    }
+                }
+                store.putDoor(new DoorEntry(existing.dimension, existing.x, existing.y, existing.z,
+                        List.copyOf(msg.cards), existing.onceOnly));
                 store.saveNow();
                 return "msg.dn.door.updated";
             }
@@ -276,7 +334,9 @@ public class C2SDoorEditPacket {
                     return "msg.dn.door.card.bad_id";
                 }
                 DoorCardDef existing = store.card(id);
-                String display = existing == null ? id : existing.displayName;
+                String askedDisplay = msg.displayName.trim();
+                String display = askedDisplay.isEmpty()
+                        ? (existing == null ? id : existing.displayName) : askedDisplay;
                 String item = msg.itemId.isBlank() ? "minecraft:iron_ingot" : msg.itemId.trim();
                 store.putCard(new DoorCardDef(id, display, parsed, msg.uses, item));
                 store.saveNow();
@@ -296,7 +356,7 @@ public class C2SDoorEditPacket {
 
     /** 「把准星所指的门加进来」：服务端自己射线，客户端不传坐标。 */
     private static String addLooked(ServerPlayer player, ServerLevel level, DoorWorldStore store,
-                                    List<String> cards) {
+                                    List<String> cards, boolean onceOnly) {
         if (cards.isEmpty()) {
             return "msg.dn.door.cards.missing";
         }
@@ -316,7 +376,7 @@ public class C2SDoorEditPacket {
         }
         String dimension = level.dimension().location().toString();
         store.putDoor(new DoorEntry(dimension, lower.getX(), lower.getY(), lower.getZ(),
-                List.copyOf(cards), false));
+                List.copyOf(cards), onceOnly));
         store.saveNow();
         return "msg.dn.door.added_simple";
     }

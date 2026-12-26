@@ -428,8 +428,9 @@ public class MapConfigScreen extends Screen {
                 text("gui.dn.mapcfg.detail", "地图配置 · %s", entry.name()));
 
         int backW = 50;
-        boolean backHover = DnConfigChrome.inRect(mouseX, mouseY, panelX + 10, panelY + 7, backW, BTN_H);
-        DnConfigChrome.glassButton(gg, font, panelX + 10, panelY + 7, backW, BTN_H,
+        int backX = panelX + PANEL_W - 10 - backW;
+        boolean backHover = DnConfigChrome.inRect(mouseX, mouseY, backX, panelY + 7, backW, BTN_H);
+        DnConfigChrome.glassButton(gg, font, backX, panelY + 7, backW, BTN_H,
                 text("gui.dn.mapcfg.back", "返回"), backHover, true);
 
         int bx = panelX + 12;
@@ -706,7 +707,7 @@ public class MapConfigScreen extends Screen {
             return true;
         }
         int backW = 50;
-        if (DnConfigChrome.inRect(lx, ly, panelX + 10, panelY + 7, backW, BTN_H)) {
+        if (DnConfigChrome.inRect(lx, ly, panelX + PANEL_W - 10 - backW, panelY + 7, backW, BTN_H)) {
             detailId = "";
             currentExtract(null);
             return true;

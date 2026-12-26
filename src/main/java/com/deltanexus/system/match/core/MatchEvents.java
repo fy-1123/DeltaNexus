@@ -281,6 +281,8 @@ public final class MatchEvents {
                 continue;
             }
             if (phase == MatchPhase.RUNNING && instance instanceof RaidMatchInstance raid) {
+                // 新一局开局：清掉本局容器的战利品搜刮记录（含 reset_mode=match 的每局一次锁）
+                resetLootForRaid(server, raid);
                 dispatch(null, raid.hookCommandsOnStart());
                 // 0.6.0Beta（W6-B）：按全局规则在摸金开局重置 Delta Force Skills 技能/角色状态。
                 if (MatchGlobalConfig.get() != null && MatchGlobalConfig.get().raid() != null
@@ -312,6 +314,8 @@ public final class MatchEvents {
                 }
             } else if (phase == MatchPhase.ENDED) {
                 if (instance instanceof RaidMatchInstance raid) {
+                    // 一局结束：清掉本局容器的战利品搜刮记录，下一局从干净状态开始
+                    resetLootForRaid(server, raid);
                     dispatch(null, raid.hookCommandsOnEnd());
                     for (UUID uuid : new ArrayList<>(raid.playersView().keySet())) {
                         raid.leave(uuid);
@@ -422,6 +426,39 @@ public final class MatchEvents {
      */
     public static boolean isKeyCountdownSecond(int seconds) {
         return seconds == 10 || seconds == 5 || seconds == 3 || seconds == 2 || seconds == 1;
+    }
+
+    /**
+     * 清掉本局容器的战利品搜刮记录（开局 / 终局各一次）。
+     *
+     * <p>两路都做：① 按战局 id 清掉本局玩家打开过的容器（覆盖不在定义范围里的容器，
+     * 以及多实例平移后坐标变化的情况）；② 按提供者给出的本局实际范围清一遍（覆盖
+     * 管理员在战局外/上一局残留的记录）。{@code reset_mode = match} 的每局一次锁随之解除。</p>
+     */
+    private static void resetLootForRaid(MinecraftServer server, RaidMatchInstance raid) {
+        if (server == null || raid == null || raid.definition() == null) {
+            return;
+        }
+        int removed = com.deltanexus.system.loot.LootSearchService.resetForRaid(raid.id());
+        MatchWorldProvider provider = MatchWorldProvider.forDefinition(raid.definition());
+        MatchDefinition.Bounds area = provider.placedBounds(raid.definition());
+        ServerLevel level = provider.level(server, raid.definition());
+        if (level == null) {
+            String dimension = raid.definition().dimension();
+            ResourceLocation id = ResourceLocation.tryParse(
+                    dimension == null ? "minecraft:overworld" : dimension);
+            level = id == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+        }
+        if (level != null && area != null) {
+            com.deltanexus.system.loot.LootSearchService.ResetReport report =
+                    com.deltanexus.system.loot.LootSearchService.resetContainersIn(level,
+                            new BlockPos(area.minX(), area.minY(), area.minZ()),
+                            new BlockPos(area.maxX(), area.maxY(), area.maxZ()));
+            removed += report.removed();
+        }
+        if (removed > 0) {
+            DeltaNexus.LOGGER.info("[DN] 战局 {} 清理战利品搜刮记录 {}", raid.id(), removed);
+        }
     }
 
     /** 传送到战局分配到的出生点（维度优先走 {@link MatchWorldProvider}，动态维度下即本局专属世界）。 */

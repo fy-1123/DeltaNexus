@@ -27,8 +27,8 @@ import java.util.Locale;
  *
  * <p><b>W15 拆分（D2/D3）</b>：本面板只保留 {@link HudElement#RAID_INFO} 一项——战局展示名
  * （配置 {@code display_name}，找不到回退 id）、阶段、剩余时间、队伍；世界状态（维度/昼夜/天气）
- * 整块移除，撤离点改由 {@code ExtractHudOverlay} 在屏幕右侧画纯文字列表（由
- * {@link HudElement#EXTRACT_POINTS} 开关控制）。</p>
+ * 整块移除。0.6.23（反馈 21）起旧的撤离点右侧文字列表连同 {@code extract_points} 开关一并删除，
+ * 撤离点信息改由世界内范围框 / 提示框与地图呈现。</p>
  *
  * <p><b>显示条件</b>：本地玩家确实在战局中（{@link ClientMatchState#hasSelf()}）且阶段为
  * {@link MatchPhase#RUNNING}。</p>

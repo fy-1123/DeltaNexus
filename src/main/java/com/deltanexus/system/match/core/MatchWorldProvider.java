@@ -138,6 +138,21 @@ public interface MatchWorldProvider {
     }
 
     /**
+     * 本局里「定义的 bounds」在实际世界中对应的坐标范围（清场 / 清记录用）。
+     *
+     * <p>固定世界路径下坐标原样返回（默认实现）；多实例路径下战局被复制到空维度的格子里，
+     * 需要按格子原点平移——例如 {@code /dn loot reset} 与战局开局 / 终局清理本局容器记录时，
+     * 按真实坐标范围查找才能命中。</p>
+     *
+     * @param definition 本局定义（可为 null）
+     * @return 实际坐标范围；定义没配范围 / 无法解析时返回 {@code null}
+     */
+    @Nullable
+    default MatchDefinition.Bounds placedBounds(@Nullable MatchDefinition definition) {
+        return definition == null ? null : definition.bounds();
+    }
+
+    /**
      * 重置世界状态（清场、恢复破坏的方块等），用于战局回收/复用。
      *
      * @param definition 本局定义

@@ -107,8 +107,8 @@ public class LootTests {
                 helper.fail("example 应有 main + treasure 两个根节点，实际 " + example.rootNodeCount());
                 return;
             }
-            if (example.collectionCount() != 2 || example.entryCount() != 5) {
-                helper.fail("example 应为 2 个集合 / 5 个叶子，实际 "
+            if (example.collectionCount() != 2 || example.entryCount() != 4) {
+                helper.fail("example 应为 2 个集合 / 4 个叶子，实际 "
                         + example.collectionCount() + " / " + example.entryCount());
                 return;
             }
@@ -122,6 +122,10 @@ public class LootTests {
             }
             if (!tableJson.has("loot_list")) {
                 helper.fail("v4 表 JSON 必须保留 loot_list");
+                return;
+            }
+            if (tableJson.toString().contains("command")) {
+                helper.fail("example 不应再含 command 词条（0.6.23 反馈 21）");
                 return;
             }
             helper.succeed();

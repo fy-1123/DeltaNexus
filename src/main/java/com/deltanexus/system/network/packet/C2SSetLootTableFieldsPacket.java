@@ -37,16 +37,21 @@ public class C2SSetLootTableFieldsPacket {
     /** 容器标题（空白 = 清除自定义标题）。 */
     public final String displayName;
 
-    /** 搜空后冷却秒数（0 = 不冷却）。 */
+    /** 时间冷却模式下的重置秒数（0 = 不冷却）。 */
     public final long resetSeconds;
 
-    /** 冷却与已搜格是否全服共享。 */
+    /** 刷新方式：time / match / never。 */
+    public final String resetMode;
+
+    /** 是否全服 / 全队共享。 */
     public final boolean global;
 
-    public C2SSetLootTableFieldsPacket(String tableId, String displayName, long resetSeconds, boolean global) {
+    public C2SSetLootTableFieldsPacket(String tableId, String displayName, long resetSeconds,
+                                       String resetMode, boolean global) {
         this.tableId = tableId == null ? "" : tableId;
         this.displayName = displayName == null ? "" : displayName;
         this.resetSeconds = resetSeconds;
+        this.resetMode = resetMode == null ? "" : resetMode.trim();
         this.global = global;
     }
 
@@ -54,11 +59,13 @@ public class C2SSetLootTableFieldsPacket {
         buf.writeUtf(msg.tableId);
         buf.writeUtf(msg.displayName, 128);
         buf.writeLong(msg.resetSeconds);
+        buf.writeUtf(msg.resetMode, 16);
         buf.writeBoolean(msg.global);
     }
 
     public static C2SSetLootTableFieldsPacket decode(FriendlyByteBuf buf) {
-        return new C2SSetLootTableFieldsPacket(buf.readUtf(), buf.readUtf(128), buf.readLong(), buf.readBoolean());
+        return new C2SSetLootTableFieldsPacket(buf.readUtf(), buf.readUtf(128), buf.readLong(),
+                buf.readUtf(16), buf.readBoolean());
     }
 
     public static void handle(C2SSetLootTableFieldsPacket msg, Supplier<NetworkEvent.Context> ctx) {
@@ -70,7 +77,7 @@ public class C2SSetLootTableFieldsPacket {
             if (!player.hasPermissions(2)) {
                 return;
             }
-            apply(player, msg.tableId, msg.displayName, msg.resetSeconds, msg.global);
+            apply(player, msg.tableId, msg.displayName, msg.resetSeconds, msg.resetMode, msg.global);
         });
     }
 
@@ -80,20 +87,26 @@ public class C2SSetLootTableFieldsPacket {
      * @param player       操作的玩家（只用于日志）
      * @param tableId      表 id
      * @param displayName  容器标题（空白 = 清除）
-     * @param resetSeconds 冷却秒数
-     * @param global       是否全服共享
+     * @param resetSeconds 时间冷却秒数（非 time 模式会被归零）
+     * @param resetMode    刷新方式：time / match / never
+     * @param global       是否全服 / 全队共享
      * @return 是否真的写盘成功
      */
     public static boolean apply(ServerPlayer player, String tableId, String displayName,
-                                long resetSeconds, boolean global) {
+                                long resetSeconds, String resetMode, boolean global) {
         String key = tableId == null ? "" : tableId.trim();
         if (key.isEmpty() || LootConfig.table(key) == null) {
+            return false;
+        }
+        LootTable.ResetMode mode = LootTable.ResetMode.parse(resetMode);
+        if (mode == null) {
             return false;
         }
         if (resetSeconds < 0L || resetSeconds > LootTable.MAX_RESET_SECONDS) {
             return false;
         }
-        boolean ok = LootConfig.updateTableFields(key, displayName, resetSeconds, global);
+        long effectiveSeconds = mode == LootTable.ResetMode.TIME ? resetSeconds : 0L;
+        boolean ok = LootConfig.updateTableFields(key, displayName, effectiveSeconds, mode.id(), global);
         if (ok && player != null) {
             com.deltanexus.system.DeltaNexus.LOGGER.info(
                     "[DN] 战利品表级字段改自游戏内界面：{}（{}）", key,

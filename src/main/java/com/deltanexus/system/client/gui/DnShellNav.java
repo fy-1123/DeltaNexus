@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.deltanexus.system.client.compat.DfsOperatorEntry;
+import com.deltanexus.system.client.match.ClientMatchState;
+import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SHubPermissionQueryPacket;
 import com.deltanexus.system.network.packet.C2SOpenWarehousePacket;
@@ -15,6 +17,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 
 /**
  * 常驻顶栏（Delta Force 式大厅：所有功能页在同一个顶栏里切换）。
@@ -27,8 +30,8 @@ import net.minecraft.network.chat.Component;
  * <p><b>为什么不是「一个大容器屏内嵌子屏」</b>：{@code GuiGraphics.enableScissor} 不吃 pose 平移
  * （只把原始坐标乘 guiScale），在子屏外 translate 会让所有裁剪框错位；容器屏还会牵涉
  * {@code AbstractContainerScreen.onClose} 的 closeContainer 语义。所以采用「每页仍是真实屏幕 + 共享顶栏」
- * ——点击页签时：容器屏先 {@code player.closeContainer()}（发 C2S 关界面并 setScreen(null) 触发旧屏
- * {@code removed()}），再打开目标页。</p>
+ * ——点击页签时：容器屏只发关闭包并复位 containerMenu（不走 {@code setScreen(null)}，
+ * 否则 MouseHandler.grabMouse() 会把光标吸回屏幕中心），再 setScreen 打开目标页。</p>
  *
  * <p>颜色全部来自 {@link DnTokens}（{@code build/check-ui-tokens.py} 会拦截字面量）。</p>
  */
@@ -45,7 +48,10 @@ public final class DnShellNav {
     // ---------------- 特勤处子标签 key ----------------
     public static final String SUB_OPS = "ops";
     public static final String SUB_CRAFT = "craft";
+    public static final String SUB_DOORS = "doors";
+    public static final String SUB_CARDS = "cards";
     private static final String[] SUB_TABS = {SUB_OPS, SUB_CRAFT};
+    private static final String[] DOOR_TABS = {SUB_DOORS, SUB_CARDS};
     private static final int SUB_H = 22;
     private static final int SUB_PAD = 10;
     private static final int SUB_GAP = 6;
@@ -206,6 +212,17 @@ public final class DnShellNav {
         return DnConfigChrome.text("gui.dn.hub." + key + ".title", key);
     }
 
+    /**
+     * 干员页是否在战局内被禁用（20期反馈：「在局内，这个也应该被禁用」）。
+     *
+     * <p>玩家处在自己的战局里（{@code QUEUED}/{@code PREPARING}/{@code RUNNING}/{@code SETTLING}）时，
+     * 顶栏「干员」页签不可切、{@link OperatorScreen#open()} 也不打开；战局结束（{@code clearSelf}）自动恢复。</p>
+     */
+    public static boolean operatorLocked() {
+        return ClientMatchState.hasSelf()
+                && MatchPhase.byOrdinal(ClientMatchState.selfPhaseOrdinal()).isActive();
+    }
+
     // ================================================================ 渲染
 
     /**
@@ -232,11 +249,14 @@ public final class DnShellNav {
             int[] r = rects.get(i);
             String key = rectKeys.get(i);
             boolean selected = key.equals(activeKey);
-            boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
+            boolean locked = OPERATOR.equals(key) && operatorLocked();
+            boolean hovered = !locked && DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3]);
             int bg = selected ? DnTokens.GLASS_CARD_SELECTED
                     : hovered ? DnTokens.GLASS_BUTTON_HOVER : DnTokens.GLASS_HEADER;
             drawTab(gg, font, r[0], r[1], r[2], r[3], bg, selected, hovered, label(key),
-                    selected ? DnTokens.GLASS_ACCENT : hovered ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_SECONDARY);
+                    locked ? DnTokens.GLASS_TEXT_FAINT
+                            : selected ? DnTokens.GLASS_ACCENT
+                            : hovered ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_SECONDARY);
         }
 
         // 右侧齿轮（设置）
@@ -306,6 +326,10 @@ public final class DnShellNav {
             int[] r = rects.get(i);
             if (DnConfigChrome.inRect(mouseX, mouseY, r[0], r[1], r[2], r[3])) {
                 String key = rectKeys.get(i);
+                // 战局内干员页签被禁用：吞掉点击但不切换
+                if (OPERATOR.equals(key) && operatorLocked()) {
+                    return true;
+                }
                 if (!key.equals(activeKey)) {
                     openTab(key, current);
                 }
@@ -328,7 +352,14 @@ public final class DnShellNav {
         return SUB_H;
     }
 
+    private static String[] subTabs(String activeKey) {
+        return SUB_DOORS.equals(activeKey) || SUB_CARDS.equals(activeKey) ? DOOR_TABS : SUB_TABS;
+    }
+
     private static String subLabel(String key) {
+        if (SUB_DOORS.equals(key) || SUB_CARDS.equals(key)) {
+            return DnConfigChrome.text("gui.dn.door.tab." + key, key);
+        }
         return DnConfigChrome.text("gui.dn.special.tab." + key, key);
     }
 
@@ -348,7 +379,7 @@ public final class DnShellNav {
         gg.fill(0, top, width, top + SUB_H, DnTokens.GLASS_HEADER);
         gg.fill(0, top + SUB_H - 1, width, top + SUB_H, DnTokens.GLASS_EDGE_FAINT);
         int x = SUB_PAD;
-        for (String key : SUB_TABS) {
+        for (String key : subTabs(activeKey)) {
             int w = subTabWidth(font, key);
             boolean selected = key.equals(activeKey);
             boolean hovered = DnConfigChrome.inRect(mouseX, mouseY, x, top + 2, w, SUB_H - 4);
@@ -376,7 +407,7 @@ public final class DnShellNav {
             return false;
         }
         int x = SUB_PAD;
-        for (String key : SUB_TABS) {
+        for (String key : subTabs(activeKey)) {
             int w = subTabWidth(minecraft.font, key);
             if (DnConfigChrome.inRect(mouseX, mouseY, x, barH + 2, w, SUB_H - 4)) {
                 if (!key.equals(activeKey)) {
@@ -389,19 +420,52 @@ public final class DnShellNav {
         return true;
     }
 
+    /**
+     * 切页时关掉容器菜单但不让光标回屏幕中心：{@code player.closeContainer()} 会走
+     * {@code clientSideCloseContainer() -> setScreen(null) -> MouseHandler.grabMouse()}，把光标吸到正中。
+     * 这里只发关闭包并在客户端把 containerMenu 复位成 inventoryMenu，旧屏由随后 setScreen(新屏) 的 removed() 清理。
+     */
+    private static void closeContainerQuietly(Minecraft minecraft, Screen current) {
+        if (current instanceof AbstractContainerScreen<?> acs && minecraft.player != null
+                && minecraft.player.connection != null) {
+            minecraft.player.connection.send(new ServerboundContainerClosePacket(acs.getMenu().containerId));
+            minecraft.player.containerMenu = minecraft.player.inventoryMenu;
+        }
+    }
+
+    /**
+     * 命中子标签栏时返回该子标签的 key（同组内：特勤处 ops/craft，门禁 doors/cards）；
+     * 没命中返回 {@code null}。供单屏内自带子页面的界面使用（如门禁配置）。
+     */
+    public static String subTabAt(Font font, String activeKey, double mouseX, double mouseY) {
+        int top = barH;
+        if (mouseY < top || mouseY >= top + SUB_H) {
+            return null;
+        }
+        int x = SUB_PAD;
+        for (String key : subTabs(activeKey)) {
+            int w = subTabWidth(font, key);
+            if (DnConfigChrome.inRect(mouseX, mouseY, x, top + 2, w, SUB_H - 4)) {
+                return key;
+            }
+            x += w + SUB_GAP;
+        }
+        return null;
+    }
+
     /** 切到特勤处的子标签（设施升级 / 制作台）。 */
     public static void openSubTab(String key, Screen current) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || key == null) {
             return;
         }
-        if (current instanceof AbstractContainerScreen<?> && minecraft.player != null) {
-            minecraft.player.closeContainer();
-        }
+        closeContainerQuietly(minecraft, current);
         if (SUB_OPS.equals(key)) {
             SpecialOpsScreen.open();
         } else if (SUB_CRAFT.equals(key)) {
             WorkbenchScreen.open();
+        } else if (SUB_DOORS.equals(key) || SUB_CARDS.equals(key)) {
+            DnDoorConfigScreen.open(SUB_CARDS.equals(key) ? 1 : 0);
         }
     }
 
@@ -414,9 +478,7 @@ public final class DnShellNav {
         if (minecraft == null) {
             return;
         }
-        if (minecraft.screen instanceof AbstractContainerScreen<?> && minecraft.player != null) {
-            minecraft.player.closeContainer();
-        }
+        closeContainerQuietly(minecraft, minecraft.screen);
         MatchLobbyScreen.open(com.deltanexus.system.match.core.MatchType.RAID);
     }
 
@@ -426,14 +488,15 @@ public final class DnShellNav {
         if (minecraft == null || key == null) {
             return;
         }
-        // 容器屏切走先关容器（发 C2S 关界面 + setScreen(null) → 旧屏 removed() 做清理）
-        if (current instanceof AbstractContainerScreen<?> && minecraft.player != null) {
-            minecraft.player.closeContainer();
-        }
+        closeContainerQuietly(minecraft, current);
         switch (key) {
             case MATCH -> MatchLobbyScreen.open(com.deltanexus.system.match.core.MatchType.RAID);
             case WAREHOUSE -> PacketHandler.sendToServer(new C2SOpenWarehousePacket());
-            case OPERATOR -> DfsOperatorEntry.open();
+            case OPERATOR -> {
+                if (!operatorLocked()) {
+                    OperatorScreen.open();
+                }
+            }
             case TRADE -> PacketHandler.sendToServer(new C2STradeOpenPacket());
             case SPECIAL -> SpecialOpsScreen.open();
             case SETTINGS -> DnHubScreen.open();

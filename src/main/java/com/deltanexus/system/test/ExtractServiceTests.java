@@ -829,39 +829,49 @@ public class ExtractServiceTests {
     }
 
     /**
-     * HUD 配置的两个新开关必须写进 {@code hud.json} 并能读回。
+     * 0.6.23：撤离点内提示框的位置偏移与缩放必须写进 {@code hud.json} 并能读回。
      *
      * <p>只测 JSON 往返（不碰磁盘）：{@code DnHudConfig} 的字段是私有的，改配置会写盘，
-     * GameTest 不该污染玩家配置，所以这里验证 {@link DnHudConfig#toJson()} 的键存在且可被
-     * {@code load} 语义接受——开关默认开、能显式关闭。</p>
+     * GameTest 不该污染玩家配置，所以这里验证 {@link DnHudConfig#toJson()} 的键存在且
+     * 写的是当前值，以及越界时被夹回合法区间。</p>
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void extract_hud_config_exposes_arrow_and_distance(GameTestHelper helper) {
+    public void extract_prompt_config_is_adjustable(GameTestHelper helper) {
         DnHudConfig config = DnHudConfig.get();
-        if (!config.extractShowArrow() || !config.extractShowDistance()) {
-            helper.fail("方向箭头与距离默认应开启");
-            return;
-        }
         JsonObject json = config.toJson();
-        if (!json.has("extract_show_arrow") || !json.has("extract_show_distance")) {
-            helper.fail("hud.json 必须写出 extract_show_arrow / extract_show_distance");
+        if (!json.has("extract_prompt_offset_x") || !json.has("extract_prompt_offset_y")
+                || !json.has("extract_prompt_scale")) {
+            helper.fail("hud.json 必须写出 extract_prompt_offset_x / extract_prompt_offset_y / extract_prompt_scale");
             return;
         }
         // 改内存值再序列化，确认写的是当前值而不是常量
-        boolean arrow = config.extractShowArrow();
-        boolean distance = config.extractShowDistance();
+        int ox = config.extractPromptOffsetX();
+        int oy = config.extractPromptOffsetY();
+        int scale = config.extractPromptScalePercent();
         try {
-            config.setExtractShowArrow(false);
-            config.setExtractShowDistance(false);
-            JsonObject off = config.toJson();
-            if (off.get("extract_show_arrow").getAsBoolean()
-                    || off.get("extract_show_distance").getAsBoolean()) {
-                helper.fail("关闭后序列化仍为 true");
+            config.setExtractPromptOffset(48, -16);
+            config.setExtractPromptScalePercent(150);
+            JsonObject moved = config.toJson();
+            if (moved.get("extract_prompt_offset_x").getAsInt() != 48
+                    || moved.get("extract_prompt_offset_y").getAsInt() != -16
+                    || moved.get("extract_prompt_scale").getAsInt() != 150) {
+                helper.fail("提示框偏移/缩放序列化与设置值不一致");
+                return;
+            }
+            config.setExtractPromptScalePercent(9999);
+            if (config.extractPromptScalePercent() != DnHudConfig.MAX_PROMPT_SCALE) {
+                helper.fail("缩放应被夹到 MAX_PROMPT_SCALE");
+                return;
+            }
+            config.setExtractPromptOffset(99999, -99999);
+            if (config.extractPromptOffsetX() != DnHudConfig.MAX_PROMPT_OFFSET
+                    || config.extractPromptOffsetY() != DnHudConfig.MIN_PROMPT_OFFSET) {
+                helper.fail("提示框偏移应被夹到 ±MAX_PROMPT_OFFSET");
                 return;
             }
         } finally {
-            config.setExtractShowArrow(arrow);
-            config.setExtractShowDistance(distance);
+            config.setExtractPromptOffset(ox, oy);
+            config.setExtractPromptScalePercent(scale);
         }
         helper.succeed();
     }

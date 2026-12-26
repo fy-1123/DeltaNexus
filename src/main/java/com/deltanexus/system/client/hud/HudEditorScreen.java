@@ -3,7 +3,7 @@ package com.deltanexus.system.client.hud;
 import com.deltanexus.system.client.gui.DnConfigChrome;
 import com.deltanexus.system.client.gui.DnHubScreen;
 import com.deltanexus.system.client.gui.DnTokens;
-import net.minecraft.client.Minecraft;
+import com.deltanexus.system.client.gui.ExtractPromptOverlay;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -21,9 +21,12 @@ import java.util.List;
  * <ul>
  *   <li>总开关 {unified}（只控制右上角战局面板）；</li>
  *   <li>锚点（左上/右上/左下/右下，点击循环）；</li>
- *   <li>像素偏移（方向键微调，±64 夹取；子弹等级小框也跟随它微调）；</li>
- *   <li>面板宽度、撤离点分页大小、自动翻页间隔（左右点击减/加）；</li>
- *   <li>三个元素（战局/撤离点/子弹等级）的独立开关。</li>
+ *   <li>像素偏移（方向键微调，±64 夹取）；</li>
+ *   <li>面板宽度（左右点击减/加）；</li>
+ *   <li>撤离点范围框 / 标记图标 / 撤离点内提示框三个开关；</li>
+ *   <li>撤离点内提示框的位置偏移（X/Y）与缩放百分比（左右点击减/加），也可以直接拖动屏幕上的
+ *       提示框预览来调整位置（0.6.23）；</li>
+ *   <li>各 HUD 元素的独立开关。</li>
  * </ul>
  *
  * <p>关闭界面时自动写盘（展开格式，位置 {@code config/deltanexus/core/hud.json}），
@@ -39,6 +42,9 @@ public final class HudEditorScreen extends Screen {
     private static final int BTN_W = 16;
 
     private static final int TEXT_LEFT = 12;
+
+    /** 预览倒计时秒数（01:30）。 */
+    private static final int PREVIEW_SECONDS = 90;
 
     private final DnHudConfig config = DnHudConfig.get();
     private final List<Hit> hits = new ArrayList<>();
@@ -61,11 +67,17 @@ public final class HudEditorScreen extends Screen {
     private int hoverX = -1;
     private int hoverY = -1;
 
+    /** 0.6.23：是否正在拖动提示框预览。 */
+    private boolean draggingPrompt;
+    private double dragGrabX;
+    private double dragGrabY;
+
     @Override
     protected void init() {
-        this.panelH = TITLE_H + 6 + ROW_H * 13 + FOOTER_H + PAD;
+        this.panelH = TITLE_H + 6 + ROW_H * (10 + HudElement.values().length) + FOOTER_H + PAD;
         this.panelX = (this.width - PANEL_W) / 2;
         this.panelY = (this.height - panelH) / 2;
+        this.draggingPrompt = false;
         rebuildHits();
     }
 
@@ -99,64 +111,68 @@ public final class HudEditorScreen extends Screen {
         }));
         rowY += ROW_H;
 
-        // 4) 分页大小 -/+
-        hits.add(new Hit(x + 130, rowY, BTN_W, ROW_H, () -> {
-            config.setExtractPageSize(config.extractPageSize() - 1);
-            config.save();
-        }));
-        hits.add(new Hit(x + 150, rowY, BTN_W, ROW_H, () -> {
-            config.setExtractPageSize(config.extractPageSize() + 1);
-            config.save();
-        }));
-        rowY += ROW_H;
-
-        // 5) 翻页间隔 -/+
-        hits.add(new Hit(x + 130, rowY, BTN_W, ROW_H, () -> {
-            config.setExtractPageIntervalSeconds(config.extractPageIntervalSeconds() - 1);
-            config.save();
-        }));
-        hits.add(new Hit(x + 150, rowY, BTN_W, ROW_H, () -> {
-            config.setExtractPageIntervalSeconds(config.extractPageIntervalSeconds() + 1);
-            config.save();
-        }));
-        rowY += ROW_H;
-
-        // 6) 偏移重置
+        // 4) 偏移重置
         hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
             config.setOffset(0, 0);
             config.save();
         }));
         rowY += ROW_H;
 
-        // 7) 撤离点方向箭头开关（B8-4）
-        hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
-            config.setExtractShowArrow(!config.extractShowArrow());
-            config.save();
-        }));
-        rowY += ROW_H;
-
-        // 8) 撤离点距离开关（B8-4）
-        hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
-            config.setExtractShowDistance(!config.extractShowDistance());
-            config.save();
-        }));
-        rowY += ROW_H;
-
-        // 9) 撤离点范围框开关（B11，用户 m08885 第 6 条）
+        // 5) 撤离点范围框开关（B11，用户 m08885 第 6 条）
         hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
             config.setExtractShowRange(!config.extractShowRange());
             config.save();
         }));
         rowY += ROW_H;
 
-        // 10) 标记图标开关（B11）
+        // 6) 标记图标开关（B11）
         hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
             config.setExtractShowMarker(!config.extractShowMarker());
             config.save();
         }));
         rowY += ROW_H;
 
-        // 11-13) 三个元素开关
+        // 7) 撤离点内提示框开关（0.6.21）
+        hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
+            config.setExtractShowPrompt(!config.extractShowPrompt());
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 8) 提示框 X 偏移 -/+
+        hits.add(new Hit(x + 130, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptOffset(config.extractPromptOffsetX() - 8, config.extractPromptOffsetY());
+            config.save();
+        }));
+        hits.add(new Hit(x + 150, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptOffset(config.extractPromptOffsetX() + 8, config.extractPromptOffsetY());
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 9) 提示框 Y 偏移 -/+
+        hits.add(new Hit(x + 130, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptOffset(config.extractPromptOffsetX(), config.extractPromptOffsetY() - 8);
+            config.save();
+        }));
+        hits.add(new Hit(x + 150, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptOffset(config.extractPromptOffsetX(), config.extractPromptOffsetY() + 8);
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 10) 提示框缩放 -/+
+        hits.add(new Hit(x + 130, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptScalePercent(config.extractPromptScalePercent() - 10);
+            config.save();
+        }));
+        hits.add(new Hit(x + 150, rowY, BTN_W, ROW_H, () -> {
+            config.setExtractPromptScalePercent(config.extractPromptScalePercent() + 10);
+            config.save();
+        }));
+        rowY += ROW_H;
+
+        // 11+) 元素开关
         for (HudElement element : HudElement.values()) {
             HudElement target = element;
             hits.add(new Hit(x, rowY, PANEL_W - 2 * x, ROW_H, () -> {
@@ -182,10 +198,7 @@ public final class HudEditorScreen extends Screen {
         int x = panelX + TEXT_LEFT;
 
         // 1) unified
-        drawRow(graphics, x, rowY,
-                Component.translatable("gui.dn.hud.unified"),
-                Component.translatable(config.unified() ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                config.unified() ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
+        drawToggleRow(graphics, x, rowY, "gui.dn.hud.unified", config.unified());
         rowY += ROW_H;
 
         // 2) 锚点
@@ -195,52 +208,45 @@ public final class HudEditorScreen extends Screen {
                 DnTokens.GLASS_TEXT);
         rowY += ROW_H;
 
-        // 3-5) 数值行（右侧 - / + 框）
+        // 3) 数值行（右侧 - / + 框）
         drawStepper(graphics, x, rowY, "gui.dn.hud.panel_width", Integer.toString(config.panelWidth()));
         rowY += ROW_H;
-        drawStepper(graphics, x, rowY, "gui.dn.hud.page_size",
-                Integer.toString(config.extractPageSize()));
-        rowY += ROW_H;
-        drawStepper(graphics, x, rowY, "gui.dn.hud.page_interval",
-                Integer.toString(config.extractPageIntervalSeconds()) + "s");
-        rowY += ROW_H;
 
-        // 6) 偏移（方向键调整，点击行重置）
+        // 4) 偏移（方向键调整，点击行重置）
         drawRow(graphics, x, rowY,
                 Component.translatable("gui.dn.hud.offset"),
                 Component.literal(config.offsetX() + ", " + config.offsetY()),
                 DnTokens.GLASS_TEXT);
         rowY += ROW_H;
 
-        // 7-8) 撤离点行增强开关（B8-4：方向箭头 / 距离）
-        boolean arrowOn = config.extractShowArrow();
-        drawRow(graphics, x, rowY,
-                Component.translatable("gui.dn.hud.extract_arrow"),
-                Component.translatable(arrowOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                arrowOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
-        rowY += ROW_H;
-        boolean distOn = config.extractShowDistance();
-        drawRow(graphics, x, rowY,
-                Component.translatable("gui.dn.hud.extract_distance"),
-                Component.translatable(distOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                distOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
+        // 5) 撤离点范围框开关（B11）
+        drawToggleRow(graphics, x, rowY, "gui.dn.hud.extract_range", config.extractShowRange());
         rowY += ROW_H;
 
-        // 9-10) 撤离点范围框 / 标记图标开关（B11）
-        boolean rangeOn = config.extractShowRange();
-        drawRow(graphics, x, rowY,
-                Component.translatable("gui.dn.hud.extract_range"),
-                Component.translatable(rangeOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                rangeOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
-        rowY += ROW_H;
-        boolean markerOn = config.extractShowMarker();
-        drawRow(graphics, x, rowY,
-                Component.translatable("gui.dn.hud.extract_marker"),
-                Component.translatable(markerOn ? "gui.dn.hud.on" : "gui.dn.hud.off"),
-                markerOn ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
+        // 6) 标记图标开关（B11）
+        drawToggleRow(graphics, x, rowY, "gui.dn.hud.extract_marker", config.extractShowMarker());
         rowY += ROW_H;
 
-        // 11-13) 元素开关（战局/撤离点/子弹等级）
+        // 7) 撤离点内提示框开关（0.6.21）
+        drawToggleRow(graphics, x, rowY, "gui.dn.hud.extract_prompt", config.extractShowPrompt());
+        rowY += ROW_H;
+
+        // 8) 提示框 X 偏移
+        drawStepper(graphics, x, rowY, "gui.dn.hud.prompt_offset_x",
+                signedPx(config.extractPromptOffsetX()));
+        rowY += ROW_H;
+
+        // 9) 提示框 Y 偏移
+        drawStepper(graphics, x, rowY, "gui.dn.hud.prompt_offset_y",
+                signedPx(config.extractPromptOffsetY()));
+        rowY += ROW_H;
+
+        // 10) 提示框缩放
+        drawStepper(graphics, x, rowY, "gui.dn.hud.prompt_scale",
+                config.extractPromptScalePercent() + "%");
+        rowY += ROW_H;
+
+        // 11+) 元素开关
         for (HudElement element : HudElement.values()) {
             boolean on = config.enabled(element);
             drawRow(graphics, x, rowY,
@@ -253,6 +259,19 @@ public final class HudEditorScreen extends Screen {
         graphics.drawString(this.font, Component.translatable("gui.dn.hud.footer"),
                 panelX + PAD, panelY + panelH - FOOTER_H,
                 DnTokens.GLASS_TEXT_FAINT, false);
+        // 0.6.23：提示框预览（可拖动；画在面板之上，避免被面板挡住）
+        ExtractPromptOverlay.renderPreview(graphics, this.width, this.height, config, PREVIEW_SECONDS);
+    }
+
+    private static String signedPx(int value) {
+        return value > 0 ? "+" + value + " px" : value + " px";
+    }
+
+    private void drawToggleRow(GuiGraphics graphics, int x, int y, String labelKey, boolean on) {
+        drawRow(graphics, x, y,
+                Component.translatable(labelKey),
+                Component.translatable(on ? "gui.dn.hud.on" : "gui.dn.hud.off"),
+                on ? DnTokens.GLASS_ACCENT : DnTokens.GLASS_TEXT_FAINT);
     }
 
     private void drawRow(GuiGraphics graphics, int x, int y, Component label, Component value,
@@ -281,6 +300,13 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && ExtractPromptOverlay.hitTest(mouseX, mouseY, this.width, this.height, config)) {
+            // 0.6.23：按住提示框预览开始拖动
+            this.draggingPrompt = true;
+            this.dragGrabX = mouseX - ExtractPromptOverlay.leftOf(this.width, config);
+            this.dragGrabY = mouseY - ExtractPromptOverlay.topOf(this.height, config);
+            return true;
+        }
         if (button == 0) {
             double relX = mouseX - panelX;
             double relY = mouseY - panelY;
@@ -292,6 +318,26 @@ public final class HudEditorScreen extends Screen {
             }
         }
         return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (this.draggingPrompt && button == 0) {
+            ExtractPromptOverlay.moveBoxTo(config, this.width, this.height,
+                    mouseX - dragGrabX, mouseY - dragGrabY);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.draggingPrompt && button == 0) {
+            this.draggingPrompt = false;
+            config.save();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override

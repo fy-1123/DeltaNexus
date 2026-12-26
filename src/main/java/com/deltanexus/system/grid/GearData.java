@@ -35,13 +35,13 @@ public final class GearData {
     /** 装备种类（未登记返回 {@code null}）。 */
     @Nullable
     public static GearKind kindOf(ItemStack stack) {
-        return GearConfig.kindOf(stack.getItem());
+        return GearConfig.kindOf(stack);
     }
 
     /** 网格尺寸（未登记返回 {@code null}）。 */
     @Nullable
     public static GridSize sizeOf(ItemStack stack) {
-        return GearConfig.sizeOf(stack.getItem());
+        return GearConfig.sizeOf(stack);
     }
 
     /** 装备内容根标签（不存在返回 {@code null}）。 */

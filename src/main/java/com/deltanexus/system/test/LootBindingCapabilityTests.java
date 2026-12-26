@@ -22,6 +22,7 @@ import com.deltanexus.system.loot.LootNode;
 import com.deltanexus.system.loot.LootOpenMode;
 import com.deltanexus.system.loot.LootSearchService;
 import com.deltanexus.system.loot.LootService;
+import com.deltanexus.system.loot.LootTable;
 import com.deltanexus.system.loot.LootTreeEdit;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -450,19 +451,43 @@ public class LootBindingCapabilityTests {
                 helper.fail("reset_seconds 应为 600，实际 " + table.resetSeconds());
                 return;
             }
+            if (table.resetMode() != LootTable.ResetMode.TIME) {
+                helper.fail("只配 reset_seconds 应推导成 time 模式，实际 " + table.resetMode());
+                return;
+            }
             if (table.global()) {
                 helper.fail("未配 global 时应默认 false");
                 return;
             }
-            // 默认值不写盘：没配名字/冷却的表 toJson 里不应出现这三个键
+            // match 模式：给多少秒都归一成 0，写盘带 reset_mode 不带 reset_seconds，读回还是 match
+            var matchTable = new LootTable("m", List.of(), "局内箱", 900L, false, LootTable.ResetMode.MATCH);
+            if (matchTable.resetSeconds() != 0L || !matchTable.matchOnce() || matchTable.resets()) {
+                helper.fail("match 模式应归一成 0 秒且不进时间冷却，实际 " + matchTable);
+                return;
+            }
+            var matchJson = matchTable.toJson();
+            if (!"match".equals(matchJson.get("reset_mode").getAsString()) || matchJson.has("reset_seconds")) {
+                helper.fail("match 表的 JSON 应只写 reset_mode=match，实际 " + matchJson);
+                return;
+            }
+            var matchBack = LootTable.fromJson(matchJson, "m");
+            if (matchBack.resetMode() != LootTable.ResetMode.MATCH || !matchBack.matchOnce()) {
+                helper.fail("match 表应能读回 match 模式，实际 " + matchBack);
+                return;
+            }
+            // 默认值不写盘：没配名字/冷却/刷新方式的表 toJson 里不应出现这些键
             var plain = LootConfig.table("plain");
             if (plain == null) {
                 helper.fail("plain 表应被加载");
                 return;
             }
+            if (plain.resetMode() != LootTable.ResetMode.NEVER) {
+                helper.fail("plain 未配刷新方式时应为 never，实际 " + plain.resetMode());
+                return;
+            }
             var plainJson = plain.toJson();
             if (plainJson.has("display_name") || plainJson.has("reset_seconds")
-                    || plainJson.has("global")) {
+                    || plainJson.has("reset_mode") || plainJson.has("global")) {
                 helper.fail("默认值不应写进 JSON，实际 " + plainJson);
                 return;
             }
@@ -629,8 +654,109 @@ public class LootBindingCapabilityTests {
     }
 
     // ------------------------------------------------------------------
-    // 11b. 战利品随机铺格，不挤在前面（W22 / 用户 m06308）
+    // 11a. reset_mode=match：一局只能开一次，清记录后（开局 / 终局触发）可重开
     // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void match_mode_locks_container_until_reset(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = makeTestPlayer(helper);
+        Path base = tempBase("matchmode");
+        try {
+            LootConfig.load(writeConfig(base, MATCH_CONFIG_JSON));
+            player.setPos(0.5D, 1.5D, 0.5D);
+            BlockPos pos = helper.absolutePos(CHEST_POS);
+            long now = System.currentTimeMillis();
+            LootContainerMenu menu = new LootContainerMenu(2, player.getInventory(),
+                    new SimpleContainer(LootContainerMenu.SLOTS), pos, "once");
+            player.containerMenu = menu;
+            if (!LootSearchService.beginLoot(player, pos, "once", now)) {
+                helper.fail("match 表第一次开箱应成功");
+                return;
+            }
+            UUID containerId = LootSearchService.containerIdOf(player, pos);
+            if (containerId == null) {
+                helper.fail("开箱后应登记容器 UUID");
+                return;
+            }
+            // 时间推进到全部揭开 → finish → 锁本局
+            long later = now + 600_000L;
+            LootSearchService.tick(later);
+            if (LootSearchService.cooldownRemainingMs(containerId, player.getUUID(), "once", later) != 0L) {
+                helper.fail("match 表不应进时间冷却");
+                return;
+            }
+            // 模拟玩家把东西全拿走：清空容器并丢弃剩货快照（cancel 不动本局锁）
+            for (int i = 0; i < menu.container().getContainerSize(); i++) {
+                menu.container().setItem(i, ItemStack.EMPTY);
+            }
+            LootSearchService.cancel(player);
+            if (LootSearchService.beginLoot(player, pos, "once", later)) {
+                helper.fail("match 表本局内搜空后不应能再开");
+                return;
+            }
+            // 战局清空（MatchEvents 开局 / 终局调的就是这两步）：清掉容器记录后可重开
+            LootSearchService.ResetReport report =
+                    LootSearchService.resetContainersIn(level, pos, pos);
+            if (report.removed() <= 0) {
+                helper.fail("清理应至少清掉一条本局锁 / 已搜记录，实际 " + report);
+                return;
+            }
+            if (!LootSearchService.beginLoot(player, pos, "once", later)) {
+                helper.fail("清掉本局记录后应能重新开箱");
+                return;
+            }
+            LootSearchService.cancel(player);
+            helper.succeed();
+        } finally {
+            clearAll();
+            deleteTree(base);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void match_mode_shared_locks_for_all_players(GameTestHelper helper) {
+        ServerPlayer first = makeTestPlayer(helper);
+        ServerPlayer second = makeTestPlayer(helper);
+        Path base = tempBase("matchshared");
+        try {
+            LootConfig.load(writeConfig(base, MATCH_SHARED_CONFIG_JSON));
+            BlockPos pos = helper.absolutePos(CHEST_POS);
+            long now = System.currentTimeMillis();
+            LootContainerMenu firstMenu = new LootContainerMenu(2, first.getInventory(),
+                    new SimpleContainer(LootContainerMenu.SLOTS), pos, "shared");
+            first.containerMenu = firstMenu;
+            if (!LootSearchService.beginLoot(first, pos, "shared", now)) {
+                helper.fail("共享 match 表第一次开箱应成功");
+                return;
+            }
+            UUID sharedId = LootSearchService.containerIdOf(first, pos);
+            LootContainerMenu secondMenu = new LootContainerMenu(3, second.getInventory(),
+                    new SimpleContainer(LootContainerMenu.SLOTS), pos, "shared");
+            second.containerMenu = secondMenu;
+            if (sharedId == null || !sharedId.equals(LootSearchService.containerIdOf(second, pos))) {
+                helper.fail("同一坐标的容器应共用同一个 UUID");
+                return;
+            }
+            long later = now + 600_000L;
+            LootSearchService.tick(later);
+            // 收走全部物品后再关箱：剩货快照为空，本局机会已经用掉
+            for (int i = 0; i < firstMenu.container().getContainerSize(); i++) {
+                firstMenu.container().setItem(i, ItemStack.EMPTY);
+            }
+            LootSearchService.pause(first);
+            if (LootSearchService.beginLoot(second, pos, "shared", later)) {
+                helper.fail("global=true 时第二个玩家也应被本局锁挡住");
+                return;
+            }
+            LootSearchService.cancel(first);
+            LootSearchService.cancel(second);
+            helper.succeed();
+        } finally {
+            clearAll();
+            deleteTree(base);
+        }
+    }
 
     /**
      * 12 堆战利品铺进 54 格：旧实现从第 0 格顺序铺，全部会落在 0..11；
@@ -835,24 +961,26 @@ public class LootBindingCapabilityTests {
             Path file = writeConfig(base, FIELDS_CONFIG_JSON);
             LootConfig.load(file);
             ServerPlayer player = makeTestPlayer(helper);
-            // 改 search：标题换掉、冷却改 30 秒、开全服共享
+            // 改 search：标题换掉、冷却改 30 秒、刷新方式 time、开全服共享
             if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
-                    player, "search", "前线补给箱", 30L, true)) {
+                    player, "search", "前线补给箱", 30L, "time", true)) {
                 helper.fail("改表级字段应成功");
                 return;
             }
             var search = LootConfig.table("search");
             if (search == null || !"前线补给箱".equals(search.displayName())
-                    || search.resetSeconds() != 30L || !search.global()) {
-                helper.fail("内存里 search 的三字段应已更新，实际 " + search);
+                    || search.resetSeconds() != 30L || !search.global()
+                    || search.resetMode() != LootTable.ResetMode.TIME) {
+                helper.fail("内存里 search 的四字段应已更新，实际 " + search);
                 return;
             }
             // 写盘必须真的落到文件：重新从磁盘读一遍
             LootConfig.load(file);
             var reloaded = LootConfig.table("search");
             if (reloaded == null || !"前线补给箱".equals(reloaded.displayName())
-                    || reloaded.resetSeconds() != 30L || !reloaded.global()) {
-                helper.fail("重新读盘后三字段应保持，实际 " + reloaded);
+                    || reloaded.resetSeconds() != 30L || !reloaded.global()
+                    || reloaded.resetMode() != LootTable.ResetMode.TIME) {
+                helper.fail("重新读盘后四字段应保持，实际 " + reloaded);
                 return;
             }
             // 另一张表不受影响（改的是单表，不是整份配置）
@@ -876,32 +1004,51 @@ public class LootBindingCapabilityTests {
             ServerPlayer player = makeTestPlayer(helper);
             // 不存在的表 id
             if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
-                    player, "nope", "x", 0L, false)) {
+                    player, "nope", "x", 0L, "never", false)) {
                 helper.fail("不存在的表 id 应被拒");
                 return;
             }
             // 空 id
             if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
-                    player, "", "x", 0L, false)) {
+                    player, "", "x", 0L, "never", false)) {
                 helper.fail("空表 id 应被拒");
                 return;
             }
             // 冷却越界：上限之上
             if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
-                    player, "search", "x", com.deltanexus.system.loot.LootTable.MAX_RESET_SECONDS + 1L, false)) {
+                    player, "search", "x", LootTable.MAX_RESET_SECONDS + 1L, "time", false)) {
                 helper.fail("超过上限的 reset_seconds 应被拒");
                 return;
             }
             // 冷却越界：负数
             if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
-                    player, "search", "x", -1L, false)) {
+                    player, "search", "x", -1L, "time", false)) {
                 helper.fail("负的 reset_seconds 应被拒");
+                return;
+            }
+            // 未知刷新方式
+            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+                    player, "search", "x", 600L, "bogus", false)) {
+                helper.fail("未知的 reset_mode 应被拒");
                 return;
             }
             // 全部被拒之后，原配置不应被改动
             var search = LootConfig.table("search");
-            if (search == null || !"示例补给箱".equals(search.displayName()) || search.resetSeconds() != 600L) {
+            if (search == null || !"示例补给箱".equals(search.displayName()) || search.resetSeconds() != 600L
+                    || search.resetMode() != LootTable.ResetMode.TIME) {
                 helper.fail("被拒的请求不应改动配置，实际 " + search);
+                return;
+            }
+            // match 模式：给的秒数被归一成 0，且不再进时间冷却
+            if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+                    player, "search", "示例补给箱", 600L, "match", false)) {
+                helper.fail("改成 match 模式应成功");
+                return;
+            }
+            var matched = LootConfig.table("search");
+            if (matched == null || matched.resetMode() != LootTable.ResetMode.MATCH
+                    || matched.resetSeconds() != 0L || matched.resets() || !matched.matchOnce()) {
+                helper.fail("match 模式应归一成 0 秒 / 不冷却 / 每局一次，实际 " + matched);
                 return;
             }
             helper.succeed();
@@ -929,15 +1076,17 @@ public class LootBindingCapabilityTests {
             var searchRow = rows.get(1);
             if (!"示例补给箱".equals(searchRow.displayName())
                     || searchRow.resetSeconds() != 600L
+                    || !"time".equals(searchRow.resetMode())
                     || searchRow.global()
                     || searchRow.entryCount() != 1) {
-                helper.fail("search 行应带标题/600 秒/非全服/1 条目，实际 " + searchRow);
+                helper.fail("search 行应带标题/600 秒/time/非全服/1 条目，实际 " + searchRow);
                 return;
             }
             var plainRow = rows.get(0);
             if (!plainRow.displayName().isEmpty() || plainRow.resetSeconds() != 0L
+                    || !"never".equals(plainRow.resetMode())
                     || plainRow.global() || plainRow.entryCount() != 1) {
-                helper.fail("plain 行应是空标题/0 秒/非全服/1 条目，实际 " + plainRow);
+                helper.fail("plain 行应是空标题/0 秒/never/非全服/1 条目，实际 " + plainRow);
                 return;
             }
             helper.succeed();
@@ -966,7 +1115,7 @@ public class LootBindingCapabilityTests {
                 helper.fail("/dn loot table 子树应存在");
                 return;
             }
-            for (String child : new String[]{"name", "clear-name", "reset-seconds", "global"}) {
+            for (String child : new String[]{"name", "clear-name", "reset-seconds", "reset-mode", "global"}) {
                 if (table.getChild(child) == null) {
                     helper.fail("/dn loot table " + child + " 应存在");
                     return;
@@ -1000,6 +1149,56 @@ public class LootBindingCapabilityTests {
                 helper.fail("指令应改掉冷却秒数，实际 " + LootConfig.table("search"));
                 return;
             }
+            if (LootConfig.table("search").resetMode() != LootTable.ResetMode.TIME) {
+                helper.fail("reset-seconds 正数应切到 time 模式，实际 " + LootConfig.table("search"));
+                return;
+            }
+            // reset-mode 三档：match 归一成 0 秒；再 reset-seconds 30 回到 time
+            if (runCommand(dispatcher, "dn loot table reset-mode search match", source) != 1) {
+                helper.fail("/dn loot table reset-mode search match 应成功");
+                return;
+            }
+            if (LootConfig.table("search").resetMode() != LootTable.ResetMode.MATCH
+                    || LootConfig.table("search").resetSeconds() != 0L) {
+                helper.fail("reset-mode match 应切到每局一次且秒数归零，实际 " + LootConfig.table("search"));
+                return;
+            }
+            if (runCommand(dispatcher, "dn loot table reset-mode search bogus", source) != 0) {
+                helper.fail("未知刷新方式应返回 0");
+                return;
+            }
+            if (LootConfig.table("search").resetMode() != LootTable.ResetMode.MATCH) {
+                helper.fail("未知刷新方式不应改配置，实际 " + LootConfig.table("search"));
+                return;
+            }
+            if (runCommand(dispatcher, "dn loot table reset-seconds search 30", source) != 1) {
+                helper.fail("/dn loot table reset-seconds 应成功");
+                return;
+            }
+            if (LootConfig.table("search").resetMode() != LootTable.ResetMode.TIME
+                    || LootConfig.table("search").resetSeconds() != 30L) {
+                helper.fail("reset-seconds 正数应切回 time，实际 " + LootConfig.table("search"));
+                return;
+            }
+            // plain 之前是 never：切到 time 时秒数应给默认 600
+            if (runCommand(dispatcher, "dn loot table reset-mode plain time", source) != 1) {
+                helper.fail("/dn loot table reset-mode plain time 应成功");
+                return;
+            }
+            if (LootConfig.table("plain").resetMode() != LootTable.ResetMode.TIME
+                    || LootConfig.table("plain").resetSeconds() != 600L) {
+                helper.fail("never→time 应默认 600 秒，实际 " + LootConfig.table("plain"));
+                return;
+            }
+            if (runCommand(dispatcher, "dn loot table reset-mode plain never", source) != 1) {
+                helper.fail("/dn loot table reset-mode plain never 应成功");
+                return;
+            }
+            if (LootConfig.table("plain").resetMode() != LootTable.ResetMode.NEVER
+                    || LootConfig.table("plain").resetSeconds() != 0L) {
+                helper.fail("time/never 切换后秒数应归零，实际 " + LootConfig.table("plain"));
+                return;
+            }
             if (runCommand(dispatcher, "dn loot table global search true", source) != 1) {
                 helper.fail("/dn loot table global 应成功");
                 return;
@@ -1020,8 +1219,8 @@ public class LootBindingCapabilityTests {
             LootConfig.load(file);
             var reloaded = LootConfig.table("search");
             if (reloaded == null || reloaded.hasDisplayName() || reloaded.resetSeconds() != 30L
-                    || !reloaded.global()) {
-                helper.fail("重读后 search 应是「无标题 / 30 秒 / 全服共享」，实际 " + reloaded);
+                    || !reloaded.global() || reloaded.resetMode() != LootTable.ResetMode.TIME) {
+                helper.fail("重读后 search 应是「无标题 / 30 秒 / time / 全服共享」，实际 " + reloaded);
                 return;
             }
             var plain = LootConfig.table("plain");
@@ -1032,6 +1231,10 @@ public class LootBindingCapabilityTests {
             // 不存在的表 id：四条指令都必须失败且不改配置
             if (runCommand(dispatcher, "dn loot table name nope x", source) != 0) {
                 helper.fail("不存在的表 id 应返回 0");
+                return;
+            }
+            if (runCommand(dispatcher, "dn loot table reset-mode nope match", source) != 0) {
+                helper.fail("reset-mode 不存在的表 id 应返回 0");
                 return;
             }
             helper.succeed();
@@ -1304,6 +1507,41 @@ public class LootBindingCapabilityTests {
               "version": 4,
               "tables": {
                 "search": {
+                  "loot_list": [
+                    { "type": "item", "probability": 100.0,
+                      "item": { "id": "minecraft:iron_ingot", "count_min": 1,
+                                "count_max": 1 } }
+                  ]
+                }
+              }
+            }
+            """;
+
+    /** 测试配置（v4，reset_mode=match）：once 表每局一次。 */
+    private static final String MATCH_CONFIG_JSON = """
+            {
+              "version": 4,
+              "tables": {
+                "once": {
+                  "reset_mode": "match",
+                  "loot_list": [
+                    { "type": "item", "probability": 100.0,
+                      "item": { "id": "minecraft:iron_ingot", "count_min": 1,
+                                "count_max": 1 } }
+                  ]
+                }
+              }
+            }
+            """;
+
+    /** 测试配置（v4，reset_mode=match + global=true）：shared 表全服共享一次机会。 */
+    private static final String MATCH_SHARED_CONFIG_JSON = """
+            {
+              "version": 4,
+              "tables": {
+                "shared": {
+                  "reset_mode": "match",
+                  "global": true,
                   "loot_list": [
                     { "type": "item", "probability": 100.0,
                       "item": { "id": "minecraft:iron_ingot", "count_min": 1,

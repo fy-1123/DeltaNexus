@@ -1,9 +1,12 @@
 package com.deltanexus.system.client;
 
 import com.deltanexus.system.DeltaNexus;
+import com.deltanexus.system.client.door.ClientDoorConfigState;
 import com.deltanexus.system.common.FormatUtil;
 import com.deltanexus.system.common.NbtSpec;
 import com.deltanexus.system.config.ModConfig;
+import com.deltanexus.system.door.DoorCards;
+import com.deltanexus.system.network.packet.S2CDoorConfigPacket;
 import com.deltanexus.system.network.packet.SyncLoreRulesPacket;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -39,6 +42,27 @@ public final class LoreTooltipHandler {
         ItemStack stack = event.getItemStack();
         if (stack == null || stack.isEmpty()) {
             return;
+        }
+        // 门禁卡耐久（20期反馈：「希望卡可以显示耐久」）
+        if (DoorCards.isCard(stack)) {
+            int uses = DoorCards.usesOf(stack, -1);
+            if (uses >= 0) {
+                int max = DoorCards.maxUsesOf(stack, -1);
+                if (max <= 0) {
+                    // 旧卡（0.6.21 之前造的）没有上限键：尽力从门禁配置快照里的卡定义补齐，拿不到就只显示剩余
+                    String cardId = DoorCards.cardIdOf(stack);
+                    S2CDoorConfigPacket.CardRow row = cardId == null ? null
+                            : ClientDoorConfigState.card(cardId);
+                    if (row != null && "durable".equalsIgnoreCase(row.kind())) {
+                        max = Math.max(1, row.uses());
+                    }
+                }
+                if (max > 0) {
+                    event.getToolTip().add(Component.translatable("tooltip.dn.door.card.uses", uses, max));
+                } else {
+                    event.getToolTip().add(Component.translatable("tooltip.dn.door.card.uses_only", uses));
+                }
+            }
         }
         // 价格行（受世界规则快照约束）
         if (LoreClientState.priceEnabled()) {

@@ -217,6 +217,26 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
 
     @Override
     @Nullable
+    public MatchDefinition.Bounds placedBounds(@Nullable MatchDefinition definition) {
+        if (definition == null) {
+            return null;
+        }
+        MatchDefinition.Bounds bounds = definition.bounds();
+        if (bounds == null) {
+            return null;
+        }
+        Grid grid = grids.get(definition.id());
+        if (grid == null) {
+            // 还没分配格子：不知道这一局会落在哪，交给按战局 id 记录的清理路径
+            return null;
+        }
+        return new MatchDefinition.Bounds(grid.originX(), bounds.minY(), grid.originZ(),
+                grid.originX() + bounds.sizeX() - 1, bounds.maxY(),
+                grid.originZ() + bounds.sizeZ() - 1);
+    }
+
+    @Override
+    @Nullable
     public ServerLevel level(@Nullable MinecraftServer server, @Nullable MatchDefinition definition) {
         return levelOf(server);
     }

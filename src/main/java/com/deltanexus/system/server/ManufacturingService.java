@@ -237,7 +237,7 @@ public final class ManufacturingService {
                 data.getUnlockedSlots().toLongArray(),
                 data.getWarehouseLevel(),
                 UpgradeConfig.get().maxLevel(),
-                (int) currencyHeld,
+                currencyHeld,
                 // 0.2.0Beta：item 货币已移除，该字段保留占位（客户端仅在旧 item 模式下使用）
                 "",
                 player.hasPermissions(4),
@@ -321,6 +321,7 @@ public final class ManufacturingService {
     public static void sendGridConfig(ServerPlayer player) {
         PacketHandler.sendToPlayer(player, new com.deltanexus.system.network.packet.SyncGridSizesPacket(
                 com.deltanexus.system.grid.ItemSizeConfig.allCustom(),
+                com.deltanexus.system.grid.ItemSizeConfig.allVariantCustom(),
                 new java.util.ArrayList<>(com.deltanexus.system.grid.GridConfig.rules()),
                 com.deltanexus.system.grid.GridClassConfig.allClasses(),
                 com.deltanexus.system.grid.GridClassConfig.allItemClasses()));

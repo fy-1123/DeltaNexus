@@ -150,7 +150,7 @@ public final class GearService {
         }
 
         // 分支二：光标持同类 → 装上
-        if (GearConfig.kindOf(carried.getItem()) != kind) {
+        if (GearConfig.kindOf(carried) != kind) {
             return false;
         }
         if (!prev.isEmpty() && carried.getCount() != 1) {
@@ -211,7 +211,7 @@ public final class GearService {
         if (!(player instanceof ServerPlayer server) || held == null || held.isEmpty()) {
             return false;
         }
-        GearKind kind = GearConfig.kindOf(held.getItem());
+        GearKind kind = GearConfig.kindOf(held);
         if (kind == null) {
             return false;
         }

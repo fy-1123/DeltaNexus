@@ -78,7 +78,7 @@ public final class ModConfig {
                 .defineInRange("max_queue_size", 5, 1, 100);
 
         CURRENCY_TYPE = b
-                .comment("货币类型：scoreboard（计分板，默认）/ vault（Vault 经济，需安装经济插件提供者如 EssentialsX）/ playerpoints（PlayerPoints 点券）；item 已移除（旧值自动迁移为 scoreboard）")
+                .comment("货币类型：scoreboard（计分板，默认）/ vault（Vault 经济，需安装经济插件提供者如 EssentialsX）/ playerpoints（PlayerPoints 点券）/ nexus（模组内置 N币，余额存 saves/<世界>/deltanexus/economy.json，long 存储）")
                 .define("currency_type", "scoreboard");
 
         CURRENCY_SCOREBOARD = b
@@ -348,7 +348,7 @@ public final class ModConfig {
         return Math.max(1, safeGet(MAX_QUEUE_SIZE, 5));
     }
 
-    /** 货币类型：scoreboard / vault / playerpoints（item 已移除，旧配置自动迁移为 scoreboard）。 */
+    /** 货币类型：scoreboard / vault / playerpoints / nexus（item 已移除，旧配置自动迁移为 scoreboard）。 */
     public static String currencyType() {
         try {
             String t = CURRENCY_TYPE.get().trim().toLowerCase(java.util.Locale.ROOT);

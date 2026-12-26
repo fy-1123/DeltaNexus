@@ -353,13 +353,19 @@ public final class LootConfig {
      *
      * @param id           表 id（必须已存在）
      * @param displayName  容器标题（空白 = 清除自定义标题，回落默认标题）
-     * @param resetSeconds 搜空后冷却秒数（{@code 0} = 不冷却；上限 {@link LootTable#MAX_RESET_SECONDS}）
-     * @param global       冷却与已搜格是否全服共享
+     * @param resetSeconds 时间冷却模式下的重置秒数（{@code 0} = 不冷却；上限 {@link LootTable#MAX_RESET_SECONDS}）
+     * @param resetMode    刷新方式：{@code time} / {@code match} / {@code never}（未知值拒绝写入）
+     * @param global       是否全服 / 全队共享
      * @return 是否真的改了并写盘成功
      */
-    public static boolean updateTableFields(String id, String displayName, long resetSeconds, boolean global) {
+    public static boolean updateTableFields(String id, String displayName, long resetSeconds,
+                                            String resetMode, boolean global) {
         String key = id == null ? "" : id.trim();
         if (key.isEmpty()) {
+            return false;
+        }
+        LootTable.ResetMode mode = LootTable.ResetMode.parse(resetMode);
+        if (mode == null) {
             return false;
         }
         synchronized (LOCK) {
@@ -367,7 +373,7 @@ public final class LootConfig {
             if (existing == null) {
                 return false;
             }
-            LootTable updated = new LootTable(key, existing.lootList(), displayName, resetSeconds, global);
+            LootTable updated = new LootTable(key, existing.lootList(), displayName, resetSeconds, global, mode);
             Map<String, LootTable> next = new LinkedHashMap<>(tables);
             next.put(key, updated);
             tables = Collections.unmodifiableMap(next);
@@ -378,9 +384,9 @@ public final class LootConfig {
                 tables = Collections.unmodifiableMap(rolledBack);
                 return false;
             }
-            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 表级字段已更新：display_name={} reset_seconds={} global={}",
-                    key, updated.hasDisplayName() ? updated.displayName() : "(默认)", updated.resetSeconds(),
-                    updated.global());
+            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 表级字段已更新：display_name={} reset_mode={} reset_seconds={} global={}",
+                    key, updated.hasDisplayName() ? updated.displayName() : "(默认)", updated.resetModeId(),
+                    updated.resetSeconds(), updated.global());
             return true;
         }
     }
@@ -428,7 +434,7 @@ public final class LootConfig {
                 }
             }
             LootTable updated = new LootTable(key, parsed, existing.displayName(),
-                    existing.resetSeconds(), existing.global());
+                    existing.resetSeconds(), existing.global(), existing.resetMode());
             Map<String, LootTable> next = new LinkedHashMap<>(tables);
             next.put(key, updated);
             tables = Collections.unmodifiableMap(next);
@@ -441,6 +447,86 @@ public final class LootConfig {
             }
             DeltaNexus.LOGGER.info("[DN] 战利品表 {} 条目树已更新：顶层 {} 个节点 / 叶子 {} 条",
                     key, updated.rootNodeCount(), updated.entryCount());
+            return true;
+        }
+    }
+
+    /**
+     * 规范化表 id（游戏内新建表用）：去空白、转小写，只允许 {@code [a-z0-9_.-]}，最长 64 字符。
+     *
+     * @param id 原始文本
+     * @return 规范 id；非法返回空串
+     */
+    public static String normalizeTableId(String id) {
+        if (id == null) {
+            return "";
+        }
+        String key = id.trim().toLowerCase(java.util.Locale.ROOT);
+        if (key.isEmpty() || key.length() > 64 || !key.matches("[a-z0-9_.-]+")) {
+            return "";
+        }
+        return key;
+    }
+
+    /**
+     * 新建一张空表（游戏内配置页用）。
+     *
+     * <p>新建的表没有任何条目、没有自定义标题、冷却 0、非全服共享。写盘走
+     * {@link #writeRootLocked()}，失败时回滚内存态。</p>
+     *
+     * @param id 表 id（会经 {@link #normalizeTableId} 规范化）
+     * @return 是否真的新建并写盘成功（已存在 / 非法 id / 写盘失败 → {@code false}）
+     */
+    public static boolean addTable(String id) {
+        String key = normalizeTableId(id);
+        if (key.isEmpty()) {
+            return false;
+        }
+        synchronized (LOCK) {
+            if (tables.containsKey(key)) {
+                return false;
+            }
+            LootTable created = new LootTable(key, List.of(), "", 0L, false);
+            Map<String, LootTable> next = new LinkedHashMap<>(tables);
+            next.put(key, created);
+            tables = Collections.unmodifiableMap(next);
+            if (!writeRootLocked()) {
+                Map<String, LootTable> rolledBack = new LinkedHashMap<>(tables);
+                rolledBack.remove(key);
+                tables = Collections.unmodifiableMap(rolledBack);
+                return false;
+            }
+            DeltaNexus.LOGGER.info("[DN] 已新建空战利品表：{}", key);
+            return true;
+        }
+    }
+
+    /**
+     * 删除一张表（游戏内配置页用）。
+     *
+     * @param id 表 id（会经 {@link #normalizeTableId} 规范化）
+     * @return 是否真的删除并写盘成功（不存在 / 非法 id / 写盘失败 → {@code false}）
+     */
+    public static boolean removeTable(String id) {
+        String key = normalizeTableId(id);
+        if (key.isEmpty()) {
+            return false;
+        }
+        synchronized (LOCK) {
+            LootTable existing = tables.get(key);
+            if (existing == null) {
+                return false;
+            }
+            Map<String, LootTable> next = new LinkedHashMap<>(tables);
+            next.remove(key);
+            tables = Collections.unmodifiableMap(next);
+            if (!writeRootLocked()) {
+                Map<String, LootTable> rolledBack = new LinkedHashMap<>(tables);
+                rolledBack.put(key, existing);
+                tables = Collections.unmodifiableMap(rolledBack);
+                return false;
+            }
+            DeltaNexus.LOGGER.info("[DN] 已删除战利品表：{}", key);
             return true;
         }
     }
