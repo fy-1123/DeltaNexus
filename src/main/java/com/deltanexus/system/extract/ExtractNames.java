@@ -48,6 +48,30 @@ public final class ExtractNames {
     }
 
     /**
+     * 可读名（0.6.30，28 期反馈）：优先用配置里给人看的 {@code display_name}；
+     * 若它就是 id（旧配置 / 新建缺省，例如 {@code extract_1}），按「撤离点 N」兜底，
+     * 避免选择界面与提示里只出现一串裸 id。
+     *
+     * @param configured 配置里的 display_name（可为 null）
+     * @param id         撤离点 id（可为 null）
+     * @return 可直接显示的文本（id 为空时返回空串）
+     */
+    public static String readable(String configured, String id) {
+        String safeId = id == null ? "" : id.trim();
+        String resolved = resolve(configured, safeId);
+        if (resolved.isEmpty()) {
+            return "";
+        }
+        if (!resolved.equals(safeId)) {
+            return resolved;
+        }
+        if (safeId.startsWith("extract_") && safeId.length() > "extract_".length()) {
+            return "撤离点 " + safeId.substring("extract_".length());
+        }
+        return "撤离点 " + safeId;
+    }
+
+    /**
      * @param text 配置文本（可为 null）
      * @return 是否旧版翻译键（{@code match.extract.} 前缀或 {@code .name} 后缀）
      */

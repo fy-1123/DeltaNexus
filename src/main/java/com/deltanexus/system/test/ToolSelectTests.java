@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
+import com.deltanexus.system.extract.ExtractNames;
 import com.deltanexus.system.tool.ToolSelectKinds;
 import com.deltanexus.system.tool.ToolSelectionService;
 
@@ -167,6 +168,45 @@ public final class ToolSelectTests {
             check(helper, blank.size() == 1, "空白 id 应被跳过，实际 " + blank.size());
             check(helper, ToolSelectionService.idOptions(null, "p.").isEmpty(), "null 集合应返回空表");
             check(helper, ToolSelectionService.idOptions(List.of(), "p.").isEmpty(), "空集合应返回空表");
+
+            // 28期反馈：数值输入选项 / 概率 / 次数解析
+            String num = ToolSelectionService.numberOption("warmup", 0, 0, 86400);
+            check(helper, "num:warmup:0:0:86400".equals(num), "numberOption 格式不对：" + num);
+            check(helper, ToolSelectionService.isNumberOption(num), "num: 前缀应被识别为数值选项");
+            check(helper, !ToolSelectionService.isNumberOption("warmup"), "普通选项不应被当成数值选项");
+            check(helper, !ToolSelectionService.isNumberOption(null), "null 不应被当成数值选项");
+
+            Double p35 = ToolSelectionService.parseProbabilityValue("probability=35");
+            check(helper, p35 != null && Math.abs(p35 - 0.35D) < 1e-9, "probability=35 应解析为 0.35，实际 " + p35);
+            Double p0 = ToolSelectionService.parseProbabilityValue("probability=0");
+            check(helper, p0 != null && p0 == 0.0D, "probability=0 应解析为 0");
+            Double pLegacy = ToolSelectionService.parseProbabilityValue("0.75");
+            check(helper, pLegacy != null && Math.abs(pLegacy - 0.75D) < 1e-9, "旧小数 0.75 应继续被接受");
+            check(helper, ToolSelectionService.parseProbabilityValue("probability=101") == null,
+                    "probability=101 越界应拒绝");
+            check(helper, ToolSelectionService.parseProbabilityValue("abc") == null, "非数字概率应拒绝");
+            check(helper, ToolSelectionService.parseProbabilityValue("1.5") == null, "大于 1 的小数应拒绝");
+            check(helper, ToolSelectionService.parseProbabilityValue("-1") == null, "负概率应拒绝");
+
+            check(helper, ToolSelectionService.parseMaxOpensValue("maxopens=5") == 5,
+                    "maxopens=5 应解析为 5");
+            Integer m0 = ToolSelectionService.parseMaxOpensValue("0");
+            check(helper, m0 != null && m0 == 0, "0 应解析为不限次数");
+            check(helper, ToolSelectionService.parseMaxOpensValue("maxopens=100") == null,
+                    "超过上限应拒绝");
+            check(helper, ToolSelectionService.parseMaxOpensValue("-1") == null, "负数次数应拒绝");
+            check(helper, ToolSelectionService.parseMaxOpensValue("abc") == null, "非数字次数应拒绝");
+
+            // 28期反馈：撤离点可读名（display_name 等于 id 时按「撤离点 N」兜底）
+            check(helper, "撤离点 1".equals(ExtractNames.readable(null, "extract_1")),
+                    "缺省名应兜底为「撤离点 1」，实际 " + ExtractNames.readable(null, "extract_1"));
+            check(helper, "撤离点 1".equals(ExtractNames.readable("extract_1", "extract_1")),
+                    "display_name 与 id 相同时应兜底为「撤离点 1」");
+            check(helper, "下水道".equals(ExtractNames.readable("下水道", "gate_a")),
+                    "配置了中文名应原样显示");
+            check(helper, "撤离点 east_gate".equals(ExtractNames.readable("", "east_gate")),
+                    "非 extract_ 前缀 id 也应带「撤离点」");
+            check(helper, "".equals(ExtractNames.readable(null, "")), "空 id 应返回空串");
         } catch (Exception e) {
             helper.fail("optionListConstruction: " + e);
         }

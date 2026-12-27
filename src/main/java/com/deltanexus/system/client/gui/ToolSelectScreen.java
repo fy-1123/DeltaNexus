@@ -1,9 +1,11 @@
 package com.deltanexus.system.client.gui;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.tool.ToolSelectKinds;
+import com.deltanexus.system.tool.ToolSelectionService;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
@@ -66,6 +68,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     private static final String KEY_EMPTY = "gui.dn.tool.select.empty";
     private static final String KEY_HINT = "gui.dn.tool.select.hint";
     private static final String KEY_CURRENT = "gui.dn.tool.select.current";
+
+    /** 语言键形状（小写段 + 至少一个点）：不匹配的 labelKey 视为服务端下发的可读字面量。 */
+    private static final Pattern LANG_KEY = Pattern.compile("[a-z0-9_]+(\\.[a-z0-9_]+)+");
 
     private final S2CToolSelectOptionsPacket packet;
     private final List<Option> options;
@@ -204,24 +209,10 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
                 }
 
                 String label = labelOf(option);
-                String id = option.id();
                 int textX = x + 14;
                 int textColor = isCurrent ? DnTokens.GLASS_ACCENT
                         : (isHover ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_SECONDARY);
-                if (!id.equals(label)) {
-                    // 有独立显示名：左侧名称、右侧灰色 id
-                    int idW = this.font.width(id);
-                    int roomForLabel = w - 28 - idW - 8;
-                    if (roomForLabel > 24 && idW < w / 2) {
-                        gg.drawString(this.font,
-                                DnConfigChrome.ellipsize(this.font, label, roomForLabel),
-                                textX, rowY + 5, textColor, false);
-                        gg.drawString(this.font,
-                                DnConfigChrome.ellipsize(this.font, id, w / 2),
-                                x + w - 18 - idW, rowY + 5, DnTokens.GLASS_TEXT_FAINT, false);
-                        continue;
-                    }
-                }
+                // 28期反馈：只显示可读名称，不再在右侧叠英文 id
                 gg.drawString(this.font,
                         DnConfigChrome.ellipsize(this.font, label, w - 34), textX, rowY + 5,
                         textColor, false);
@@ -235,10 +226,18 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
             }
         }
 
-        // 底栏：当前已选 + 操作提示
+        // 底栏：当前已选 + 操作提示（current 命中某个选项时换成该选项的可读名，避免裸露英文 id）
         int footerY = bottom + 6;
         if (!current.isEmpty()) {
-            gg.drawString(this.font, Component.translatable(KEY_CURRENT, current),
+            String shown = current;
+            for (Option option : options) {
+                if (current.equals(option.id())) {
+                    shown = labelOf(option);
+                    break;
+                }
+            }
+            String line = Component.translatable(KEY_CURRENT, shown).getString();
+            gg.drawString(this.font, DnConfigChrome.ellipsize(this.font, line, w - 22),
                     x + 11, footerY, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
         Component hint = Component.translatable(KEY_HINT);
@@ -247,9 +246,28 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     }
 
     /**
-     * 一行要显示的名字：有 {@code labelKey} 就翻译（翻译缺失时回退 id），否则直接 id。
+     * 一行要显示的名字。
+     *
+     * <p>{@code labelKey} 是语言键就翻译（翻译缺失回退 id）；不像语言键的（服务端下发的可读字面量，
+     * 如传送点「营地（12.0, 70.0, -3.0）」、门卡显示名）直接显示。数值输入选项后面追加当前值。</p>
      */
     private String labelOf(Option option) {
+        String base = labelBase(option);
+        if (option == null) {
+            return "";
+        }
+        String id = option.id();
+        if (ToolSelectionService.isNumberOption(id)) {
+            String[] parts = id.split(":", -1);
+            if (parts.length >= 5) {
+                return base + "：" + parts[2];
+            }
+        }
+        return base;
+    }
+
+    /** 选项的基础显示名（不含数值后缀）。 */
+    private String labelBase(Option option) {
         if (option == null) {
             return "";
         }
@@ -257,11 +275,13 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
         if (key == null || key.isBlank()) {
             return option.id();
         }
+        if (!LANG_KEY.matcher(key).matches()) {
+            return key;
+        }
         String translated = Component.translatable(key).getString();
         if (translated == null || translated.isBlank() || translated.equals(key)) {
             return option.id();
         }
-        // 名称后面不再叠中文/英文标签，保持列表紧凑
         return translated;
     }
 
@@ -284,12 +304,40 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
             return false;
         }
         Option option = options.get(index);
+        if (ToolSelectionService.isNumberOption(option.id())) {
+            openNumberInput(option);
+            return true;
+        }
         PacketHandler.sendToServer(new C2SToolSelectPacket(
                 packet.kind(), packet.hand(), option.id()));
         if (!stepContinues()) {
             this.onClose();
         }
         return true;
+    }
+
+    /**
+     * 数值输入选项（{@code num:<field>:<current>:<min>:<max>}）→ 弹 {@link ToolNumberInputScreen}，
+     * 输入确认后回传 {@code field=value}。
+     */
+    private void openNumberInput(Option option) {
+        if (packet == null || this.minecraft == null) {
+            return;
+        }
+        String[] parts = option.id().split(":", -1);
+        if (parts.length < 5) {
+            return;
+        }
+        int min;
+        int max;
+        try {
+            min = Integer.parseInt(parts[3]);
+            max = Integer.parseInt(parts[4]);
+        } catch (RuntimeException e) {
+            return;
+        }
+        this.minecraft.setScreen(new ToolNumberInputScreen(packet.kind(), packet.hand(), parts[1],
+                labelBase(option), parts[2], min, max, this));
     }
 
     /**

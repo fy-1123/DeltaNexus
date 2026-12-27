@@ -15,6 +15,7 @@ import com.deltanexus.system.door.DoorCardDef;
 import com.deltanexus.system.door.DoorManager;
 import com.deltanexus.system.door.DoorWorldStore;
 import com.deltanexus.system.extract.ExtractConfig;
+import com.deltanexus.system.extract.ExtractNames;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractRequirement;
 import com.deltanexus.system.extract.ExtractSettlementMode;
@@ -142,6 +143,15 @@ public final class ToolSelectionService {
     /** 「新建」选项的保留 id（撤离点：自动命名后立刻进编辑菜单）。 */
     public static final String OPTION_NEW = "@new";
 
+    /** 数值输入选项的 id 前缀：{@code num:<field>:<current>:<min>:<max>}（客户端据此弹输入框）。 */
+    public static final String OPTION_NUMBER_PREFIX = "num:";
+
+    /** 时间字段上限（秒，与 CfgSchemas 的 0..86400 一致）。 */
+    public static final int TIME_MAX_SECONDS = 86_400;
+
+    /** 每局最多次数上限（与 CfgSchemas 的 max_opens 0..99 一致）。 */
+    public static final int MAX_OPENS_LIMIT = 99;
+
     /** 选择界面新增文案用的语言键（都走 {@link ToolText} 的回退，缺键也显示中文）。 */
     public static final String KEY_EXTRACT_EDIT_DONE = "msg.dn.tool.select.extract.done";
 
@@ -256,11 +266,13 @@ public final class ToolSelectionService {
         List<Option> options = new ArrayList<>(ids.size() + 1);
         for (String id : ids) {
             ExtractPoint point = ExtractConfig.points().get(id);
-            options.add(new Option(id, point == null ? "" : point.displayNameKey()));
+            options.add(new Option(id, ExtractNames.readable(point == null ? null : point.displayNameKey(), id)));
         }
-        options.add(new Option(OPTION_NEW, ""));
+        options.add(new Option(OPTION_NEW, "gui.dn.tool.option.new_extract"));
+        String currentId = targetOf(stack);
+        ExtractPoint currentPoint = ExtractConfig.points().get(currentId);
         send(player, S2CToolSelectOptionsPacket.KIND_EXTRACT, hand.ordinal(), KEY_TITLE_EXTRACT,
-                targetOf(stack), options);
+                ExtractNames.readable(currentPoint == null ? null : currentPoint.displayNameKey(), currentId), options);
     }
 
     /**
@@ -305,17 +317,17 @@ public final class ToolSelectionService {
                 ToolStickItem.requirementOf(stack), options);
     }
 
-    /** 撤离点时间：warmup/open 各 +30s，stay +5s，round +10s，reset 回默认。 */
+    /** 撤离点时间：等待 / 开启 / 停留 / 倒计时（点开弹输入框填任意秒数），reset 回默认。 */
     private static void openExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack) {
         int[] time = ToolStickItem.timeOf(stack);
         List<Option> options = new ArrayList<>(5);
-        options.add(new Option("warmup", "gui.dn.tool.time.warmup"));   // 等待 +30s
-        options.add(new Option("open", "gui.dn.tool.time.open"));     // 开启 +30s
-        options.add(new Option("stay", "gui.dn.tool.time.stay"));     // 停留 +5s
-        options.add(new Option("round", "gui.dn.tool.time.round"));    // round_end 倒计时 +10s
-        options.add(new Option("reset", "gui.dn.tool.time.reset"));    // 复位默认
+        options.add(new Option(numberOption("warmup", time[0], 0, TIME_MAX_SECONDS), "gui.dn.tool.time.warmup"));
+        options.add(new Option(numberOption("open", time[1], 1, TIME_MAX_SECONDS), "gui.dn.tool.time.open"));
+        options.add(new Option(numberOption("stay", time[2], 1, TIME_MAX_SECONDS), "gui.dn.tool.time.stay"));
+        options.add(new Option(numberOption("round", time[3], 0, TIME_MAX_SECONDS), "gui.dn.tool.time.round"));
+        options.add(new Option("reset", "gui.dn.tool.time.reset"));
         send(player, ToolSelectKinds.KIND_EXTRACT_TIME, hand.ordinal(), KEY_TITLE_EXTRACT_TIME,
-                time[0] + "/" + time[1] + "/" + time[2] + "/" + time[3], options);
+                timeSummary(time), options);
     }
 
     /** 撤离点结算方式：stay / round_end。 */
@@ -328,26 +340,31 @@ public final class ToolSelectionService {
                 ToolStickItem.settlementOf(stack), options);
     }
 
-    /** 撤离点出现概率：100 / 75 / 50 / 25 / 10%。 */
+    /** 撤离点出现概率：100 / 75 / 50 / 25 / 10% 快捷项 + 自定义百分比输入。 */
     private static void openExtractProbability(ServerPlayer player, InteractionHand hand, ItemStack stack) {
         double[] choices = {1.0D, 0.75D, 0.5D, 0.25D, 0.1D};
-        List<Option> options = new ArrayList<>(choices.length);
+        List<Option> options = new ArrayList<>(choices.length + 1);
         for (double p : choices) {
             options.add(new Option(String.valueOf(p), "gui.dn.tool.prob." + Math.round(p * 100)));
         }
+        int percent = (int) Math.round(ToolStickItem.probabilityOf(stack) * 100.0D);
+        options.add(new Option(numberOption("probability", percent, 0, 100), "gui.dn.tool.prob.custom"));
         send(player, ToolSelectKinds.KIND_EXTRACT_PROBABILITY, hand.ordinal(), KEY_TITLE_EXTRACT_PROBABILITY,
-                String.valueOf(ToolStickItem.probabilityOf(stack)), options);
+                percent + "%", options);
     }
 
-    /** 撤离点每局最多开启次数：1 / 2 / 3 / 不限（0）。 */
+    /** 撤离点每局最多开启次数：1 / 2 / 3 / 不限（0）+ 自定义次数输入。 */
     private static void openExtractMaxOpens(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>(4);
+        int maxOpens = ToolStickItem.maxOpensOf(stack);
+        List<Option> options = new ArrayList<>(5);
         options.add(new Option("1", "gui.dn.tool.maxopens.1"));
         options.add(new Option("2", "gui.dn.tool.maxopens.2"));
         options.add(new Option("3", "gui.dn.tool.maxopens.3"));
         options.add(new Option("0", "gui.dn.tool.maxopens.unlimited"));
+        options.add(new Option(numberOption("maxopens", maxOpens, 0, MAX_OPENS_LIMIT),
+                "gui.dn.tool.maxopens.custom"));
         send(player, ToolSelectKinds.KIND_EXTRACT_MAX_OPENS, hand.ordinal(), KEY_TITLE_EXTRACT_MAX_OPENS,
-                String.valueOf(ToolStickItem.maxOpensOf(stack)), options);
+                maxOpensSummary(maxOpens), options);
     }
 
     /** 刷兵点录入模式：单点 / 矩形区域。 */
@@ -388,7 +405,10 @@ public final class ToolSelectionService {
         String dimension = PointMarkerService.dimensionId(player.serverLevel());
         List<Option> options = new ArrayList<>(points.size());
         for (MarkerPoint point : points) {
-            options.add(new Option(PointMarkerService.encodeOption(dimension, point), ""));
+            String name = point.label().isEmpty()
+                    ? String.format("%.1f, %.1f, %.1f", point.x(), point.y(), point.z())
+                    : String.format("%s（%.1f, %.1f, %.1f）", point.label(), point.x(), point.y(), point.z());
+            options.add(new Option(PointMarkerService.encodeOption(dimension, point), name));
         }
         send(player, ToolSelectKinds.KIND_TELEPORT, hand.ordinal(), KEY_TITLE_TELEPORT,
                 ToolStickItem.tagString(stack, ToolStickItem.TAG_TELEPORT), options);
@@ -407,17 +427,67 @@ public final class ToolSelectionService {
                 targetOf(stack), options);
     }
 
-    /** 撤离点 NBT 状态摘要（做编辑菜单的「当前」行）。 */
+    /** 撤离点 NBT 状态摘要（做编辑菜单的「当前」行，全部用可读中文）。 */
     private static String extractSummary(ItemStack stack) {
         int[] time = ToolStickItem.timeOf(stack);
-        return ToolStickItem.shapeOf(stack)
-                + (ToolStickItem.enabledOf(stack) ? " / on" : " / off")
-                + " / " + ToolStickItem.requirementOf(stack)
-                + " / " + time[0] + "-" + time[1] + "-" + time[2] + "-" + time[3]
-                + " / " + ToolStickItem.settlementOf(stack)
-                + " / max " + ToolStickItem.maxOpensOf(stack)
-                + " / " + Math.round(ToolStickItem.probabilityOf(stack) * 100) + "%"
-                + " / " + ToolStickItem.raidOf(stack);
+        String raid = ToolStickItem.raidOf(stack);
+        return shapeLabel(ToolStickItem.shapeOf(stack))
+                + " · " + (ToolStickItem.enabledOf(stack) ? "启用" : "停用")
+                + " · " + requirementLabel(ToolStickItem.requirementOf(stack))
+                + " · " + timeSummary(time)
+                + " · " + settlementLabel(ToolStickItem.settlementOf(stack))
+                + " · " + maxOpensSummary(ToolStickItem.maxOpensOf(stack))
+                + " · " + Math.round(ToolStickItem.probabilityOf(stack) * 100.0D) + "%"
+                + " · " + (raid.isEmpty() ? "未绑定" : raid);
+    }
+
+    /** @return 形状可读名（服务端侧中文兜底，与客户端语言键文案一致） */
+    private static String shapeLabel(String shapeId) {
+        return ExtractShape.CYLINDER.id().equals(shapeId) ? "圆柱区域" : "方形区域";
+    }
+
+    /** @return 需求模式可读名 */
+    private static String requirementLabel(String modeId) {
+        return switch (modeId == null ? "" : modeId) {
+            case "lever" -> "拉杆";
+            case "item" -> "物品";
+            case "currency" -> "货币";
+            default -> "无条件";
+        };
+    }
+
+    /** @return 结算方式可读名 */
+    private static String settlementLabel(String settlementId) {
+        return ExtractSettlementMode.ROUND_END.id().equals(settlementId)
+                ? "拉闸后倒计时全员撤离" : "待满即撤";
+    }
+
+    /** @return 四段时间的可读摘要 */
+    private static String timeSummary(int[] time) {
+        return "等待 " + time[0] + " 秒 / 开启 " + time[1] + " 秒 / 停留 " + time[2] + " 秒 / 倒计时 " + time[3] + " 秒";
+    }
+
+    /** @return 每局次数的可读摘要（0 = 不限） */
+    private static String maxOpensSummary(int maxOpens) {
+        return maxOpens <= 0 ? "不限次数" : maxOpens + " 次";
+    }
+
+    /**
+     * 数值输入选项的 id：{@code num:<field>:<current>:<min>:<max>}。
+     *
+     * @param field   字段名（warmup / open / stay / round / probability / maxopens）
+     * @param current 当前值
+     * @param min     允许最小值
+     * @param max     允许最大值
+     * @return 选项 id
+     */
+    public static String numberOption(String field, int current, int min, int max) {
+        return OPTION_NUMBER_PREFIX + field + ":" + current + ":" + min + ":" + max;
+    }
+
+    /** @return 该选项 id 是否需要弹数值输入框 */
+    public static boolean isNumberOption(String optionId) {
+        return optionId != null && optionId.startsWith(OPTION_NUMBER_PREFIX);
     }
 
     /** 战局：id + {@link RaidDefinition#displayNameKey()}。 */
@@ -444,7 +514,9 @@ public final class ToolSelectionService {
         List<String> sortedIds = sorted(ids);
         List<Option> options = new ArrayList<>(sortedIds.size());
         for (String id : sortedIds) {
-            options.add(new Option(id, ""));
+            DoorCardDef def = store == null ? null : store.card(id);
+            String label = def == null || def.label() == null ? "" : def.label().trim();
+            options.add(new Option(id, label.isEmpty() ? id : label));
         }
         send(player, ToolSelectKinds.KIND_DOOR_CARD, hand.ordinal(), KEY_TITLE_DOOR_CARD,
                 targetOf(stack), options);
@@ -543,8 +615,11 @@ public final class ToolSelectionService {
             }
             stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, created);
             syncHand(player);
+            ExtractPoint createdPoint = ExtractConfig.points().get(created);
+            String createdLabel = ExtractNames.readable(
+                    createdPoint == null ? null : createdPoint.displayNameKey(), created);
             player.displayClientMessage(ToolText.ok(KEY_EXTRACT_CREATED,
-                    "已新建撤离点 %s，接着设形状/需求/时间，然后右键两个角点圈区域。", created), true);
+                    "已新建撤离点 %s，接着设形状/需求/时间，然后右键两个角点圈区域。", createdLabel), true);
             openExtractEdit(player, hand, stack);
             return;
         }
@@ -552,7 +627,12 @@ public final class ToolSelectionService {
             present(player, KEY_INVALID, pointId, ChatFormatting.RED);
             return;
         }
-        writeTag(player, stack, ToolStickItem.TAG_TARGET, pointId);
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, pointId);
+        syncHand(player);
+        ExtractPoint selectedPoint = ExtractConfig.points().get(pointId);
+        present(player, KEY_SELECTED,
+                ExtractNames.readable(selectedPoint == null ? null : selectedPoint.displayNameKey(), pointId),
+                ChatFormatting.GREEN);
         openExtractEdit(player, hand, stack);
     }
 
@@ -575,7 +655,7 @@ public final class ToolSelectionService {
                 stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_ENABLED, next);
                 syncHand(player);
                 player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED,
-                        "已设置 %s", "enabled=" + next), true);
+                        "已设置 %s", "启用状态：" + (next ? "启用" : "停用")), true);
                 openExtractEdit(player, hand, stack);
             }
             case "done" -> player.displayClientMessage(ToolText.ok(KEY_EXTRACT_EDIT_DONE,
@@ -591,7 +671,8 @@ public final class ToolSelectionService {
         }
         stack.getOrCreateTag().putString(ToolStickItem.TAG_SHAPE, shape);
         syncHand(player);
-        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s", "shape=" + shape), true);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "形状：" + shapeLabel(shape)), true);
         openExtractEdit(player, hand, stack);
     }
 
@@ -603,36 +684,60 @@ public final class ToolSelectionService {
         }
         stack.getOrCreateTag().putString(ToolStickItem.TAG_REQUIREMENT, mode);
         syncHand(player);
-        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s", "requirement=" + mode), true);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "需求：" + requirementLabel(mode)), true);
         openExtractEdit(player, hand, stack);
     }
 
-    /** 时间：warmup/open 各 +30s，stay +5s，round +10s，reset 回默认。 */
+    /**
+     * 时间：支持输入框直填（{@code warmup=600} / {@code open=120} / {@code stay=5} / {@code round=60}），
+     * 也兼容旧的步进 id（warmup/open/stay/round 各加一档、reset 回默认）。
+     */
     private static void applyExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack, String field) {
         if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
             present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
             return;
         }
         int[] time = ToolStickItem.timeOf(stack);
-        switch (field) {
-            case "warmup" -> time[0] = Math.min(3600, time[0] + 30);
-            case "open" -> time[1] = Math.min(3600, time[1] + 30);
-            case "stay" -> time[2] = Math.min(600, time[2] + 5);
-            case "round" -> time[3] = Math.min(600, time[3] + 10);
-            case "reset" -> {
-                ExtractTime defaults = ExtractTime.defaults();
-                time = new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds(),
-                        defaults.roundSeconds()};
-            }
-            default -> {
+        int equals = field.indexOf('=');
+        if (equals > 0) {
+            String name = field.substring(0, equals).trim();
+            Integer value = parseInt(field.substring(equals + 1).trim(), 0, TIME_MAX_SECONDS);
+            if (value == null) {
                 present(player, KEY_INVALID, field, ChatFormatting.RED);
                 return;
+            }
+            switch (name) {
+                case "warmup" -> time[0] = value;
+                case "open" -> time[1] = Math.max(1, value);
+                case "stay" -> time[2] = Math.max(1, value);
+                case "round" -> time[3] = value;
+                default -> {
+                    present(player, KEY_INVALID, field, ChatFormatting.RED);
+                    return;
+                }
+            }
+        } else {
+            switch (field) {
+                case "warmup" -> time[0] = Math.min(TIME_MAX_SECONDS, time[0] + 30);
+                case "open" -> time[1] = Math.min(TIME_MAX_SECONDS, time[1] + 30);
+                case "stay" -> time[2] = Math.min(TIME_MAX_SECONDS, time[2] + 5);
+                case "round" -> time[3] = Math.min(TIME_MAX_SECONDS, time[3] + 10);
+                case "reset" -> {
+                    ExtractTime defaults = ExtractTime.defaults();
+                    time = new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds(),
+                            defaults.roundSeconds()};
+                }
+                default -> {
+                    present(player, KEY_INVALID, field, ChatFormatting.RED);
+                    return;
+                }
             }
         }
         stack.getOrCreateTag().putIntArray(ToolStickItem.TAG_TIME, time);
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
-                "time=" + time[0] + "/" + time[1] + "/" + time[2] + "/" + time[3]), true);
+                "时间：" + timeSummary(time)), true);
         openExtractTime(player, hand, stack);
     }
 
@@ -648,7 +753,11 @@ public final class ToolSelectionService {
         }
         stack.getOrCreateTag().putString(ToolStickItem.TAG_RAID, raidId);
         syncHand(player);
-        present(player, KEY_SELECTED, raidId, ChatFormatting.GREEN);
+        // 选完战局立刻把该战局设为全息预览，马上能看到它已有的出生点 / 撤离点
+        ToolStickItem.pushMapSnapshot(player, raidId);
+        RaidDefinition selectedRaid = MatchRegistry.byId(raidId).orElse(null);
+        present(player, KEY_SELECTED, selectedRaid == null ? raidId : selectedRaid.displayNameKey(),
+                ChatFormatting.GREEN);
         openExtract(player, hand, stack);
     }
 
@@ -662,7 +771,7 @@ public final class ToolSelectionService {
         stack.getOrCreateTag().putString(ToolStickItem.TAG_SETTLEMENT, settlement);
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
-                "settlement=" + settlement), true);
+                "结算方式：" + settlementLabel(settlement)), true);
         openExtractEdit(player, hand, stack);
     }
 
@@ -672,21 +781,15 @@ public final class ToolSelectionService {
             present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
             return;
         }
-        double parsed;
-        try {
-            parsed = Double.parseDouble(value);
-        } catch (RuntimeException e) {
-            present(player, KEY_INVALID, value, ChatFormatting.RED);
-            return;
-        }
-        if (Double.isNaN(parsed) || parsed < 0.0D || parsed > 1.0D) {
+        Double parsed = parseProbabilityValue(value);
+        if (parsed == null) {
             present(player, KEY_INVALID, value, ChatFormatting.RED);
             return;
         }
         stack.getOrCreateTag().putDouble(ToolStickItem.TAG_PROBABILITY, parsed);
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
-                "probability=" + Math.round(parsed * 100) + "%"), true);
+                "出现概率：" + Math.round(parsed * 100.0D) + "%"), true);
         openExtractEdit(player, hand, stack);
     }
 
@@ -696,21 +799,15 @@ public final class ToolSelectionService {
             present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
             return;
         }
-        int parsed;
-        try {
-            parsed = Integer.parseInt(value);
-        } catch (RuntimeException e) {
-            present(player, KEY_INVALID, value, ChatFormatting.RED);
-            return;
-        }
-        if (parsed < 0) {
+        Integer parsed = parseMaxOpensValue(value);
+        if (parsed == null) {
             present(player, KEY_INVALID, value, ChatFormatting.RED);
             return;
         }
         stack.getOrCreateTag().putInt(ToolStickItem.TAG_MAX_OPENS, parsed);
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
-                "max_opens=" + (parsed == 0 ? "unlimited" : parsed)), true);
+                "每局次数：" + maxOpensSummary(parsed)), true);
         openExtractEdit(player, hand, stack);
     }
 
@@ -878,7 +975,9 @@ public final class ToolSelectionService {
             JsonObject points = root.has("points") && root.get("points").isJsonObject()
                     ? root.getAsJsonObject("points") : new JsonObject();
             String id = uniquePointId(new ArrayList<>(points.keySet()), "extract_");
-            points.add(id, ExtractPoint.defaultJson(id));
+            JsonObject pointJson = ExtractPoint.defaultJson(id);
+            pointJson.addProperty("display_name", ExtractNames.readable(null, id));
+            points.add(id, pointJson);
             root.add("points", points);
             JsonConfigWriter.writeJsonNow(file, root);
             if (!Files.exists(file) || JsonConfigWriter.readJson(file) == null) {
@@ -938,6 +1037,56 @@ public final class ToolSelectionService {
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 辅助物品 NBT 同步失败：{}", e.toString());
         }
+    }
+
+    /** 解析范围 [min, max] 内的整数；非法或越界返回 null。 */
+    private static Integer parseInt(String raw, int min, int max) {
+        try {
+            int value = Integer.parseInt(raw);
+            return value >= min && value <= max ? value : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 解析概率输入：{@code probability=35} 按百分比，其它按 0..1 小数（兼容旧快捷项的 id）。
+     *
+     * @param value 输入值
+     * @return 0..1 概率；非法返回 null
+     */
+    public static Double parseProbabilityValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        String raw = value.trim();
+        if (raw.startsWith("probability=")) {
+            Integer percent = parseInt(raw.substring("probability=".length()).trim(), 0, 100);
+            return percent == null ? null : percent / 100.0D;
+        }
+        try {
+            double parsed = Double.parseDouble(raw);
+            return Double.isNaN(parsed) || parsed < 0.0D || parsed > 1.0D ? null : parsed;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 解析每局次数输入：{@code maxopens=5} 或纯整数；0 = 不限，上限 {@link #MAX_OPENS_LIMIT}。
+     *
+     * @param value 输入值
+     * @return 0..{@link #MAX_OPENS_LIMIT}；非法返回 null
+     */
+    public static Integer parseMaxOpensValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        String raw = value.trim();
+        if (raw.startsWith("maxopens=")) {
+            raw = raw.substring("maxopens=".length()).trim();
+        }
+        return parseInt(raw, 0, MAX_OPENS_LIMIT);
     }
 
     private static boolean isMode(ItemStack stack, ToolStickItem.Mode mode) {

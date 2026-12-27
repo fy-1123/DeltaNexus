@@ -7,6 +7,7 @@ import com.deltanexus.system.door.DoorManager;
 import com.deltanexus.system.door.DoorStateService;
 import com.deltanexus.system.door.DoorWorldStore;
 import com.deltanexus.system.extract.ExtractConfig;
+import com.deltanexus.system.extract.ExtractNames;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractSettlementMode;
 import com.deltanexus.system.extract.ExtractShape;
@@ -622,6 +623,9 @@ public class ToolStickItem extends Item {
                 return InteractionResult.FAIL;
             }
             MatchRegistry.reload();
+            // 28期反馈：写盘后立刻把最新地图配置快照推给该玩家并把这张地图设为全息预览，
+            // 否则新建/改过的撤离点要等重开面板或下次登录才画出全息。
+            pushMapSnapshot(player, raidId);
         }
         player.displayClientMessage(ToolText.ok(KEY_EXTRACT_DONE, "撤离点 %s 已写入：%s", pointId, summary), false);
         return InteractionResult.CONSUME;
@@ -650,6 +654,20 @@ public class ToolStickItem extends Item {
         point.add("time", timeJson);
         point.addProperty("settlement", settlementOf(stack));
         point.addProperty("max_opens", maxOpensOf(stack));
+    }
+
+    /**
+     * 把最新地图配置快照推给玩家，并把指定战局设为全息预览（28期反馈：全息要即时刷新）。
+     *
+     * @param player 玩家
+     * @param raidId 战局 id（空值不推）
+     */
+    public static void pushMapSnapshot(ServerPlayer player, String raidId) {
+        if (player == null || raidId == null || raidId.isBlank()) {
+            return;
+        }
+        PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
+                true, "", raidId, C2SMapConfigActionPacket.map(MapConfigService.list()), raidId));
     }
 
     // ------------------------------------------------------------------
@@ -681,8 +699,7 @@ public class ToolStickItem extends Item {
         }
         MatchRegistry.reload();
         // M1①：加完点立刻把最新地图配置快照推给该玩家，并把这张地图设为全息预览
-        PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
-                true, "", raidId, C2SMapConfigActionPacket.map(MapConfigService.list()), raidId));
+        pushMapSnapshot(player, raidId);
         player.displayClientMessage(ToolText.ok(KEY_RAID_ADDED, "战局 %s 已添加出生点 %s", raidId,
                 String.format("%.1f, %.1f, %.1f", pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D)), false);
         return InteractionResult.CONSUME;
@@ -1184,7 +1201,12 @@ public class ToolStickItem extends Item {
         if (tag != null) {
             String target = tag.getString(TAG_TARGET);
             if (target != null && !target.isBlank()) {
-                tooltip.add(ToolText.info(KEY_TOOLTIP_TARGET, "目标：%s", target));
+                String shown = target;
+                if (mode == Mode.EXTRACT) {
+                    ExtractPoint point = ExtractConfig.points().get(target);
+                    shown = ExtractNames.readable(point == null ? null : point.displayNameKey(), target);
+                }
+                tooltip.add(ToolText.info(KEY_TOOLTIP_TARGET, "目标：%s", shown));
             }
             String group = tag.getString(TAG_GROUP);
             if (group != null && !group.isBlank()) {
@@ -1220,7 +1242,7 @@ public class ToolStickItem extends Item {
     /** @return 用途行的内置中文兜底（语言键缺失时使用，保证不出现裸键名） */
     private String usageFallback() {
         return switch (mode) {
-            case EXTRACT -> "右键方块两次：圈出撤离点区域 / 右键空气：选择已有撤离点";
+            case EXTRACT -> "右键空气：选所属战局与撤离点 / 右键方块两次：圈出撤离点区域";
             case RAID_SPAWN -> "右键方块：追加战局出生点 / 右键空气：选择战局";
             case SPAWNER_POINT -> "右键方块：录入刷兵点 / 右键空气：选择刷兵器";
             case LOOT_ROLL -> "右键方块：试抽战利品（只回显，不发放）/ 右键空气：选择战利品表";
@@ -1235,27 +1257,55 @@ public class ToolStickItem extends Item {
     private Component stateLine(ItemStack stack) {
         return switch (mode) {
             case EXTRACT -> ToolText.info(KEY_STATE_EXTRACT, "形状：%s · %s · 需求：%s",
-                    shapeOf(stack),
+                    shapeLabel(shapeOf(stack)),
                     enabledOf(stack)
                             ? Component.translatableWithFallback(KEY_STATE_ENABLED, "启用")
                             : Component.translatableWithFallback(KEY_STATE_DISABLED, "停用"),
-                    requirementOf(stack));
+                    requirementLabel(requirementOf(stack)));
             case SPAWNER_POINT -> areaOf(stack)
                     ? ToolText.info(KEY_STATE_SPAWNER_AREA, "录入：矩形区域（步长 %s）", areaStepOf(stack))
                     : ToolText.info(KEY_STATE_SPAWNER_SINGLE, "录入：单点");
             case WORLD_RULE -> {
                 String dimension = tagString(stack, TAG_RULE_DIM);
                 String feature = tagString(stack, TAG_RULE_FEATURE);
+                String featureLabel = feature.isEmpty() ? ""
+                        : Component.translatableWithFallback("gui.dn.tool.feature." + feature, feature).getString();
                 yield dimension.isEmpty() && feature.isEmpty()
                         ? Component.empty()
-                        : ToolText.info(KEY_STATE_WORLD_RULE, "维度 %s · 功能 %s", dimension, feature);
+                        : ToolText.info(KEY_STATE_WORLD_RULE, "维度 %s · 功能 %s", dimension, featureLabel);
             }
             case TELEPORT -> {
                 String point = tagString(stack, TAG_TELEPORT);
-                yield point.isEmpty() ? Component.empty()
-                        : ToolText.info(KEY_STATE_TELEPORT, "目标点位 %s", point);
+                if (point.isEmpty()) {
+                    yield Component.empty();
+                }
+                PointMarkerService.TeleportTarget target = PointMarkerService.decodeOption(point);
+                String shown = target == null
+                        ? point
+                        : String.format("%s（%.1f, %.1f, %.1f）",
+                                target.label().isEmpty() ? target.dimension() : target.label(),
+                                target.x(), target.y(), target.z());
+                yield ToolText.info(KEY_STATE_TELEPORT, "目标点位 %s", shown);
             }
             default -> Component.empty();
         };
+    }
+
+    /** @return 形状的可读名（客户端按语言键翻译，缺键回退中文） */
+    private static String shapeLabel(String shapeId) {
+        return Component.translatableWithFallback("gui.dn.tool.shape." + shapeId,
+                ExtractShape.CYLINDER.id().equals(shapeId) ? "圆柱区域" : "方形区域").getString();
+    }
+
+    /** @return 需求模式的可读名（客户端按语言键翻译，缺键回退中文） */
+    private static String requirementLabel(String modeId) {
+        String fallback = switch (modeId == null ? "" : modeId) {
+            case "lever" -> "拉杆";
+            case "item" -> "物品";
+            case "currency" -> "货币";
+            default -> "无条件";
+        };
+        return Component.translatableWithFallback("gui.dn.tool.req." + (modeId == null ? "none" : modeId),
+                fallback).getString();
     }
 }
