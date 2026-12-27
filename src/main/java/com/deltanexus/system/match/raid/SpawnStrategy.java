@@ -13,7 +13,7 @@ import java.util.Locale;
  *       这是 0.6.0Beta W2-B 以来的旧行为，<b>也是缺省值</b>：老配置文件没有
  *       {@code spawn_strategy} 键，升级后语义必须与升级前一致。</li>
  *   <li>{@link #TEAM} <b>同队共用一处</b> —— 同一支队伍整队从同一个点出，不同队伍尽量错开。
- *       配合 {@code team} 配置做"分队开局"。</li>
+ *       26 期起按本局种子随机分配槽位（每局换出生点、同局内同队恒定）；配合 {@code team} 配置做"分队开局"。</li>
  * </ol>
  *
  * <p><b>为什么 {@code RANDOM} 是缺省而不是 {@code SEQUENTIAL}</b>：缺省值决定"什么都不配"时的行为。
@@ -28,7 +28,7 @@ public enum SpawnStrategy {
     SEQUENTIAL("sequential"),
     /** 随机：按权重随机投放（旧行为 / 缺省）。 */
     RANDOM("random"),
-    /** 队伍分组：同队共用同一出生点，整队从一处出。 */
+    /** 队伍分组：同队共用同一出生点（按本局种子随机分到某一处）。 */
     TEAM("team");
 
     /** 缺省策略（老配置没有该键时用它）。 */

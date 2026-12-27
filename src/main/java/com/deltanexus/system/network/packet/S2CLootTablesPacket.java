@@ -12,8 +12,7 @@ import java.util.function.Supplier;
  *
  * <p>对应 {@link C2SLootConfigRequestPacket}。每行只有四个字段：表 id、容器标题（空串 = 未配置）、
  * 冷却秒数、是否全服共享。<b>不下发 {@code loot_list}</b>——掉落条目在游戏内页里只读展示摘要
- * （条目数量），编辑仍在 Web 编辑器（两处都做完整条目编辑器会翻倍维护成本，见
- * {@code docs/0.6.0REBUILD-PLAN.md} §5 第 20 条「配置主入口 = 游戏内 GUI，条目级编辑仍走 Web」）。</p>
+ * （条目数量），条目级编辑走「设置 → 战利品表」或直接编辑 {@code loot/tables.json}。</p>
  *
  * <p>收到后写入 {@code ClientLootConfigState}，随后界面才打开（见 {@code ClientConfigCommand}）。</p>
  */

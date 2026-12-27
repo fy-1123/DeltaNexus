@@ -71,7 +71,9 @@ public final class SpawnerCommand {
                         .executes(ctx -> logStatus(ctx.getSource()))
                         .then(Commands.argument("level", StringArgumentType.word())
                                 .suggests(LOG_LEVELS)
-                                .executes(SpawnerCommand::logSet)));
+                                .executes(SpawnerCommand::logSet)))
+                .then(Commands.literal("admin")
+                        .executes(ctx -> admin(ctx.getSource())));
     }
 
     // ------------------------------------------------------------------
@@ -95,8 +97,9 @@ public final class SpawnerCommand {
             Spawner spawner = store.get(name);
             String entity = spawner == null || spawner.entity == null ? "-" : spawner.entity;
             String count = spawner == null ? "-" : spawner.count;
-            source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "list.entry",
-                    name, entity, count), false);
+            String key = spawner != null && !spawner.enabled ? LANG_PREFIX + "list.entry.off"
+                    : LANG_PREFIX + "list.entry";
+            source.sendSuccess(() -> Component.translatable(key, name, entity, count), false);
         }
         return 1;
     }
@@ -138,6 +141,19 @@ public final class SpawnerCommand {
         config.saveNow();
         source.sendSuccess(() -> Component.translatable(LANG_PREFIX + "log.ok", level), false);
         return 1;
+    }
+
+    /** 打开客户端管理页（服务端环境下只回一句提示）。 */
+    private static int admin(CommandSourceStack source) {
+        if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.deltanexus.system.network.PacketHandler.sendToPlayer(player,
+                    new com.deltanexus.system.network.packet.S2COpenSpawnerAdminPacket());
+            source.sendSuccess(() -> Component.translatable(
+                    "msg.dn.spawner.admin.opened"), false);
+            return 1;
+        }
+        source.sendFailure(Component.translatable("msg.dn.spawner.admin.no_player"));
+        return 0;
     }
 
     private static int help(CommandSourceStack source) {

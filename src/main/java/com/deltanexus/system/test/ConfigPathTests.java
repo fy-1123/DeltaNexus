@@ -189,7 +189,7 @@ public class ConfigPathTests {
 
             check(helper, paths.base().equals(base), "base() 应为注入目录");
             check(helper, paths.dir(ConfigPaths.Module.ROOT).equals(base), "ROOT 不加子目录");
-            check(helper, paths.dir(ConfigPaths.Module.SPAWNER).equals(base), "SPAWNER 不加子目录");
+            check(helper, paths.dir(ConfigPaths.Module.SPAWNER).equals(base.resolve("spawner")), "SPAWNER -> spawner/");
             check(helper, paths.dir(ConfigPaths.Module.WEB).equals(base), "WEB 不加子目录");
             check(helper, paths.dir(ConfigPaths.Module.CORE).equals(base.resolve("core")), "CORE -> core/");
             check(helper, paths.dir(ConfigPaths.Module.GRID).equals(base.resolve("grid")), "GRID -> grid/");
@@ -205,7 +205,6 @@ public class ConfigPathTests {
                     "Module 应有 13 个值，实际 " + ConfigPaths.Module.values().length);
             for (ConfigPaths.Module m : ConfigPaths.Module.values()) {
                 boolean flat = m == ConfigPaths.Module.ROOT
-                        || m == ConfigPaths.Module.SPAWNER
                         || m == ConfigPaths.Module.WEB;
                 if (flat) {
                     check(helper, m.subdir() == null, m + " 应无子目录");

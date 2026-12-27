@@ -25,7 +25,8 @@ public final class S2CMapConfigPacket {
                               double minX, double minY, double minZ,
                               double maxX, double maxY, double maxZ,
                               double centerX, double centerY, double centerZ,
-                              double radius, double height, boolean enabled) {
+                              double radius, double height, boolean enabled,
+                              double probability) {
     }
 
     public record Entry(String id, String name, String dimension, boolean enabled,
@@ -47,13 +48,21 @@ public final class S2CMapConfigPacket {
     public final boolean ok;
     public final String messageKey;
     public final String messageArg;
+    /** 非空时客户端把该地图设为全息预览（出生点棒加完点立即回显）。 */
+    public final String previewId;
     public final List<Entry> entries;
 
     public S2CMapConfigPacket(boolean ok, String messageKey, String messageArg,
                               List<Entry> entries) {
+        this(ok, messageKey, messageArg, entries, "");
+    }
+
+    public S2CMapConfigPacket(boolean ok, String messageKey, String messageArg,
+                              List<Entry> entries, String previewId) {
         this.ok = ok;
         this.messageKey = clamp(messageKey, MAX_MESSAGE);
         this.messageArg = clamp(messageArg, MAX_MESSAGE);
+        this.previewId = clamp(previewId, MAX_ID);
         List<Entry> copy = new ArrayList<>();
         if (entries != null) {
             for (Entry entry : entries) {
@@ -94,7 +103,8 @@ public final class S2CMapConfigPacket {
                         extract.minX(), extract.minY(), extract.minZ(),
                         extract.maxX(), extract.maxY(), extract.maxZ(),
                         extract.centerX(), extract.centerY(), extract.centerZ(),
-                        extract.radius(), extract.height(), extract.enabled()));
+                        extract.radius(), extract.height(), extract.enabled(),
+                        extract.probability()));
                 if (extractList.size() >= MAX_POINTS) {
                     break;
                 }
@@ -116,6 +126,7 @@ public final class S2CMapConfigPacket {
         buf.writeBoolean(msg.ok);
         buf.writeUtf(msg.messageKey, MAX_MESSAGE);
         buf.writeUtf(msg.messageArg, MAX_MESSAGE);
+        buf.writeUtf(msg.previewId, MAX_ID);
         buf.writeVarInt(msg.entries.size());
         for (Entry entry : msg.entries) {
             buf.writeUtf(entry.id(), MAX_ID);
@@ -161,6 +172,7 @@ public final class S2CMapConfigPacket {
                 buf.writeDouble(extract.radius());
                 buf.writeDouble(extract.height());
                 buf.writeBoolean(extract.enabled());
+                buf.writeDouble(extract.probability());
             }
         }
     }
@@ -169,6 +181,7 @@ public final class S2CMapConfigPacket {
         boolean ok = buf.readBoolean();
         String messageKey = buf.readUtf(MAX_MESSAGE);
         String messageArg = buf.readUtf(MAX_MESSAGE);
+        String previewId = buf.readUtf(MAX_ID);
         int size = Math.min(buf.readVarInt(), MAX_ENTRIES);
         List<Entry> entries = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
@@ -203,18 +216,24 @@ public final class S2CMapConfigPacket {
                         buf.readDouble(), buf.readDouble(), buf.readDouble(),
                         buf.readDouble(), buf.readDouble(), buf.readDouble(),
                         buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                        buf.readDouble(), buf.readDouble(), buf.readBoolean()));
+                        buf.readDouble(), buf.readDouble(), buf.readBoolean(),
+                        buf.readDouble()));
             }
             entries.add(new Entry(id, name, dimension, enabled, hasBounds,
                     minX, minY, minZ, maxX, maxY, maxZ,
                     teamMaxTeams, teamMaxSize,
                     spawns, extracts, running, List.copyOf(spawnList), List.copyOf(extractList)));
         }
-        return new S2CMapConfigPacket(ok, messageKey, messageArg, entries);
+        return new S2CMapConfigPacket(ok, messageKey, messageArg, entries, previewId);
     }
 
     public static void handle(S2CMapConfigPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientMapConfigState.accept(msg));
+        DnPacket.runOnClient(ctx, () -> {
+            ClientMapConfigState.accept(msg);
+            if (msg.previewId != null && !msg.previewId.isEmpty()) {
+                ClientMapConfigState.previewId(msg.previewId);
+            }
+        });
     }
 
     private static String clamp(String value, int max) {

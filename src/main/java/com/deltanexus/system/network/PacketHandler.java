@@ -22,6 +22,17 @@ import com.deltanexus.system.network.packet.S2CHubPermissionPacket;
 import com.deltanexus.system.network.packet.C2SAdminItemQueryPacket;
 import com.deltanexus.system.network.packet.C2SAdminItemActionPacket;
 import com.deltanexus.system.network.packet.S2CAdminItemStatePacket;
+import com.deltanexus.system.network.packet.C2SBasicSettingsRequestPacket;
+import com.deltanexus.system.network.packet.S2CBasicSettingsPacket;
+import com.deltanexus.system.network.packet.C2SBasicSettingsSavePacket;
+import com.deltanexus.system.network.packet.C2STradeAdminRequestPacket;
+import com.deltanexus.system.network.packet.S2CTradeAdminStatePacket;
+import com.deltanexus.system.network.packet.C2STradeAdminSettingsPacket;
+import com.deltanexus.system.network.packet.C2STradeAdminActionPacket;
+import com.deltanexus.system.network.packet.C2SSpawnerAdminRequestPacket;
+import com.deltanexus.system.network.packet.C2SSpawnerAdminActionPacket;
+import com.deltanexus.system.network.packet.S2CSpawnerAdminPacket;
+import com.deltanexus.system.network.packet.S2COpenSpawnerAdminPacket;
 import com.deltanexus.system.network.packet.C2SMapConfigActionPacket;
 import com.deltanexus.system.network.packet.C2SConfigScenePacket;
 import com.deltanexus.system.network.packet.C2SDoorConfigRequestPacket;
@@ -411,6 +422,41 @@ public final class PacketHandler {
         s2c(S2CAdminItemStatePacket.class,
                 S2CAdminItemStatePacket::encode, S2CAdminItemStatePacket::decode,
                 S2CAdminItemStatePacket::handle);
+        // 0.6.25：设置 → 基本设置（请求快照 / 全量保存 / 回包）
+        c2s(C2SBasicSettingsRequestPacket.class,
+                C2SBasicSettingsRequestPacket::encode, C2SBasicSettingsRequestPacket::decode,
+                C2SBasicSettingsRequestPacket::handle);
+        s2c(S2CBasicSettingsPacket.class,
+                S2CBasicSettingsPacket::encode, S2CBasicSettingsPacket::decode,
+                S2CBasicSettingsPacket::handle);
+        c2s(C2SBasicSettingsSavePacket.class,
+                C2SBasicSettingsSavePacket::encode, C2SBasicSettingsSavePacket::decode,
+                C2SBasicSettingsSavePacket::handle);
+        // 0.6.25：设置 → 交易行管理（快照请求 / 全局设置 / 动作 / 状态包）
+        c2s(C2STradeAdminRequestPacket.class,
+                C2STradeAdminRequestPacket::encode, C2STradeAdminRequestPacket::decode,
+                C2STradeAdminRequestPacket::handle);
+        s2c(S2CTradeAdminStatePacket.class,
+                S2CTradeAdminStatePacket::encode, S2CTradeAdminStatePacket::decode,
+                S2CTradeAdminStatePacket::handle);
+        c2s(C2STradeAdminSettingsPacket.class,
+                C2STradeAdminSettingsPacket::encode, C2STradeAdminSettingsPacket::decode,
+                C2STradeAdminSettingsPacket::handle);
+        c2s(C2STradeAdminActionPacket.class,
+                C2STradeAdminActionPacket::encode, C2STradeAdminActionPacket::decode,
+                C2STradeAdminActionPacket::handle);
+        c2s(C2SSpawnerAdminRequestPacket.class,
+                C2SSpawnerAdminRequestPacket::encode, C2SSpawnerAdminRequestPacket::decode,
+                C2SSpawnerAdminRequestPacket::handle);
+        c2s(C2SSpawnerAdminActionPacket.class,
+                C2SSpawnerAdminActionPacket::encode, C2SSpawnerAdminActionPacket::decode,
+                C2SSpawnerAdminActionPacket::handle);
+        s2c(S2CSpawnerAdminPacket.class,
+                S2CSpawnerAdminPacket::encode, S2CSpawnerAdminPacket::decode,
+                S2CSpawnerAdminPacket::handle);
+        s2c(S2COpenSpawnerAdminPacket.class,
+                S2COpenSpawnerAdminPacket::encode, S2COpenSpawnerAdminPacket::decode,
+                S2COpenSpawnerAdminPacket::handle);
 
         // 包表注册完毕（仅打印数量，便于排障；不做任何指纹/比对）
         DeltaNexus.LOGGER.info("[DN] 网络通道：协议 {}，已注册 {} 个包", PROTOCOL, registeredCount);

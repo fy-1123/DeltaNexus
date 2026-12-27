@@ -19,8 +19,7 @@ import java.util.List;
  * （世界规则 {@code dnPriceLore}）与全局 lore 规则打包为 {@link SyncLoreRulesPacket}
  * 下发到客户端，由客户端 tooltip 渲染器实时追加，物品 NBT 不再被改动。</p>
  *
- * <p>下发时机：玩家登录、{@code /dn reload}、{@code /dn lore} 规则变更、
- * Web 编辑器 lore 规则变更。</p>
+ * <p>下发时机：玩家登录、{@code /dn reload}、{@code /dn lore} 规则变更。</p>
  *
  * <p><b>B6 接线</b>：世界规则位 {@link WorldFeature#LORE} 关掉的维度不下发任何规则
  * （价格开关强制 false + 空规则表），客户端 tooltip 就只剩原版内容。

@@ -155,17 +155,19 @@ public final class SpawnStrategyTests {
         check(helper, team1First == team1Second && team1First == team1Third,
                 "同队必须共用一处：team-1 三次结果 " + describe(team1First) + " / "
                         + describe(team1Second) + " / " + describe(team1Third));
-        check(helper, team1First == points.get(0), "team-1 应拿第 1 个点（队号减一取模），实际 " + describe(team1First));
+        check(helper, points.contains(team1First), "team-1 应拿到列表内的点，实际 " + describe(team1First));
 
-        // 不同队 → 错开。
+        // 不同队 → 各自占一个槽位（26 期起槽位按本局种子洗牌，不再固定 team-1→第 1 个点）。
         RaidDefinition.SpawnPoint team2 = SpawnAllocator.pick(points, 0, 5L, SpawnStrategy.TEAM, "team-2");
         RaidDefinition.SpawnPoint team3 = SpawnAllocator.pick(points, 0, 5L, SpawnStrategy.TEAM, "team-3");
-        check(helper, team2 == points.get(1), "team-2 应拿第 2 个点，实际 " + describe(team2));
-        check(helper, team3 == points.get(2), "team-3 应拿第 3 个点，实际 " + describe(team3));
+        check(helper, team2 != null && points.contains(team2), "team-2 应拿到列表内的点，实际 " + describe(team2));
+        check(helper, team3 != null && points.contains(team3), "team-3 应拿到列表内的点，实际 " + describe(team3));
+        check(helper, team1First != team2 && team2 != team3 && team1First != team3,
+                "三个队应落到三个不同的点，实际 " + describe(team1First) + " / " + describe(team2) + " / " + describe(team3));
 
-        // 队数多于出生点数时回绕，不得返回 null。
+        // 队数多于出生点数时回绕到同一槽位，不得返回 null。
         RaidDefinition.SpawnPoint team4 = SpawnAllocator.pick(points, 0, 5L, SpawnStrategy.TEAM, "team-4");
-        check(helper, team4 == points.get(0), "team-4 应回绕到第 1 个点，实际 " + describe(team4));
+        check(helper, team4 == team1First, "team-4 应回绕到 team-1 的槽位，实际 " + describe(team4) + " vs " + describe(team1First));
 
         // 没有队伍（单人/未分队）→ 回落随机策略，且不得抛异常。
         RaidDefinition.SpawnPoint noTeam = SpawnAllocator.pick(points, 2, 5L, SpawnStrategy.TEAM, null);
@@ -174,6 +176,9 @@ public final class SpawnStrategyTests {
         RaidDefinition.SpawnPoint blankTeam = SpawnAllocator.pick(points, 2, 5L, SpawnStrategy.TEAM, "   ");
         check(helper, blankTeam != null && points.contains(blankTeam),
                 "空白队伍 id 应回落随机策略并给出合法点，实际 " + describe(blankTeam));
+        RaidDefinition.SpawnPoint random = SpawnAllocator.pick(points, 2, 5L, SpawnStrategy.RANDOM, null);
+        check(helper, noTeam == random && blankTeam == random,
+                "无队伍/空白队伍应等价于随机策略，实际 " + describe(noTeam) + " / " + describe(blankTeam) + " vs " + describe(random));
         // 非 team-<n> 形态的自定义队名也要能稳定落到某一点。
         RaidDefinition.SpawnPoint custom = SpawnAllocator.pick(points, 0, 5L, SpawnStrategy.TEAM, "alpha");
         RaidDefinition.SpawnPoint customAgain = SpawnAllocator.pick(points, 3, 5L, SpawnStrategy.TEAM, "alpha");
@@ -197,12 +202,20 @@ public final class SpawnStrategyTests {
         if (plain == null) {
             return;
         }
-        check(helper, plain.spawnStrategy() == SpawnStrategy.RANDOM,
-                "缺省策略应为 random（旧行为），实际 " + plain.spawnStrategy());
+        check(helper, plain.spawnStrategy() == SpawnStrategy.TEAM,
+                "26 期起缺省策略应为 team（同队共用一处），实际 " + plain.spawnStrategy());
         check(helper, plain.toJson().has("spawn_strategy"),
                 "toJson 必须写出 spawn_strategy，便于管理员看见当前策略");
-        check(helper, plain.toJson().get("spawn_strategy").getAsString().equals("random"),
-                "toJson 写出的策略 id 应为 random，实际 " + plain.toJson().get("spawn_strategy"));
+        check(helper, plain.toJson().get("spawn_strategy").getAsString().equals("team"),
+                "toJson 写出的策略 id 应为 team，实际 " + plain.toJson().get("spawn_strategy"));
+
+        // 老配置没有 spawn_strategy 键 → 仍按 random 解析（旧行为兼容）。
+        JsonObject legacy = RaidDefinition.defaultJson("b4legacy", true);
+        legacy.remove("spawn_strategy");
+        RaidDefinition legacyDef = RaidDefinition.fromJson(legacy, "b4legacy");
+        check(helper, legacyDef != null && legacyDef.spawnStrategy() == SpawnStrategy.RANDOM,
+                "缺省键缺失时应回落 random（旧行为），实际 "
+                        + (legacyDef == null ? "null" : legacyDef.spawnStrategy()));
 
         // 显式配置：三种 id 都要能读回来。
         for (SpawnStrategy strategy : SpawnStrategy.values()) {

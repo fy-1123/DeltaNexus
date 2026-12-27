@@ -27,7 +27,7 @@ import java.util.function.Predicate;
  *   <li>原版容器 {@link Container}（实现类位于 {@code net.minecraft.*}）且格数 ≥ 9，合成格除外。</li>
  * </ul>
  *
- * <p>此外的模组容器需经 {@code /dn grid register <类名>}、Web 编辑器或
+ * <p>此外的模组容器需经 {@code /dn grid register <类名>} 或
  * {@code common.toml} 的 {@code registered_containers} 显式注册；
  * 兼容开关 {@code legacy_any_container = true} 可恢复 0.2.x 的「所有 ≥9 格容器一律接管」行为。</p>
  *

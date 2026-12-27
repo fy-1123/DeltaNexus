@@ -1,5 +1,7 @@
 package com.deltanexus.system.match.raid;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -13,7 +15,8 @@ import java.util.Random;
  *   <li>{@link SpawnStrategy#RANDOM} —— 按 {@link RaidDefinition.SpawnPoint#weight()} 做加权随机，
  *       展开式权重累加 + {@link Random} 固定种子（{@code seed + playerIndex * 黄金比例常数}）
  *       保证同输入同结果，因此 GameTest 可以精确断言，服务端也可以在玩家重连/回放时复现同一出生点；</li>
- *   <li>{@link SpawnStrategy#TEAM} —— 同队共用一处：按队伍 id 决定下标，同队恒定、异队错开。</li>
+ *   <li>{@link SpawnStrategy#TEAM} —— 同队共用一处：按本局种子把出生点下标洗牌，队号取槽位；
+ *       同一局里同队恒定、异队错开，换一局（换种子）重新分布。</li>
  * </ul>
  *
  * <p>边界约定：
@@ -121,52 +124,58 @@ public final class SpawnAllocator {
     }
 
     /**
-     * 队伍共用策略：由队伍 id 稳定地映射到一个下标。
+     * 队伍共用策略：按本局种子把出生点下标洗牌，队号取对应槽位。
      *
-     * <p>两种形态：</p>
+     * <p>26 期改成「每局随机、同队共用」（用户反馈：默认同队共用，但每局要换出生点）：</p>
      * <ol>
-     *   <li>{@code team-<n>}（{@link TeamAllocator} 生成的形态）→ 取 {@code n - 1} 对点数取模，
-     *       于是"一队一处、三队三处"，管理员看配置就能对上；</li>
-     *   <li>其它自定义队名 → 用 {@code hashCode} 打散，保证同队恒定（不同队有概率撞点，
-     *       但撞点不会让整队分散，这是可接受的——队伍数通常远小于出生点数）。</li>
+     *   <li>先按 {@code seed} 对下标做 Fisher–Yates 洗牌——同一个种子下所有人算出的顺序完全一致；</li>
+     *   <li>{@code team-<n>}（{@link TeamAllocator} 形态）取槽位 {@code (n - 1) mod size}；</li>
+     *   <li>其它自定义队名用 {@code hashCode} 落槽位，同队恒定（不同队有概率撞点）。</li>
      * </ol>
      *
      * <p>队伍 id 存在但解析不出序号时<b>不</b>退化成随机：退化成随机会让同一支队伍的不同成员
-     * 落到不同点，直接违背"同队共用一处"的语义。这里宁可撞点。</p>
+     * 落到不同点，直接违背"同队共用一处"的语义。</p>
      */
     private static RaidDefinition.SpawnPoint teamShared(List<RaidDefinition.SpawnPoint> spawns,
                                                         String teamId,
                                                         int playerIndex,
                                                         long seed) {
         int size = spawns.size();
-        int index = teamIndex(teamId, size);
-        if (index < 0) {
+        if (size <= 0) {
+            return null;
+        }
+        String key = teamId == null ? "" : teamId.trim();
+        if (key.isEmpty()) {
             return weightedRandom(spawns, playerIndex, seed);
         }
+        List<Integer> order = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            order.add(i);
+        }
+        Random random = new Random(mixSeed(seed) * 31L + 0x5F3759DFL);
+        for (int i = size - 1; i > 0; i--) {
+            int j = random.nextInt(i + 1);
+            Collections.swap(order, i, j);
+        }
+        int ordinal = teamOrdinal(key);
+        int slot = ordinal >= 0 ? Math.floorMod(ordinal, size) : Math.floorMod(key.hashCode(), size);
+        int index = order.get(slot);
         RaidDefinition.SpawnPoint spawn = spawns.get(index);
         return spawn != null ? spawn : nearestNonNull(spawns, index);
     }
 
     /**
-     * @return 队伍 id 对应的出生点下标（已对 {@code size} 取模）；无法映射时返回 -1
+     * @return {@code team-<n>} 的零基序号（{@code team-1} → 0）；非该形态返回 -1
      */
-    private static int teamIndex(String teamId, int size) {
-        if (size <= 0 || teamId == null) {
+    private static int teamOrdinal(String teamId) {
+        if (teamId == null || !teamId.startsWith(TEAM_ID_PREFIX)) {
             return -1;
         }
-        String key = teamId.trim();
-        if (key.isEmpty()) {
+        try {
+            return Integer.parseInt(teamId.substring(TEAM_ID_PREFIX.length())) - 1;
+        } catch (NumberFormatException ignored) {
             return -1;
         }
-        if (key.startsWith(TEAM_ID_PREFIX)) {
-            try {
-                int ordinal = Integer.parseInt(key.substring(TEAM_ID_PREFIX.length()));
-                return Math.floorMod(ordinal - 1, size);
-            } catch (NumberFormatException ignored) {
-                // 落到下面的哈希分支（team-alpha 这种自定义名）
-            }
-        }
-        return Math.floorMod(key.hashCode(), size);
     }
 
     /**

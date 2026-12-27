@@ -15,6 +15,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import javax.annotation.Nullable;
@@ -370,8 +371,11 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
         private final Grid grid;
         private final boolean clearMode;
 
-        private int cursor;
+        private long cursor;
         private final long total;
+        /** 上一次确保加载的目标区块坐标；游标跨区块时才重新 ensure，避免每格查 9 次。 */
+        private int lastEnsureChunkX = Integer.MIN_VALUE;
+        private int lastEnsureChunkZ = Integer.MIN_VALUE;
 
         private CopyJob(String matchId, MatchDefinition.Bounds bounds, Grid grid, boolean clearMode) {
             this.matchId = matchId;
@@ -421,12 +425,12 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
             int sizeZ = bounds.sizeZ();
             int processed = 0;
             while (cursor < total && processed < budget) {
-                int index = cursor++;
+                long index = cursor++;
                 processed++;
-                int localX = index % sizeX;
-                int remainder = index / sizeX;
-                int localZ = remainder % sizeZ;
-                int localY = remainder / sizeZ;
+                int localX = (int) (index % sizeX);
+                long remainder = index / sizeX;
+                int localZ = (int) (remainder % sizeZ);
+                int localY = (int) (remainder / sizeZ);
 
                 int sourceX = bounds.minX() + localX;
                 int sourceY = bounds.minY() + localY;
@@ -434,6 +438,16 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
                 int targetX = grid.originX() + localX;
                 int targetY = sourceY;
                 int targetZ = grid.originZ() + localZ;
+
+                int targetChunkX = targetX >> 4;
+                int targetChunkZ = targetZ >> 4;
+                if (targetChunkX != lastEnsureChunkX || targetChunkZ != lastEnsureChunkZ) {
+                    // 目标区块及其 3×3 邻域先 ensure FULL：南瓜类方块 onPlace → BlockPattern.find
+                    // 用 loadChunks=false 读邻居，未加载区块会让 BlockInWorld.getState() 返回 null → NPE。
+                    ensureChunksAround(target, targetChunkX, targetChunkZ);
+                    lastEnsureChunkX = targetChunkX;
+                    lastEnsureChunkZ = targetChunkZ;
+                }
 
                 BlockPos targetPos = new BlockPos(targetX, targetY, targetZ);
                 if (clearMode) {
@@ -466,6 +480,15 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
             if (done()) {
                 // 收尾：把改动过的区块一次性推给客户端，比逐格发包便宜得多。
                 flushChunks(target);
+            }
+        }
+
+        /** 把目标区块及其 3×3 邻域以 FULL 状态加载到内存（尚未加载时才真正生成）。 */
+        private static void ensureChunksAround(ServerLevel target, int chunkX, int chunkZ) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    target.getChunk(chunkX + dx, chunkZ + dz, ChunkStatus.FULL, true);
+                }
             }
         }
 

@@ -163,6 +163,7 @@ public final class ExtractPoint {
     private final ExtractRequirement requirement;
     private final ExtractTime time;
     private final ExtractSettlementMode settlement;
+    private final int maxOpens;
 
     private ExtractPoint(String id,
                          String displayNameKey,
@@ -173,7 +174,8 @@ public final class ExtractPoint {
                          boolean enabled,
                          ExtractRequirement requirement,
                          ExtractTime time,
-                         ExtractSettlementMode settlement) {
+                         ExtractSettlementMode settlement,
+                         int maxOpens) {
         this.id = id;
         // W14：display_name 一律按字面量保存；旧翻译键（match.extract.* / *.name）在此回退为 id。
         this.displayNameKey = ExtractNames.resolve(displayNameKey, id);
@@ -186,6 +188,7 @@ public final class ExtractPoint {
         this.requirement = requirement == null ? ExtractRequirement.none() : requirement;
         this.time = time == null ? ExtractTime.defaults() : time;
         this.settlement = settlement == null ? ExtractSettlementMode.STAY : settlement;
+        this.maxOpens = Math.max(0, maxOpens);
     }
 
     /** @return 撤离点 id（即 {@code points} 映射的键）。 */
@@ -243,6 +246,11 @@ public final class ExtractPoint {
     /** @return 结算模式（永不 null）。 */
     public ExtractSettlementMode settlement() {
         return settlement;
+    }
+
+    /** @return 本局最多开启次数（{@code <=0} 视为不限）。 */
+    public int maxOpens() {
+        return maxOpens;
     }
 
     /**
@@ -346,7 +354,8 @@ public final class ExtractPoint {
                     boolOr(json, "enabled", true),
                     ExtractRequirement.fromJson(objOr(json, "requirement")),
                     ExtractTime.fromJson(json),
-                    settlement);
+                    settlement,
+                    intOr(json, "max_opens", 1));
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 撤离点 {} 解析失败，已跳过：{}", id, e.toString());
             return null;
@@ -377,6 +386,7 @@ public final class ExtractPoint {
         json.add("requirement", ExtractRequirement.none().toJson());
         json.add("time", ExtractTime.defaults().toJson());
         json.addProperty("settlement", ExtractSettlementMode.STAY.id());
+        json.addProperty("max_opens", 1);
         return json;
     }
 
@@ -406,6 +416,7 @@ public final class ExtractPoint {
         json.add("requirement", requirement.toJson());
         json.add("time", time.toJson());
         json.addProperty("settlement", settlement.id());
+        json.addProperty("max_opens", maxOpens);
         return json;
     }
 
@@ -460,6 +471,22 @@ public final class ExtractPoint {
                 if (!value.isEmpty()) {
                     return value;
                 }
+            }
+        } catch (RuntimeException ignored) {
+            // 容错：坏值返回 fallback
+        }
+        return fallback;
+    }
+
+    private static int intOr(JsonObject json, String key, int fallback) {
+        if (json == null) {
+            return fallback;
+        }
+        try {
+            JsonElement element = json.get(key);
+            if (element != null && element.isJsonPrimitive()
+                    && element.getAsJsonPrimitive().isNumber()) {
+                return element.getAsInt();
             }
         } catch (RuntimeException ignored) {
             // 容错：坏值返回 fallback

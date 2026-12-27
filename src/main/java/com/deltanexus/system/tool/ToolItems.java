@@ -52,6 +52,10 @@ public final class ToolItems {
     public static final RegistryObject<Item> TELEPORT_STICK = ITEMS.register("teleport_stick",
             () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.TELEPORT));
 
+    /** 门卡绑定棒（26期新增：选卡后右键门登记并绑定，潜行右键解除登记）。 */
+    public static final RegistryObject<Item> DOOR_CARD_STICK = ITEMS.register("door_card_stick",
+            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.DOOR_CARD));
+
     private ToolItems() {
     }
 

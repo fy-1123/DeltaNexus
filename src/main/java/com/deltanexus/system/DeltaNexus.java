@@ -147,6 +147,10 @@ public class DeltaNexus {
         com.deltanexus.system.test.VoidMatchWorldProviderTests.register();
         // 模组内置 N币（用户 m01327：nexus 货币 / long 余额 / 转账原子性 / 持久化往返）
         com.deltanexus.system.test.InternalEconomyTests.register();
+        // 管理员编辑页（用户 m01663：交易行管理 / 基本设置 快照与权限守卫）
+        com.deltanexus.system.test.AdminSettingsTests.register();
+        // 刷怪器重构（0.6.28：新配置目录 / 旧存档迁移 / 损坏文件保护 / count 规范化）
+        com.deltanexus.system.test.SpawnerRefactorTests.register();
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {
@@ -276,9 +280,6 @@ public class DeltaNexus {
                     com.deltanexus.system.grid.ItemSizeConfig.allCustom().size(),
                     com.deltanexus.system.grid.GridClassConfig.allClasses().size(),
                     com.deltanexus.system.grid.GridClassConfig.allItemClasses().size());
-            // Web 网页编辑器：**永不自动启动**（用户 m01413）。只能 /dn web on 在本次运行内开启，
-            // 服务器重启即失效；host/port/token 仍来自 web-editor.yml。
-            LOGGER.info("[DN] Web 编辑器不自动启动（需 /dn web on 手动开启，重启后失效）");
         }
     }
 }

@@ -270,23 +270,19 @@ public final class PointMarkerService {
             return;
         }
         Set<String> seen = new HashSet<>();
-        for (Spawner spawner : store.spawnersMutable().values()) {
-            if (spawner == null) {
+        for (var entry : store.points().entrySet()) {
+            String name = entry.getKey();
+            Spawner.SpawnerPoint point = entry.getValue();
+            if (name == null || point == null || !point.enabled) {
                 continue;
             }
-            for (String name : spawner.points.keySet()) {
-                Spawner.SpawnerPoint point = spawner.points.get(name);
-                if (point == null || !point.enabled) {
-                    continue;
-                }
-                String key = name.toLowerCase(Locale.ROOT)
-                        + '@' + Math.round(point.x) + ',' + Math.round(point.y) + ',' + Math.round(point.z);
-                if (!seen.add(key)) {
-                    continue;
-                }
-                out.add(PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWNER,
-                        point.x, point.y + 1.0D, point.z, name));
+            String key = name.toLowerCase(Locale.ROOT)
+                    + '@' + Math.round(point.x) + ',' + Math.round(point.y) + ',' + Math.round(point.z);
+            if (!seen.add(key)) {
+                continue;
             }
+            out.add(PointMarkersTypes.of(PointMarkersTypes.TYPE_SPAWNER,
+                    point.x, point.y + 1.0D, point.z, name));
         }
     }
 

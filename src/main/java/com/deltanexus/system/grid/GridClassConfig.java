@@ -39,7 +39,7 @@ import java.util.Map;
  * {@code classes} 的数组里——后者是 {@code [R,G,B,A]} 颜色语义，混进数字会破坏现有颜色解析。
  * 空表不写盘，保持旧文件字节等价。</p>
  *
- * <p>2.0.3Alpha：指令（/dn grid class/setclass）与 Web 编辑器管理；修改后随
+ * <p>2.0.3Alpha：指令（/dn grid class/setclass）与通用配置编辑器管理；修改后随
  * {@code SyncGridSizesPacket} 同步客户端（运行时覆盖，渲染一致）。</p>
  *
  * <p>2.0.7Alpha 重构：配置文件为空/损坏时自动重建默认类（旧实现会静默留下空表，

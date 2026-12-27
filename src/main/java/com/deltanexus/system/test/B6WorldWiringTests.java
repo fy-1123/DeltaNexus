@@ -304,8 +304,8 @@ public class B6WorldWiringTests {
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void toolSticksKeepIdsAndGetGroups(GameTestHelper helper) {
         var modes = com.deltanexus.system.tool.ToolStickItem.Mode.values();
-        if (modes.length != 7) {
-            helper.fail("标记棒应为 7 根（B13-A 删掉安放/拆包两根后剩 7 根、id 不变），实际 " + modes.length);
+        if (modes.length != 8) {
+            helper.fail("标记棒应为 8 根（原 7 根 + 26期门卡绑定棒，旧 id 不变），实际 " + modes.length);
             return;
         }
         // ① 每根棒都有分组；四组都被用到（否则创造页会出现空组）
@@ -325,7 +325,7 @@ public class B6WorldWiringTests {
         String[] expected = {
                 "extract_stick", "raid_spawn_stick", "spawner_point_stick",
                 "loot_roll_stick", "value_stick",
-                "world_rule_stick", "teleport_stick"
+                "world_rule_stick", "teleport_stick", "door_card_stick"
         };
         for (int i = 0; i < expected.length; i++) {
             if (!expected[i].equals(modes[i].id())) {

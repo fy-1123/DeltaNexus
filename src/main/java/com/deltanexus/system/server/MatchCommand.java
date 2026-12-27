@@ -424,11 +424,6 @@ public final class MatchCommand {
         var pos = player.blockPosition();
         MatchDefinition.Bounds bounds = new MatchDefinition.Bounds(
                 first[0], first[1], first[2], pos.getX(), pos.getY(), pos.getZ());
-        if (bounds.volume() > MatchDefinition.Bounds.MAX_VOLUME) {
-            source.sendFailure(Component.translatable("msg.dn.match.admin.raid.bounds.too_big",
-                    bounds.volume(), MatchDefinition.Bounds.MAX_VOLUME));
-            return 0;
-        }
         JsonObject json = definition.toJson();
         json.add("bounds", bounds.toJson());
         RaidDefinition updated = RaidDefinition.fromJson(json, definition.id());

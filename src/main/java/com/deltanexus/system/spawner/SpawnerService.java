@@ -105,6 +105,9 @@ public final class SpawnerService {
         if (s == null) {
             return fail("§c刷兵器不存在：" + name);
         }
+        if (!s.enabled) {
+            return fail("§c刷兵器已停用：" + name);
+        }
 
         // 生成本可用的实体类型（校验）——用于提前报错与日志
         String entityId = resolveEntityId(s, level.random);
@@ -151,7 +154,7 @@ public final class SpawnerService {
             if (n == null || n.isBlank()) {
                 continue;
             }
-            SpawnerPoint p = s.points.get(n);
+            SpawnerPoint p = store.point(n);
             if (p != null && p.enabled) {
                 targets.add(p);
             }
@@ -254,14 +257,11 @@ public final class SpawnerService {
         }
 
         List<String> targets = resolveTargets(store, s);
-        sb.append("  §7目标点位: §f").append(targets.isEmpty() ? "（无）" : targets.size() + " 个");
-        if (s.point != null && !s.point.isBlank()) {
-            sb.append(" §7[引用: ").append(s.point).append("]");
-        }
-        sb.append("\n");
+        sb.append("  §7引用: §f").append(s.points.isEmpty() ? "（无）" : String.join(", ", s.points)).append("\n");
+        sb.append("  §7目标点位: §f").append(targets.isEmpty() ? "（无）" : targets.size() + " 个").append("\n");
 
         for (String t : targets) {
-            SpawnerPoint p = s.points.get(t);
+            SpawnerPoint p = store.point(t);
             if (p == null) {
                 sb.append("    §8(").append(t).append(" 不存在)\n");
                 continue;
@@ -270,10 +270,6 @@ public final class SpawnerService {
                     .append((int) p.x).append(", ").append((int) p.y).append(", ").append((int) p.z)
                     .append(" §7半径 ").append(p.radius)
                     .append(p.enabled ? "" : " §c(禁用)").append("\n");
-        }
-
-        if (s.point != null && !s.point.isBlank() && !s.point.startsWith("group:")) {
-            // 单个点名覆盖，展示它
         }
 
         sb.append("  §7条件: §f").append(s.condition.difficulty.isEmpty() ? "难度不限" : s.condition.difficulty)
@@ -307,11 +303,11 @@ public final class SpawnerService {
     }
 
     static CountSpec parseCount(String raw) {
-        String v = raw == null ? "1" : raw.trim().toLowerCase(java.util.Locale.ROOT);
-        // per-point 与 per_point 两种写法都接受
-        boolean perPoint = v.contains("per-point") || v.contains("per_point");
+        String norm = Spawner.normalizeCount(raw);
+        String v = norm == null ? "1" : norm;
+        boolean perPoint = v.contains("per_point");
         if (perPoint) {
-            v = v.replace("per-point", "").replace("per_point", "").trim().replaceAll("\\s+", "");
+            v = v.replace(" per_point", "").trim();
         }
         if (v.isEmpty()) {
             return new CountSpec(perPoint, 1, 1);

@@ -34,7 +34,7 @@ import java.util.stream.Stream;
  */
 public final class ConfigPaths {
 
-    /** 模组配置模块：决定子目录名（ROOT / SPAWNER / WEB 不加子目录）。 */
+    /** 模组配置模块：决定子目录名（ROOT / WEB 不加子目录）。 */
     public enum Module {
         /** 模组配置根（{@code config/deltanexus/}），如 permissions.json。 */
         ROOT(null),
@@ -51,9 +51,9 @@ public final class ConfigPaths {
         CONTAINER("container"),
         /** DFS（dealt_force_skills）改枪台规则：兑换比与兑换上下限。 */
         DFS("dfs"),
-        /** 刷怪器（无子目录）。 */
-        SPAWNER(null),
-        /** Web 编辑器（无子目录）。 */
+        /** 刷怪器（0.6.28 起在 config/deltanexus/spawner/）。 */
+        SPAWNER("spawner"),
+        /** 旧 Web 编辑器目录占位（无子目录）。 */
         WEB(null);
 
         private final String subdir;
@@ -215,7 +215,9 @@ public final class ConfigPaths {
             new KnownFile(Module.GRID, "grid_classes.json", false, false),
             new KnownFile(Module.GRID, "gear.json", false, false),
             new KnownFile(Module.ROOT, "permissions.json", false, false),
-            new KnownFile(Module.DFS, "dfs_workbench.json", false, false)
+            new KnownFile(Module.DFS, "dfs_workbench.json", false, false),
+            new KnownFile(Module.SPAWNER, "spawners.json", false, false),
+            new KnownFile(Module.SPAWNER, "groups.json", false, false)
     );
 
     /** 串行化迁移（多线程首次初始化时避免同一文件被并发改名的噪音日志）。 */
@@ -238,7 +240,7 @@ public final class ConfigPaths {
         return base;
     }
 
-    /** 模块目录（ROOT / SPAWNER / WEB 返回 {@link #base()}）。 */
+    /** 模块目录（ROOT / WEB 返回 {@link #base()}）。 */
     public Path dir(Module module) {
         String sub = module == null ? null : module.subdir();
         return sub == null || sub.isEmpty() ? base : base.resolve(sub);

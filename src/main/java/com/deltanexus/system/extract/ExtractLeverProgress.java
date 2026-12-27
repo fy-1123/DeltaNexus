@@ -82,6 +82,14 @@ public final class ExtractLeverProgress {
         TRIGGERED.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
+    /** 清理某战局某个撤离点的全部拉闸进度（round_end 一轮结束后重置，等待下一次拉闸）。 */
+    public static void clearPoint(String matchId, String pointId) {
+        if (blank(matchId) || blank(pointId)) {
+            return;
+        }
+        TRIGGERED.remove(key(matchId, pointId));
+    }
+
     /** 清理全部进度（配置热重载 / GameTest）。 */
     public static void clearAll() {
         TRIGGERED.clear();

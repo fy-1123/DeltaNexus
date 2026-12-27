@@ -85,6 +85,16 @@ public final class ExtractService {
     /** 每个玩家上次下发的状态条数（用于在清空时补一包空列表）。 */
     private static final ConcurrentMap<UUID, Integer> LAST_SENT_SIZE = new ConcurrentHashMap<>();
 
+    /** round_end 模式的共享倒计时窗口（每个「战局 × 撤离点」一个）。 */
+    private static final class RoundState {
+        long startMs;
+        long deadlineMs;
+        int opensUsed;
+    }
+
+    /** round_end 共享窗口表：键 = matchId + '\u0000' + pointId。 */
+    private static final ConcurrentMap<String, RoundState> ROUND_STATES = new ConcurrentHashMap<>();
+
     private static volatile long tickCounter;
     private static volatile boolean probeRequested;
 
@@ -124,13 +134,14 @@ public final class ExtractService {
             if (definition == null) {
                 continue;
             }
+            tickRoundEnd(server, raid, nowMs, online, phaseChanged);
             for (ServerPlayer player : online) {
                 if (!raid.playersView().containsKey(player.getUUID())) {
                     continue;
                 }
                 // D4：可用点按玩家所在队伍过滤（全局 extract_points ∪ team_extract_points[teamId]）。
                 // 必须放到玩家循环内：同一战局不同队伍看到的点可能不同，且「只配了队伍点」时全局为空。
-                List<String> pointRefs = definition.allowedExtractPoints(raid.teamIdOf(player.getUUID()));
+                List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
                 if (pointRefs.isEmpty()) {
                     continue;
                 }
@@ -138,6 +149,10 @@ public final class ExtractService {
                 for (String pointRef : pointRefs) {
                     ExtractPoint point = ExtractConfig.byId(pointRef);
                     if (point == null || !point.enabled()) {
+                        continue;
+                    }
+                    if (point.settlement() == ExtractSettlementMode.ROUND_END) {
+                        // round_end：共享倒计时由 tickRoundEnd 统一推进与结算，不走上限每人计时器
                         continue;
                     }
                     Key key = new Key(raid.id(), player.getUUID(), point.id());
@@ -204,7 +219,7 @@ public final class ExtractService {
             return List.of();
         }
         // D4：HUD 只下发该玩家队伍实际可用的点（否则客户端会显示不可用的撤离点）
-        List<String> pointRefs = definition.allowedExtractPoints(raid.teamIdOf(player.getUUID()));
+        List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
         if (pointRefs.isEmpty()) {
             return List.of();
         }
@@ -216,10 +231,13 @@ public final class ExtractService {
             if (point == null || !point.enabled()) {
                 continue;
             }
+            boolean roundEnd = point.settlement() == ExtractSettlementMode.ROUND_END;
             Key key = new Key(raid.id(), player.getUUID(), point.id());
             Cell cell = CELLS.get(key);
             ExtractTimer.State state;
-            if (cell != null && cell.state != null) {
+            if (roundEnd) {
+                state = roundEndState(raid, point, now);
+            } else if (cell != null && cell.state != null) {
                 state = cell.state;
             } else {
                 boolean inRegion = point.contains(dimensionId, player.getX(), player.getY(), player.getZ());
@@ -230,7 +248,10 @@ public final class ExtractService {
             double[] center = centerOf(point);
             double[] geometry = geometryOf(point);
             // B11 第 6 条：usable = 条件是否满足（与玩家位置无关，用户 m09194 定的判据）
-            boolean usable = requirementSatisfied(player, raid, point);
+            boolean usable = requirementSatisfied(player, raid, point)
+                    && (!roundEnd || !isRoundEndExhausted(raid.id(), point));
+            int seconds = ExtractTimer.secondsLeft(state, now, point.time().warmupMs(),
+                    roundEnd ? point.time().roundMs() : point.time().stayMs());
             // B12-F：把拉闸点解析成坐标一起下发（自带坐标优先，老配置回落刷兵点位组）
             List<ExtractLeverService.LeverTarget> leverTargets = List.of();
             if (point.requirement() != null
@@ -247,7 +268,7 @@ public final class ExtractService {
                     point.displayNameKey(),
                     state.phase().ordinal(),
                     requirementSummary(player, point),
-                    ExtractTimer.secondsLeft(state, now, point.time().warmupMs(), point.time().stayMs()),
+                    seconds,
                     center[0], center[1], center[2],
                     point.dimension(),
                     point.shape() == null ? "" : point.shape().id(),
@@ -346,7 +367,11 @@ public final class ExtractService {
         ExtractPoint point = ExtractConfig.byId(pointId.trim());
         // D4：只有该玩家队伍可用的点才允许结算（全局点 ∪ 队伍专属点；队伍点为空时等价于旧的全局判断）
         if (point == null || !point.enabled()
-                || !definition.allowedExtractPoints(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+                || !raid.allowedExtractsFor(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+            return false;
+        }
+        if (point.settlement() == ExtractSettlementMode.ROUND_END) {
+            // round_end：倒计时结束由 tick 统一把区域内玩家全部撤离，无需手动确认
             return false;
         }
         String dimensionId = dimensionId(player);
@@ -387,6 +412,11 @@ public final class ExtractService {
         if (matchId == null || matchId.isBlank() || pointId == null || pointId.isBlank()) {
             return;
         }
+        ExtractPoint point = ExtractConfig.byId(pointId);
+        if (point != null && point.settlement() == ExtractSettlementMode.ROUND_END
+                && isRoundEndExhausted(matchId, point)) {
+            return;
+        }
         OPEN_LEVERS.computeIfAbsent(matchId, ignored -> ConcurrentHashMap.newKeySet()).add(pointId);
         probeRequested = true;
     }
@@ -398,6 +428,7 @@ public final class ExtractService {
         }
         OPEN_LEVERS.remove(matchId);
         ExtractLeverProgress.clearRaid(matchId);
+        ROUND_STATES.keySet().removeIf(key -> key.startsWith(matchId + '\u0000'));
     }
 
     /** @return 某战局某撤离点的拉闸需求是否已满足。 */
@@ -481,6 +512,101 @@ public final class ExtractService {
         }
     }
 
+    // ------------------------------------------------------------------
+    // round_end 模式：拉闸后共享倒计时，时间到后区域内所有玩家全部撤离
+    // ------------------------------------------------------------------
+
+    private static String roundKey(String matchId, String pointId) {
+        return matchId + '\u0000' + pointId;
+    }
+
+    private static RoundState roundState(RaidMatchInstance raid, ExtractPoint point) {
+        return ROUND_STATES.computeIfAbsent(roundKey(raid.id(), point.id()), ignored -> new RoundState());
+    }
+
+    private static boolean isRoundEndExhausted(String matchId, ExtractPoint point) {
+        if (point == null || point.maxOpens() <= 0) {
+            return false;
+        }
+        RoundState state = ROUND_STATES.get(roundKey(matchId, point.id()));
+        return state != null && state.opensUsed >= point.maxOpens();
+    }
+
+    private static boolean roundEndLeverOpen(RaidMatchInstance raid, ExtractPoint point) {
+        ExtractRequirement requirement = point.requirement();
+        return requirement != null && requirement.mode() == ExtractRequirement.Mode.LEVER
+                && isLeverOpen(raid.id(), point.id());
+    }
+
+    private static ExtractTimer.State roundEndState(RaidMatchInstance raid, ExtractPoint point, long nowMs) {
+        RoundState state = ROUND_STATES.get(roundKey(raid.id(), point.id()));
+        if (state != null && state.deadlineMs > 0L) {
+            return new ExtractTimer.State(ExtractTimer.Phase.COUNTING, state.startMs, state.startMs);
+        }
+        if (roundEndLeverOpen(raid, point) && !isRoundEndExhausted(raid.id(), point)) {
+            // 倒计时将在下一 tick 的 tickRoundEnd 里开启
+            return new ExtractTimer.State(ExtractTimer.Phase.COUNTING, nowMs, nowMs);
+        }
+        return new ExtractTimer.State(ExtractTimer.Phase.WAITING_REQUIREMENT, nowMs, 0L);
+    }
+
+    private static void tickRoundEnd(MinecraftServer server, RaidMatchInstance raid, long nowMs,
+                                     List<ServerPlayer> online, Set<UUID> phaseChanged) {
+        for (String pointRef : raid.availableExtracts()) {
+            ExtractPoint point = ExtractConfig.byId(pointRef);
+            if (point == null || !point.enabled() || point.settlement() != ExtractSettlementMode.ROUND_END) {
+                continue;
+            }
+            RoundState state = roundState(raid, point);
+            if (state.deadlineMs <= 0L) {
+                if (roundEndLeverOpen(raid, point) && !isRoundEndExhausted(raid.id(), point)) {
+                    state.startMs = nowMs;
+                    state.deadlineMs = nowMs + point.time().roundMs();
+                    for (ServerPlayer player : online) {
+                        if (raid.playersView().containsKey(player.getUUID())) {
+                            phaseChanged.add(player.getUUID());
+                        }
+                    }
+                }
+                continue;
+            }
+            if (nowMs < state.deadlineMs) {
+                continue;
+            }
+            // 时间到：一次性把区域内所有可用玩家全部撤离，然后重置拉闸、允许下一次拉闸
+            state.deadlineMs = 0L;
+            state.startMs = 0L;
+            state.opensUsed++;
+            Set<String> open = OPEN_LEVERS.get(raid.id());
+            if (open != null) {
+                open.remove(point.id());
+                if (open.isEmpty()) {
+                    OPEN_LEVERS.remove(raid.id(), open);
+                }
+            }
+            ExtractLeverProgress.clearPoint(raid.id(), point.id());
+            List<ServerPlayer> toEvacuate = new ArrayList<>();
+            for (ServerPlayer player : online) {
+                if (!raid.playersView().containsKey(player.getUUID())) {
+                    continue;
+                }
+                if (!raid.allowedExtractsFor(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+                    continue;
+                }
+                if (!point.contains(dimensionId(player), player.getX(), player.getY(), player.getZ())) {
+                    continue;
+                }
+                toEvacuate.add(player);
+            }
+            for (ServerPlayer player : toEvacuate) {
+                ExtractSettlement.settle(server, player, raid, point);
+                sendTo(player);
+                phaseChanged.add(player.getUUID());
+            }
+            probeRequested = true;
+        }
+    }
+
     /**
      * 清掉某玩家全部撤离点追踪（玩家退出/死亡移除时调用，避免状态表残留）。
      *
@@ -500,6 +626,7 @@ public final class ExtractService {
     public static void invalidateAll() {
         CELLS.clear();
         OPEN_LEVERS.clear();
+        ROUND_STATES.clear();
         ExtractLeverProgress.clearAll();
         probeRequested = true;
     }
@@ -508,6 +635,7 @@ public final class ExtractService {
     public static void clearForTests() {
         CELLS.clear();
         OPEN_LEVERS.clear();
+        ROUND_STATES.clear();
         ExtractLeverProgress.clearAll();
         LAST_SENT_SIZE.clear();
         tickCounter = 0L;

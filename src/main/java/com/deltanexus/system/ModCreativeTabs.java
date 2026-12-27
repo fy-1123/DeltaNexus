@@ -67,6 +67,7 @@ public final class ModCreativeTabs {
                         accept(output, ToolItems.EXTRACT_STICK);
                         accept(output, ToolItems.RAID_SPAWN_STICK);
                         accept(output, ToolItems.SPAWNER_POINT_STICK);
+                        accept(output, ToolItems.DOOR_CARD_STICK);
                         // 战利品组
                         accept(output, ToolItems.LOOT_ROLL_STICK);
                         accept(output, ToolItems.VALUE_STICK);

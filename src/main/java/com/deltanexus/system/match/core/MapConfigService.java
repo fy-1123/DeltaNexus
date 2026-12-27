@@ -50,7 +50,8 @@ public final class MapConfigService {
                               double minX, double minY, double minZ,
                               double maxX, double maxY, double maxZ,
                               double centerX, double centerY, double centerZ,
-                              double radius, double height, boolean enabled) {
+                              double radius, double height, boolean enabled,
+                              double probability) {
     }
 
     /** 面板一行地图摘要 + 两套列表。 */
@@ -124,7 +125,8 @@ public final class MapConfigService {
                         cylinder == null ? 0.0D : cylinder.z(),
                         cylinder == null ? 0.0D : cylinder.radius(),
                         cylinder == null ? 0.0D : cylinder.height(),
-                        point.enabled()));
+                        point.enabled(),
+                        definition.extractProbabilities().getOrDefault(point.id(), 1.0D)));
             }
             out.add(new MapEntry(
                     definition.id(),
@@ -183,10 +185,12 @@ public final class MapConfigService {
                 case "bounds_a_set" -> setBoundsCorner(player, id, true, value, value2, value3);
                 case "bounds_b_set" -> setBoundsCorner(player, id, false, value, value2, value3);
                 case "add_spawn" -> addSpawn(player, id);
+                case "spawn_place" -> placeSpawn(id, value, value2, value3);
                 case "del_spawn" -> deleteSpawn(id, index);
                 case "tp_spawn" -> teleportSpawn(player, id, index);
                 case "spawn_set" -> setSpawn(id, index, value, value2, value3);
                 case "add_extract" -> addExtract(player, id);
+                case "extract_place" -> placeExtract(id, value, value2, value3);
                 case "del_extract" -> deleteExtract(id, pointId);
                 case "tp_extract" -> teleportExtract(player, id, pointId);
                 case "extract_shape" -> setExtractShape(id, pointId, shape);
@@ -196,6 +200,10 @@ public final class MapConfigService {
                 case "extract_center_set" -> setExtractCenterAt(id, pointId, value, value2, value3);
                 case "extract_radius" -> setExtractRadius(id, pointId, value);
                 case "extract_box_set" -> setExtractBox(id, pointId, value, value2, value3);
+                case "extract_min_set" -> setExtractBoxCorner(id, pointId, value, value2, value3, true);
+                case "extract_max_set" -> setExtractBoxCorner(id, pointId, value, value2, value3, false);
+                case "extract_box_center" -> setExtractBoxCenter(id, pointId, value, value2, value3);
+                case "extract_chance" -> setExtractChance(id, pointId, value);
                 case "team_max_teams" -> setTeamLimit(id, "max_teams", (int) Math.round(value));
                 case "team_max_size" -> setTeamLimit(id, "max_size", (int) Math.round(value));
                 default -> fail("msg.dn.mapcfg.unknown", verb);
@@ -323,11 +331,7 @@ public final class MapConfigService {
         if (bounds.isSingleBlock()) {
             return fail("msg.dn.mapcfg.bounds_too_small", id);
         }
-        if (bounds.volume() > MatchDefinition.Bounds.MAX_VOLUME) {
-            return fail("msg.dn.mapcfg.too_big", Long.toString(bounds.volume()));
-        }
-        boolean saved = writeRaid(id, json -> json.add("bounds", bounds.toJson()));
-        if (!saved) {
+        if (!writeRaid(id, json -> json.add("bounds", bounds.toJson()))) {
             return fail("msg.dn.mapcfg.save_failed", id);
         }
         PENDING.remove(player.getUUID());
@@ -389,9 +393,6 @@ public final class MapConfigService {
     private static Result saveBounds(ServerPlayer player, String id, MatchDefinition.Bounds bounds) {
         if (bounds.isSingleBlock()) {
             return fail("msg.dn.mapcfg.bounds_too_small", id);
-        }
-        if (bounds.volume() > MatchDefinition.Bounds.MAX_VOLUME) {
-            return fail("msg.dn.mapcfg.too_big", Long.toString(bounds.volume()));
         }
         if (!writeRaid(id, json -> json.add("bounds", bounds.toJson()))) {
             return fail("msg.dn.mapcfg.save_failed", id);
@@ -551,6 +552,29 @@ public final class MapConfigService {
         return ok("msg.dn.mapcfg.spawn_added", id, list());
     }
 
+    /** 在指定坐标直接放置一个出生点（26 期图形编辑器用；yaw/pitch 记 0、weight 1）。 */
+    private static Result placeSpawn(String id, double x, double y, double z) {
+        if (id == null || MatchRegistry.byId(id).isEmpty()) {
+            return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
+        }
+        if (!writeRaid(id, json -> {
+            JsonArray spawns = json.has("spawns") && json.get("spawns").isJsonArray()
+                    ? json.getAsJsonArray("spawns") : new JsonArray();
+            JsonObject spawn = new JsonObject();
+            spawn.addProperty("x", x);
+            spawn.addProperty("y", y);
+            spawn.addProperty("z", z);
+            spawn.addProperty("yaw", 0.0D);
+            spawn.addProperty("pitch", 0.0D);
+            spawn.addProperty("weight", 1);
+            spawns.add(spawn);
+            json.add("spawns", spawns);
+        })) {
+            return fail("msg.dn.mapcfg.save_failed", id);
+        }
+        return ok("msg.dn.mapcfg.spawn_added", id, list());
+    }
+
     private static Result deleteSpawn(String id, int index) {
         if (id == null || MatchRegistry.byId(id).isEmpty()) {
             return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
@@ -610,6 +634,47 @@ public final class MapConfigService {
         JsonObject point = ExtractPoint.defaultJson(pointId);
         point.addProperty("display_name", "撤离点 " + (definition.extractPoints().size() + 1));
         point.addProperty("dimension", dimension);
+        point.addProperty("shape", "box");
+        JsonObject box = new JsonObject();
+        box.addProperty("min_x", x - 2.0D);
+        box.addProperty("min_y", y - 1.0D);
+        box.addProperty("min_z", z - 2.0D);
+        box.addProperty("max_x", x + 2.0D);
+        box.addProperty("max_y", y + 3.0D);
+        box.addProperty("max_z", z + 2.0D);
+        point.add("box", box);
+        point.remove("cylinder");
+        point.addProperty("enabled", true);
+        if (!writePoint(pointId, point)) {
+            return fail("msg.dn.mapcfg.save_extract_failed", pointId);
+        }
+        if (!writeRaid(id, json -> {
+            JsonArray extracts = json.has("extract_points") && json.get("extract_points").isJsonArray()
+                    ? json.getAsJsonArray("extract_points") : new JsonArray();
+            extracts.add(pointId);
+            json.add("extract_points", extracts);
+        })) {
+            return fail("msg.dn.mapcfg.save_failed", id);
+        }
+        return ok("msg.dn.mapcfg.extract_added", pointId, list());
+    }
+
+    /** 在指定坐标直接放置一个默认 4×4×4 矩形撤离点（26 期图形编辑器用）。 */
+    private static Result placeExtract(String id, double x, double y, double z) {
+        if (id == null || MatchRegistry.byId(id).isEmpty()) {
+            return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
+        }
+        RaidDefinition definition = MatchRegistry.byId(id).orElse(null);
+        if (definition == null || definition.extractPoints().size() >= MAX_EXTRACTS) {
+            return fail("msg.dn.mapcfg.extract_full", id);
+        }
+        String pointId = newExtractId(id);
+        if (pointId == null) {
+            return fail("msg.dn.mapcfg.extract_full", id);
+        }
+        JsonObject point = ExtractPoint.defaultJson(pointId);
+        point.addProperty("display_name", "撤离点 " + (definition.extractPoints().size() + 1));
+        point.addProperty("dimension", definition.dimension());
         point.addProperty("shape", "box");
         JsonObject box = new JsonObject();
         box.addProperty("min_x", x - 2.0D);
@@ -722,6 +787,115 @@ public final class MapConfigService {
         }
         player.teleportTo(level, x, y, z, player.getYRot(), player.getXRot());
         return ok("msg.dn.mapcfg.teleported", id, list());
+    }
+
+    /**
+     * 2D 图形编辑器用：只改矩形撤离点的一个角，另一个角保持不变。
+     *
+     * @param minCorner true 改 min 角、false 改 max 角；两个角自动按大小排序，
+     *                  Y 至少补 3 格（与 A/B 记录一致）
+     */
+    private static Result setExtractBoxCorner(String id, String pointId,
+                                              double x, double y, double z, boolean minCorner) {
+        if (!belongsTo(id, pointId)) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        ExtractPoint point = ExtractConfig.byId(pointId);
+        if (point == null) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        double ox;
+        double oy;
+        double oz;
+        if (point.box() != null) {
+            ox = minCorner ? point.box().maxX() : point.box().minX();
+            oy = minCorner ? point.box().maxY() : point.box().minY();
+            oz = minCorner ? point.box().maxZ() : point.box().minZ();
+        } else if (point.cylinder() != null) {
+            ox = point.cylinder().x() + (minCorner ? point.cylinder().radius() : -point.cylinder().radius());
+            oy = point.cylinder().y() + (minCorner ? point.cylinder().height() : 0.0D);
+            oz = point.cylinder().z() + (minCorner ? point.cylinder().radius() : -point.cylinder().radius());
+        } else {
+            ox = x;
+            oy = y;
+            oz = z;
+        }
+        double minY = Math.min(y, oy);
+        double maxY = Math.max(y, oy);
+        if (maxY - minY < 3.0D) {
+            maxY = minY + 3.0D;
+        }
+        final double boxMinX = Math.min(x, ox);
+        final double boxMaxX = Math.max(x, ox);
+        final double boxMinY = minY;
+        final double boxMaxY = maxY;
+        final double boxMinZ = Math.min(z, oz);
+        final double boxMaxZ = Math.max(z, oz);
+        boolean saved = mutatePoint(pointId, json -> {
+            json.addProperty("shape", "box");
+            json.addProperty("enabled", true);
+            JsonObject box = new JsonObject();
+            box.addProperty("min_x", boxMinX);
+            box.addProperty("min_y", boxMinY);
+            box.addProperty("min_z", boxMinZ);
+            box.addProperty("max_x", boxMaxX);
+            box.addProperty("max_y", boxMaxY);
+            box.addProperty("max_z", boxMaxZ);
+            json.add("box", box);
+        });
+        return saved ? ok("msg.dn.mapcfg.extract_saved", pointId, list())
+                : fail("msg.dn.mapcfg.save_extract_failed", pointId);
+    }
+
+    /** 2D 图形编辑器用：按中心移动矩形撤离点，长宽高保持不变（y 视为新的 minY）。 */
+    private static Result setExtractBoxCenter(String id, String pointId,
+                                              double x, double y, double z) {
+        if (!belongsTo(id, pointId)) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        ExtractPoint point = ExtractConfig.byId(pointId);
+        if (point == null) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        double width;
+        double depth;
+        double height;
+        if (point.box() != null) {
+            width = point.box().maxX() - point.box().minX();
+            depth = point.box().maxZ() - point.box().minZ();
+            height = point.box().maxY() - point.box().minY();
+        } else if (point.cylinder() != null) {
+            width = point.cylinder().radius() * 2.0D;
+            depth = point.cylinder().radius() * 2.0D;
+            height = point.cylinder().height();
+        } else {
+            width = 4.0D;
+            depth = 4.0D;
+            height = 3.0D;
+        }
+        if (height < 3.0D) {
+            height = 3.0D;
+        }
+        final double boxMinX = x - width / 2.0D;
+        final double boxMaxX = x + width / 2.0D;
+        final double boxMinY = y;
+        final double boxMaxY = y + height;
+        final double boxMinZ = z - depth / 2.0D;
+        final double boxMaxZ = z + depth / 2.0D;
+        boolean saved = mutatePoint(pointId, json -> {
+            json.addProperty("shape", "box");
+            json.addProperty("enabled", true);
+            JsonObject box = new JsonObject();
+            box.addProperty("min_x", boxMinX);
+            box.addProperty("min_y", boxMinY);
+            box.addProperty("min_z", boxMinZ);
+            box.addProperty("max_x", boxMaxX);
+            box.addProperty("max_y", boxMaxY);
+            box.addProperty("max_z", boxMaxZ);
+            json.add("box", box);
+        });
+        return saved ? ok("msg.dn.mapcfg.extract_saved", pointId, list())
+                : fail("msg.dn.mapcfg.save_extract_failed", pointId);
     }
 
     private static Result setExtractShape(String id, String pointId, String shape) {
@@ -862,6 +1036,36 @@ public final class MapConfigService {
         });
         return saved ? ok("msg.dn.mapcfg.extract_center", pointId, list())
                 : fail("msg.dn.mapcfg.save_extract_failed", pointId);
+    }
+
+    /** 设置撤离点出现概率（0..1；≥0.999 视为必出，写盘时去掉该键）。写进战局定义 extract_probabilities。 */
+    private static Result setExtractChance(String id, String pointId, double value) {
+        if (id == null || MatchRegistry.byId(id).isEmpty()) {
+            return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
+        }
+        if (!belongsTo(id, pointId)) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        double chance = Math.max(0.0D, Math.min(1.0D, value));
+        boolean clear = chance >= 0.999D;
+        if (!writeRaid(id, json -> {
+            JsonObject probs = json.has("extract_probabilities")
+                    && json.get("extract_probabilities").isJsonObject()
+                    ? json.getAsJsonObject("extract_probabilities") : new JsonObject();
+            if (clear) {
+                probs.remove(pointId);
+            } else {
+                probs.addProperty(pointId, chance);
+            }
+            if (probs.size() == 0) {
+                json.remove("extract_probabilities");
+            } else {
+                json.add("extract_probabilities", probs);
+            }
+        })) {
+            return fail("msg.dn.mapcfg.save_failed", id);
+        }
+        return ok("msg.dn.mapcfg.extract_chance", id, list());
     }
 
     private static Result setExtractRadius(String id, String pointId, double value) {

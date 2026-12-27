@@ -215,6 +215,8 @@ public class RaidDefinition extends MatchDefinition {
      * 对象——结果天然可在构造期算好。未配置队伍专属点的队伍不进这张表，直接回落全局列表。</p>
      */
     private final Map<String, List<String>> teamAllowedExtractPoints;
+    /** 撤离点出现概率（点 id -> 0..1）；缺省 1.0，每局开局按 roundSeedMs 掷一次，掷没的点本局不显示、不可用。 */
+    private final Map<String, Double> extractProbabilities;
     private final int invulnerableSeconds;
     private final MidJoin midJoin;
     private final DeathRejoin deathRejoin;
@@ -254,6 +256,7 @@ public class RaidDefinition extends MatchDefinition {
                            List<SpawnPoint> spawns,
                            List<String> extractPoints,
                            Map<String, List<String>> teamExtractPoints,
+                           Map<String, Double> extractProbabilities,
                            int invulnerableSeconds,
                            MidJoin midJoin,
                            DeathRejoin deathRejoin,
@@ -276,6 +279,7 @@ public class RaidDefinition extends MatchDefinition {
         this.extractPoints = extractPoints;
         this.teamExtractPoints = teamExtractPoints == null ? Map.of() : teamExtractPoints;
         this.teamAllowedExtractPoints = buildTeamAllowed(extractPoints, this.teamExtractPoints);
+        this.extractProbabilities = extractProbabilities == null ? Map.of() : Map.copyOf(extractProbabilities);
         this.invulnerableSeconds = invulnerableSeconds;
         this.midJoin = midJoin;
         this.deathRejoin = deathRejoin;
@@ -407,6 +411,7 @@ public class RaidDefinition extends MatchDefinition {
 
             // ---- 队伍专属撤离点（D4：全局 extract_points 之外，按 teamId 追加可用点） ----
             Map<String, List<String>> teamExtractPoints = parseTeamExtractPoints(json);
+            Map<String, Double> extractProbabilities = parseExtractProbabilities(json);
 
             return new RaidDefinition(
                     id,
@@ -421,6 +426,7 @@ public class RaidDefinition extends MatchDefinition {
                     spawns,
                     stringList(json, "extract_points"),
                     teamExtractPoints,
+                    extractProbabilities,
                     invulnerableSeconds,
                     midJoin,
                     deathRejoin,
@@ -493,10 +499,12 @@ public class RaidDefinition extends MatchDefinition {
         spawns.add(spawn);
         json.add("spawns", spawns);
         // B4（§5 第 13/24 条）：出生点分配策略。写出来是为了让管理员在文件里直接看见当前值，
-        // 缺省 random = 与升级前一致的加权随机。
-        json.addProperty("spawn_strategy", SpawnStrategy.DEFAULT.id());
+        // 26 期起默认 team（同队共用一处，队与队之间随机）；老配置没有该键时仍按随机解析。
+        json.addProperty("spawn_strategy", SpawnStrategy.TEAM.id());
 
         json.add("extract_points", new JsonArray());
+        // 26 期：撤离点出现概率（点 id -> 0..1），缺省空对象 = 所有配置的撤离点必出。
+        json.add("extract_probabilities", new JsonObject());
         // D4：队伍专属撤离点（缺省空对象 = 所有队伍都只用上面的全局撤离点）
         json.add("team_extract_points", new JsonObject());
         json.addProperty("duration_seconds", DEFAULT_DURATION_SECONDS);
@@ -599,6 +607,13 @@ public class RaidDefinition extends MatchDefinition {
         }
         json.add("team_extract_points", teamExtractJson);
 
+        // 26 期：撤离点出现概率（恒写出，空表也写，方便管理员在文件里看见这个字段）
+        JsonObject extractProbJson = new JsonObject();
+        for (Map.Entry<String, Double> entry : extractProbabilities.entrySet()) {
+            extractProbJson.addProperty(entry.getKey(), entry.getValue());
+        }
+        json.add("extract_probabilities", extractProbJson);
+
         json.addProperty("duration_seconds", durationSeconds());
         json.addProperty("invulnerable_seconds", invulnerableSeconds);
 
@@ -683,6 +698,17 @@ public class RaidDefinition extends MatchDefinition {
      */
     public Map<String, List<String>> teamExtractPoints() {
         return teamExtractPoints;
+    }
+
+    /** @return 撤离点出现概率表（点 id -> 0..1；缺省 1.0，不可变）。 */
+    public Map<String, Double> extractProbabilities() {
+        return extractProbabilities;
+    }
+
+    /** @return 指定撤离点本局出现概率；未配置时 1.0（必出）。 */
+    public double extractProbability(String pointId) {
+        Double probability = pointId == null ? null : extractProbabilities.get(pointId);
+        return probability == null ? 1.0D : probability;
     }
 
     /**
@@ -920,6 +946,41 @@ public class RaidDefinition extends MatchDefinition {
             }
         }
         return new BotFill(enabled, pool);
+    }
+
+    /**
+     * 解析 {@code extract_probabilities}（26 期）：点 id -> 0..1 出现概率，缺省 1.0（必出）。
+     * 非法值（非数字 / 空白键 / NaN）跳过；概率夹到 [0,1]。绝不抛出。
+     */
+    private static Map<String, Double> parseExtractProbabilities(JsonObject json) {
+        if (json == null) {
+            return Map.of();
+        }
+        try {
+            JsonElement element = json.get("extract_probabilities");
+            if (element == null || !element.isJsonObject()) {
+                return Map.of();
+            }
+            Map<String, Double> parsed = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                String pointId = entry.getKey() == null ? null : entry.getKey().trim();
+                if (pointId == null || pointId.isEmpty()) {
+                    continue;
+                }
+                JsonElement value = entry.getValue();
+                if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+                    continue;
+                }
+                double probability = value.getAsDouble();
+                if (Double.isNaN(probability)) {
+                    continue;
+                }
+                parsed.put(pointId, Math.max(0.0D, Math.min(1.0D, probability)));
+            }
+            return Map.copyOf(parsed);
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
     }
 
     /**

@@ -39,7 +39,7 @@ import java.util.function.Function;
  * 抓取物品一律用“主手物品含 NBT”，录入 item + NBT 模板（与 /dn recipe addinput 同风格）。</p>
  *
  * <p>价格模式指令：{@code fixed <值>} / {@code formula <表达式>} / {@code unset}；
- * code（自定义脚本）体量大且含换行，请走 Web 编辑器或直接编辑 trade.json（文档说明）。</p>
+ * code（自定义脚本）体量大且含换行，可在「设置 → 交易行管理」界面里编辑，或直接编辑 trade.json。</p>
  */
 public final class TradeAdminHandler {
 

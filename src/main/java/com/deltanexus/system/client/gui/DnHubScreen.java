@@ -133,6 +133,18 @@ public class DnHubScreen extends Screen {
                     DnConfigChrome.text("gui.dn.hub.worldrules.desc", ""),
                     () -> ClientConfigCommand.openWorldPage()));
             out.add(new Card(KEY_SECTION_ADMIN,
+                    DnConfigChrome.text("gui.dn.hub.basic.title", "basic"),
+                    DnConfigChrome.text("gui.dn.hub.basic.desc", ""),
+                    () -> ClientConfigCommand.openBasicPage()));
+            out.add(new Card(KEY_SECTION_ADMIN,
+                    DnConfigChrome.text("gui.dn.hub.tradeadmin.title", "tradeadmin"),
+                    DnConfigChrome.text("gui.dn.hub.tradeadmin.desc", ""),
+                    () -> ClientConfigCommand.openTradeAdminPage()));
+            out.add(new Card(KEY_SECTION_ADMIN,
+                    DnConfigChrome.text("gui.dn.hub.spawner.title", "spawner"),
+                    DnConfigChrome.text("gui.dn.hub.spawner.desc", ""),
+                    () -> ClientConfigCommand.openSpawnerAdminPage()));
+            out.add(new Card(KEY_SECTION_ADMIN,
                     DnConfigChrome.text("gui.dn.hub.loot.title", "loot"),
                     DnConfigChrome.text("gui.dn.hub.loot.desc", ""),
                     () -> ClientConfigCommand.openLootPage()));

@@ -107,12 +107,8 @@ public final class ExtractLeverService {
             if (!raid.playersView().containsKey(player.getUUID())) {
                 continue;
             }
-            var definition = raid.raid();
-            if (definition == null) {
-                continue;
-            }
-            // D4：只允许触发该玩家队伍可用的撤离点拉杆（全局点 ∪ 队伍专属点）
-            List<String> pointRefs = definition.allowedExtractPoints(raid.teamIdOf(player.getUUID()));
+            // D4：只允许触发该玩家队伍可用且本局出现的撤离点拉杆（全局点 ∪ 队伍专属点 × 概率）
+            List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
             if (pointRefs.isEmpty()) {
                 continue;
             }
@@ -198,7 +194,7 @@ public final class ExtractLeverService {
         return out;
     }
 
-    /** 组内全部点位（去重；组名也可直接写单个刷兵器名）。老配置的回落来源。 */
+    /** 组内全部点位（去重；组名也可直接写单个刷兵器名或点名）。老配置的回落来源。 */
     public static List<LeverTarget> groupTargets(ServerLevel level, String group) {
         if (group == null || group.isBlank()) {
             return List.of();
@@ -208,37 +204,22 @@ public final class ExtractLeverService {
         List<String> members = store.groups().get(group);
         if (members == null || members.isEmpty()) {
             if (store.has(group)) {
-                members = List.of(group);
+                names.addAll(store.resolvePointTargets(store.get(group)));
+            } else if (store.point(group) != null) {
+                names.add(group);
             } else {
                 return List.of();
             }
-        }
-        for (String spawnerName : members) {
-            Spawner spawner = store.get(spawnerName);
-            if (spawner == null) {
-                continue;
-            }
-            for (Map.Entry<String, Spawner.SpawnerPoint> entry : spawner.points.entrySet()) {
-                if (entry.getValue() == null || !entry.getValue().enabled) {
-                    continue;
-                }
-                names.add(spawnerName + "/" + entry.getKey());
-            }
+        } else {
+            names.addAll(members);
         }
         List<LeverTarget> out = new ArrayList<>();
-        for (String key : names) {
-            int slash = key.indexOf('/');
-            String spawnerName = slash >= 0 ? key.substring(0, slash) : key;
-            String pointName = slash >= 0 ? key.substring(slash + 1) : "";
-            Spawner spawner = store.get(spawnerName);
-            if (spawner == null) {
+        for (String pointName : names) {
+            Spawner.SpawnerPoint point = store.point(pointName);
+            if (point == null || !point.enabled) {
                 continue;
             }
-            Spawner.SpawnerPoint point = spawner.points.get(pointName);
-            if (point == null) {
-                continue;
-            }
-            out.add(new LeverTarget(key, point.x, point.y, point.z, point.radius));
+            out.add(new LeverTarget(pointName, point.x, point.y, point.z, point.radius));
         }
         return out;
     }

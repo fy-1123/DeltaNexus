@@ -28,7 +28,7 @@ import java.util.Map;
  * }</pre>
  *
  * <p>运行时库存（{@link TradeStockStore}）单独存于 trade-stock.json。
- * 商品目录默认为空：管理员用 /dn trade 或 Web 编辑器逐件上架。</p>
+ * 商品目录默认为空：管理员用 /dn trade 或「设置 → 交易行管理」逐件上架。</p>
  */
 public final class TradeConfig {
 

@@ -118,7 +118,7 @@ public class C2SMapConfigActionPacket {
         });
     }
 
-    private static java.util.List<S2CMapConfigPacket.Entry> map(
+    public static java.util.List<S2CMapConfigPacket.Entry> map(
             java.util.List<MapConfigService.MapEntry> entries) {
         java.util.List<S2CMapConfigPacket.Entry> out = new java.util.ArrayList<>();
         if (entries != null) {
@@ -135,7 +135,8 @@ public class C2SMapConfigActionPacket {
                             extract.minX(), extract.minY(), extract.minZ(),
                             extract.maxX(), extract.maxY(), extract.maxZ(),
                             extract.centerX(), extract.centerY(), extract.centerZ(),
-                            extract.radius(), extract.height(), extract.enabled()));
+                            extract.radius(), extract.height(), extract.enabled(),
+                            extract.probability()));
                 }
                 out.add(new S2CMapConfigPacket.Entry(
                         entry.id(), entry.name(), entry.dimension(), entry.enabled(),

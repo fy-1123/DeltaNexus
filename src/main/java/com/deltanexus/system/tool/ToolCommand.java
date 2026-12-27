@@ -45,7 +45,7 @@ public final class ToolCommand {
     private static final String KEY_TARGET_MISSING = "msg.dn.tool.target.missing";
     private static final String KEY_STICK_UNKNOWN = "msg.dn.tool.stick.unknown";
 
-    /** 通用 {@code give} 的 7 种物品 id（与 {@link ToolItems} 一一对应）。 */
+    /** 通用 {@code give} 的 8 种物品 id（与 {@link ToolItems} 一一对应）。 */
     private static final List<String> STICK_IDS = List.of(
             "extract_stick",
             "raid_spawn_stick",
@@ -53,7 +53,8 @@ public final class ToolCommand {
             "loot_roll_stick",
             "value_stick",
             "world_rule_stick",
-            "teleport_stick");
+            "teleport_stick",
+            "door_card_stick");
 
     private ToolCommand() {
     }
@@ -231,6 +232,7 @@ public final class ToolCommand {
             case "value" -> "value_stick";
             case "rule" -> "world_rule_stick";
             case "teleport" -> "teleport_stick";
+            case "door_card", "doorcard", "doorkey" -> "door_card_stick";
             default -> STICK_IDS.contains(id) ? id : null;
         };
     }
@@ -244,6 +246,7 @@ public final class ToolCommand {
             case "value_stick" -> ToolItems.VALUE_STICK.get();
             case "world_rule_stick" -> ToolItems.WORLD_RULE_STICK.get();
             case "teleport_stick" -> ToolItems.TELEPORT_STICK.get();
+            case "door_card_stick" -> ToolItems.DOOR_CARD_STICK.get();
             default -> ToolItems.EXTRACT_STICK.get();
         };
     }

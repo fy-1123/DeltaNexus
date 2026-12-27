@@ -18,8 +18,8 @@ import java.util.List;
 /**
  * {@code /dn botpreset ...}：人机预设管理（B14-B，用户 m21880）。
  *
- * <p><b>为什么要有指令入口</b>：预设表也能在 Web 编辑器与 {@code /dn config botpresets} 里改，
- * 但那两个入口都要「打开界面 → 找到页面 → 填字段 → 保存」。管理员临时调一个权重、
+ * <p><b>为什么要有指令入口</b>：预设表也能在 {@code /dn config botpresets} 里改，
+ * 但那个入口要「打开界面 → 找到页面 → 填字段 → 保存」。管理员临时调一个权重、
  * 或者只想看看当前有哪些预设 id 时，指令是最短的路径——与
  * {@code /dn dfs workbench} / {@code /dn dfs link} 同一套设计。</p>
  *

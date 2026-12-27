@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
  * 配置辅助物品（标记棒）的纯逻辑 / 配置测试（0.6.0Beta W12）。
  *
  * <p>覆盖：矩形区域点位网格、NBT 设定项的默认值与往返、点位组去重追加、
- * 7 个工具模式的 id 与「是否需要目标」。</p>
+ * 8 个工具模式的 id 与「是否需要目标」。</p>
  *
  * <p>★ B13-A 删爆破后：{@code BOMB_PLANT} / {@code BOMB_DEFUSE} 两个模式与
  * {@code BombDefinition.defuse_points} 往返用例一并删除。</p>
@@ -112,8 +112,14 @@ public final class ToolStickTests {
             check(helper, ToolStickItem.areaStepOf(stack) == ToolStickItem.DEFAULT_AREA_STEP,
                     "未设置 step 应默认 " + ToolStickItem.DEFAULT_AREA_STEP);
             int[] time = ToolStickItem.timeOf(stack);
-            check(helper, time.length == 3, "timeOf 应返回 3 个秒数");
+            check(helper, time.length == 4, "timeOf 应返回 4 个秒数（含 round）");
             check(helper, time[1] > 0, "默认 open_seconds 应大于 0");
+            check(helper, time[3] == 60, "默认 round_seconds 应为 60，实际 " + time[3]);
+            check(helper, ToolStickItem.raidOf(stack).isEmpty(), "默认 raid 应为空");
+            check(helper, ToolStickItem.probabilityOf(stack) == 1.0D, "默认 probability 应为 1.0");
+            check(helper, ToolStickItem.maxOpensOf(stack) == 1, "默认 max_opens 应为 1");
+            check(helper, "stay".equals(ToolStickItem.settlementOf(stack)),
+                    "默认 settlement 应为 stay，实际 " + ToolStickItem.settlementOf(stack));
             helper.succeed();
         } catch (Exception e) {
             helper.fail("tagDefaults: " + e);
@@ -130,7 +136,7 @@ public final class ToolStickTests {
             tag.putString(ToolStickItem.TAG_REQUIREMENT, "lever");
             tag.putBoolean(ToolStickItem.TAG_AREA, true);
             tag.putInt(ToolStickItem.TAG_STEP, 8);
-            tag.putIntArray(ToolStickItem.TAG_TIME, new int[]{15, 90, 4});
+            tag.putIntArray(ToolStickItem.TAG_TIME, new int[]{15, 90, 4, 120});
 
             check(helper, "cylinder".equals(ToolStickItem.shapeOf(stack)), "shape 往返失败");
             check(helper, !ToolStickItem.enabledOf(stack), "enabled 往返失败");
@@ -138,7 +144,8 @@ public final class ToolStickTests {
             check(helper, ToolStickItem.areaOf(stack), "area 往返失败");
             check(helper, ToolStickItem.areaStepOf(stack) == 8, "step 往返失败");
             int[] time = ToolStickItem.timeOf(stack);
-            check(helper, time[0] == 15 && time[1] == 90 && time[2] == 4, "time 往返失败");
+            check(helper, time[0] == 15 && time[1] == 90 && time[2] == 4 && time[3] == 120,
+                    "time 4 段往返失败");
 
             // 步长越界要夹紧，不能让配置里的 0/999 传下去铺出天量点位
             tag.putInt(ToolStickItem.TAG_STEP, 0);
@@ -152,6 +159,14 @@ public final class ToolStickTests {
             tag.putString(ToolStickItem.TAG_RULE_DIM, "minecraft:overworld");
             tag.putString(ToolStickItem.TAG_RULE_FEATURE, "raid");
             tag.putString(ToolStickItem.TAG_TELEPORT, "minecraft:overworld|1.0|2.0|3.0|site_a");
+            tag.putString(ToolStickItem.TAG_RAID, "raid_a");
+            tag.putDouble(ToolStickItem.TAG_PROBABILITY, 0.25D);
+            tag.putInt(ToolStickItem.TAG_MAX_OPENS, 3);
+            tag.putString(ToolStickItem.TAG_SETTLEMENT, "round_end");
+            check(helper, "raid_a".equals(ToolStickItem.raidOf(stack)), "raid 往返失败");
+            check(helper, ToolStickItem.probabilityOf(stack) == 0.25D, "probability 往返失败");
+            check(helper, ToolStickItem.maxOpensOf(stack) == 3, "max_opens 往返失败");
+            check(helper, "round_end".equals(ToolStickItem.settlementOf(stack)), "settlement 往返失败");
             check(helper, "raid_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_TARGET)),
                     "target 往返失败");
             check(helper, "site_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_GROUP)),
@@ -168,7 +183,7 @@ public final class ToolStickTests {
     public void modeIdsAndTargets(GameTestHelper helper) {
         try {
             ToolStickItem.Mode[] modes = ToolStickItem.Mode.values();
-            check(helper, modes.length == 7, "应有 7 个工具模式，实际 " + modes.length);
+            check(helper, modes.length == 8, "应有 8 个工具模式，实际 " + modes.length);
             java.util.Set<String> ids = new java.util.HashSet<>();
             for (ToolStickItem.Mode mode : modes) {
                 check(helper, mode.id() != null && !mode.id().isBlank(), mode + ".id() 不应为空");
@@ -186,6 +201,8 @@ public final class ToolStickTests {
                     "世界规则棒 id 应为 world_rule_stick");
             check(helper, ToolStickItem.Mode.TELEPORT.id().equals("teleport_stick"),
                     "传送棒 id 应为 teleport_stick");
+            check(helper, ToolStickItem.Mode.DOOR_CARD.id().equals("door_card_stick"),
+                    "门卡绑定棒 id 应为 door_card_stick");
             // 价值棒右键即读，不需要目标；世界规则棒要选维度+功能、传送棒要选点位，都需要目标
             check(helper, !ToolStickItem.Mode.VALUE.needsTarget(), "价值棒不需要目标");
             check(helper, ToolStickItem.Mode.WORLD_RULE.needsTarget(), "世界规则棒需要目标（维度+功能）");
@@ -193,6 +210,7 @@ public final class ToolStickTests {
             check(helper, ToolStickItem.Mode.EXTRACT.needsTarget(), "撤离点棒需要目标");
             check(helper, ToolStickItem.Mode.RAID_SPAWN.needsTarget(), "战局出生点棒需要目标");
             check(helper, ToolStickItem.Mode.SPAWNER_POINT.needsTarget(), "刷兵点棒需要目标");
+            check(helper, ToolStickItem.Mode.DOOR_CARD.needsTarget(), "门卡绑定棒需要目标（卡 id）");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("modeIdsAndTargets: " + e);

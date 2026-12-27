@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩写 `dn`，兼容 Mohist。  
-当前版本 **`0.6.24`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
+当前版本 **`0.6.29`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
 
 ## 功能总览
 
@@ -11,18 +11,19 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 - **特勤处**（顶栏最后一页，两个子标签）：**设施升级**（仓库 / 安全箱升级，材料不足可一键补全）与**制作台**（选工作台 → 配方 → 详情；制造 / 制造中 / 领取三态，离线计时，从背包与仓库扣料）。
 - **交易行**：系统商店，目录默认空，管理员逐件上架；支持 NBT 规格与 key 匹配、耐久要求、公式价格（Rhino 沙箱）、库存上下限与补货；卖出在仓库界面完成（可回收已装备容器内部）。货币四选一：`scoreboard`（默认 `dn_money`）/ `vault` / `playerpoints` / `nexus`（模组内置 **N币**，余额存 `saves/<世界>/deltanexus/economy.json`，long 存储、无外部依赖；`/dn econ` 查看 / 转账，管理员 `/dn econ give|take|set`，`/dn setting currency nexus` 切换）。
 - **物品 Lore（虚 lore）**：客户端 `ItemTooltipEvent` 实时渲染，不写物品 NBT；含按交易行现价追加的价格行与 `global_lore.json` 全局规则。
-- **搜打撤战局**：`match/raids/<id>.json` 定义（出生点 / 撤离点 / 时长 / 准入价值 / 队伍 / 多开 / `spawner_*` 刷兵 / `bot_fill_enabled` + `bot_pool` 人机）；服务端权威匹配；开启多实例后把圈定的 `bounds` 复制到 `deltanexus:matches` 空维度，每局一格（默认间距 1024）。局内 HUD 显示阶段 / 剩余时间 / 队伍 / 准入价值。
-- **撤离点与结算**：`extract/points.json` 支持 box / cylinder 区域，需求（无 / 拉杆 / 物品 / 货币），warmup / open / stay 三段时间，stay / round_end 结算；`team_extract_points` 给队伍专属撤离点。撤离点与拉闸点画在 **Xaero 世界地图**上：左键点图标 = 标记/取消，点另一个 = 切换；屏幕保留已标记点图标与距离。连续停留达标自动结算（扣成本 → 战利品入库或计价 → 离局 → 执行 `on_extract`）。玩家站进撤离点范围时屏幕上方中央出现「即将撤离」提示框：暖机 / 停留阶段用绿色七段数码管显示剩余倒计时（分:秒），等待条件阶段显示「等待中…」；离开范围或结算后立即消失，不需要先标记该点。提示框位置与大小可在 HUD 编辑器里直接拖动预览或调偏移 / 缩放（50%–200%，存 `hud.json` 的 `extract_prompt_offset_x` / `extract_prompt_offset_y` / `extract_prompt_scale`）。
+- **搜打撤战局**：`match/raids/<id>.json` 定义（出生点 / 撤离点 / 时长 / 准入价值 / 队伍 / 多开 / `spawner_*` 刷兵 / `bot_fill_enabled` + `bot_pool` 人机）；服务端权威匹配；开启多实例后把圈定的 `bounds` 复制到 `deltanexus:matches` 空维度，每局一格（默认间距 1024）。局内 HUD 显示阶段 / 剩余时间 / 队伍 / 准入价值。出生点策略默认「同队共用一处」（每队随机抽点，不同队尽量不撞）；撤离点支持 `extract_probabilities` 概率（每局至少保留 1 个必出，其余按概率随机启用）。
+- **撤离点与结算**：`extract/points.json` 支持 box / cylinder 区域，需求（无 / 拉杆 / 物品 / 货币），warmup / open / stay 三段时间 + `round_seconds`（round_end 倒计时），stay / round_end 两种结算：`stay` = 连续停留达标自动撤离；`round_end` = 满足需求（仅拉杆模式）后开窗，拉闸即开始共享倒计时，到点后仍在撤离点范围内的全部在局玩家一起撤离，每局最多开启 `max_opens` 次（默认 1，≤0 不限制，次数用完该点本局关闭）。`team_extract_points` 给队伍专属撤离点。撤离点与拉闸点画在 **Xaero 世界地图**上：左键点图标 = 标记/取消，点另一个 = 切换；屏幕保留已标记点图标与距离。连续停留达标自动结算（扣成本 → 战利品入库或计价 → 离局 → 执行 `on_extract`）。玩家站进撤离点范围时屏幕上方中央出现「即将撤离」提示框：暖机 / 停留阶段用绿色七段数码管显示剩余倒计时（分:秒），等待条件阶段显示「等待中…」；离开范围或结算后立即消失，不需要先标记该点。提示框位置与大小可在 HUD 编辑器里直接拖动预览或调偏移 / 缩放（50%–200%，存 `hud.json` 的 `extract_prompt_offset_x` / `extract_prompt_offset_y` / `extract_prompt_scale`）。地图配置详情页有「图形编辑」入口：全屏 2D 俯视画布，可视化摆出生点、撤离点（框 / 圆柱）、记录边界与概率。
 - **战利品（v4）与绑定容器**：`loot/tables.json`（表级 `display_name` / `reset_seconds` / `reset_mode` / `global` + `loot_list`）；绑定存方块实体 capability `deltanexus:loot_binding`，用绑定器或 `/dn loot bind`；右键打开后自动逐格揭开（真物品留在槽里自己拿）。刷新方式三选一：`time` 搜空后按 `reset_seconds` 冷却、`match` 每局一次（开局与终局自动清空本局记录，一局内同一个箱子只能搜一次）、`never` 永不刷新。`global=true` 时本局 / 冷却与剩货全服共享，`false` 时每人各自一次。打开方式：`direct` / `lock`（密码锁）/ `decrypt`（电脑解密）。默认示例表只带物品 / 货币掉落，不再附带 `command` 掉落。
 - **小游戏**：保险箱密码锁（5 列滚动文字压线锁定，5 列全固定开锁；`lock_demo.json`）、电脑解密（摩斯电码转数字；`decrypt_demo.json`）；两者都有可关闭的自动解锁进度条。
 - **DFS 联动**：未装自动隐藏；`dfs/dfs_link.json` 四个开关——`raid_enabled` / `home_takeover` / `special_ops_disabled` / `unlimited_reselect`，与改枪台总开关 / 兑换比 / 兑换上下限（`dfs/dfs_workbench.json`）一起在「设置 → DFS 联动」页编辑（开关点一下立即提交，数字按保存提交）；装了 DFS 且未禁用 DFS 特勤处时，顶栏出现「干员」页签：在本模组界面内直接列出 DFS 干员（立绘预览 / 技能说明 / 选择确认），不再跳转到 DFS 整屏；战局进行中该页签不可打开（战局结束后恢复）。
 - **人机预设**：`match/bot_presets.json`（最多 128 个；干员 / 数量 / 权重 / 难度倍率 / 属性覆盖），`/dn botpreset` 管理；开局按权重从 `bot_pool` 抽，只填空队，改完下一局生效。
-- **刷兵**：数据层在世界存档 `spawner/`（`spawners.json` / `pointgroups.json`），由战局 `spawner_*` 字段调度（`RaidSpawnerDriver`）；运行入口 `/dn spawner`。
+- **刷兵 / 刷怪器**：数据层在配置目录 `spawner/`（`spawners.json` 刷兵器 + `groups.json` 点池：`points` 命名点、`groups` 点名组，刷兵器的 `points` 用点名或 `g:组名` 引用，`count` 只接受固定值 / 区间）；由战局 `spawner_*` 字段调度（`RaidSpawnerDriver`）。管理入口「设置 → 刷怪器管理」（OP2，三页签：刷兵器 / 点池 / 2D 画布，支持新建 / 删除 / 启用 / 试运行），旧指令 `/dn spawner help|list|info|run|dry-run|log` 保留并与管理页共用同一份数据。旧世界存档 `saves/<世界>/deltanexus/spawners.json` + `pointgroups.json` 首次加载时自动迁移进配置目录（内联点并入点池、旧 `point:` / `pointgroups` 拆成点组引用），旧文件原地只读保留不删不改名；坏配置拒绝加载并保留原文件，不会把原文件覆盖成空配置。
 - **门禁**：`/dn config door` 管理受管门与卡定义；耐久卡的发卡回执与动作栏提示正确显示「数量 + 卡名」，物品提示里显示「耐久：剩余/上限」（旧卡无上限时只显示剩余）。
-- **界面与入口**：`H` 打开**开始游戏**页。顶栏常驻五个页签：**开始游戏 / 仓库 / 干员（条件显示）/ 交易行 / 特勤处**，右侧齿轮「**设置**」（HUD 编辑器 + OP2 管理员：地图配置、物品属性、世界规则、战利品表、门禁、DFS 联动、其他配置页）。开始游戏页左侧为当前战局详情，右侧为队伍面板（建队 / 申请 / 审批 / 准备 / 离开 / 分队 / 解散），右下「战局选择 / 战备 / 匹配」。深色主题，GUI 无文字阴影（HUD 叠层保留）。
+- **撤离点配置棒（重做）**：右键空气先选所属战局 → 再选该战局已有撤离点或新建 → 世界右键两次圈范围（平面两次为矩形 / 圆柱为中心+半径）→ 立刻写盘：更新 `points.json` 几何、挂进战局 `extract_points`、按概率写入 `extract_probabilities`（100% 时不写、至少保留 1 个必出）。编辑菜单可改形状 / 需求 / 三段+round 时间 / 结算方式 / 概率 / 每局次数 / 所属战局；潜行右键空气回选择列表。
+- **界面与入口**：`H` 打开**开始游戏**页。顶栏常驻五个页签：**开始游戏 / 仓库 / 干员（条件显示）/ 交易行 / 特勤处**，右侧齿轮「**设置**」（HUD 编辑器 + OP2 管理员：地图配置、物品属性、世界规则、基本设置、交易行管理、刷怪器管理、战利品表、门禁、DFS 联动、其他配置页）。开始游戏页左侧为当前战局详情，右侧为队伍面板（建队 / 申请 / 审批 / 准备 / 离开 / 分队 / 解散），右下「战局选择 / 战备 / 匹配」。交易行管理页的列表带实时搜索栏（按 id / 名称 / 物品 / 分类过滤，忽略大小写）；地图配置详情页有「图形编辑」按钮进入 2D 出生点 / 撤离点编辑器。深色主题，GUI 无文字阴影（HUD 叠层保留）。
 - **管理员物品属性**：设置 → 物品属性：搜索物品或 TACZ 变体（枪 / 子弹 / 配件，按 NBT 区分）、改占格尺寸（1–9）、登记 / 取消胸挂或背包容器、上架交易行（匹配方式 id / full_nbt / partial_nbt）；选中项 = 物品 id + 可编辑的 NBT 模板（「主手导入」/「应用」）；立即生效并同步在线客户端。
 - **世界规则**：`world_rules.json` 按维度启用 / 禁用 14 项功能（`warehouse` / `trade` / `workbench` / `special` / `safe_box` / `gear` / `lore` / `grid` / `raid` / `loot` / `extract` / `loot_search` / `container` / `manufacture`）；`/dn world ...` 或 `/dn config world`。
-- **配置编辑**：Web 编辑器与 P 键终端已废除。配置走顶栏「设置」页、`/dn config <world|loot|door|dfs|edit <页> [文件]>`（15 个通用配置页）、标记棒与指令。
+- **配置编辑**：Web 编辑器与 P 键终端已废除。配置走顶栏「设置」页、`/dn config <world|loot|door|dfs|edit <页> [文件]>`（18 个通用配置页）、标记棒与指令。
 - **已移除**：Web 编辑器、P 键终端、子弹分级 / 弹甲、爆破战局、ModularUI、InfiniVerse、电脑 / 保险箱方块（改为战利品容器 `open_mode`）。
 
 ## 按键
@@ -61,7 +62,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 /dn botpreset list|info|create|remove|character|count|weight|difficulty|name   人机预设（OP2）
 /dn dfs link [raid|home|special|reselect] [true|false]        DFS 联动开关（OP4）
 /dn lore ...                                                  全局 lore 规则
-/dn tool extract|raid|spawner|loot|value|rule|teleport ...    7 种配置标记棒（OP2）
+/dn tool extract|raid|spawner|loot|value|rule|teleport|door_card ...    8 种配置标记棒（OP2）；撤离点棒：右键空气选战局→选/新建撤离点→世界右键两次圈范围，潜行右键空气回列表；门卡绑定棒（新物品）：右键受管门登记并绑定所选卡 / 潜行右键解除登记 / 右键空气选卡
 /dn spawner help|list|info|run|dry-run|log ...                刷兵运行入口（OP2）
 /dn migrate config                                            重跑旧配置分目录迁移（幂等）
 /dn reload / dn export / dn info / dn help                    热重载 / 导出备份 / 配置概览 / 帮助（OP4 等）
@@ -76,6 +77,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 |:---|:---|
 | `permissions.json` | 全局默认 + 玩家覆盖权限 |
 | `global.json` / `logging.json` | 刷兵全局保护 / 刷兵运行日志开关 |
+| `spawner/spawners.json` / `spawner/groups.json` | 刷怪器（0.6.28 起重构；旧数据在 `saves/<世界>/deltanexus/`，首次加载自动迁移） |
 | `world_rules.json` | 世界功能开关（`default` + `by_dimension`，14 项） |
 | `trade.json` / `trade-stock.json` | 交易行设置 / 分类 / 商品；运行时库存 |
 | `lock_demo.json` / `decrypt_demo.json` | 密码锁 / 电脑解密盘面（需手动创建，缺省内置） |
@@ -98,7 +100,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 | `dfs/dfs_link.json` / `dfs/dfs_workbench.json` | DFS 联动开关 / 改枪台兑换规则（同在「设置 → DFS 联动」页编辑） |
 | `backup/` | `/dn export` 与死亡备份输出 |
 
-刷兵数据层在存档目录 `saves/<世界>/deltanexus/spawners.json` 与 `pointgroups.json`；内置 N币 余额在 `saves/<世界>/deltanexus/economy.json`；战利品绑定存在方块实体 capability 里，不写 config。
+刷怪器数据层在配置目录 `config/deltanexus/spawner/spawners.json` 与 `groups.json`（0.6.28 起；旧世界存档数据首次加载自动迁移，原文件只读保留）；内置 N币 余额在 `saves/<世界>/deltanexus/economy.json`；战利品绑定存在方块实体 capability 里，不写 config。
 旧版平铺配置在首次启动时自动迁到子目录，旧文件改名 `<名>.legacy.bak` 保留。
 
 ## 网格背包要点
@@ -115,7 +117,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.24.jar`
+产物：`build/libs/deltanexus-0.6.29.jar`
 
 - 本项目以 **MIT License** 发布（保留版权声明，无担保）。
 - 第三方组件：**Rhino 1.7.15**（MPL 2.0 / GPL 双许可，交易行价格引擎 JS 沙箱，以已编译类内置）；Minecraft Forge / MCP 等 MDK 模板文件沿用原始授权。
@@ -123,29 +125,17 @@ gradlew build
 
 ## 版本历史
 
+**0.6.29（2026-12-27）**：27 期反馈——① 修复复制战局方块（`CopyJob` / `VoidMatchWorldProvider`）时邻域区块未加载导致复制崩溃的问题：复制前把目标网格覆盖的区块范围外扩一圈并按 `ChunkStatus.FULL` 预加载；② 撤离点结算补全 `round_end` 模式：拉闸后开启共享倒计时（独立字段 `round_seconds`，默认 60 秒），到点后仍在撤离点内的在局玩家全部结算撤离，每局最多开启 `max_opens` 次（默认 1，≤0 不限，用完本局关闭该点），到点未触发可再次拉闸重开；③ 撤离点配置棒重做：战局绑定式流程（选战局 → 选 / 新建撤离点 → 两次右键圈范围），写盘时同时挂进战局 `extract_points` 并写入概率，菜单新增结算方式 / 概率 / 每局次数 / 所属战局 / round 时间选项；④ 通用配置页 `extract` 增加 `max_opens` 与 `time.round_seconds` 字段并自动补默认值。
+
+**0.6.28（2026-12-27）**：刷怪器系统重构——① 数据层从世界存档迁到配置目录 `config/deltanexus/spawner/spawners.json` + `groups.json`（`points` 命名点、`groups` 点名组，刷兵器 `points` 用 `g:组名` 引用；旧内联点、旧 `pointgroups.json` 自动迁移，旧文件只读保留）；② 模型收窄：`count` 改为固定值 / 区间解析（不再跑 Rhino 表达式），`behavior.tags` 合并发光 / 持久 / 静默 / 无 AI 标签，其余字段兼容旧 JSON；③ 新增「设置 → 刷怪器管理」管理页（OP2，三页签：刷兵器新删改 / 点池与点组 / 2D 画布，画布支持拖动点、缩放平移、加点删点，含试运行）；④ 坏配置拒绝加载、保留原文件、禁止覆盖写盘；⑤ 旧指令 `/dn spawner ...` 保留并与管理页共用同一份数据；⑥ 通用配置页新增 `spawner` / `spawngroups` 两页 schema。
+
+**0.6.27（2026-12-26）**：26 期反馈——① 地图配置详情页列表可滚动，并新增「图形编辑」2D 画布编辑器（俯视画布摆出生点 / 拖框 / 拖圆柱 / 改概率，直接写盘并广播）；② 交易行管理页（商品与分类列表）加实时搜索栏（id / 名称 / 物品 / 分类，忽略大小写，清空恢复全量）；③ 出生点策略默认改为「同队共用一处」（队伍分散：每队随机抽一个点，不同队尽量不撞）；④ 撤离点支持 `extract_probabilities` 概率配置（每局随机启用，至少保留 1 个必出）；⑤ 新物品「门卡绑定棒」（`door_card_stick`，`/dn tool door_card`）：右键受管门登记并绑定所选门禁卡、潜行右键解除登记、右键空气打开选卡界面；⑥ 出生点棒（`raid_spawn_stick`）写完出生点立即向该玩家推送最新地图配置快照并切到全息预览。
+
+**0.6.26（2026-12-26）**：① 移除地图 / 战局范围（bounds）的体积上限 8,000,000（地图配置记录边界、直接改坐标、`/dn raid bounds <id> pos2`、战局 JSON 解析均不再拦截；多实例复制仍按 `world.blocks_per_tick` 分帧推进，大范围只是铺得久，且复制游标改为 long 防超大体积溢出）；② 移除配置编辑器的新手引导（删除 `TutorialScreen` / `TutorialState`，打开通用配置编辑器不再先弹教程，对应语言键同步清理）。
+
+**0.6.25（2026-12-26）**：25 期清理与管理员编辑页——① 清掉已删除功能留下的死代码（旧组队界面 `PartyScreen`、本地静态谜题源 `LocalLockPuzzleSource` / `StaticLockPuzzleSource` / `StaticDecryptPuzzleSource`，现统一走 `NetworkLockPuzzleSource` / `NetworkDecryptPuzzleSource`）与多处过时注释/文案（HUD 编辑器里的旧元素说明、`/dn config` 帮助与注释里不存在的旧页面出口、README 旧描述）；② 设置页新增管理员页「基本设置」（货币类型 / 计分板键 / 说明关键词 / 数值模式 / 倍率 / 队列上限 / 写盘延迟 / 仓库行数 / 基础槽位 / 安全箱尺寸 / 界面白名单，带只读与失败提示）与「交易行管理」（全局 12 项开关数字、商品列表 + 详情 + 增删库存 + 启停 + 可买卖 + 主手上架、分类新建 / 改名 / 删除、全部补货；改完即时落盘并广播交易行），新增 `AdminSettingsTests` 快照守卫。
+
 **0.6.24（2026-12-26）**：新增模组内置货币「N币」（`currency_type = nexus`，显示名 N币，无外部插件依赖）：余额按 **long** 存 `saves/<世界>/deltanexus/economy.json`（每次写盘回读校验、失败回滚，文件损坏自动备份，溢出 / 负数拒绝），`/dn setting currency nexus` 切换；`/dn econ` 查自己余额，`/dn econ get <玩家>`（查他人需 OP2）、`give|take|set <玩家> <数量>`（OP2）、`pay <玩家> <数量>` 玩家间原子转账；仓库 / 特勤处同步包的余额字段由 int 扩为 long，界面余额不再截断；`/dn info` 与帮助同步显示新货币。
-
-**0.6.23（2026-12-26）**：21 期反馈三条：① HUD 编辑器清掉已过时的条目（撤离点方向箭头 / 距离开关、撤离点分页与翻页间隔、只会画不生效的 `extract_points` 元素行），`/dn hud page` 指令同步移除；「即将撤离」提示框可在编辑器里拖动预览或调 X/Y 偏移与缩放（50%–200%，存 `hud.json`），显示器 / GUI 缩放变了也能拖进屏幕。② 设置页「DFS 改枪台」改名「DFS 联动」，页内并入 `dfs_link.json` 四个联动开关（搜打撤战局 / 接管可进入地区 / 禁用特勤处界面 / 换角色不需浮木），与改枪台总开关 / 兑换比 / 兑换上下限同页编辑、保存一起提交。③ 默认示例战利品表 `example` 不再带 `say %player% 摸到了战利品` 的 `command` 词条（已生成在用户盘上的 `tables.json` 本身不会被改写，需要时手动删那一行；`/dn reload` 或删掉 `loot/tables.json` 重新生成可去掉）。
-
-**0.6.22（2026-12-26）**：战利品表新增表级刷新方式 `reset_mode`（`time` 时间冷却 / `match` 每局一次 / `never` 永不刷新），战利品配置页可循环切换三档、`/dn loot table reset-mode <id> <time|match|never>` 与 `info` 同步支持；`match` 表一局内同一个箱子只能搜一次（搜空后重开不能重掷；没拿走的东西可重开取回），开局与终局都会清空本局搜刮记录，多实例战局按各自复制区域的坐标范围清理；`global=true` 时本局机会全服共享、`global=false` 时每人各自一次；旧 `reset_seconds` 配置（正数 = `time`、缺省 = `never`）自动兼容。
-
-**0.6.21（2026-12-26）**：撤离点内提示——站进任意可撤离范围时屏幕上方中央显示「即将撤离」提示框，暖机 / 停留阶段用七段数码管显示剩余倒计时（分:秒），等待条件阶段显示「等待中…」，离开或结算立即消失，无需先标记；HUD 编辑器新增「撤离点内提示」总开关（`hud.json` 的 `extract_show_prompt`，默认开）。20 期反馈修复：发卡动作栏提示占位符未替换（「已发放 %s 张「%s」」补上数量与卡名）；门禁卡物品提示显示「耐久：剩余/上限」（发卡时写入上限 NBT）；战局进行中「干员」页签与干员页被禁用；配置枚举字段（出生点策略等）不再把提示键当成选项值，补齐枚举标签与提示翻译。
-
-**0.6.20（2026-12-26）**：修复地图配置「保存失败」——出生点写盘带 float 朝向，回读校验把 float 的 doubleValue 和十进制回读值判成不一致（文件其实已写入），改为按写出文本归一后再比；地图配置「返回」按钮挪到标题栏右侧，不再压住标题。
-
-**0.6.19（2026-12-25）**：战利品表与门禁配置改成全屏页（左侧搜索 + 列表，右侧详情）；门禁拆成「受管门 / 门禁卡」两个子标签，卡定义可新建 / 删除 / 发我一张，外壳物品从物品选择器选；战利品表可新建 / 删除表并逐行编辑掉落，掉落项从物品选择器选（按 TACZ 变体 / NBT 模板挑）。
-
-**0.6.18（2026-12-25）**：干员页立绘按贴图真实尺寸渲染（列表与详情不再拉花）；仓库面板下移让出顶栏，标题与格子不再重叠；切页改发关容器包、不再抢鼠标回屏幕中心。
-
-**0.6.17（2026-12-24）**：修复设置页卡片重叠；「干员」页签改成本模组内干员页（立绘 / 技能 / 选择确认，不再跳 DFS 整屏）；物品属性后台支持 NBT 变体（TACZ 枪 / 子弹 / 配件、主手导入 NBT 模板、交易行匹配方式选择）。
-
-**0.6.16（2026-12-23）**：顶栏精简为 5 页签 + 设置齿轮；开始游戏页并入队伍、右下角「战局选择 / 战备 / 匹配」；特勤处 = 设施升级 + 制作台两子标签；深色主题 + 全 GUI 去文字阴影；设置子页 ESC 统一回设置。
-
-**0.6.15（2026-12-23）**：仓库 / 交易行 / 战局大厅常驻顶栏；`H` 打开开始游戏页；容器界面可直接切页。
-
-**0.6.14（2026-12-22）**：管理员物品属性后台（尺寸 / 装备容器 / 上架）；全息预览持久化；地图边界校验。
-
-**0.6.13（2026-12-22）**：`H` 打开统一功能大厅；管理员页签由服务端回包决定（OP2）。
 
 更早版本见 [docs/HISTORY.md](docs/HISTORY.md)。
 

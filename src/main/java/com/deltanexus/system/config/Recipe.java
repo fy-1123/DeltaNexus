@@ -48,7 +48,7 @@ public class Recipe {
         /**
          * 序列化；{@code includeEmptyNbt} 为 true 时空 NBT 也写出 {@code "nbt": ""}。
          *
-         * <p>Web 编辑器沿用旧输出口径：只写非空 NBT，故传 {@code false}。</p>
+         * <p>旧输出口径：只写非空 NBT，故传 {@code false}。</p>
          */
         public JsonObject toJson(boolean includeEmptyNbt) {
             JsonObject obj = toJson();
@@ -92,7 +92,7 @@ public class Recipe {
         }
 
         /**
-         * 序列化；{@code includeEmptyNbt} 为 false 时省略空 NBT 字段（Web 编辑器沿用旧口径：总是写出）。
+         * 序列化；{@code includeEmptyNbt} 为 false 时省略空 NBT 字段（旧口径：总是写出）。
          */
         public JsonObject toJson(boolean includeEmptyNbt) {
             if (includeEmptyNbt) {

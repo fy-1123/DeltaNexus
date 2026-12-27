@@ -86,6 +86,15 @@ public final class ClientConfigCommand {
     /** 等 DFS 改枪台配置回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
     private static long pendingDfsDeadline;
 
+    /** 等「基本设置」快照回包的截止时刻（0.6.25）。 */
+    private static long pendingBasicDeadline;
+
+    /** 等「交易行管理」快照回包的截止时刻（0.6.25）。 */
+    private static long pendingTradeAdminDeadline;
+
+    /** 等「刷怪器管理」快照回包的截止时刻（0.6.28）。 */
+    private static long pendingSpawnerAdminDeadline;
+
     /** 等通用配置快照回包的截止时刻（{@code 0} = 没有待打开的界面）。 */
     private static long pendingEditDeadline;
 
@@ -93,11 +102,12 @@ public final class ClientConfigCommand {
     private static String pendingEditPage = "";
     private static String pendingEditFile = "";
 
-    /** 16 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
+    /** 18 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
     private static final String[] PAGE_IDS = {
             "raid", "matchglobal", "extract", "loot", "worldrules", "value",
             "puzzle", "trade", "gridclass", "upgrade", "lore",
-            "safebox", "dfs", "sizes", "workbenches"
+            "safebox", "dfs", "botpresets", "sizes", "workbenches",
+            "spawner", "spawngroups"
     };
 
     /** 页面 id 的补全（顺序与 {@link #PAGE_IDS} 一致，也就是游戏内菜单顺序）。 */
@@ -269,7 +279,61 @@ public final class ClientConfigCommand {
         tickLoot();
         tickDoor();
         tickDfs();
+        tickBasic();
+        tickTradeAdmin();
+        tickSpawnerAdmin();
         tickEdit();
+    }
+
+    /** 基本设置页：快照已到（或等超时）就开界面（0.6.25）。 */
+    private static void tickBasic() {
+        if (pendingBasicDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientBasicSettingsState.received();
+        if (!ready && now < pendingBasicDeadline) {
+            return;
+        }
+        pendingBasicDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        com.deltanexus.system.client.gui.BasicSettingsScreen.open();
+    }
+
+    /** 刷怪器管理页：快照已到（或等超时）就开界面（0.6.28）。 */
+    private static void tickSpawnerAdmin() {
+        if (pendingSpawnerAdminDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientSpawnerAdminState.received();
+        if (!ready && now < pendingSpawnerAdminDeadline) {
+            return;
+        }
+        pendingSpawnerAdminDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        com.deltanexus.system.client.gui.SpawnerAdminScreen.open();
+    }
+
+    /** 交易行管理页：快照已到（或等超时）就开界面（0.6.25）。 */
+    private static void tickTradeAdmin() {
+        if (pendingTradeAdminDeadline == 0L) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean ready = ClientTradeAdminState.received();
+        if (!ready && now < pendingTradeAdminDeadline) {
+            return;
+        }
+        pendingTradeAdminDeadline = 0L;
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        com.deltanexus.system.client.gui.TradeAdminScreen.open();
     }
 
     /**
@@ -301,8 +365,6 @@ public final class ClientConfigCommand {
         boolean autoPick = wantedFile.isBlank();
         pendingEditPage = "";
         pendingEditFile = "";
-        // 注意顺序：选文件在「首次播放教程」之前——先让玩家定下要改哪个文件，
-        // 教程看完再进的就是他选的那个；否则教程会先把他送进服务端挑的 example.json。
         if (autoPick && ClientCfgState.matches(page, "")) {
             java.util.List<String> files = ClientCfgState.fileIds();
             if (com.deltanexus.system.config.schema.CfgSchemaProvider.needsFileChoice(files)) {
@@ -319,14 +381,6 @@ public final class ClientConfigCommand {
         // B10：请求时没指定文件 = 让服务端挑第一个；这里把服务端挑中的那个接过来，
         // 否则开界面后保存 / 切文件会带着空 fileId 发出去，多文件页必然保存失败。
         final String file = pendingFile;
-        if (com.deltanexus.system.client.config.TutorialState.shouldAutoStart()) {
-            // B8-3：首次进编辑器（或终端里点了「新手引导」）先播教程，看完再开真正的编辑器。
-            // 放在这里而不是界面里：自动首播与手动重播共用同一条链路。
-            com.deltanexus.system.client.config.TutorialState.start();
-            com.deltanexus.system.client.gui.TutorialScreen.open(
-                    () -> DnConfigScreen.open(page, file));
-            return;
-        }
         DnConfigScreen.open(page, file);
     }
 
@@ -443,6 +497,36 @@ public final class ClientConfigCommand {
         return true;
     }
 
+    /** 打开「基本设置」页（先请求快照，0.6.25）。 */
+    public static boolean openBasicPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2SBasicSettingsRequestPacket());
+        pendingBasicDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /** 打开「刷怪器管理」页（先请求快照，0.6.28）。 */
+    public static boolean openSpawnerAdminPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2SSpawnerAdminRequestPacket());
+        pendingSpawnerAdminDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
+    /** 打开「交易行管理」页（先请求快照，0.6.25）。 */
+    public static boolean openTradeAdminPage() {
+        if (!readyForConfig()) {
+            return false;
+        }
+        PacketHandler.sendToServer(new com.deltanexus.system.network.packet.C2STradeAdminRequestPacket());
+        pendingTradeAdminDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
+        return true;
+    }
+
     /**
      * 打开通用配置编辑器的第一页（{@code CfgSchemas.DEFAULT_PAGE} 的客户端镜像，即 {@code raid}）。
      *
@@ -477,23 +561,6 @@ public final class ClientConfigCommand {
         PacketHandler.sendToServer(new C2SCfgRequestPacket(pendingEditPage, pendingEditFile));
         pendingEditDeadline = System.currentTimeMillis() + PENDING_TIMEOUT_MS;
         return true;
-    }
-
-    /**
-     * 打开引导教程（B8-3）。
-     *
-     * <p>教程是一个<b>独立的 {@code Screen}</b>（不是编辑器上的浮层，理由见
-     * {@code TutorialScreen} 的 javadoc），所以这里的做法是：标「待播放」→ 照常走
-     * {@link #openDefaultPage()} 的请求流程 → {@link #tickEdit()} 在真正开编辑器之前
-     * 发现标志为真，先弹教程、看完再开编辑器。这样「重看教程」与「首次自动播」共用同一条链路，
-     * 不需要在终端里单独维护一套「先开教程再开编辑器」的时序。</p>
-     */
-    public static boolean openTutorial() {
-        if (!readyForConfig()) {
-            return false;
-        }
-        TutorialState.requestReplay();
-        return openDefaultPage();
     }
 
     /** 本地玩家存在（B12-B 起不再判库：界面全是自绘的，没有可选前置）。 */

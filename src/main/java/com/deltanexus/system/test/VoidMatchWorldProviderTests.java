@@ -81,16 +81,20 @@ public final class VoidMatchWorldProviderTests {
     }
 
     /**
-     * 体积上限必须拦住「手滑圈住整个世界」。
+     * 不再有体积上限：大范围必须能正常解析回来（0.6.26 按需求移除 8,000,000 上限）。
      *
-     * <p>{@code MAX_VOLUME = 8_000_000}——按每 tick 4096 格算，铺满约 2000 tick（100 秒）。
-     * 再大就不是「准备久一点」，而是把服务端拖死。</p>
+     * <p>复制仍按每 tick 预算分帧推进（{@code world.blocks_per_tick}，默认 4096），
+     * 范围越大只是铺得越久，不会一次性卡死服务端。</p>
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void boundsRejectsOversizedVolume(GameTestHelper helper) {
-        // 2000 × 384 × 2000 = 1.536e9，远超上限
+    public void boundsAcceptsOversizedVolume(GameTestHelper helper) {
+        // 2000 × 384 × 2000 = 1.536e9，远超旧上限
         MatchDefinition.Bounds huge = new MatchDefinition.Bounds(0, -64, 0, 1999, 319, 1999);
-        check(helper, "超大范围体积应超过 MAX_VOLUME", huge.volume() > MatchDefinition.Bounds.MAX_VOLUME);
+        check(helper, "超大范围体积应正确算出 1.536e9", huge.volume() == 2000L * 384L * 2000L);
+        var json = new com.google.gson.JsonObject();
+        json.add("bounds", huge.toJson());
+        MatchDefinition.Bounds parsed = MatchDefinition.Bounds.fromJson(json);
+        check(helper, "超大范围必须能从 JSON 解析回来", parsed != null && parsed.volume() == huge.volume());
         helper.succeed();
     }
 

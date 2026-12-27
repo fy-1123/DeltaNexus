@@ -8,9 +8,14 @@ import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.match.core.MatchWorldProvider;
 import com.deltanexus.system.match.world.VoidMatchWorldProvider;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -71,6 +76,9 @@ public class RaidMatchInstance extends MatchInstance {
      * {@code reset} 时刷新。仍然保留 {@code createdAtMs} 作为基准，便于日志里对上是哪一局。</p>
      */
     private volatile long roundSeedMs;
+
+    /** 本局掷骰后仍可用的撤离点 id（26 期「按概率出现」）；每局开局/重置置 null 重掷。 */
+    private volatile Set<String> availableExtracts;
 
     /**
      * @param definition raid 定义（不可为 null，由 W1 基类校验）
@@ -155,6 +163,7 @@ public class RaidMatchInstance extends MatchInstance {
             // B11（用户 m08885 第 1 条）：这也是「新一局开始」的唯一可靠信号——实例被复用时
             // 阶段从 IDLE 重新走一遍，此时必须换种子，否则每局出生点完全相同。
             roundSeedMs = nowMs;
+            availableExtracts = null;
             assignTeams();
         }
         if (to == MatchPhase.RUNNING) {
@@ -739,6 +748,73 @@ public class RaidMatchInstance extends MatchInstance {
         return templates == null ? List.of() : templates;
     }
 
+    // ------------------------------------------------------------------ 撤离点出现概率（26 期）
+
+    /**
+     * 本局实际可用的撤离点 id 集合：按 {@code extract_probabilities}（缺省 1.0 必出）用本局种子
+     * {@link #roundSeedMs} 掷一次并缓存，同一局内结果稳定；新一局（IDLE→QUEUED / reset）重掷。
+     */
+    public Set<String> availableExtracts() {
+        Set<String> cached = availableExtracts;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (this) {
+            if (availableExtracts == null) {
+                availableExtracts = rollAvailableExtracts();
+            }
+            return availableExtracts;
+        }
+    }
+
+    /** @return 指定撤离点本局是否出现（按概率掷骰结果）。 */
+    public boolean extractAvailable(String pointId) {
+        return pointId != null && availableExtracts().contains(pointId);
+    }
+
+    /**
+     * 本局该队伍实际可用且确实出现的撤离点：定义白名单（全局 ∪ 队伍专属）× 本局概率掷骰结果。
+     */
+    public List<String> allowedExtractsFor(String teamId) {
+        List<String> base = raid.allowedExtractPoints(teamId);
+        Set<String> rolled = availableExtracts();
+        if (rolled.size() == base.size()) {
+            // 全必出（未配置概率）时直接返回白名单本身，保持旧实例语义与零分配。
+            return base;
+        }
+        List<String> out = new ArrayList<>(base.size());
+        for (String id : base) {
+            if (rolled.contains(id)) {
+                out.add(id);
+            }
+        }
+        return out;
+    }
+
+    /** 对全部被引用的撤离点按概率掷骰；1.0 必出、0 必不出，其它值输出 [0,1)。 */
+    private Set<String> rollAvailableExtracts() {
+        Set<String> candidates = new LinkedHashSet<>(raid.extractPoints());
+        for (List<String> teamPoints : raid.teamExtractPoints().values()) {
+            candidates.addAll(teamPoints);
+        }
+        Set<String> out = new LinkedHashSet<>();
+        int index = 0;
+        for (String id : candidates) {
+            double probability = raid.extractProbability(id);
+            if (probability >= 1.0D) {
+                out.add(id);
+            } else if (probability > 0.0D) {
+                Random random = new Random(SpawnAllocator.mixSeed(roundSeedMs)
+                        + id.hashCode() * 0x9E3779B97F4A7C15L + index * 31L);
+                if (random.nextDouble() < probability) {
+                    out.add(id);
+                }
+            }
+            index++;
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
     // ------------------------------------------------------------------ 事件 / 重置
 
     /**
@@ -767,6 +843,7 @@ public class RaidMatchInstance extends MatchInstance {
         invulnerableUntilMs = 0L;
         // B11：重置也是一局的结束，下一局必须换种子。
         roundSeedMs = nowMs;
+        availableExtracts = null;
     }
 
     // ------------------------------------------------------------------ 内部工具

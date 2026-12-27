@@ -453,6 +453,10 @@ public class MapConfigScreen extends Screen {
                 bx + 4 * (bw + 6), by, bw + 30, BTN_H);
         DnConfigChrome.glassButton(gg, font, bx + 4 * (bw + 6), by, bw + 30, BTN_H,
                 text("gui.dn.mapcfg.advanced", "完整配置"), advHover, true);
+        int visualX = bx + 5 * (bw + 6) + 36;
+        boolean visualHover = DnConfigChrome.inRect(mouseX, mouseY, visualX, by, 96, BTN_H);
+        DnConfigChrome.glassButton(gg, font, visualX, by, 96, BTN_H,
+                text("gui.dn.mapedit.open", "图形编辑"), visualHover, true);
 
         String boundsText = entry.hasBounds()
                 ? text("gui.dn.mapcfg.bounds_ab", "A: %s, %s, %s   B: %s, %s, %s",
@@ -734,6 +738,10 @@ public class MapConfigScreen extends Screen {
         }
         if (DnConfigChrome.inRect(lx, ly, bx + 4 * (bw + 6), by, bw + 30, BTN_H)) {
             RaidDetailConfigScreen.open(entry.id());
+            return true;
+        }
+        if (DnConfigChrome.inRect(lx, ly, bx + 5 * (bw + 6) + 36, by, 96, BTN_H)) {
+            minecraft.setScreen(new RaidMapEditorScreen(this, entry.id()));
             return true;
         }
 

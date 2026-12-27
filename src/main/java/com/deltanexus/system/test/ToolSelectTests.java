@@ -53,6 +53,11 @@ public final class ToolSelectTests {
                     ToolSelectKinds.KIND_RULE_FEATURE,
                     ToolSelectKinds.KIND_TELEPORT,
                     ToolSelectKinds.KIND_LOOT_ROLL,
+                    ToolSelectKinds.KIND_DOOR_CARD,
+                    ToolSelectKinds.KIND_EXTRACT_RAID,
+                    ToolSelectKinds.KIND_EXTRACT_SETTLEMENT,
+                    ToolSelectKinds.KIND_EXTRACT_PROBABILITY,
+                    ToolSelectKinds.KIND_EXTRACT_MAX_OPENS,
             };
             check(helper, kinds.length == ToolSelectKinds.count(),
                     "count() 应等于新增 kind 数量 " + kinds.length);
@@ -84,6 +89,14 @@ public final class ToolSelectTests {
                     "时间选完应回到编辑菜单");
             check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_RULE_DIM),
                     "世界规则棒选完维度还要选功能");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_RAID),
+                    "选完所属战局应继续选撤离点");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_SETTLEMENT),
+                    "结算方式选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_PROBABILITY),
+                    "概率选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_MAX_OPENS),
+                    "开启次数选完应回到编辑菜单");
 
             check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_SPAWNER_MODE),
                     "刷兵录入模式选完就结束（不需要再推列表）");

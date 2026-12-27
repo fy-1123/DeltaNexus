@@ -51,7 +51,7 @@ public class B7ConfigSchemaTests {
         GameTestRegistry.register(B7ConfigSchemaTests.class);
     }
 
-    // ---------------------------------------------------------------- 1. 16 个页面
+    // ---------------------------------------------------------------- 1. 18 个页面
 
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
     public void everyPageHasSchema(GameTestHelper helper) {
@@ -59,8 +59,9 @@ public class B7ConfigSchemaTests {
         // B12-A（用户 m14724）：ballistic / magazines 两页随子弹分级与弹甲系统一起删除，18 → 16。
         // B13-A（用户 m18615）：bomb 页随爆破系统一起删除，16 → 15。
         // B14-B（用户 m21880）：新增 botpresets 页（人机预设库），15 → 16。
-        if (ids.size() != 16) {
-            helper.fail("应有 16 个配置页，实际 " + ids.size());
+        // 0.6.28：刷怪器重构新增 spawner / spawngroups 两页（只读配置页），16 → 18。
+        if (ids.size() != 18) {
+            helper.fail("应有 18 个配置页，实际 " + ids.size());
             return;
         }
         Set<String> seen = new HashSet<>();

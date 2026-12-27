@@ -264,6 +264,29 @@ public final class ExtractConfigTests {
                             && good.requirement().mode() == ExtractRequirement.Mode.LEVER
                             && good.requirement().levers().needAll(),
                     "requirement 应正确解析为 lever/need_all");
+            check(helper, good != null && good.maxOpens() == 1, "默认 max_opens 应为 1");
+            check(helper, good != null && good.time().roundSeconds() == 60,
+                    "默认 round_seconds 应为 60");
+            // max_opens=0 表示不限次数；round_seconds 自定义值应能往返
+            JsonObject custom = ExtractPoint.defaultJson("custom_gate");
+            custom.addProperty("max_opens", 0);
+            JsonObject customTime = custom.getAsJsonObject("time");
+            if (customTime == null) {
+                customTime = new JsonObject();
+                custom.add("time", customTime);
+            }
+            customTime.addProperty("round_seconds", 30);
+            ExtractPoint parsed = ExtractPoint.fromJson("custom_gate", custom);
+            check(helper, parsed != null && parsed.maxOpens() == 0,
+                    "max_opens=0 应解析为不限次数");
+            check(helper, parsed != null && parsed.time().roundSeconds() == 30,
+                    "round_seconds=30 应正确解析");
+            check(helper, parsed != null && parsed.toJson().get("max_opens").getAsInt() == 0,
+                    "toJson 应保留 max_opens=0");
+            check(helper, parsed != null
+                            && parsed.toJson().getAsJsonObject("time")
+                                    .get("round_seconds").getAsInt() == 30,
+                    "toJson 应保留 round_seconds=30");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("roundEndRequiresLeverMode: " + e);

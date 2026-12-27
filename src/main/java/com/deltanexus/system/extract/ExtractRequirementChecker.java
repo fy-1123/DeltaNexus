@@ -88,7 +88,10 @@ public final class ExtractRequirementChecker {
         }
         ExtractTime time = point.time();
         if (time == null || time.warmupSeconds() < 0 || time.openSeconds() < 0
-                || time.staySeconds() < 0) {
+                || time.staySeconds() < 0 || time.roundSeconds() < 0) {
+            return false;
+        }
+        if (point.maxOpens() < 0) {
             return false;
         }
         ExtractRequirement requirement = point.requirement();

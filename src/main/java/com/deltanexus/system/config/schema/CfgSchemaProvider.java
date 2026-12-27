@@ -730,6 +730,17 @@ public final class CfgSchemaProvider {
             if (isBlankText(point, "settlement")) {
                 point.addProperty("settlement", "stay");
             }
+            // 27 期新字段：max_opens 缺失/坏类型补 1；time.round_seconds 缺失补 60
+            JsonElement maxOpensEl = point.get("max_opens");
+            if (maxOpensEl == null || !maxOpensEl.isJsonPrimitive()
+                    || !maxOpensEl.getAsJsonPrimitive().isNumber()) {
+                point.addProperty("max_opens", 1);
+            }
+            JsonElement timeEl = point.get("time");
+            if (timeEl != null && timeEl.isJsonObject()
+                    && !timeEl.getAsJsonObject().has("round_seconds")) {
+                timeEl.getAsJsonObject().addProperty("round_seconds", 60);
+            }
             if (missingObject(point, "requirement")) {
                 point.add("requirement", new JsonObject());
             }
@@ -930,6 +941,59 @@ public final class CfgSchemaProvider {
                     // 玩家会以为「保存成功了但东西没了」。
                     return tradeStructureProblem(json);
                 }
+                case "spawner": {
+                    for (var entry : json.entrySet()) {
+                        if (entry.getValue() == null || !entry.getValue().isJsonObject()) {
+                            return "刷兵器 " + entry.getKey() + " 必须是对象";
+                        }
+                        var obj = entry.getValue().getAsJsonObject();
+                        var spawner = com.deltanexus.system.spawner.Spawner.fromJson(obj);
+                        if (com.deltanexus.system.spawner.Spawner.normalizeCount(spawner.count) == null) {
+                            return "刷兵器 " + entry.getKey() + " 的 count 必须是 N 或 a-b（如 1-3）";
+                        }
+                        boolean hasEntity = spawner.entity != null && !spawner.entity.isBlank();
+                        boolean hasPool = spawner.entityPool != null && !spawner.entityPool.isEmpty();
+                        if (!hasEntity && !hasPool) {
+                            return "刷兵器 " + entry.getKey() + " 必须配置 entity 或 entity_pool";
+                        }
+                        if (obj.has("points") && !obj.get("points").isJsonArray()
+                                && !obj.get("points").isJsonObject()) {
+                            return "刷兵器 " + entry.getKey() + " 的 points 必须是字符串数组";
+                        }
+                    }
+                    return null;
+                }
+                case "spawngroups": {
+                    JsonElement ptsEl = json.get("points");
+                    JsonElement grEl = json.get("groups");
+                    if (ptsEl != null && !ptsEl.isJsonObject()) {
+                        return "groups.json 的 points 必须是对象";
+                    }
+                    if (grEl != null && !grEl.isJsonObject()) {
+                        return "groups.json 的 groups 必须是对象";
+                    }
+                    if (ptsEl != null) {
+                        for (var entry : ptsEl.getAsJsonObject().entrySet()) {
+                            if (entry.getValue() == null || !entry.getValue().isJsonObject()) {
+                                return "点位 " + entry.getKey() + " 必须是对象";
+                            }
+                            var p = entry.getValue().getAsJsonObject();
+                            for (String axis : new String[]{"x", "y", "z"}) {
+                                if (p.has(axis) && !p.get(axis).isJsonPrimitive()) {
+                                    return "点位 " + entry.getKey() + " 的 " + axis + " 必须是数字";
+                                }
+                            }
+                        }
+                    }
+                    if (grEl != null) {
+                        for (var entry : grEl.getAsJsonObject().entrySet()) {
+                            if (entry.getValue() == null || !entry.getValue().isJsonArray()) {
+                                return "点组 " + entry.getKey() + " 必须是字符串数组";
+                            }
+                        }
+                    }
+                    return null;
+                }
                 default:
                     // 其余页面没有专门的 fromJson，靠 JSON 合法性兜底（能读出 JsonObject 就算合法）
                     return null;
@@ -1005,6 +1069,12 @@ public final class CfgSchemaProvider {
                     // B14-B：文件不存在时给一份带 version + 空 presets 的骨架，
                     // 而不是空白页——玩家至少能看到「这里该填一个字典」。
                     return com.deltanexus.system.match.bot.BotPresetConfig.toJson(java.util.Map.of());
+                case "spawngroups": {
+                    JsonObject g = new JsonObject();
+                    g.add("points", new JsonObject());
+                    g.add("groups", new JsonObject());
+                    return g;
+                }
                 default:
                     return new JsonObject();
             }
@@ -1014,7 +1084,7 @@ public final class CfgSchemaProvider {
         }
     }
 
-    /** 落盘后重载对应模块（与 Web 编辑器的 {@code configReloadModule} 同一套）。 */
+    /** 落盘后重载对应模块（与旧 Web 编辑器的 {@code configReloadModule} 同一套）。 */
     private static void reloadFor(String pageId) {
         try {
             switch (pageId) {
@@ -1051,6 +1121,10 @@ public final class CfgSchemaProvider {
                 case "trade":
                     // TradeConfig 是单例实例方法（不是静态 reload），改完必须走它重读文件
                     com.deltanexus.system.trade.TradeConfig.get().reload();
+                    break;
+                case "spawner":
+                case "spawngroups":
+                    com.deltanexus.system.spawner.SpawnerManager.reloadCached();
                     break;
                 default:
                     // 其余页面没有独立 reload（静态配置或懒加载），不需要处理

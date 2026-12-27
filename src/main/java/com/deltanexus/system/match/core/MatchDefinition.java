@@ -70,9 +70,6 @@ public class MatchDefinition {
         /** 复制范围允许的最高 Y（世界顶部下方一格）。 */
         public static final int MAX_Y = 319;
 
-        /** 单个战局复制范围的体积上限（方块数）——防止管理员手滑圈住整个世界把服务器拖死。 */
-        public static final long MAX_VOLUME = 8_000_000L;
-
         /** 紧凑构造器：规范化 min/max 顺序并夹 Y 范围。 */
         public Bounds {
             int x1 = Math.min(minX, maxX);
@@ -104,7 +101,7 @@ public class MatchDefinition {
             return maxZ - minZ + 1;
         }
 
-        /** @return 总体积（方块数）；{@link #MAX_VOLUME} 之外的配置在解析期就会被拒。 */
+        /** @return 总体积（方块数）。 */
         public long volume() {
             return (long) sizeX() * sizeY() * sizeZ();
         }
@@ -149,7 +146,7 @@ public class MatchDefinition {
          * </ul>
          *
          * @param json 战局定义 JSON（可为 null）
-         * @return 解析出的范围；字段缺失、体积超限或体积为 0 时返回 null（不抛异常）
+         * @return 解析出的范围；字段缺失或体积非正时返回 null（不抛异常）
          */
         @Nullable
         public static Bounds fromJson(@Nullable JsonObject json) {
@@ -172,7 +169,7 @@ public class MatchDefinition {
                         JsonReads.intOr(bounds, "max_z", 0)};
             }
             Bounds result = new Bounds(min[0], min[1], min[2], max[0], max[1], max[2]);
-            if (result.volume() <= 0L || result.volume() > MAX_VOLUME) {
+            if (result.volume() <= 0L) {
                 return null;
             }
             return result;

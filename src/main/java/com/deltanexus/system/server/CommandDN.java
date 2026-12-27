@@ -38,7 +38,7 @@ import java.util.Map;
  * /dn 指令树（配置修改全部指令化，任务一；参数动态补全，任务五）。
  *
  * <p>子指令：open / reload / export / setting / warehouse / info / workbench / recipe /
- * tree / data / safe / perm / feature / grid / class / web / trade / gear / lore / world /
+ * tree / data / safe / perm / feature / grid / class / trade / gear / lore / world /
  * raid / loot / door / dfs / spawner / tool / migrate / help。战局（{@code raid}）
  * 是独立根节点，撤离点管理挂在 {@code /dn raid extract ...}；W14 起 {@code /dn help <模块>}
  * 提供分组帮助，裸 {@code /dn} 与 {@code /dn help} 输出同一份总览。</p>
@@ -175,7 +175,6 @@ public final class CommandDN {
         builder.suggest("feature", Component.literal("功能总开关"));
         builder.suggest("grid", Component.literal("网格背包配置"));
         builder.suggest("class", Component.literal("物品分类颜色"));
-        builder.suggest("web", Component.literal("Web 编辑器"));
         builder.suggest("trade", Component.literal("交易行管理"));
         builder.suggest("gear", Component.literal("背包装备"));
         builder.suggest("lore", Component.literal("全局 lore"));
@@ -903,7 +902,7 @@ public final class CommandDN {
     /** 允许被 {@code /dn admin} 镜像的管理类指令名（顺序即补全顺序）。 */
     private static final String[] ADMIN_MIRROR = {
             "open", "setting", "warehouse", "info", "workbench", "recipe", "tree", "data",
-            "safe", "perm", "feature", "grid", "class", "web", "trade", "gear", "lore",
+            "safe", "perm", "feature", "grid", "class", "trade", "gear", "lore",
             "world", "raid", "loot", "door", "dfs", "spawner", "tool",
             "migrate", "reload", "export",
     };
@@ -2306,7 +2305,6 @@ public final class CommandDN {
             case "feature" -> "msg.dn.help.feature";
             case "grid" -> "msg.dn.help.grid";
             case "class" -> "msg.dn.help.class";
-            case "web" -> "msg.dn.help.web";
             case "trade" -> "msg.dn.help.trade";
             case "gear" -> "msg.dn.help.gear";
             case "lore" -> "msg.dn.help.lore";

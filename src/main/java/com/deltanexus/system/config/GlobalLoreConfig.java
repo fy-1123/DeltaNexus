@@ -128,7 +128,7 @@ public final class GlobalLoreConfig {
     }
 
     // ------------------------------------------------------------------
-    // 管理端增删改查（/dn lore、Web 编辑器）
+    // 管理端增删改查（/dn lore）
     // ------------------------------------------------------------------
 
     /** 按 id 查找规则（id 为空则返回 null）。 */
@@ -168,7 +168,7 @@ public final class GlobalLoreConfig {
         return true;
     }
 
-    /** 整体替换规则表（Web 编辑器保存整页时使用）。 */
+    /** 整体替换规则表（整页保存时使用）。 */
     public synchronized void replaceAll(List<Rule> newRules) {
         rules.clear();
         if (newRules != null) {

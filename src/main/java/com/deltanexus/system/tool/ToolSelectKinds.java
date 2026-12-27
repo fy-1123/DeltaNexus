@@ -41,12 +41,27 @@ public final class ToolSelectKinds {
     /** 战利品试抽棒：选战利品表。 */
     public static final int KIND_LOOT_ROLL = 16;
 
+    /** 门卡绑定棒：选要绑定的卡定义。 */
+    public static final int KIND_DOOR_CARD = 17;
+
+    /** 撤离点棒：选所属战局（战局绑定式第一跳）。 */
+    public static final int KIND_EXTRACT_RAID = 18;
+
+    /** 撤离点结算方式（stay / round_end）。 */
+    public static final int KIND_EXTRACT_SETTLEMENT = 19;
+
+    /** 撤离点出现概率（100/75/50/25/10%）。 */
+    public static final int KIND_EXTRACT_PROBABILITY = 20;
+
+    /** 撤离点每局最多开启次数（1/2/3/不限）。 */
+    public static final int KIND_EXTRACT_MAX_OPENS = 21;
+
     private ToolSelectKinds() {
     }
 
     /** @return 本类新增的 kind 数量（自检/测试用） */
     public static int count() {
-        return 9;
+        return 14;
     }
 
     /**
@@ -62,7 +77,8 @@ public final class ToolSelectKinds {
     public static boolean isIntermediate(int kind) {
         return switch (kind) {
             case KIND_EXTRACT_EDIT, KIND_EXTRACT_SHAPE, KIND_EXTRACT_REQUIREMENT, KIND_EXTRACT_TIME,
-                 KIND_RULE_DIM -> true;
+                 KIND_EXTRACT_RAID, KIND_EXTRACT_SETTLEMENT, KIND_EXTRACT_PROBABILITY,
+                 KIND_EXTRACT_MAX_OPENS, KIND_RULE_DIM -> true;
             default -> false;
         };
     }

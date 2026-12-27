@@ -2,18 +2,27 @@ package com.deltanexus.system.tool;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.config.JsonConfigWriter;
+import com.deltanexus.system.door.DoorEntry;
+import com.deltanexus.system.door.DoorManager;
+import com.deltanexus.system.door.DoorStateService;
+import com.deltanexus.system.door.DoorWorldStore;
 import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
+import com.deltanexus.system.extract.ExtractSettlementMode;
 import com.deltanexus.system.extract.ExtractShape;
 import com.deltanexus.system.extract.ExtractTime;
 import com.deltanexus.system.loot.LootBinding;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootRoll;
 import com.deltanexus.system.loot.LootTable;
+import com.deltanexus.system.match.core.MapConfigService;
 import com.deltanexus.system.match.core.MatchRegistry;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
 import com.deltanexus.system.match.worldrule.WorldRuleService;
+import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SMapConfigActionPacket;
+import com.deltanexus.system.network.packet.S2CMapConfigPacket;
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerManager;
 import com.deltanexus.system.spawner.SpawnerWorldStore;
@@ -100,7 +109,9 @@ public class ToolStickItem extends Item {
         /** 世界规则快捷棒（世界组）。 */
         WORLD_RULE("world_rule_stick", ToolGroup.WORLD),
         /** 传送/观察点棒（世界组）。 */
-        TELEPORT("teleport_stick", ToolGroup.WORLD);
+        TELEPORT("teleport_stick", ToolGroup.WORLD),
+        /** 门卡绑定棒（搜打撤组，26期）：选卡后对门右键登记并绑定，潜行右键解除登记。 */
+        DOOR_CARD("door_card_stick", ToolGroup.RAID);
 
         private final String id;
         private final ToolGroup group;
@@ -123,7 +134,7 @@ public class ToolStickItem extends Item {
         /** @return 该模式右键时是否必须先有 NBT 目标 */
         public boolean needsTarget() {
             return this == EXTRACT || this == RAID_SPAWN || this == SPAWNER_POINT
-                    || this == WORLD_RULE || this == TELEPORT;
+                    || this == WORLD_RULE || this == TELEPORT || this == DOOR_CARD;
         }
     }
 
@@ -148,8 +159,20 @@ public class ToolStickItem extends Item {
     /** NBT：撤离点需求模式（{@code none}/{@code lever}/{@code item}/{@code currency}）。 */
     public static final String TAG_REQUIREMENT = "dn.tool.requirement";
 
-    /** NBT：撤离点时间（{@code int[]{warmup, open, stay}}）。 */
+    /** NBT：撤离点时间（{@code int[]{warmup, open, stay, round}}）。 */
     public static final String TAG_TIME = "dn.tool.time";
+
+    /** NBT：撤离点棒绑定的战局 id（27 期战局绑定式）。 */
+    public static final String TAG_RAID = "dn.tool.raid";
+
+    /** NBT：撤离点在该战局里的出现概率（0..1，默认 1.0 = 必出）。 */
+    public static final String TAG_PROBABILITY = "dn.tool.probability";
+
+    /** NBT：撤离点每局最多开启次数（默认 1；0 = 不限）。 */
+    public static final String TAG_MAX_OPENS = "dn.tool.max_opens";
+
+    /** NBT：撤离点结算方式（{@code stay} / {@code round_end}）。 */
+    public static final String TAG_SETTLEMENT = "dn.tool.settlement";
 
     /** NBT：刷兵点棒录入模式（true = 矩形区域）。 */
     public static final String TAG_AREA = "dn.tool.area";
@@ -197,6 +220,12 @@ public class ToolStickItem extends Item {
     private static final String KEY_EXTRACT_RADIUS = "msg.dn.tool.extract.radius";
     private static final String KEY_EXTRACT_DONE = "msg.dn.tool.extract.done";
     private static final String KEY_RAID_MISSING = "msg.dn.tool.raid.missing";
+    private static final String KEY_DOOR_CARD_REGISTERED = "msg.dn.tool.doorcard.registered";
+    private static final String KEY_DOOR_CARD_BOUND = "msg.dn.tool.doorcard.bound";
+    private static final String KEY_DOOR_CARD_ALREADY = "msg.dn.tool.doorcard.already";
+    private static final String KEY_DOOR_CARD_REMOVED = "msg.dn.tool.doorcard.removed";
+    private static final String KEY_DOOR_CARD_NOT_DOOR = "msg.dn.tool.doorcard.not_a_door";
+    private static final String KEY_DOOR_CARD_NOT_MANAGED = "msg.dn.tool.doorcard.not_managed";
     private static final String KEY_RAID_ADDED = "msg.dn.tool.raid.added";
     private static final String KEY_SPAWNER_MISSING = "msg.dn.tool.spawner.missing";
     private static final String KEY_POINT_ADDED = "msg.dn.tool.point.added";
@@ -297,6 +326,11 @@ public class ToolStickItem extends Item {
         BlockPos pos = context.getClickedPos();
         String target = tagString(stack, TAG_TARGET);
         try {
+            if (mode == Mode.EXTRACT && (target.isEmpty() || raidOf(stack).isEmpty())) {
+                // 战局绑定式：先选战局再选撤离点，任一未选都直接弹选择界面
+                ToolSelectionService.openFor(player, context.getHand());
+                return InteractionResult.SUCCESS;
+            }
             if (mode.needsTarget() && target.isEmpty()) {
                 // 还没选目标：直接弹选择界面（用户反馈：不再让人去敲 /dn tool ...）
                 ToolSelectionService.openFor(player, context.getHand());
@@ -305,6 +339,7 @@ public class ToolStickItem extends Item {
             return switch (mode) {
                 case EXTRACT -> useExtract(player, stack, pos, target, serverLevel);
                 case RAID_SPAWN -> useRaidSpawn(player, serverLevel, pos, target);
+                case DOOR_CARD -> useDoorCard(player, stack, pos, target, serverLevel);
                 case SPAWNER_POINT -> useSpawnerPoint(player, stack, serverLevel, pos, target);
                 case LOOT_ROLL -> useLootRoll(player, stack, serverLevel, pos, target);
                 case VALUE -> showValue(player, stack, pos);
@@ -385,20 +420,49 @@ public class ToolStickItem extends Item {
 
     /**
      * @param stack 撤离点棒
-     * @return {@code int[]{warmup, open, stay}}；未设置时用 {@link ExtractTime} 默认值
+     * @return {@code int[]{warmup, open, stay, round}}；未设置时用 {@link ExtractTime} 默认值
      */
     public static int[] timeOf(ItemStack stack) {
         if (stack != null && stack.hasTag()) {
             CompoundTag tag = stack.getTag();
             if (tag != null && tag.contains(TAG_TIME)) {
                 int[] raw = tag.getIntArray(TAG_TIME);
-                if (raw.length == 3) {
-                    return new int[]{Math.max(0, raw[0]), Math.max(1, raw[1]), Math.max(1, raw[2])};
+                if (raw.length == 3 || raw.length == 4) {
+                    int round = raw.length == 4 ? Math.max(0, raw[3]) : ExtractTime.defaults().roundSeconds();
+                    return new int[]{Math.max(0, raw[0]), Math.max(1, raw[1]), Math.max(1, raw[2]), round};
                 }
             }
         }
         ExtractTime defaults = ExtractTime.defaults();
-        return new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds()};
+        return new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds(),
+                defaults.roundSeconds()};
+    }
+
+    /** @return 撤离点棒绑定的战局 id（未绑定返回 ""） */
+    public static String raidOf(ItemStack stack) {
+        return tagString(stack, TAG_RAID);
+    }
+
+    /** @return 该撤离点在战局里的出现概率（0..1，默认 1.0 = 必出） */
+    public static double probabilityOf(ItemStack stack) {
+        if (stack != null && stack.hasTag()) {
+            CompoundTag tag = stack.getTag();
+            if (tag != null && tag.contains(TAG_PROBABILITY)) {
+                return Math.max(0.0D, Math.min(1.0D, tag.getDouble(TAG_PROBABILITY)));
+            }
+        }
+        return 1.0D;
+    }
+
+    /** @return 每局最多开启次数（默认 1；0 = 不限） */
+    public static int maxOpensOf(ItemStack stack) {
+        return Math.max(0, tagInt(stack, TAG_MAX_OPENS, 1));
+    }
+
+    /** @return 结算方式 id（默认 stay） */
+    public static String settlementOf(ItemStack stack) {
+        ExtractSettlementMode mode = ExtractSettlementMode.byId(tagString(stack, TAG_SETTLEMENT));
+        return mode == null ? ExtractSettlementMode.STAY.id() : mode.id();
     }
 
     /** @return 刷兵点棒是否矩形区域模式 */
@@ -474,9 +538,7 @@ public class ToolStickItem extends Item {
             ExtractConfig.reload();
             tag.remove(TAG_P1);
             tag.remove(TAG_DIM);
-            player.displayClientMessage(ToolText.ok(KEY_EXTRACT_RADIUS,
-                    "圆柱撤离点 %s 已写入：%s", pointId, summary), false);
-            return InteractionResult.CONSUME;
+            return finishExtractWrite(player, stack, pointId, summary);
         }
 
         double minX = Math.min(first[0], pos.getX());
@@ -504,8 +566,64 @@ public class ToolStickItem extends Item {
         ExtractConfig.reload();
         tag.remove(TAG_P1);
         tag.remove(TAG_DIM);
-        player.displayClientMessage(ToolText.ok(KEY_EXTRACT_DONE, "撤离点 %s 已写入：%s", pointId,
-                String.format("%.1f,%.1f,%.1f → %.1f,%.1f,%.1f", minX, minY, minZ, maxX, maxY, maxZ)), false);
+        return finishExtractWrite(player, stack, pointId,
+                String.format("%.1f,%.1f,%.1f → %.1f,%.1f,%.1f", minX, minY, minZ, maxX, maxY, maxZ));
+    }
+
+    /**
+     * 几何写盘后的收尾：按 NBT 上绑定的战局把点挂进 {@code raids/<id>.json} 的
+     * {@code extract_points}，并按 NBT 概率写 {@code extract_probabilities}
+     * （≥0.999 视为必出，去掉该键）。
+     *
+     * @param summary 几何摘要（写成功消息用）
+     * @return 成功 CONSUME；战局文件缺失或写盘校验失败返回 FAIL
+     */
+    private InteractionResult finishExtractWrite(ServerPlayer player, ItemStack stack, String pointId,
+                                                 String summary) {
+        String raidId = raidOf(stack);
+        if (!raidId.isEmpty()) {
+            Path raidFile = MatchRegistry.raidsDir().resolve(raidId + ".json");
+            JsonObject raidRoot = Files.exists(raidFile) ? JsonConfigWriter.readJson(raidFile) : null;
+            if (raidRoot == null) {
+                player.displayClientMessage(ToolText.fail(KEY_RAID_MISSING,
+                        "找不到战局 %s 的定义文件。", raidId), false);
+                return InteractionResult.FAIL;
+            }
+            JsonArray extracts = raidRoot.has("extract_points") && raidRoot.get("extract_points").isJsonArray()
+                    ? raidRoot.getAsJsonArray("extract_points") : new JsonArray();
+            boolean present = false;
+            for (JsonElement element : extracts) {
+                if (element != null && element.isJsonPrimitive()
+                        && element.getAsJsonPrimitive().isString()
+                        && pointId.equals(element.getAsString())) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                extracts.add(pointId);
+            }
+            raidRoot.add("extract_points", extracts);
+            double probability = probabilityOf(stack);
+            JsonObject probabilities = raidRoot.has("extract_probabilities")
+                    && raidRoot.get("extract_probabilities").isJsonObject()
+                    ? raidRoot.getAsJsonObject("extract_probabilities") : new JsonObject();
+            if (probability >= 0.999D) {
+                probabilities.remove(pointId);
+            } else {
+                probabilities.addProperty(pointId, probability);
+            }
+            if (probabilities.size() == 0) {
+                raidRoot.remove("extract_probabilities");
+            } else {
+                raidRoot.add("extract_probabilities", probabilities);
+            }
+            if (!writeVerified(player, raidFile, raidRoot)) {
+                return InteractionResult.FAIL;
+            }
+            MatchRegistry.reload();
+        }
+        player.displayClientMessage(ToolText.ok(KEY_EXTRACT_DONE, "撤离点 %s 已写入：%s", pointId, summary), false);
         return InteractionResult.CONSUME;
     }
 
@@ -528,7 +646,10 @@ public class ToolStickItem extends Item {
         timeJson.addProperty("warmup_seconds", time[0]);
         timeJson.addProperty("open_seconds", time[1]);
         timeJson.addProperty("stay_seconds", time[2]);
+        timeJson.addProperty("round_seconds", time[3]);
         point.add("time", timeJson);
+        point.addProperty("settlement", settlementOf(stack));
+        point.addProperty("max_opens", maxOpensOf(stack));
     }
 
     // ------------------------------------------------------------------
@@ -559,8 +680,75 @@ public class ToolStickItem extends Item {
             return InteractionResult.FAIL;
         }
         MatchRegistry.reload();
+        // M1①：加完点立刻把最新地图配置快照推给该玩家，并把这张地图设为全息预览
+        PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
+                true, "", raidId, C2SMapConfigActionPacket.map(MapConfigService.list()), raidId));
         player.displayClientMessage(ToolText.ok(KEY_RAID_ADDED, "战局 %s 已添加出生点 %s", raidId,
                 String.format("%.1f, %.1f, %.1f", pos.getX() + 0.5D, pos.getY() + 1.0D, pos.getZ() + 0.5D)), false);
+        return InteractionResult.CONSUME;
+    }
+
+    // ------------------------------------------------------------------
+    // 门卡绑定棒：doors.json 的受管门登记与认卡列表
+    // ------------------------------------------------------------------
+
+    private InteractionResult useDoorCard(ServerPlayer player, ItemStack stack, BlockPos pos,
+                                          String cardId, ServerLevel level) {
+        MinecraftServer server = level == null ? null : level.getServer();
+        DoorWorldStore store = server == null ? null : DoorManager.world(server);
+        if (store == null) {
+            player.displayClientMessage(ToolText.fail("msg.dn.door.no_world",
+                    "拿不到当前世界的门禁配置。"), false);
+            return InteractionResult.FAIL;
+        }
+        BlockPos lower = DoorStateService.lowerHalf(level, pos);
+        if (lower == null) {
+            player.displayClientMessage(ToolText.fail(KEY_DOOR_CARD_NOT_DOOR,
+                    "目标不是门（请对准门的下半块）。"), false);
+            return InteractionResult.FAIL;
+        }
+        String dimension = level.dimension().location().toString();
+        String where = dimension + " " + lower.getX() + "," + lower.getY() + "," + lower.getZ();
+        DoorEntry existing = store.doorAt(dimension, lower.getX(), lower.getY(), lower.getZ());
+        if (player.isShiftKeyDown()) {
+            if (existing == null) {
+                player.displayClientMessage(ToolText.fail(KEY_DOOR_CARD_NOT_MANAGED,
+                        "这扇门不在受管表里。"), false);
+                return InteractionResult.FAIL;
+            }
+            store.removeDoor(dimension, lower.getX(), lower.getY(), lower.getZ());
+            store.saveNow();
+            player.displayClientMessage(ToolText.ok(KEY_DOOR_CARD_REMOVED,
+                    "已解除登记：%s", where), false);
+            return InteractionResult.CONSUME;
+        }
+        if (store.card(cardId) == null) {
+            player.displayClientMessage(ToolText.fail("msg.dn.door.card.unknown",
+                    "没有这张卡：%s", cardId), false);
+            return InteractionResult.FAIL;
+        }
+        List<String> cards = new ArrayList<>();
+        boolean onceOnly = false;
+        if (existing != null) {
+            cards.addAll(existing.cards);
+            onceOnly = existing.onceOnly;
+        }
+        for (String known : cards) {
+            if (known != null && known.equalsIgnoreCase(cardId)) {
+                player.displayClientMessage(ToolText.info(KEY_DOOR_CARD_ALREADY,
+                        "这扇门已经认卡「%s」，无需重复绑定。", cardId), false);
+                return InteractionResult.CONSUME;
+            }
+        }
+        cards.add(cardId);
+        store.putDoor(new DoorEntry(dimension, lower.getX(), lower.getY(), lower.getZ(),
+                List.copyOf(cards), onceOnly));
+        store.saveNow();
+        player.displayClientMessage(existing == null
+                ? ToolText.ok(KEY_DOOR_CARD_REGISTERED,
+                        "已登记受管门并绑定卡「%s」（%s）", cardId, where)
+                : ToolText.ok(KEY_DOOR_CARD_BOUND, "已为受管门追加卡「%s」（%s）", cardId, where),
+                false);
         return InteractionResult.CONSUME;
     }
 
@@ -578,9 +766,12 @@ public class ToolStickItem extends Item {
             return InteractionResult.FAIL;
         }
         if (!areaOf(stack)) {
-            String pointName = uniquePointName(store, "p_");
-            Spawner.SpawnerPoint point = newSpawnerPoint(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0D);
-            spawner.points.put(pointName, point);
+            Spawner.SpawnerPoint point =
+                    newSpawnerPoint(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D, 0.0D);
+            String pointName = store.addPoint(store.uniquePointName("p_"), point);
+            if (!spawner.points.contains(pointName)) {
+                spawner.points.add(pointName);
+            }
             if (!saveStore(player, store)) {
                 return InteractionResult.FAIL;
             }
@@ -611,8 +802,11 @@ public class ToolStickItem extends Item {
         double radius = Math.max(0.5D, step / 2.0D);
         int added = 0;
         for (double[] xz : grid) {
-            String pointName = uniquePointName(store, "p_");
-            spawner.points.put(pointName, newSpawnerPoint(xz[0], pos.getY(), xz[1], radius));
+            String pointName = store.addPoint(store.uniquePointName("p_"),
+                    newSpawnerPoint(xz[0], pos.getY(), xz[1], radius));
+            if (!spawner.points.contains(pointName)) {
+                spawner.points.add(pointName);
+            }
             added++;
         }
         if (!saveStore(player, store)) {
@@ -721,7 +915,8 @@ public class ToolStickItem extends Item {
         List<String> members = group == null ? List.of() : store.groups().getOrDefault(group.trim(), List.of());
         for (String member : members) {
             for (var entry : store.spawnersMutable().entrySet()) {
-                if (entry.getValue().points.containsKey(member)) {
+                if (entry.getValue() != null
+                        && store.resolvePointTargets(entry.getValue()).contains(member)) {
                     return entry.getKey();
                 }
             }
@@ -931,26 +1126,16 @@ public class ToolStickItem extends Item {
         if (store == null) {
             return prefix + "1";
         }
-        int n = 1;
-        while (true) {
-            String candidate = prefix + n;
-            boolean exists = false;
-            for (Spawner spawner : store.spawnersMutable().values()) {
-                if (spawner.points.containsKey(candidate)) {
-                    exists = true;
-                    break;
-                }
-            }
-            if (!exists) {
-                return candidate;
-            }
-            n++;
-        }
+        return store.uniquePointName(prefix);
     }
 
     private boolean saveStore(ServerPlayer player, SpawnerWorldStore store) {
         try {
-            store.saveNow();
+            if (!store.saveNow()) {
+                player.displayClientMessage(ToolText.fail(KEY_WRITE_FAILED,
+                        "写盘失败：%s", store.dir()), false);
+                return false;
+            }
             return true;
         } catch (RuntimeException e) {
             player.displayClientMessage(ToolText.fail(KEY_WRITE_FAILED,
@@ -1042,6 +1227,7 @@ public class ToolStickItem extends Item {
             case VALUE -> "右键方块：估算方块价值 / 右键空气：估算手持物品价值";
             case WORLD_RULE -> "右键方块：切换该维度下选中的功能开关";
             case TELEPORT -> "右键：传送到标记点 / 潜行右键：切换旁观视角";
+            case DOOR_CARD -> "右键门：登记并绑定所选卡 / 潜行右键：解除登记 / 右键空气：选择卡";
         };
     }
 

@@ -11,9 +11,13 @@ import com.google.gson.JsonObject;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.config.JsonConfigWriter;
+import com.deltanexus.system.door.DoorCardDef;
+import com.deltanexus.system.door.DoorManager;
+import com.deltanexus.system.door.DoorWorldStore;
 import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractRequirement;
+import com.deltanexus.system.extract.ExtractSettlementMode;
 import com.deltanexus.system.extract.ExtractShape;
 import com.deltanexus.system.extract.ExtractTime;
 import com.deltanexus.system.loot.LootBinderItem;
@@ -105,8 +109,20 @@ public final class ToolSelectionService {
     /** 撤离点需求（none / lever / item / currency）。 */
     public static final String KEY_TITLE_EXTRACT_REQUIREMENT = "gui.dn.tool.select.extract.requirement";
 
-    /** 撤离点时间（warmup / open / stay）。 */
+    /** 撤离点时间（warmup / open / stay / round）。 */
     public static final String KEY_TITLE_EXTRACT_TIME = "gui.dn.tool.select.extract.time";
+
+    /** 撤离点棒：选所属战局（战局绑定式第一跳）。 */
+    public static final String KEY_TITLE_EXTRACT_RAID = "gui.dn.tool.select.extract.raid";
+
+    /** 撤离点结算方式（stay / round_end）。 */
+    public static final String KEY_TITLE_EXTRACT_SETTLEMENT = "gui.dn.tool.select.extract.settlement";
+
+    /** 撤离点出现概率。 */
+    public static final String KEY_TITLE_EXTRACT_PROBABILITY = "gui.dn.tool.select.extract.probability";
+
+    /** 撤离点每局最多开启次数。 */
+    public static final String KEY_TITLE_EXTRACT_MAX_OPENS = "gui.dn.tool.select.extract.max_opens";
 
     /** 刷兵点录入模式（单点 / 矩形区域）。 */
     public static final String KEY_TITLE_SPAWNER_MODE = "gui.dn.tool.select.spawner.mode";
@@ -147,6 +163,9 @@ public final class ToolSelectionService {
     /** 没有可选项（复用选择界面已有的空列表提示）。 */
     public static final String KEY_NO_OPTIONS = "gui.dn.tool.select.empty";
 
+    /** 门卡绑定棒：选要绑定的卡定义。 */
+    public static final String KEY_TITLE_DOOR_CARD = "gui.dn.tool.select.door_card";
+
     /** 价值棒不需要选目标时的提示。 */
     public static final String KEY_VALUE_HINT = "msg.dn.tool.value.hint";
 
@@ -182,7 +201,7 @@ public final class ToolSelectionService {
         }
         if (stack.getItem() instanceof ToolStickItem stick) {
             switch (stick.mode()) {
-                case EXTRACT -> openExtract(player, effective, stack);
+                case EXTRACT -> openExtractRaid(player, effective, stack);
                 case RAID_SPAWN -> openRaid(player, effective, stack);
                 case SPAWNER_POINT -> openSpawner(player, effective, stack);
                 case LOOT_ROLL -> openLootRoll(player, effective, stack);
@@ -190,6 +209,7 @@ public final class ToolSelectionService {
                         "价值棒：对着物品/方块/掉落物右键查看价值。"), true);
                 case WORLD_RULE -> openRuleDimension(player, effective, stack);
                 case TELEPORT -> openTeleport(player, effective, stack);
+                case DOOR_CARD -> openDoorCard(player, effective, stack);
             }
             return;
         }
@@ -208,9 +228,31 @@ public final class ToolSelectionService {
                 KEY_TITLE_LOOT, current, options);
     }
 
-    /** 撤离点：id + {@link ExtractPoint#displayNameKey()}，末行永远是「＋ 新建撤离点」。 */
+    /** 撤离点棒第一跳：先选所属战局（战局绑定式）。 */
+    private static void openExtractRaid(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<String> ids = sorted(MatchRegistry.all().keySet());
+        List<Option> options = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            RaidDefinition raid = MatchRegistry.all().get(id);
+            options.add(new Option(id, raid == null ? "" : raid.displayNameKey()));
+        }
+        send(player, ToolSelectKinds.KIND_EXTRACT_RAID, hand.ordinal(), KEY_TITLE_EXTRACT_RAID,
+                ToolStickItem.raidOf(stack), options);
+    }
+
+    /** 撤离点：列出该战局 extract_points 里的点 + 其它全局点 + 「＋ 新建」。 */
     private static void openExtract(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<String> ids = sorted(ExtractConfig.points().keySet());
+        String raidId = ToolStickItem.raidOf(stack);
+        RaidDefinition raid = raidId.isEmpty() ? null : MatchRegistry.byId(raidId).orElse(null);
+        List<String> ids = new ArrayList<>();
+        if (raid != null) {
+            ids.addAll(raid.extractPoints());
+        }
+        for (String id : sorted(ExtractConfig.points().keySet())) {
+            if (!ids.contains(id)) {
+                ids.add(id);
+            }
+        }
         List<Option> options = new ArrayList<>(ids.size() + 1);
         for (String id : ids) {
             ExtractPoint point = ExtractConfig.points().get(id);
@@ -222,17 +264,22 @@ public final class ToolSelectionService {
     }
 
     /**
-     * 撤离点编辑菜单：形状 / 需求 / 时间 / 启用 / 完成。
+     * 撤离点编辑菜单：形状 / 需求 / 时间 / 结算方式 / 概率 / 最大开启次数 / 启用 /
+     * 所属战局 / 完成。
      *
-     * <p>四步都是「写 NBT 后原地重开本菜单」，最后一行的「完成」才收尾——
-     * 因为选择界面一次只显示一列选项，用菜单套菜单比塞 4 个复选框更简单可靠。</p>
+     * <p>每一步都是「写 NBT 后原地重开本菜单」，最后一行的「完成」才收尾——
+     * 因为选择界面一次只显示一列选项，用菜单套菜单比塞一堆复选框更简单可靠。</p>
      */
     private static void openExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>(5);
+        List<Option> options = new ArrayList<>(9);
         options.add(new Option("shape", "gui.dn.tool.option.shape"));
         options.add(new Option("requirement", "gui.dn.tool.option.requirement"));
         options.add(new Option("time", "gui.dn.tool.option.time"));
+        options.add(new Option("settlement", "gui.dn.tool.option.settlement"));
+        options.add(new Option("probability", "gui.dn.tool.option.probability"));
+        options.add(new Option("maxopens", "gui.dn.tool.option.maxopens"));
         options.add(new Option("enabled", "gui.dn.tool.option.enabled"));
+        options.add(new Option("raid", "gui.dn.tool.option.raid"));
         options.add(new Option("done", "gui.dn.tool.option.done"));
         send(player, ToolSelectKinds.KIND_EXTRACT_EDIT, hand.ordinal(), KEY_TITLE_EXTRACT_EDIT,
                 extractSummary(stack), options);
@@ -258,16 +305,49 @@ public final class ToolSelectionService {
                 ToolStickItem.requirementOf(stack), options);
     }
 
-    /** 撤离点时间：三个秒数各一个 +30/+5 按钮 + 复位。 */
+    /** 撤离点时间：warmup/open 各 +30s，stay +5s，round +10s，reset 回默认。 */
     private static void openExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack) {
         int[] time = ToolStickItem.timeOf(stack);
-        List<Option> options = new ArrayList<>(4);
+        List<Option> options = new ArrayList<>(5);
         options.add(new Option("warmup", "gui.dn.tool.time.warmup"));   // 等待 +30s
         options.add(new Option("open", "gui.dn.tool.time.open"));     // 开启 +30s
         options.add(new Option("stay", "gui.dn.tool.time.stay"));     // 停留 +5s
+        options.add(new Option("round", "gui.dn.tool.time.round"));    // round_end 倒计时 +10s
         options.add(new Option("reset", "gui.dn.tool.time.reset"));    // 复位默认
         send(player, ToolSelectKinds.KIND_EXTRACT_TIME, hand.ordinal(), KEY_TITLE_EXTRACT_TIME,
-                time[0] + "/" + time[1] + "/" + time[2], options);
+                time[0] + "/" + time[1] + "/" + time[2] + "/" + time[3], options);
+    }
+
+    /** 撤离点结算方式：stay / round_end。 */
+    private static void openExtractSettlement(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(2);
+        for (ExtractSettlementMode mode : ExtractSettlementMode.values()) {
+            options.add(new Option(mode.id(), "gui.dn.tool.settlement." + mode.id()));
+        }
+        send(player, ToolSelectKinds.KIND_EXTRACT_SETTLEMENT, hand.ordinal(), KEY_TITLE_EXTRACT_SETTLEMENT,
+                ToolStickItem.settlementOf(stack), options);
+    }
+
+    /** 撤离点出现概率：100 / 75 / 50 / 25 / 10%。 */
+    private static void openExtractProbability(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        double[] choices = {1.0D, 0.75D, 0.5D, 0.25D, 0.1D};
+        List<Option> options = new ArrayList<>(choices.length);
+        for (double p : choices) {
+            options.add(new Option(String.valueOf(p), "gui.dn.tool.prob." + Math.round(p * 100)));
+        }
+        send(player, ToolSelectKinds.KIND_EXTRACT_PROBABILITY, hand.ordinal(), KEY_TITLE_EXTRACT_PROBABILITY,
+                String.valueOf(ToolStickItem.probabilityOf(stack)), options);
+    }
+
+    /** 撤离点每局最多开启次数：1 / 2 / 3 / 不限（0）。 */
+    private static void openExtractMaxOpens(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        List<Option> options = new ArrayList<>(4);
+        options.add(new Option("1", "gui.dn.tool.maxopens.1"));
+        options.add(new Option("2", "gui.dn.tool.maxopens.2"));
+        options.add(new Option("3", "gui.dn.tool.maxopens.3"));
+        options.add(new Option("0", "gui.dn.tool.maxopens.unlimited"));
+        send(player, ToolSelectKinds.KIND_EXTRACT_MAX_OPENS, hand.ordinal(), KEY_TITLE_EXTRACT_MAX_OPENS,
+                String.valueOf(ToolStickItem.maxOpensOf(stack)), options);
     }
 
     /** 刷兵点录入模式：单点 / 矩形区域。 */
@@ -333,7 +413,11 @@ public final class ToolSelectionService {
         return ToolStickItem.shapeOf(stack)
                 + (ToolStickItem.enabledOf(stack) ? " / on" : " / off")
                 + " / " + ToolStickItem.requirementOf(stack)
-                + " / " + time[0] + "-" + time[1] + "-" + time[2];
+                + " / " + time[0] + "-" + time[1] + "-" + time[2] + "-" + time[3]
+                + " / " + ToolStickItem.settlementOf(stack)
+                + " / max " + ToolStickItem.maxOpensOf(stack)
+                + " / " + Math.round(ToolStickItem.probabilityOf(stack) * 100) + "%"
+                + " / " + ToolStickItem.raidOf(stack);
     }
 
     /** 战局：id + {@link RaidDefinition#displayNameKey()}。 */
@@ -345,6 +429,24 @@ public final class ToolSelectionService {
             options.add(new Option(id, raid == null ? "" : raid.displayNameKey()));
         }
         send(player, S2CToolSelectOptionsPacket.KIND_RAID, hand.ordinal(), KEY_TITLE_RAID,
+                targetOf(stack), options);
+    }
+
+    /** 门卡绑定棒：本世界全部门的卡定义 id（按字典序；没有卡也可打开空列表）。 */
+    private static void openDoorCard(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        DoorWorldStore store = doorStoreOf(player);
+        List<String> ids = new ArrayList<>();
+        if (store != null) {
+            for (DoorCardDef def : store.allCards()) {
+                ids.add(def.id);
+            }
+        }
+        List<String> sortedIds = sorted(ids);
+        List<Option> options = new ArrayList<>(sortedIds.size());
+        for (String id : sortedIds) {
+            options.add(new Option(id, ""));
+        }
+        send(player, ToolSelectKinds.KIND_DOOR_CARD, hand.ordinal(), KEY_TITLE_DOOR_CARD,
                 targetOf(stack), options);
     }
 
@@ -399,11 +501,16 @@ public final class ToolSelectionService {
             case ToolSelectKinds.KIND_EXTRACT_SHAPE -> applyExtractShape(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_REQUIREMENT -> applyExtractRequirement(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_TIME -> applyExtractTime(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_RAID -> applyExtractRaid(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_SETTLEMENT -> applyExtractSettlement(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_PROBABILITY -> applyExtractProbability(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_MAX_OPENS -> applyExtractMaxOpens(player, hand, stack, selected);
             case ToolSelectKinds.KIND_SPAWNER_MODE -> applySpawnerMode(player, hand, stack, selected);
             case ToolSelectKinds.KIND_RULE_DIM -> applyRuleDimension(player, hand, stack, selected);
             case ToolSelectKinds.KIND_RULE_FEATURE -> applyRuleFeature(player, hand, stack, selected);
             case ToolSelectKinds.KIND_TELEPORT -> applyTeleport(player, stack, selected);
             case ToolSelectKinds.KIND_LOOT_ROLL -> applyLootRoll(player, stack, selected);
+            case ToolSelectKinds.KIND_DOOR_CARD -> applyDoorCard(player, stack, selected);
             default -> present(player, KEY_INVALID, selected, ChatFormatting.RED);
         }
     }
@@ -459,6 +566,10 @@ public final class ToolSelectionService {
             case "shape" -> openExtractShape(player, hand, stack);
             case "requirement" -> openExtractRequirement(player, hand, stack);
             case "time" -> openExtractTime(player, hand, stack);
+            case "settlement" -> openExtractSettlement(player, hand, stack);
+            case "probability" -> openExtractProbability(player, hand, stack);
+            case "maxopens" -> openExtractMaxOpens(player, hand, stack);
+            case "raid" -> openExtractRaid(player, hand, stack);
             case "enabled" -> {
                 boolean next = !ToolStickItem.enabledOf(stack);
                 stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_ENABLED, next);
@@ -496,7 +607,7 @@ public final class ToolSelectionService {
         openExtractEdit(player, hand, stack);
     }
 
-    /** 时间：warmup/open 各 +30s，stay +5s，reset 回默认。 */
+    /** 时间：warmup/open 各 +30s，stay +5s，round +10s，reset 回默认。 */
     private static void applyExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack, String field) {
         if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
             present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
@@ -507,9 +618,11 @@ public final class ToolSelectionService {
             case "warmup" -> time[0] = Math.min(3600, time[0] + 30);
             case "open" -> time[1] = Math.min(3600, time[1] + 30);
             case "stay" -> time[2] = Math.min(600, time[2] + 5);
+            case "round" -> time[3] = Math.min(600, time[3] + 10);
             case "reset" -> {
                 ExtractTime defaults = ExtractTime.defaults();
-                time = new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds()};
+                time = new int[]{defaults.warmupSeconds(), defaults.openSeconds(), defaults.staySeconds(),
+                        defaults.roundSeconds()};
             }
             default -> {
                 present(player, KEY_INVALID, field, ChatFormatting.RED);
@@ -519,8 +632,86 @@ public final class ToolSelectionService {
         stack.getOrCreateTag().putIntArray(ToolStickItem.TAG_TIME, time);
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
-                "time=" + time[0] + "/" + time[1] + "/" + time[2]), true);
+                "time=" + time[0] + "/" + time[1] + "/" + time[2] + "/" + time[3]), true);
         openExtractTime(player, hand, stack);
+    }
+
+    /** 撤离点棒：选所属战局后进入撤离点列表（战局绑定式第一跳的落点）。 */
+    private static void applyExtractRaid(ServerPlayer player, InteractionHand hand, ItemStack stack, String raidId) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        if (MatchRegistry.byId(raidId).isEmpty()) {
+            present(player, KEY_INVALID, raidId, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_RAID, raidId);
+        syncHand(player);
+        present(player, KEY_SELECTED, raidId, ChatFormatting.GREEN);
+        openExtract(player, hand, stack);
+    }
+
+    private static void applyExtractSettlement(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                               String settlement) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)
+                || ExtractSettlementMode.byId(settlement) == null) {
+            present(player, KEY_INVALID, settlement, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putString(ToolStickItem.TAG_SETTLEMENT, settlement);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "settlement=" + settlement), true);
+        openExtractEdit(player, hand, stack);
+    }
+
+    private static void applyExtractProbability(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                                String value) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        double parsed;
+        try {
+            parsed = Double.parseDouble(value);
+        } catch (RuntimeException e) {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        if (Double.isNaN(parsed) || parsed < 0.0D || parsed > 1.0D) {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putDouble(ToolStickItem.TAG_PROBABILITY, parsed);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "probability=" + Math.round(parsed * 100) + "%"), true);
+        openExtractEdit(player, hand, stack);
+    }
+
+    private static void applyExtractMaxOpens(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                             String value) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(value);
+        } catch (RuntimeException e) {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        if (parsed < 0) {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putInt(ToolStickItem.TAG_MAX_OPENS, parsed);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "max_opens=" + (parsed == 0 ? "unlimited" : parsed)), true);
+        openExtractEdit(player, hand, stack);
     }
 
     private static void applyRaid(ServerPlayer player, ItemStack stack, String raidId) {
@@ -649,6 +840,19 @@ public final class ToolSelectionService {
         writeTag(player, stack, ToolStickItem.TAG_TARGET, tableId);
     }
 
+    private static void applyDoorCard(ServerPlayer player, ItemStack stack, String cardId) {
+        if (!isMode(stack, ToolStickItem.Mode.DOOR_CARD)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        DoorWorldStore store = doorStoreOf(player);
+        if (store == null || store.card(cardId) == null) {
+            present(player, KEY_INVALID, cardId, ChatFormatting.RED);
+            return;
+        }
+        writeTag(player, stack, ToolStickItem.TAG_TARGET, cardId);
+    }
+
     // ------------------------------------------------------------------
     // 新建撤离点（选择界面里的「＋ 新建」）
     // ------------------------------------------------------------------
@@ -754,6 +958,14 @@ public final class ToolSelectionService {
         }
         ServerLevel level = player.serverLevel();
         return level == null ? null : SpawnerManager.world(level);
+    }
+
+    private static DoorWorldStore doorStoreOf(ServerPlayer player) {
+        if (player == null || player.serverLevel() == null) {
+            return null;
+        }
+        var server = player.serverLevel().getServer();
+        return server == null ? null : DoorManager.world(server);
     }
 
     private static String targetOf(ItemStack stack) {

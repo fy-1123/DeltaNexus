@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 禁止裸 {@code synchronized}。锁按 {@link LockKey} 的<b>固定全局顺序</b>获取，天然避免死锁。</p>
  *
  * <p>服务端网格操作本来就跑在主线程、同一 Tick 内同步完成，因此这里通常是零竞争的；
- * 它的价值在于：跨线程入口（Web 编辑器线程、能力数据异步保存）与同一玩家的并发入口
+ * 它的价值在于：跨线程入口（能力数据异步保存等）与同一玩家的并发入口
  * 不会互相撕裂。</p>
  */
 public final class GridLockManager {

@@ -32,7 +32,8 @@ public final class CfgSchemas {
     public static List<String> pageIds() {
         return List.of("raid", "matchglobal", "extract", "loot", "worldrules",
                 "value", "puzzle", "trade", "gridclass",
-                "upgrade", "lore", "safebox", "dfs", "botpresets", "sizes", "workbenches");
+                "upgrade", "lore", "safebox", "dfs", "botpresets", "sizes", "workbenches",
+                "spawner", "spawngroups");
     }
 
     /**
@@ -78,6 +79,10 @@ public final class CfgSchemas {
                 return sizes();
             case "workbenches":
                 return workbenches();
+            case "spawner":
+                return spawner();
+            case "spawngroups":
+                return spawnGroups();
             default:
                 return null;
         }
@@ -124,16 +129,21 @@ public final class CfgSchemas {
         // 队伍专属撤离点（D4）：键是 team-1 / team-2…，值是撤离点 id 数组，与上面的全局取并集。
         //
         // B10 修：这个字段一直在 defaultJson 里写出，但从来没进过 schema，
-        // 所以游戏内编辑器看不到也改不了（Web 编辑器有）。补齐。
+        // 所以游戏内编辑器看不到也改不了（旧 Web 编辑器有）。补齐。
         fields.add(CfgField.map("team_extract_points", "team_extract_points",
                 "cfg.raid.team_extract_points", "cfg.raid.team_extract_points.hint",
                 CfgField.list(null, "team_extract_points[]", "", "",
                         CfgField.text(null, "team_extract_points[][]", ""))));
 
+        // 26 期：撤离点出现概率（点 id -> 0..1；缺省 1.0 必出，每局开局掷一次）
+        fields.add(CfgField.map("extract_probabilities", "extract_probabilities",
+                "cfg.raid.extract_probabilities", "cfg.raid.extract_probabilities.hint",
+                CfgField.decimal(null, "extract_probabilities[]", "", "", 0.0D, 1.0D)));
+
         // 刷兵（W12：刷兵是战局子系统；六个字段都是扁平键，不是嵌套对象）
         //
         // B10 修：这六项一直在 defaultJson 里写出，却完全不在 schema 里——
-        // 游戏内编辑器改不了刷兵，Web 编辑器能改。补齐后两边能力对齐。
+        // 游戏内编辑器改不了刷兵。补齐后可在游戏内编辑。
         fields.add(CfgField.bool("spawner_enabled", "spawner_enabled", "cfg.raid.spawner_enabled",
                 "cfg.raid.spawner_enabled.hint"));
         fields.add(CfgField.text("spawner_world", "spawner_world", "cfg.raid.spawner_world",
@@ -307,6 +317,7 @@ public final class CfgSchemas {
                         boxFields("points.<id>.box"),
                         cylinderFields("points.<id>.cylinder"),
                         timeFields("points.<id>.time"),
+                        CfgField.integer("max_opens", "points.<id>.max_opens", "cfg.extract.point.max_opens", "", 0, 99),
                         CfgField.enums("settlement", "points.<id>.settlement", "cfg.extract.point.settlement",
                                 "cfg.extract.point.settlement.hint", List.of("stay", "round_end")),
                         requirementFields("points.<id>.requirement")))));
@@ -344,7 +355,9 @@ public final class CfgSchemas {
                 CfgField.integer("open_seconds", base + ".open_seconds",
                         "cfg.extract.point.time.open_seconds", "", 0, 86_400),
                 CfgField.integer("stay_seconds", base + ".stay_seconds",
-                        "cfg.extract.point.time.stay_seconds", "", 0, 86_400)));
+                        "cfg.extract.point.time.stay_seconds", "", 0, 86_400),
+                CfgField.integer("round_seconds", base + ".round_seconds",
+                        "cfg.extract.point.time.round_seconds", "", 0, 86_400)));
     }
 
     /** 撤离条件（{@code ExtractRequirement}：mode 决定用哪一块）。 */
@@ -811,5 +824,82 @@ public final class CfgSchemas {
                                         "cfg.workbenches.entry.recipes_dir")))));
         return CfgSchema.of("workbenches", "msg.dn.config.page.workbenches", "msg.dn.config.page.workbenches.desc",
                 "CORE", "workbenches.json", fields);
+    }
+
+    // ================================================================ 刷怪器（spawner/spawners.json）
+
+    /**
+     * 刷兵器表（0.6.28 重构：{@code config/deltanexus/spawner/spawners.json}）。
+     * 键是刷兵器名；{@code points} 是引用列表（点名或 {@code g:组名}），点坐标在
+     * {@code spawner/groups.json}（见 {@link #spawnGroups()}）。
+     */
+    public static CfgSchema spawner() {
+        List<CfgField> fields = List.of(
+                CfgField.map("__root", "", "msg.dn.config.page.spawner", "msg.dn.config.page.spawner.desc",
+                        CfgField.object(null, "<id>", "", "", List.of(
+                                CfgField.text("entity", "<id>.entity", "cfg.spawner.entity",
+                                        "cfg.spawner.entity.hint"),
+                                CfgField.text("count", "<id>.count", "cfg.spawner.count",
+                                        "cfg.spawner.count.hint"),
+                                CfgField.list("points", "<id>.points", "cfg.spawner.points",
+                                        "cfg.spawner.points.hint",
+                                        CfgField.text(null, "<id>.points[0]", "")),
+                                CfgField.object("condition", "<id>.condition", "cfg.spawner.condition", "",
+                                        List.of(
+                                                CfgField.list("difficulty", "<id>.condition.difficulty",
+                                                        "cfg.spawner.condition.difficulty",
+                                                        "cfg.spawner.condition.difficulty.hint",
+                                                        CfgField.text(null, "<id>.condition.difficulty[]", "")),
+                                                CfgField.integer("player_online_min",
+                                                        "<id>.condition.player_online_min",
+                                                        "cfg.spawner.condition.player_online_min",
+                                                        "cfg.spawner.condition.player_online_min.hint", 0, 1000))),
+                                CfgField.object("safety", "<id>.safety", "cfg.spawner.safety", "",
+                                        List.of(
+                                                CfgField.bool("require_solid_ground",
+                                                        "<id>.safety.require_solid_ground",
+                                                        "cfg.spawner.safety.require_solid_ground", ""),
+                                                CfgField.bool("avoid_lava", "<id>.safety.avoid_lava",
+                                                        "cfg.spawner.safety.avoid_lava", ""),
+                                                CfgField.bool("avoid_water", "<id>.safety.avoid_water",
+                                                        "cfg.spawner.safety.avoid_water", ""),
+                                                CfgField.integer("max_attempts_per_entity",
+                                                        "<id>.safety.max_attempts_per_entity",
+                                                        "cfg.spawner.safety.max_attempts_per_entity", "", 1, 64))),
+                                CfgField.object("behavior", "<id>.behavior", "cfg.spawner.behavior", "",
+                                        List.of(
+                                                CfgField.text("particle", "<id>.behavior.particle",
+                                                        "cfg.spawner.behavior.particle", ""),
+                                                CfgField.text("sound", "<id>.behavior.sound",
+                                                        "cfg.spawner.behavior.sound", ""),
+                                                CfgField.list("on_spawn_commands",
+                                                        "<id>.behavior.on_spawn_commands",
+                                                        "cfg.spawner.behavior.on_spawn_commands", "",
+                                                        CfgField.text(null, "<id>.behavior.on_spawn_commands[]", "")),
+                                                CfgField.list("tags", "<id>.behavior.tags",
+                                                        "cfg.spawner.behavior.tags",
+                                                        "cfg.spawner.behavior.tags.hint",
+                                                        CfgField.text(null, "<id>.behavior.tags[]", ""))))))));
+        return CfgSchema.of("spawner", "msg.dn.config.page.spawner", "msg.dn.config.page.spawner.desc",
+                "SPAWNER", "spawners.json", fields);
+    }
+
+    // ================================================================ 刷怪点池与点组（spawner/groups.json）
+
+    public static CfgSchema spawnGroups() {
+        List<CfgField> fields = List.of(
+                CfgField.map("points", "points", "cfg.spawngroups.points", "cfg.spawngroups.points.hint",
+                        CfgField.object(null, "points.<id>", "", "", List.of(
+                                CfgField.decimal("x", "points.<id>.x", "cfg.spawngroups.x"),
+                                CfgField.decimal("y", "points.<id>.y", "cfg.spawngroups.y"),
+                                CfgField.decimal("z", "points.<id>.z", "cfg.spawngroups.z"),
+                                CfgField.decimal("radius", "points.<id>.radius", "cfg.spawngroups.radius",
+                                        "cfg.spawngroups.radius.hint", 0.0D, 128.0D),
+                                CfgField.bool("enabled", "points.<id>.enabled", "cfg.spawngroups.enabled", "")))),
+                CfgField.map("groups", "groups", "cfg.spawngroups.groups", "cfg.spawngroups.groups.hint",
+                        CfgField.list(null, "groups.<id>", "", "",
+                                CfgField.text(null, "groups.<id>[]", ""))));
+        return CfgSchema.of("spawngroups", "msg.dn.config.page.spawngroups",
+                "msg.dn.config.page.spawngroups.desc", "SPAWNER", "groups.json", fields);
     }
 }
