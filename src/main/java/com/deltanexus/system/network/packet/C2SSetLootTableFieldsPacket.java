@@ -2,11 +2,14 @@ package com.deltanexus.system.network.packet;
 
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
+import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -46,13 +49,25 @@ public class C2SSetLootTableFieldsPacket {
     /** 是否全服 / 全队共享。 */
     public final boolean global;
 
+    /** 自动绑定目标文本（逗号 / 换行分隔的方块 id 或 {@code #}方块标签）；{@code null} = 本包不改动该字段。 */
+    public final String autoBind;
+
+    /** 自动绑定文本长度上限（防呆 / 防畸形包）。 */
+    public static final int MAX_AUTO_BIND_TEXT = 4096;
+
     public C2SSetLootTableFieldsPacket(String tableId, String displayName, long resetSeconds,
                                        String resetMode, boolean global) {
+        this(tableId, displayName, resetSeconds, resetMode, global, null);
+    }
+
+    public C2SSetLootTableFieldsPacket(String tableId, String displayName, long resetSeconds,
+                                       String resetMode, boolean global, String autoBind) {
         this.tableId = tableId == null ? "" : tableId;
         this.displayName = displayName == null ? "" : displayName;
         this.resetSeconds = resetSeconds;
         this.resetMode = resetMode == null ? "" : resetMode.trim();
         this.global = global;
+        this.autoBind = autoBind;
     }
 
     public static void encode(C2SSetLootTableFieldsPacket msg, FriendlyByteBuf buf) {
@@ -61,11 +76,21 @@ public class C2SSetLootTableFieldsPacket {
         buf.writeLong(msg.resetSeconds);
         buf.writeUtf(msg.resetMode, 16);
         buf.writeBoolean(msg.global);
+        boolean hasAutoBind = msg.autoBind != null;
+        buf.writeBoolean(hasAutoBind);
+        if (hasAutoBind) {
+            buf.writeUtf(msg.autoBind, MAX_AUTO_BIND_TEXT);
+        }
     }
 
     public static C2SSetLootTableFieldsPacket decode(FriendlyByteBuf buf) {
-        return new C2SSetLootTableFieldsPacket(buf.readUtf(), buf.readUtf(128), buf.readLong(),
-                buf.readUtf(16), buf.readBoolean());
+        String tableId = buf.readUtf();
+        String displayName = buf.readUtf(128);
+        long resetSeconds = buf.readLong();
+        String resetMode = buf.readUtf(16);
+        boolean global = buf.readBoolean();
+        String autoBind = buf.readBoolean() ? buf.readUtf(MAX_AUTO_BIND_TEXT) : null;
+        return new C2SSetLootTableFieldsPacket(tableId, displayName, resetSeconds, resetMode, global, autoBind);
     }
 
     public static void handle(C2SSetLootTableFieldsPacket msg, Supplier<NetworkEvent.Context> ctx) {
@@ -77,7 +102,17 @@ public class C2SSetLootTableFieldsPacket {
             if (!player.hasPermissions(2)) {
                 return;
             }
-            apply(player, msg.tableId, msg.displayName, msg.resetSeconds, msg.resetMode, msg.global);
+            boolean ok = apply(player, msg.tableId, msg.displayName, msg.resetSeconds, msg.resetMode,
+                    msg.global, msg.autoBind);
+            if (ok) {
+                // 回一份最新清单（+ 表详情），界面里的表标题 / 自动绑定 / 字段才能同步刷新
+                String key = msg.tableId == null ? "" : msg.tableId.trim();
+                PacketHandler.sendToPlayer(player,
+                        new S2CLootTablesPacket(C2SLootConfigRequestPacket.rows()));
+                if (LootConfig.table(key) != null) {
+                    PacketHandler.sendToPlayer(player, S2CLootTableDetailPacket.of(key));
+                }
+            }
         });
     }
 
@@ -94,6 +129,18 @@ public class C2SSetLootTableFieldsPacket {
      */
     public static boolean apply(ServerPlayer player, String tableId, String displayName,
                                 long resetSeconds, String resetMode, boolean global) {
+        return apply(player, tableId, displayName, resetSeconds, resetMode, global, null);
+    }
+
+    /**
+     * 同上，另加自动绑定目标。
+     *
+     * @param autoBind 自动绑定文本（逗号 / 分号 / 换行分隔的方块 id 或 {@code #}方块标签）；
+     *                 {@code null} = 不改动既有 auto_bind
+     * @return 是否真的写盘成功（文本里有非法 id 时整体拒绝）
+     */
+    public static boolean apply(ServerPlayer player, String tableId, String displayName,
+                                long resetSeconds, String resetMode, boolean global, String autoBind) {
         String key = tableId == null ? "" : tableId.trim();
         if (key.isEmpty() || LootConfig.table(key) == null) {
             return false;
@@ -105,12 +152,45 @@ public class C2SSetLootTableFieldsPacket {
         if (resetSeconds < 0L || resetSeconds > LootTable.MAX_RESET_SECONDS) {
             return false;
         }
+        List<String> targets = null;
+        if (autoBind != null) {
+            if (autoBind.length() > MAX_AUTO_BIND_TEXT) {
+                return false;
+            }
+            targets = new ArrayList<>();
+            for (String part : autoBind.split("[,，;；\\n\\r]+")) {
+                if (part.isBlank()) {
+                    continue;
+                }
+                String normalized = LootTable.normalizeBindTarget(part);
+                if (normalized == null) {
+                    com.deltanexus.system.DeltaNexus.LOGGER.warn(
+                            "[DN] 战利品表 {} 自动绑定目标「{}」不是合法的方块 id / 标签，已拒绝保存",
+                            key, part.trim());
+                    return false;
+                }
+                targets.add(normalized);
+            }
+            if (targets.size() > LootTable.MAX_AUTO_BIND) {
+                return false;
+            }
+        }
         long effectiveSeconds = mode == LootTable.ResetMode.TIME ? resetSeconds : 0L;
-        boolean ok = LootConfig.updateTableFields(key, displayName, effectiveSeconds, mode.id(), global);
+        boolean ok = LootConfig.updateTableFields(key, displayName, effectiveSeconds, mode.id(), global, targets);
         if (ok && player != null) {
             com.deltanexus.system.DeltaNexus.LOGGER.info(
                     "[DN] 战利品表级字段改自游戏内界面：{}（{}）", key,
                     player.getGameProfile().getName());
+        }
+        if (ok && targets != null) {
+            for (String target : targets) {
+                List<String> owners = LootConfig.autoBindOwners(target);
+                if (owners.size() > 1) {
+                    com.deltanexus.system.DeltaNexus.LOGGER.warn(
+                            "[DN] 自动绑定目标 {} 同时出现在多张战利品表 {} 中，命中时按表 id 字典序第一张生效",
+                            target, owners);
+                }
+            }
         }
         return ok;
     }

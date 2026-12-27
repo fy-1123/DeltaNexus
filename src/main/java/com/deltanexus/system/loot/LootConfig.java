@@ -18,6 +18,11 @@ import com.google.gson.JsonObject;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.config.ConfigPaths;
 import com.deltanexus.system.config.JsonConfigWriter;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /**
  * 战利品配置（0.6.0Beta W12，v4：「只服务绑定方块」）。
@@ -156,6 +161,67 @@ public final class LootConfig {
         }
         String key = id.trim();
         return key.isEmpty() ? null : tables.get(key);
+    }
+
+    /**
+     * 按方块 id / 方块标签查找「自动绑定」到它的战利品表。
+     *
+     * <p>命中顺序：表 id 字典序（配置异常时同一方块被多张表声明也保持确定性，
+     * 第一张命中的表生效）。目标写法：{@code minecraft:chest} 匹配方块 id；
+     * {@code #minecraft:chests} 匹配方块标签。</p>
+     *
+     * @param state 被右键的方块状态
+     * @return 命中表的 id；没有命中返回空串
+     */
+    public static String autoBindTableFor(BlockState state) {
+        if (state == null) {
+            return "";
+        }
+        ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        if (blockId == null) {
+            return "";
+        }
+        String idText = blockId.toString();
+        Map<String, LootTable> snapshot = tables;
+        List<String> ids = new ArrayList<>(snapshot.keySet());
+        Collections.sort(ids);
+        for (String tableId : ids) {
+            LootTable table = snapshot.get(tableId);
+            if (table == null || table.autoBindBlocks().isEmpty()) {
+                continue;
+            }
+            for (String target : table.autoBindBlocks()) {
+                if (target.startsWith("#")) {
+                    ResourceLocation tagId = ResourceLocation.tryParse(target.substring(1));
+                    if (tagId != null && state.is(TagKey.create(Registries.BLOCK, tagId))) {
+                        return tableId;
+                    }
+                } else if (target.equals(idText)) {
+                    return tableId;
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
+     * @param target 自动绑定目标（方块 id / {@code #标签}）
+     * @return 声明了该目标的表 id 列表（按字典序）
+     */
+    public static List<String> autoBindOwners(String target) {
+        String normalized = LootTable.normalizeBindTarget(target);
+        if (normalized == null) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, LootTable> entry : tables.entrySet()) {
+            LootTable table = entry.getValue();
+            if (table != null && table.autoBindBlocks().contains(normalized)) {
+                out.add(entry.getKey());
+            }
+        }
+        Collections.sort(out);
+        return out;
     }
 
     /**
@@ -360,6 +426,17 @@ public final class LootConfig {
      */
     public static boolean updateTableFields(String id, String displayName, long resetSeconds,
                                             String resetMode, boolean global) {
+        return updateTableFields(id, displayName, resetSeconds, resetMode, global, null);
+    }
+
+    /**
+     * 表级字段 + 自动绑定目标一起改（游戏内配置页「保存表设置」用）。
+     *
+     * @param autoBindBlocks 自动绑定目标（方块 id / {@code #方块标签}）；{@code null} = 保留原值
+     * @return 是否真的改了并写盘成功
+     */
+    public static boolean updateTableFields(String id, String displayName, long resetSeconds,
+                                            String resetMode, boolean global, List<String> autoBindBlocks) {
         String key = id == null ? "" : id.trim();
         if (key.isEmpty()) {
             return false;
@@ -373,7 +450,8 @@ public final class LootConfig {
             if (existing == null) {
                 return false;
             }
-            LootTable updated = new LootTable(key, existing.lootList(), displayName, resetSeconds, global, mode);
+            List<String> bindTargets = autoBindBlocks == null ? existing.autoBindBlocks() : autoBindBlocks;
+            LootTable updated = new LootTable(key, existing.lootList(), displayName, resetSeconds, global, mode, bindTargets);
             Map<String, LootTable> next = new LinkedHashMap<>(tables);
             next.put(key, updated);
             tables = Collections.unmodifiableMap(next);
@@ -384,9 +462,9 @@ public final class LootConfig {
                 tables = Collections.unmodifiableMap(rolledBack);
                 return false;
             }
-            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 表级字段已更新：display_name={} reset_mode={} reset_seconds={} global={}",
+            DeltaNexus.LOGGER.info("[DN] 战利品表 {} 表级字段已更新：display_name={} reset_mode={} reset_seconds={} global={} auto_bind={}",
                     key, updated.hasDisplayName() ? updated.displayName() : "(默认)", updated.resetModeId(),
-                    updated.resetSeconds(), updated.global());
+                    updated.resetSeconds(), updated.global(), updated.autoBindBlocks());
             return true;
         }
     }
@@ -434,7 +512,7 @@ public final class LootConfig {
                 }
             }
             LootTable updated = new LootTable(key, parsed, existing.displayName(),
-                    existing.resetSeconds(), existing.global(), existing.resetMode());
+                    existing.resetSeconds(), existing.global(), existing.resetMode(), existing.autoBindBlocks());
             Map<String, LootTable> next = new LinkedHashMap<>(tables);
             next.put(key, updated);
             tables = Collections.unmodifiableMap(next);

@@ -126,7 +126,15 @@ public final class LootCommand {
                         .then(Commands.argument("id", StringArgumentType.string())
                                 .suggests(TABLE_ID_SUGGESTIONS)
                                 .then(Commands.argument("value", BoolArgumentType.bool())
-                                        .executes(LootCommand::setTableGlobal)))));
+                                        .executes(LootCommand::setTableGlobal))))
+                // 29期：自动绑定方块（方块 id / #方块标签，逗号或空格分隔；clear 清空）
+                .then(Commands.literal("auto-bind")
+                        .then(Commands.argument("id", StringArgumentType.string())
+                                .suggests(TABLE_ID_SUGGESTIONS)
+                                .then(Commands.literal("clear")
+                                        .executes(LootCommand::clearTableAutoBind))
+                                .then(Commands.argument("targets", StringArgumentType.greedyString())
+                                        .executes(LootCommand::setTableAutoBind)))));
         // 便利别名：/dn loot reload
         root.then(Commands.literal("reload")
                 .executes(LootCommand::reload));
@@ -501,6 +509,9 @@ public final class LootCommand {
                 "entries", String.valueOf(table.entryCount())), false);
         source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
                 "reset_mode", table.resetModeId()), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.info.field",
+                "auto_bind", table.autoBindBlocks().isEmpty()
+                        ? "-" : String.join(", ", table.autoBindBlocks())), false);
         appendNodes(source, table.lootList(), 0);
         return 1;
     }
@@ -584,6 +595,55 @@ public final class LootCommand {
             return notFound(context, id);
         }
         return applyFields(context, id, table.displayName(), table.resetSeconds(), table.resetModeId(), value);
+    }
+
+    /** {@code /dn loot table auto-bind <id> <方块 id…>}：设置自动绑定目标（支持 #标签）。 */
+    private static int setTableAutoBind(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        String raw = StringArgumentType.getString(context, "targets");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        java.util.List<String> targets = new java.util.ArrayList<>();
+        for (String part : raw.split("[,，;；\\s]+")) {
+            if (part.isBlank()) {
+                continue;
+            }
+            String target = LootTable.normalizeBindTarget(part);
+            if (target == null) {
+                context.getSource().sendFailure(Component.translatable("gui.dn.loot.err_autobind"));
+                return 0;
+            }
+            targets.add(target);
+        }
+        return writeTableAutoBind(context, id, table, targets);
+    }
+
+    /** {@code /dn loot table auto-bind <id> clear}：清空自动绑定目标。 */
+    private static int clearTableAutoBind(CommandContext<CommandSourceStack> context) {
+        String id = StringArgumentType.getString(context, "id");
+        LootTable table = LootConfig.table(id);
+        if (table == null) {
+            return notFound(context, id);
+        }
+        return writeTableAutoBind(context, id, table, java.util.List.of());
+    }
+
+    private static int writeTableAutoBind(CommandContext<CommandSourceStack> context, String id,
+                                          LootTable table, java.util.List<String> targets) {
+        CommandSourceStack source = context.getSource();
+        if (!LootConfig.updateTableFields(id, table.displayName(), table.resetSeconds(),
+                table.resetModeId(), table.global(), targets)) {
+            source.sendFailure(Component.translatable("msg.dn.loot.admin.fields.failed", id));
+            return 0;
+        }
+        LootTable updated = LootConfig.table(id);
+        String joined = updated == null || updated.autoBindBlocks().isEmpty()
+                ? "-" : String.join(", ", updated.autoBindBlocks());
+        source.sendSuccess(() -> Component.translatable("msg.dn.loot.admin.autobind.ok",
+                id, joined), true);
+        return 1;
     }
 
     /**

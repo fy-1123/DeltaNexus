@@ -283,15 +283,22 @@ public final class ToolSelectionService {
      * 因为选择界面一次只显示一列选项，用菜单套菜单比塞一堆复选框更简单可靠。</p>
      */
     private static void openExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        int[] time = ToolStickItem.timeOf(stack);
+        String raid = ToolStickItem.raidOf(stack);
         List<Option> options = new ArrayList<>(9);
-        options.add(new Option("shape", "gui.dn.tool.option.shape"));
-        options.add(new Option("requirement", "gui.dn.tool.option.requirement"));
-        options.add(new Option("time", "gui.dn.tool.option.time"));
-        options.add(new Option("settlement", "gui.dn.tool.option.settlement"));
-        options.add(new Option("probability", "gui.dn.tool.option.probability"));
-        options.add(new Option("maxopens", "gui.dn.tool.option.maxopens"));
-        options.add(new Option("enabled", "gui.dn.tool.option.enabled"));
-        options.add(new Option("raid", "gui.dn.tool.option.raid"));
+        options.add(new Option("shape", "gui.dn.tool.option.shape", shapeLabel(ToolStickItem.shapeOf(stack))));
+        options.add(new Option("requirement", "gui.dn.tool.option.requirement",
+                requirementLabel(ToolStickItem.requirementOf(stack))));
+        options.add(new Option("time", "gui.dn.tool.option.time", timeSummary(time)));
+        options.add(new Option("settlement", "gui.dn.tool.option.settlement",
+                settlementLabel(ToolStickItem.settlementOf(stack))));
+        options.add(new Option("probability", "gui.dn.tool.option.probability",
+                Math.round(ToolStickItem.probabilityOf(stack) * 100.0D) + "%"));
+        options.add(new Option("maxopens", "gui.dn.tool.option.maxopens",
+                maxOpensSummary(ToolStickItem.maxOpensOf(stack))));
+        options.add(new Option("enabled", "gui.dn.tool.option.enabled",
+                ToolStickItem.enabledOf(stack) ? "启用" : "停用"));
+        options.add(new Option("raid", "gui.dn.tool.option.raid", raid.isEmpty() ? "未绑定" : raid));
         options.add(new Option("done", "gui.dn.tool.option.done"));
         send(player, ToolSelectKinds.KIND_EXTRACT_EDIT, hand.ordinal(), KEY_TITLE_EXTRACT_EDIT,
                 extractSummary(stack), options);
@@ -349,8 +356,15 @@ public final class ToolSelectionService {
         }
         int percent = (int) Math.round(ToolStickItem.probabilityOf(stack) * 100.0D);
         options.add(new Option(numberOption("probability", percent, 0, 100), "gui.dn.tool.prob.custom"));
+        String current = percent + "%";
+        for (double p : choices) {
+            if (Math.round(p * 100.0D) == percent) {
+                current = String.valueOf(p);
+                break;
+            }
+        }
         send(player, ToolSelectKinds.KIND_EXTRACT_PROBABILITY, hand.ordinal(), KEY_TITLE_EXTRACT_PROBABILITY,
-                percent + "%", options);
+                current, options);
     }
 
     /** 撤离点每局最多开启次数：1 / 2 / 3 / 不限（0）+ 自定义次数输入。 */
@@ -363,8 +377,10 @@ public final class ToolSelectionService {
         options.add(new Option("0", "gui.dn.tool.maxopens.unlimited"));
         options.add(new Option(numberOption("maxopens", maxOpens, 0, MAX_OPENS_LIMIT),
                 "gui.dn.tool.maxopens.custom"));
+        String current = (maxOpens == 0 || (maxOpens >= 1 && maxOpens <= 3))
+                ? String.valueOf(maxOpens) : maxOpensSummary(maxOpens);
         send(player, ToolSelectKinds.KIND_EXTRACT_MAX_OPENS, hand.ordinal(), KEY_TITLE_EXTRACT_MAX_OPENS,
-                maxOpensSummary(maxOpens), options);
+                current, options);
     }
 
     /** 刷兵点录入模式：单点 / 矩形区域。 */

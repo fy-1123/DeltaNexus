@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩写 `dn`，兼容 Mohist。  
-当前版本 **`0.6.30`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
+当前版本 **`0.6.31`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
 
 ## 功能总览
 
@@ -13,7 +13,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 - **物品 Lore（虚 lore）**：客户端 `ItemTooltipEvent` 实时渲染，不写物品 NBT；含按交易行现价追加的价格行与 `global_lore.json` 全局规则。
 - **搜打撤战局**：`match/raids/<id>.json` 定义（出生点 / 撤离点 / 时长 / 准入价值 / 队伍 / 多开 / `spawner_*` 刷兵 / `bot_fill_enabled` + `bot_pool` 人机）；服务端权威匹配；开启多实例后把圈定的 `bounds` 复制到 `deltanexus:matches` 空维度，每局一格（默认间距 1024）。局内 HUD 显示阶段 / 剩余时间 / 队伍 / 准入价值。出生点策略默认「同队共用一处」（每队随机抽点，不同队尽量不撞）；撤离点支持 `extract_probabilities` 概率（每局至少保留 1 个必出，其余按概率随机启用）。
 - **撤离点与结算**：`extract/points.json` 支持 box / cylinder 区域，需求（无 / 拉杆 / 物品 / 货币），warmup / open / stay 三段时间 + `round_seconds`（round_end 倒计时），stay / round_end 两种结算：`stay` = 连续停留达标自动撤离；`round_end` = 满足需求（仅拉杆模式）后开窗，拉闸即开始共享倒计时，到点后仍在撤离点范围内的全部在局玩家一起撤离，每局最多开启 `max_opens` 次（默认 1，≤0 不限制，次数用完该点本局关闭）。`team_extract_points` 给队伍专属撤离点。撤离点与拉闸点画在 **Xaero 世界地图**上：左键点图标 = 标记/取消，点另一个 = 切换；屏幕保留已标记点图标与距离。连续停留达标自动结算（扣成本 → 战利品入库或计价 → 离局 → 执行 `on_extract`）。玩家站进撤离点范围时屏幕上方中央出现「即将撤离」提示框：暖机 / 停留阶段用绿色七段数码管显示剩余倒计时（分:秒），等待条件阶段显示「等待中…」；离开范围或结算后立即消失，不需要先标记该点。提示框位置与大小可在 HUD 编辑器里直接拖动预览或调偏移 / 缩放（50%–200%，存 `hud.json` 的 `extract_prompt_offset_x` / `extract_prompt_offset_y` / `extract_prompt_scale`）。地图配置详情页有「图形编辑」入口：全屏 2D 俯视画布，可视化摆出生点、撤离点（框 / 圆柱）、记录边界与概率。
-- **战利品（v4）与绑定容器**：`loot/tables.json`（表级 `display_name` / `reset_seconds` / `reset_mode` / `global` + `loot_list`）；绑定存方块实体 capability `deltanexus:loot_binding`，用绑定器或 `/dn loot bind`；右键打开后自动逐格揭开（真物品留在槽里自己拿）。刷新方式三选一：`time` 搜空后按 `reset_seconds` 冷却、`match` 每局一次（开局与终局自动清空本局记录，一局内同一个箱子只能搜一次）、`never` 永不刷新。`global=true` 时本局 / 冷却与剩货全服共享，`false` 时每人各自一次。打开方式：`direct` / `lock`（密码锁）/ `decrypt`（电脑解密）。默认示例表只带物品 / 货币掉落，不再附带 `command` 掉落。
+- **战利品（v4）与绑定容器**：`loot/tables.json`（表级 `display_name` / `reset_seconds` / `reset_mode` / `global` / `auto_bind` + `loot_list`）；绑定存方块实体 capability `deltanexus:loot_binding`，用绑定器或 `/dn loot bind`；右键打开后自动逐格揭开（真物品留在槽里自己拿）。**自动绑定**：表上 `auto_bind` 列出方块 id（或 `#方块标签`）时，未手动绑定的该种方块玩家第一次右键就会自动绑定并打开（已手动绑定的不覆盖，仅带方块实体的方块生效）；可在战利品表编辑页「自动绑定」栏或 `/dn loot table auto-bind <id> <方块 id…>` 配置。刷新方式三选一：`time` 搜空后按 `reset_seconds` 冷却、`match` 每局一次（开局与终局自动清空本局记录，一局内同一个箱子只能搜一次）、`never` 永不刷新。`global=true` 时本局 / 冷却与剩货全服共享，`false` 时每人各自一次。打开方式：`direct` / `lock`（密码锁）/ `decrypt`（电脑解密）。默认示例表只带物品 / 货币掉落，不再附带 `command` 掉落。
 - **小游戏**：保险箱密码锁（5 列滚动文字压线锁定，5 列全固定开锁；`lock_demo.json`）、电脑解密（摩斯电码转数字；`decrypt_demo.json`）；两者都有可关闭的自动解锁进度条。
 - **DFS 联动**：未装自动隐藏；`dfs/dfs_link.json` 四个开关——`raid_enabled` / `home_takeover` / `special_ops_disabled` / `unlimited_reselect`，与改枪台总开关 / 兑换比 / 兑换上下限（`dfs/dfs_workbench.json`）一起在「设置 → DFS 联动」页编辑（开关点一下立即提交，数字按保存提交）；装了 DFS 且未禁用 DFS 特勤处时，顶栏出现「干员」页签：在本模组界面内直接列出 DFS 干员（立绘预览 / 技能说明 / 选择确认），不再跳转到 DFS 整屏；战局进行中该页签不可打开（战局结束后恢复）。
 - **人机预设**：`match/bot_presets.json`（最多 128 个；干员 / 数量 / 权重 / 难度倍率 / 属性覆盖），`/dn botpreset` 管理；开局按权重从 `bot_pool` 抽，只填空队，改完下一局生效。
@@ -50,7 +50,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 /dn raid perm <战局id> list|set <类型> <allow|deny|inherit>|reset          战局内功能权限覆盖
 /dn raid extract list|info|create|delete|enable|disable|pos|edit|lever ... 撤离点管理（OP4）
 /dn world list|set|reset                                      世界功能开关（按维度）
-/dn loot table list|info|reload|name|clear-name|reset-seconds|reset-mode|global ... 战利品表（OP2）
+/dn loot table list|info|reload|name|clear-name|reset-seconds|reset-mode|global|auto-bind ... 战利品表（OP2）
 /dn loot bind|unbind|info|openmode|reset|binder ...           绑定 / 打开方式 / 清进度 / 绑定器
 /dn trade ...                                                 交易行：分类 / 商品 / 价格 / 库存 / 补货 / 设置（OP2）
 /dn gear set|remove|list|equip <...>                          手搓规格装备（OP2）
@@ -94,7 +94,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 | `match/raids/<id>.json` | 战局定义（出生点 / 撤离点 / `bounds` / 刷兵 `spawner_*` / 人机池等） |
 | `match/bot_presets.json` | 人机预设库（`version` + `presets`，上限 128） |
 | `extract/points.json` | 撤离点配置 |
-| `loot/tables.json` | 战利品表（**v4**：`reset_mode` = `time` / `match` / `never`） |
+| `loot/tables.json` | 战利品表（**v4**：`reset_mode` = `time` / `match` / `never`，`auto_bind` = 自动绑定方块 id / `#标签` 列表） |
 | `value/item_values.json` | 物品价值表 |
 | `container/puzzle_containers.json` | 解谜容器旧配置（加载时过滤旧条目） |
 | `dfs/dfs_link.json` / `dfs/dfs_workbench.json` | DFS 联动开关 / 改枪台兑换规则（同在「设置 → DFS 联动」页编辑） |
@@ -117,13 +117,15 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.30.jar`
+产物：`build/libs/deltanexus-0.6.31.jar`
 
 - 本项目以 **MIT License** 发布（保留版权声明，无担保）。
 - 第三方组件：**Rhino 1.7.15**（MPL 2.0 / GPL 双许可，交易行价格引擎 JS 沙箱，以已编译类内置）；Minecraft Forge / MCP 等 MDK 模板文件沿用原始授权。
 - 客户端**不需要**任何界面前置库（ModularUI 已移除）；DFS、Xaero 地图、TACZ 等为可选软依赖。
 
 ## 版本历史
+
+**0.6.31（2026-12-27）**：29 期反馈与打磨——① 工具选择界面每行右侧直接显示当前值（形状 / 需求 / 时间 / 结算 / 概率 / 次数 / 启用 / 所属战局，如 `100%`、`开启`、`1`、`round_end` 等可读文本），不再需要看底栏：底栏只在行内无值时显示；② 战利品表新增**自动绑定**：`tables.json` 的 `auto_bind` 列出方块 id 或 `#方块标签`，该种方块未被手动绑定时玩家首次右键自动绑定到该表并打开（多表命中按表 id 字典序取第一个；已绑定不覆盖；只对带方块实体的方块生效）；战利品表编辑页新增「自动绑定」输入栏（逗号 / 空格分隔，服务端校验非法 id 并整包拒绝），指令新增 `/dn loot table auto-bind <id> <方块 id…>` 与 `... clear`，`/dn loot table info` 显示 auto_bind；③ 修复战利品表「保存表设置」后界面一直等回包不刷新的问题：保存成功即回下发最新表清单与表详情；④ 表设置 / 自动绑定下发、指令回执语言键等同步补齐。
 
 **0.6.30（2026-12-27）**：28 期反馈——① 撤离点棒写完撤离点后立即推送地图配置快照并切到该战局全息预览（选战局时也立刻预览），新建/改动的撤离点不再要重开面板才显示；② 工具选择界面只显示可读名称（不再在右侧叠英文 id），底栏当前值映射为可读名并自动省略超宽文本；撤离点摘要与设置提示全中文；③ 撤离点时间（等待 / 开启 / 停留 / 倒计时）、出现概率、每局最多次数改为「点开输入框填任意整数」（保留原有快捷档位），并补齐设置提示、tooltip 中的形状 / 需求 / 规则功能 / 传送点可读名。④ 撤离点选择与提示显示可读中文名：新建撤离点默认名为「撤离点 N」（配置了 display_name 时用配置名），「已选择」提示、列表、底栏与 tooltip 不再只出现 xtract_1 这类裸 id。
 

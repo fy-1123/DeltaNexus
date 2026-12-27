@@ -1619,6 +1619,121 @@ public class LootBindingCapabilityTests {
             }
             """;
 
+    // ------------------------------------------------------------------
+    // 29期：战利品表 auto_bind 自动绑定
+    // ------------------------------------------------------------------
+
+    @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 600)
+    public void loot_table_auto_bind_by_block_id(GameTestHelper helper) {
+        Path base = tempBase("autobind");
+        try {
+            Path file = writeConfig(base, AUTO_BIND_CONFIG_JSON);
+            LootConfig.load(file);
+            var search = LootConfig.table("search");
+            if (search == null || search.autoBindBlocks().size() != 1
+                    || !"minecraft:chest".equals(search.autoBindBlocks().get(0))) {
+                helper.fail("search 应从 auto_bind 读出 minecraft:chest，实际 "
+                        + (search == null ? "null" : search.autoBindBlocks()));
+                return;
+            }
+            if (!"search".equals(LootConfig.autoBindTableFor(Blocks.CHEST.defaultBlockState()))) {
+                helper.fail("箱子方块应命中 search 表");
+                return;
+            }
+            if (!LootConfig.autoBindTableFor(Blocks.STONE.defaultBlockState()).isEmpty()) {
+                helper.fail("石头不应命中任何表");
+                return;
+            }
+            // 写盘往返：toJson → fromJson 保留 auto_bind
+            LootConfig.load(file);
+            var back = LootConfig.table("search");
+            if (back == null || back.autoBindBlocks().size() != 1
+                    || !"minecraft:chest".equals(back.autoBindBlocks().get(0))) {
+                helper.fail("重新读盘后 search 的 auto_bind 应保留，实际 "
+                        + (back == null ? "null" : back.autoBindBlocks()));
+                return;
+            }
+            // 网络侧：改 plain 的 auto_bind，成功后清单里也带上
+            ServerPlayer player = makeTestPlayer(helper);
+            if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+                    player, "plain", "", 0L, "never", false, "minecraft:furnace, minecraft:chest")) {
+                helper.fail("给 plain 设置 auto_bind 应成功");
+                return;
+            }
+            var plain = LootConfig.table("plain");
+            if (plain == null || plain.autoBindBlocks().size() != 2
+                    || !"minecraft:furnace".equals(plain.autoBindBlocks().get(0))
+                    || !"minecraft:chest".equals(plain.autoBindBlocks().get(1))) {
+                helper.fail("plain 的 auto_bind 应为 furnace,chest，实际 "
+                        + (plain == null ? "null" : plain.autoBindBlocks()));
+                return;
+            }
+            if (!"plain".equals(LootConfig.autoBindTableFor(Blocks.FURNACE.defaultBlockState()))) {
+                helper.fail("熔炉方块应命中 plain 表");
+                return;
+            }
+            var rows = com.deltanexus.system.network.packet.C2SLootConfigRequestPacket.rows();
+            var plainRow = rows.stream().filter(r -> "plain".equals(r.tableId())).findFirst().orElse(null);
+            if (plainRow == null || !"minecraft:furnace, minecraft:chest".equals(plainRow.autoBind())) {
+                helper.fail("下发清单的 plain.autoBind 应带自动绑定列表，实际 "
+                        + (plainRow == null ? "null" : plainRow.autoBind()));
+                return;
+            }
+            // 非法方块 id：整包拒绝，原 auto_bind 不变
+            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+                    player, "plain", "", 0L, "never", false, "minecraft:furnace, not a block")) {
+                helper.fail("含非法方块 id 的 auto_bind 应被拒");
+                return;
+            }
+            var still = LootConfig.table("plain");
+            if (still == null || still.autoBindBlocks().size() != 2) {
+                helper.fail("被拒后 plain.auto_bind 应保持 2 项，实际 "
+                        + (still == null ? "null" : still.autoBindBlocks()));
+                return;
+            }
+            // 自动绑定只用于未绑定的方块；手动绑定后不覆盖
+            helper.setBlock(CHEST_POS, Blocks.CHEST);
+            BlockPos pos = helper.absolutePos(CHEST_POS);
+            if (!LootBinding.bind(helper.getLevel(), pos, "search")) {
+                helper.fail("箱子应可手动绑定");
+                return;
+            }
+            if (!"search".equals(LootBinding.tableAt(helper.getLevel(), pos))) {
+                helper.fail("手动绑定后应保持 search，实际 "
+                        + LootBinding.tableAt(helper.getLevel(), pos));
+                return;
+            }
+            helper.succeed();
+        } finally {
+            clearAll();
+            deleteTree(base);
+        }
+    }
+
+    /** 测试配置（v4，auto_bind）：search 表自动绑定 minecraft:chest。 */
+    private static final String AUTO_BIND_CONFIG_JSON = """
+            {
+              "version": 4,
+              "tables": {
+                "search": {
+                  "auto_bind": ["minecraft:chest"],
+                  "loot_list": [
+                    { "type": "item", "probability": 100.0,
+                      "item": { "id": "minecraft:iron_ingot", "count_min": 1,
+                                "count_max": 1 } }
+                  ]
+                },
+                "plain": {
+                  "loot_list": [
+                    { "type": "item", "probability": 100.0,
+                      "item": { "id": "minecraft:stick", "count_min": 1,
+                                "count_max": 1 } }
+                  ]
+                }
+              }
+            }
+            """;
+
     public static void register() {
         GameTestRegistry.register(LootBindingCapabilityTests.class);
     }

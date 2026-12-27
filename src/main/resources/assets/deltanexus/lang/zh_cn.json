@@ -2063,5 +2063,8 @@
   "gui.dn.tool.input.invalid": "请输入 %s ~ %s 之间的整数",
   "gui.dn.tool.input.hint": "输入后按回车确认 · Esc 取消",
   "gui.dn.tool.input.confirm": "确认",
-  "gui.dn.tool.input.cancel": "取消"
+  "gui.dn.tool.input.cancel": "取消",
+  "gui.dn.loot.auto_bind": "自动绑定",
+  "gui.dn.loot.err_autobind": "自动绑定里有不合法的方块 id",
+  "msg.dn.loot.admin.autobind.ok": "表 %s 自动绑定：%s"
 }

@@ -20,12 +20,19 @@ public class S2CLootTablesPacket {
 
     /** 一行表摘要。 */
     public record Row(String tableId, String displayName, long resetSeconds, String resetMode,
-                      boolean global, int entryCount) {
+                      boolean global, int entryCount, String autoBind) {
+
+        /** 旧构造（自动绑定为空）。 */
+        public Row(String tableId, String displayName, long resetSeconds, String resetMode,
+                   boolean global, int entryCount) {
+            this(tableId, displayName, resetSeconds, resetMode, global, entryCount, "");
+        }
 
         public Row {
             tableId = tableId == null ? "" : tableId;
             displayName = displayName == null ? "" : displayName;
             resetMode = resetMode == null ? "" : resetMode;
+            autoBind = autoBind == null ? "" : autoBind;
         }
     }
 
@@ -45,6 +52,7 @@ public class S2CLootTablesPacket {
             buf.writeUtf(row.resetMode(), 16);
             buf.writeBoolean(row.global());
             buf.writeVarInt(row.entryCount());
+            buf.writeUtf(row.autoBind(), 4096);
         }
     }
 
@@ -53,7 +61,7 @@ public class S2CLootTablesPacket {
         List<Row> rows = new ArrayList<>(Math.min(size, 512));
         for (int i = 0; i < size; i++) {
             rows.add(new Row(buf.readUtf(), buf.readUtf(128), buf.readLong(), buf.readUtf(16),
-                    buf.readBoolean(), buf.readVarInt()));
+                    buf.readBoolean(), buf.readVarInt(), buf.readUtf(4096)));
         }
         return new S2CLootTablesPacket(rows);
     }

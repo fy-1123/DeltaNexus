@@ -83,12 +83,51 @@ public final class LootContainerEvents {
             return;
         }
         BlockPos pos = event.getPos();
+        // 29期：战利品表自动绑定——方块绑定的表里 auto_bind 列了这个方块 id（或方块标签）时，
+        // 第一次右键就自动绑定并打开，不再需要手持绑定器逐只手绑
+        tryAutoBind(player, serverLevel, pos);
         if (!serves(player, pos)) {
             return;
         }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         openBoundContainer(player, pos);
+    }
+
+    /**
+     * 方块还没有绑定、但方块 id（或方块标签）被某张战利品表的 {@code auto_bind} 声明时，
+     * 立即把该方块绑定到那张表（只对开启了战利品功能的玩家生效；已手动绑定的方块不覆盖）。
+     *
+     * @param player 右键的玩家
+     * @param level  方块所在服务端世界
+     * @param pos    方块坐标
+     */
+    private static void tryAutoBind(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        if (player == null || level == null || pos == null) {
+            return;
+        }
+        String bound = LootBinding.tableAt(level, pos);
+        if (bound != null && !bound.isBlank()) {
+            return;
+        }
+        BlockState state = level.getBlockState(pos);
+        // 只有带方块实体的方块才能承载绑定（capability 挂在方块实体上）
+        if (!LootBinding.isBindableState(state)) {
+            return;
+        }
+        if (!LootService.lootEnabled(player)) {
+            return;
+        }
+        String tableId = LootConfig.autoBindTableFor(state);
+        if (tableId.isEmpty() || LootConfig.table(tableId) == null) {
+            return;
+        }
+        if (LootBinding.bind(level, pos, tableId)) {
+            net.minecraft.resources.ResourceLocation blockId =
+                    net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(state.getBlock());
+            DeltaNexus.LOGGER.info("[DN][战利品] 方块 {}（{}）按 auto_bind 自动绑定到表 {}",
+                    pos, blockId == null ? "?" : blockId, tableId);
+        }
     }
 
     /**

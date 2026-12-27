@@ -1,13 +1,16 @@
 package com.deltanexus.system.loot;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import com.deltanexus.system.DeltaNexus;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 战利品表（0.6.0Beta W12，v4：「只服务绑定方块」）。
@@ -52,12 +55,18 @@ import com.deltanexus.system.DeltaNexus;
  * @param resetSeconds  时间冷却模式下的重置秒数；{@code 0} = 永不重置
  * @param global        是否全服 / 全队共享（{@code false} = 每人独立）
  * @param resetMode     刷新方式：按时间冷却 / 每局一次 / 永不刷新
+ * @param autoBindBlocks 自动绑定目标：方块 id（如 {@code minecraft:chest}）或带 {@code #} 的方块标签
+ *                       （如 {@code #minecraft:chests}）；玩家右键这些方块时自动绑定到本表
  */
 public record LootTable(String id, List<LootNode> lootList, String displayName,
-                        long resetSeconds, boolean global, ResetMode resetMode) {
+                        long resetSeconds, boolean global, ResetMode resetMode,
+                        List<String> autoBindBlocks) {
 
     // 当前配置版本。
     public static final int VERSION = 4;
+
+    /** 单张表自动绑定目标数量上限。 */
+    public static final int MAX_AUTO_BIND = 128;
 
     /** 顶层节点数量上限。 */
     public static final int MAX_ROOT_NODES = 256;
@@ -117,14 +126,84 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
      * @param lootList 顶层节点
      */
     public LootTable(String id, List<LootNode> lootList) {
-        this(id, lootList, null, 0L, false, ResetMode.NEVER);
+        this(id, lootList, null, 0L, false, ResetMode.NEVER, List.of());
     }
 
     /**
      * 五参数构造（不指定刷新方式）：{@code resetSeconds > 0} 视为时间冷却，否则永不刷新。
      */
     public LootTable(String id, List<LootNode> lootList, String displayName, long resetSeconds, boolean global) {
-        this(id, lootList, displayName, resetSeconds, global, modeFromSeconds(resetSeconds));
+        this(id, lootList, displayName, resetSeconds, global, modeFromSeconds(resetSeconds), List.of());
+    }
+
+    /** 六参数构造（不带自动绑定目标）。 */
+    public LootTable(String id, List<LootNode> lootList, String displayName, long resetSeconds,
+                     boolean global, ResetMode resetMode) {
+        this(id, lootList, displayName, resetSeconds, global, resetMode, List.of());
+    }
+
+    /**
+     * 规范化一个自动绑定目标。
+     *
+     * @param raw 原始文本（方块 id，可省略命名空间；或 {@code #} 方块标签）
+     * @return 规范化目标（小写、{@code namespace:path} 形式）；空白或非法返回 {@code null}
+     */
+    public static String normalizeBindTarget(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.trim().toLowerCase(Locale.ROOT);
+        if (text.isEmpty()) {
+            return null;
+        }
+        boolean tag = text.startsWith("#");
+        String body = tag ? text.substring(1).trim() : text;
+        if (body.isEmpty()) {
+            return null;
+        }
+        ResourceLocation id = ResourceLocation.tryParse(body);
+        if (id == null) {
+            return null;
+        }
+        return tag ? "#" + id : id.toString();
+    }
+
+    /**
+     * 把逗号 / 分号 / 换行分隔的文本解析成自动绑定目标列表。
+     *
+     * @param raw 原始文本
+     * @return 规范化后的目标列表（非法项跳过）
+     */
+    public static List<String> parseBindTargets(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isBlank()) {
+            return out;
+        }
+        for (String part : raw.split("[,，;；\\n\\r]+")) {
+            String target = normalizeBindTarget(part);
+            if (target != null) {
+                out.add(target);
+            }
+        }
+        return out;
+    }
+
+    /** 把目标列表逐项规范化、去重（保持顺序），上限 {@link #MAX_AUTO_BIND}。 */
+    private static List<String> normalizeBindTargets(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> kept = new LinkedHashSet<>();
+        for (String item : raw) {
+            String target = normalizeBindTarget(item);
+            if (target != null) {
+                kept.add(target);
+                if (kept.size() >= MAX_AUTO_BIND) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(kept);
     }
 
     public LootTable {
@@ -139,6 +218,7 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
             mode = ResetMode.NEVER;
         }
         resetMode = mode;
+        autoBindBlocks = normalizeBindTargets(autoBindBlocks);
         if (lootList == null) {
             lootList = List.of();
         } else {
@@ -237,6 +317,13 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
         if (global) {
             json.addProperty("global", true);
         }
+        if (!autoBindBlocks.isEmpty()) {
+            JsonArray binds = new JsonArray();
+            for (String target : autoBindBlocks) {
+                binds.add(target);
+            }
+            json.add("auto_bind", binds);
+        }
         JsonArray nodes = new JsonArray();
         for (LootNode node : lootList) {
             if (node != null) {
@@ -276,11 +363,30 @@ public record LootTable(String id, List<LootNode> lootList, String displayName,
         try {
             List<LootNode> nodes = new ArrayList<>();
             collectRootNodes(json, "loot_list", nodes);
-            return new LootTable(id, nodes, displayName, resetSeconds, global, resetMode);
+            return new LootTable(id, nodes, displayName, resetSeconds, global, resetMode, readAutoBind(json));
         } catch (RuntimeException e) {
             DeltaNexus.LOGGER.warn("[DN] 战利品表 {} 解析失败，已回退为最小表：{}", id, e.toString());
             return new LootTable(id, List.of(), displayName, resetSeconds, global, resetMode);
         }
+    }
+
+    /** 读取 {@code auto_bind}：数组或逗号分隔字符串都接受（坏项跳过）。 */
+    private static List<String> readAutoBind(JsonObject json) {
+        JsonElement element = json.get("auto_bind");
+        if (element == null || element.isJsonNull()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        if (element.isJsonArray()) {
+            for (JsonElement child : element.getAsJsonArray()) {
+                if (child != null && child.isJsonPrimitive()) {
+                    out.add(child.getAsString());
+                }
+            }
+        } else if (element.isJsonPrimitive()) {
+            out.addAll(parseBindTargets(element.getAsString()));
+        }
+        return out;
     }
 
     /**

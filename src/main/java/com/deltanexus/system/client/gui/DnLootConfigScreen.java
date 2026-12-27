@@ -4,6 +4,7 @@ import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.loot.LootCollection;
 import com.deltanexus.system.loot.LootEntry;
 import com.deltanexus.system.loot.LootNode;
+import com.deltanexus.system.loot.LootTable;
 import com.deltanexus.system.loot.LootTreeEdit;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SLootConfigRequestPacket;
@@ -405,6 +406,8 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
         } else if (row != null) {
             addField("t_name", lbl("msg.dn.config.loot.display_name", "容器标题"), y);
             y += 18;
+            addField("t_autobind", lbl("gui.dn.loot.auto_bind", "自动绑定"), y);
+            y += 18;
             addField("t_reset", lbl("msg.dn.config.loot.reset_seconds", "搜空冷却"), y);
             y += 22;
             hits.put("table.reset_mode", new int[]{rx, y, rw, 14});
@@ -454,6 +457,7 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
             case "e_nbt" -> 4096;
             case "e_lore" -> 2048;
             case "e_cmd" -> 512;
+            case "t_autobind" -> 4096;
             case "t_name", "e_name", "c_name", "e_item", "new_id" -> 128;
             default -> 24;
         };
@@ -462,6 +466,7 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
     private String initial(String key, LootNode node, S2CLootTablesPacket.Row row) {
         return switch (key) {
             case "t_name" -> row == null ? "" : row.displayName();
+            case "t_autobind" -> row == null ? "" : row.autoBind();
             case "t_reset" -> row == null ? "0" : Long.toString(row.resetSeconds());
             case "new_id" -> "";
             case "c_name" -> node instanceof LootCollection c ? c.name() : "";
@@ -1209,10 +1214,17 @@ public class DnLootConfigScreen extends Screen implements DnScreenFeedback {
             setStatus(lbl("gui.dn.loot.err_number", "有数字不合法，未应用"), DnTokens.DANGER);
             return;
         }
+        String autoBind = readText("t_autobind", "").trim();
+        for (String part : autoBind.split("[,，;；\\n\\r]+")) {
+            if (!part.isBlank() && LootTable.normalizeBindTarget(part) == null) {
+                setStatus(lbl("gui.dn.loot.err_autobind", "自动绑定里有不合法的方块 id"), DnTokens.DANGER);
+                return;
+            }
+        }
         long seconds = "time".equals(tableResetMode)
                 ? Math.max(0L, Math.min(reset, 86_400L)) : 0L;
         PacketHandler.sendToServer(new C2SSetLootTableFieldsPacket(
-                selectedTable, name, seconds, tableResetMode, tableGlobal));
+                selectedTable, name, seconds, tableResetMode, tableGlobal, autoBind));
         setStatus(lbl("gui.dn.loot.saved_table", "已发送表设置保存，等待服务器回包"), DnTokens.SUCCESS);
     }
 

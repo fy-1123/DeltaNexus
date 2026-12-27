@@ -101,7 +101,11 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
         int wanted = MAX_PANEL_W;
         // 长 id（刷兵器名 / 表 id）给宽一点，但别超出屏幕
         for (Option option : options) {
-            int need = this.font.width(labelOf(option)) + 28;
+            int need = this.font.width(labelOf(option)) + 34;
+            String value = valueOf(option);
+            if (!value.isEmpty()) {
+                need += 10 + this.font.width(value);
+            }
             if (need > wanted) {
                 wanted = need;
             }
@@ -209,13 +213,31 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
                 }
 
                 String label = labelOf(option);
+                String value = valueOf(option);
                 int textX = x + 14;
+                // 右侧给滚动条留位：文字最右只画到 x + w - 20
+                int contentRight = x + w - 20;
                 int textColor = isCurrent ? DnTokens.GLASS_ACCENT
                         : (isHover ? DnTokens.GLASS_TEXT : DnTokens.GLASS_TEXT_SECONDARY);
-                // 28期反馈：只显示可读名称，不再在右侧叠英文 id
-                gg.drawString(this.font,
-                        DnConfigChrome.ellipsize(this.font, label, w - 34), textX, rowY + 5,
-                        textColor, false);
+                // 29期反馈：每行右侧直接显示该行当前值（数值 / 形状 / 时长 / 概率 / 次数…），
+                // 不再挤在底栏「当前：…」里被截断
+                int avail = contentRight - textX;
+                String shownValue = "";
+                int valueW = 0;
+                if (!value.isEmpty()) {
+                    int budget = Math.max(0, avail - this.font.width(label) - 10);
+                    if (budget >= 12) {
+                        shownValue = DnConfigChrome.ellipsize(this.font, value, budget);
+                        valueW = this.font.width(shownValue);
+                    }
+                }
+                String shownLabel = DnConfigChrome.ellipsize(this.font, label,
+                        Math.max(12, avail - (valueW > 0 ? valueW + 10 : 0)));
+                gg.drawString(this.font, shownLabel, textX, rowY + 5, textColor, false);
+                if (valueW > 0) {
+                    gg.drawString(this.font, shownValue, contentRight - valueW, rowY + 5,
+                            isHover ? DnTokens.GLASS_TEXT_SECONDARY : DnTokens.GLASS_TEXT_FAINT, false);
+                }
             }
 
             int max = maxScroll();
@@ -226,9 +248,17 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
             }
         }
 
-        // 底栏：当前已选 + 操作提示（current 命中某个选项时换成该选项的可读名，避免裸露英文 id）
+        // 底栏：当前已选 + 操作提示（current 命中某个选项时换成该选项的可读名，避免裸露英文 id）。
+        // 行里已经直接列出各字段当前值时，底栏不再重复画「当前：…」（长摘要会被截断又无处可读）。
         int footerY = bottom + 6;
-        if (!current.isEmpty()) {
+        boolean rowsHaveValues = false;
+        for (Option option : options) {
+            if (!valueOf(option).isEmpty()) {
+                rowsHaveValues = true;
+                break;
+            }
+        }
+        if (!current.isEmpty() && !rowsHaveValues) {
             String shown = current;
             for (Option option : options) {
                 if (current.equals(option.id())) {
@@ -249,21 +279,39 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
      * 一行要显示的名字。
      *
      * <p>{@code labelKey} 是语言键就翻译（翻译缺失回退 id）；不像语言键的（服务端下发的可读字面量，
-     * 如传送点「营地（12.0, 70.0, -3.0）」、门卡显示名）直接显示。数值输入选项后面追加当前值。</p>
+     * 如传送点「营地（12.0, 70.0, -3.0）」、门卡显示名）直接显示。当前值另画在行右侧（{@link #valueOf}）。</p>
      */
     private String labelOf(Option option) {
-        String base = labelBase(option);
+        return labelBase(option);
+    }
+
+    /**
+     * 一行右侧显示的当前值。
+     *
+     * <p>数值输入选项取 {@code num:<field>:<current>:<min>:<max>} 里的 current；
+     * 其余取服务端下发的 {@code value}（是语言键就翻译，不像语言键就原样显示）。</p>
+     */
+    private String valueOf(Option option) {
         if (option == null) {
             return "";
         }
-        String id = option.id();
-        if (ToolSelectionService.isNumberOption(id)) {
-            String[] parts = id.split(":", -1);
-            if (parts.length >= 5) {
-                return base + "：" + parts[2];
-            }
+        if (ToolSelectionService.isNumberOption(option.id())) {
+            String[] parts = option.id().split(":", -1);
+            return parts.length >= 5 ? parts[2] : "";
         }
-        return base;
+        String raw = option.value();
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (!LANG_KEY.matcher(trimmed).matches()) {
+            return trimmed;
+        }
+        String translated = Component.translatable(trimmed).getString();
+        if (translated == null || translated.isBlank() || translated.equals(trimmed)) {
+            return trimmed;
+        }
+        return translated;
     }
 
     /** 选项的基础显示名（不含数值后缀）。 */

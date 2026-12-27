@@ -69,12 +69,18 @@ public final class S2CToolSelectOptionsPacket {
      *
      * @param id       写进物品 NBT 的值（战利品表 id / 撤离点 id / 战局 id / 刷兵器名 / 点位组名）
      * @param labelKey 显示名的语言键；空白时客户端直接显示 {@code id}
+     * @param value    行右侧直接显示的当前值（可为空；语言键也会被翻译，数值 / 摘要原样显示）
      */
-    public record Option(String id, String labelKey) {
+    public record Option(String id, String labelKey, String value) {
+
+        public Option(String id, String labelKey) {
+            this(id, labelKey, "");
+        }
 
         public Option {
             id = id == null ? "" : id;
             labelKey = labelKey == null ? "" : labelKey;
+            value = value == null ? "" : value;
         }
     }
 
@@ -132,6 +138,7 @@ public final class S2CToolSelectOptionsPacket {
         for (Option option : msg.options) {
             buf.writeUtf(option.id(), MAX_STRING);
             buf.writeUtf(option.labelKey(), MAX_STRING);
+            buf.writeUtf(option.value(), MAX_STRING);
         }
     }
 
@@ -149,7 +156,7 @@ public final class S2CToolSelectOptionsPacket {
         int size = Math.min(buf.readVarInt(), MAX_OPTIONS);
         List<Option> options = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
-            options.add(new Option(buf.readUtf(MAX_STRING), buf.readUtf(MAX_STRING)));
+            options.add(new Option(buf.readUtf(MAX_STRING), buf.readUtf(MAX_STRING), buf.readUtf(MAX_STRING)));
         }
         return new S2CToolSelectOptionsPacket(kind, hand, titleKey, current, options);
     }

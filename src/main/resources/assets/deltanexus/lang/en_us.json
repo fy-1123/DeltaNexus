@@ -2063,5 +2063,8 @@
   "gui.dn.tool.input.invalid": "Enter an integer between %s and %s",
   "gui.dn.tool.input.hint": "Press Enter to confirm · Esc to cancel",
   "gui.dn.tool.input.confirm": "Confirm",
-  "gui.dn.tool.input.cancel": "Cancel"
+  "gui.dn.tool.input.cancel": "Cancel",
+  "gui.dn.loot.auto_bind": "Auto bind",
+  "gui.dn.loot.err_autobind": "Invalid block id in auto-bind",
+  "msg.dn.loot.admin.autobind.ok": "Table %s auto-bind: %s"
 }
