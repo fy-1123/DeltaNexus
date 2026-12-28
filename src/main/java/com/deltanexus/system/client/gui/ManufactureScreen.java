@@ -12,6 +12,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,6 +80,12 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
     private int recipeScroll = 0;
     private int taskScroll = 0;
     private Button refreshButton;
+    /** 30 期：窄 / 矮窗口下整块面板等比缩小（1.0 = 原始大小），避免 256×240 面板溢出屏幕。 */
+    private float uiScale = 1.0F;
+    private float originX;
+    private float originY;
+    /** 30 期：缩放后的渲染里不再直接画 tooltip（字会跟着缩小），记下悬停图标到 popPose 之后再画。 */
+    private ItemStack hoverIcon = ItemStack.EMPTY;
 
     private ManufactureScreen(String workbenchId, String workbenchDisplay, SyncManufacturePacket initial, boolean isAdmin) {
         super(Component.literal(workbenchDisplay == null || workbenchDisplay.isEmpty() ? workbenchId : workbenchDisplay));
@@ -112,20 +119,38 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
         }
     }
 
+    /** 面板本地坐标（pose 已平移 +0，见 {@link #originX}/{@link #originY}）。 */
     private int guiLeft() {
-        return (width - GUI_WIDTH) / 2;
+        return 0;
     }
 
     private int guiTop() {
-        return (height - GUI_HEIGHT) / 2;
+        return 0;
+    }
+
+    private double localX(double mouseX) {
+        return (mouseX - originX) / uiScale;
+    }
+
+    private double localY(double mouseY) {
+        return (mouseY - originY) / uiScale;
     }
 
     @Override
     protected void init() {
         super.init();
+        // 30 期：屏幕比 256×240 小时等比缩小（下限 0.35），否则原样居中（与 MapCreateScreen 同款策略）。
+        uiScale = Math.max(0.35F, Math.min(1.0F,
+                Math.min((width - 8.0F) / GUI_WIDTH, (height - 8.0F) / GUI_HEIGHT)));
+        originX = (width - GUI_WIDTH * uiScale) / 2.0F;
+        originY = (height - GUI_HEIGHT * uiScale) / 2.0F;
+        // 刷新按钮是原版控件（画在未缩放空间），位置 / 尺寸随面板换算；y 原来是绝对 4，脱离居中面板。
         refreshButton = Button.builder(Component.translatable("gui.dn.refresh"),
                         b -> PacketHandler.sendToServer(new C2SRefreshTasksPacket(workbenchId)))
-                .bounds(guiLeft() + GUI_WIDTH - 44, 4, 36, 12)
+                .bounds((int) (originX + (GUI_WIDTH - 44) * uiScale),
+                        (int) (originY + 4 * uiScale),
+                        Math.max(12, (int) Math.round(36 * uiScale)),
+                        Math.max(8, (int) Math.round(12 * uiScale)))
                 .build();
         addRenderableWidget(refreshButton);
     }
@@ -135,6 +160,12 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
         renderBackground(gg);
         int left = guiLeft();
         int top = guiTop();
+        int mx = (int) Math.floor(localX(mouseX));
+        int my = (int) Math.floor(localY(mouseY));
+        hoverIcon = ItemStack.EMPTY;
+        gg.pose().pushPose();
+        gg.pose().translate(originX, originY, 0);
+        gg.pose().scale(uiScale, uiScale, 1);
         gg.blit(BG, left, top, 0, 0, GUI_WIDTH, GUI_HEIGHT, 256, 256);
 
         // 标题（工作台显示名）+ 队列状态
@@ -158,7 +189,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             }
             SyncManufacturePacket.RecipeInfo r = recipes.get(idx);
             int rowY = top + 34 + i * 28;
-            drawRecipeRow(gg, r, left + 8, rowY, mouseX, mouseY);
+            drawRecipeRow(gg, r, left + 8, rowY, mx, my);
         }
 
         // 任务队列（右侧区，x 130-248）
@@ -173,7 +204,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             }
             LocalTask t = localTasks.get(idx);
             int rowY = top + 34 + i * 36;
-            drawTaskRow(gg, t, left + 130, rowY, mouseX, mouseY);
+            drawTaskRow(gg, t, left + 130, rowY, mx, my);
         }
 
         // 底部信息
@@ -181,7 +212,12 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
             gg.drawString(font, Component.translatable("gui.dn.warehouse_level", sync.warehouseLevel),
                     left + 8, top + 226, DnTokens.INFO, false);
         }
+        gg.pose().popPose();
         super.render(gg, mouseX, mouseY, partialTick);
+        // 30 期：tooltip 在缩放还原之后按屏幕坐标画，字不再跟着面板缩小。
+        if (!hoverIcon.isEmpty()) {
+            gg.renderTooltip(font, hoverIcon, mouseX, mouseY);
+        }
     }
 
     /** 配方行按钮三状态：制造（绿）/ 制造中（灰，禁点，顶部进度条）/ 领取（橙）。
@@ -189,9 +225,9 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
     private void drawRecipeRow(GuiGraphics gg, SyncManufacturePacket.RecipeInfo r, int x, int y,
                                int mouseX, int mouseY) {
         gg.renderItem(r.icon, x, y + 4);
-        // 图标悬停：标准物品 tooltip（名称/数量/NBT）
+        // 图标悬停：标准物品 tooltip（名称/数量/NBT；延后到 popPose 之后再画，见 render）
         if (isHovered(x, y + 4, 16, 16, mouseX, mouseY) && !r.icon.isEmpty()) {
-            gg.renderTooltip(font, r.icon, x, y + 4);
+            hoverIcon = r.icon;
         }
         gg.drawString(font, truncate(r.displayName, 9), x + 20, y + 5, DnTokens.TEXT_PRIMARY, false);
         String info = Component.translatable("gui.dn.recipe.info", r.baseDuration, r.requiredLevel).getString();
@@ -317,6 +353,8 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        double lx = localX(mouseX);
+        double ly = localY(mouseY);
         int left = guiLeft();
         int top = guiTop();
         if (button == 0 && sync != null) {
@@ -333,7 +371,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
                 int rowY = top + 34 + i * 28;
                 int bx = left + 8 + 80;
                 int by = rowY + 6;
-                if (isHovered(bx, by, 32, 14, mouseX, mouseY)) {
+                if (isHovered(bx, by, 32, 14, lx, ly)) {
                     LocalTask done = firstDone(r.recipeId);
                     LocalTask running = firstRunning(r.recipeId);
                     if (done != null) {
@@ -357,7 +395,7 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
                 }
                 LocalTask t = localTasks.get(idx);
                 int rowY = top + 34 + i * 36;
-                if (t.completed && isHovered(left + 130 + 58, rowY + 11, 56, 12, mouseX, mouseY)) {
+                if (t.completed && isHovered(left + 130 + 58, rowY + 11, 56, 12, lx, ly)) {
                     PacketHandler.sendToServer(new C2SClaimTaskPacket(workbenchId, t.taskId));
                     return true;
                 }
@@ -368,9 +406,14 @@ public class ManufactureScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        double lx = localX(mouseX);
+        double ly = localY(mouseY);
+        if (lx < 0 || ly < 0 || lx > GUI_WIDTH || ly > GUI_HEIGHT) {
+            return false;
+        }
         int left = guiLeft();
         int step = delta > 0 ? -1 : 1;
-        if (mouseX < left + RECIPE_AREA) {
+        if (lx < left + RECIPE_AREA) {
             recipeScroll = Math.max(0, recipeScroll + step);
         } else {
             taskScroll = Math.max(0, taskScroll + step);

@@ -24,23 +24,24 @@ public class KeyPackScreen extends AbstractContainerScreen<KeyPackMenu> {
     public KeyPackScreen(KeyPackMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.imageWidth = WIDTH;
-        this.imageHeight = 133;
+        // 30 期：原版「1 行箱子」高度是 114 + 1*18 = 132（原来写 133，标签与底边都差 1px）；
+        // 菜单槽位是 18 / 50 / 68 / 86 / 108，正好对齐这个高度。
+        this.imageHeight = 132;
         this.inventoryLabelY = this.imageHeight - 94;
     }
 
-    @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
-    }
+    // 30 期：删掉 render 覆写——AbstractContainerScreen.render 已经依次做 renderBackground → renderBg → 控件 → renderTooltip，
+    // 原覆写再调一次 renderBackground 会把背景 / 模糊叠两遍。
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         int x = (this.width - this.imageWidth) / 2;
         int y = (this.height - this.imageHeight) / 2;
-        // 原版箱子界面底图（通用 176×166 的九宫格，裁到 133 高不会露白）
-        graphics.blit(TEXTURE, x, y, 0, 0, this.imageWidth, this.imageHeight);
+        // 30 期：generic_54 是 6 行（222 高）图集，直接按 132 高 blit 会把玩家背包底图裁掉、只剩箱子区。
+        // 按原版单行箱子的拼法分三段贴：顶栏 18 + 一行箱格 18 + 玩家区（源图 126 起，高 96）= 132。
+        graphics.blit(TEXTURE, x, y, 0, 0, this.imageWidth, 18);
+        graphics.blit(TEXTURE, x, y + 18, 0, 18, this.imageWidth, 18);
+        graphics.blit(TEXTURE, x, y + 36, 0, 126, this.imageWidth, 96);
     }
 
     /** 原版箱子界面底图。 */

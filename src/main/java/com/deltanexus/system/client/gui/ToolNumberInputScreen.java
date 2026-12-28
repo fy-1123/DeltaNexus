@@ -83,7 +83,8 @@ public class ToolNumberInputScreen extends Screen {
         box.setMaxLength(INPUT_MAX_LENGTH);
         box.setBordered(false);
         box.setTextColor(DnTokens.GLASS_TEXT);
-        box.setFilter(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit));
+        box.setFilter(text -> text.isEmpty()
+                || (min < 0 ? text.matches("-?\\d*") : text.chars().allMatch(Character::isDigit)));
         box.setValue(current);
         box.setFocused(true);
     }

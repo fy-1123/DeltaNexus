@@ -52,6 +52,14 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     private EditBox qtyBox;
     private int qty = 1;
 
+    /** 30 期性能：分类过滤缓存（按目录 revision + 分类 id 失效）。 */
+    private long goodsCacheRevision = Long.MIN_VALUE;
+    private String goodsCacheCategory;
+    private List<SyncTradeCatalogPacket.Good> goodsCache = List.of();
+    /** 30 期性能：物品图标栈缓存（按目录 revision 失效，避免每帧重新解析注册表/NBT）。 */
+    private long stackCacheRevision = Long.MIN_VALUE;
+    private final java.util.Map<String, ItemStack> stackCache = new java.util.HashMap<>();
+
     public TradeScreen() {
         super(Component.translatable("gui.dn.trade.title"));
     }
@@ -245,11 +253,25 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     }
 
     private void doBuy(SyncTradeCatalogPacket.Good g) {
-        if (g == null || g.buyCode != 0) {
+        if (g == null) {
+            return;
+        }
+        if (g.buyCode != 0) {
+            // 30 期：按钮置灰时原来静默 return，点了完全没反应；改为把不可买原因通过界面内反馈
+            // （动作栏，由 DnFeedbackPass 重绘到界面之上）显示出来。
+            showFeedback(buyStateText(g));
             return;
         }
         int want = Math.max(1, Math.min(qty, Math.max(1, currentBuyLimit())));
         PacketHandler.sendToServer(new C2STradeBuyPacket(g.id, want));
+    }
+
+    /** 30 期：本地即时反馈（成功 / 失败由服务端动作栏覆盖同一位置）。 */
+    private void showFeedback(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.gui != null) {
+            mc.gui.setOverlayMessage(Component.literal(text), false);
+        }
     }
 
     // ==================================================================
@@ -551,13 +573,20 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
 
     /** 当前分类过滤后的商品（不截断；滚动在渲染/命中时处理）。 */
     private List<SyncTradeCatalogPacket.Good> filteredGoods() {
+        long rev = TradeClientState.revision();
+        if (rev == goodsCacheRevision && java.util.Objects.equals(categoryId, goodsCacheCategory)) {
+            return goodsCache;
+        }
         List<SyncTradeCatalogPacket.Good> out = new ArrayList<>();
         for (SyncTradeCatalogPacket.Good g : TradeClientState.goods()) {
             if (categoryId == null || categoryId.equals(g.categoryId)) {
                 out.add(g);
             }
         }
-        return out;
+        goodsCacheRevision = rev;
+        goodsCacheCategory = categoryId;
+        goodsCache = out;
+        return goodsCache;
     }
 
     private int totalGoodsRows() {
@@ -578,19 +607,31 @@ public class TradeScreen extends Screen implements DnScreenFeedback {
     }
 
     private ItemStack itemStackOf(SyncTradeCatalogPacket.Good g) {
+        if (g == null || g.itemId == null || g.itemId.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        long rev = TradeClientState.revision();
+        if (rev != stackCacheRevision) {
+            stackCache.clear();
+            stackCacheRevision = rev;
+        }
+        String key = g.itemId + '\u0000' + (g.nbt == null ? "" : g.nbt);
+        ItemStack cached = stackCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
         ItemStack stack = ItemStack.EMPTY;
-        if (g != null && g.itemId != null && !g.itemId.isEmpty()) {
-            var item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(g.itemId));
-            if (item != null) {
-                stack = new ItemStack(item, 1);
-                if (g.nbt != null && !g.nbt.isEmpty()) {
-                    var tag = NbtMatcher.parseTag(g.nbt);
-                    if (tag != null) {
-                        stack.setTag(tag);
-                    }
+        var item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(g.itemId));
+        if (item != null) {
+            stack = new ItemStack(item, 1);
+            if (g.nbt != null && !g.nbt.isEmpty()) {
+                var tag = NbtMatcher.parseTag(g.nbt);
+                if (tag != null) {
+                    stack.setTag(tag);
                 }
             }
         }
+        stackCache.put(key, stack);
         return stack;
     }
 

@@ -167,6 +167,9 @@ public final class ItemPickerDialog {
     }
 
     private int entryAt(double mouseX, double mouseY) {
+        if (mouseX < gridX || mouseX >= gridX + gridW || mouseY < gridY || mouseY >= gridY + gridH) {
+            return -1;
+        }
         int col = (int) ((mouseX - gridX) / CELL);
         int row = (int) ((mouseY - gridY + scroll) / CELL);
         if (col < 0 || col >= cols || row < 0) {
@@ -254,8 +257,9 @@ public final class ItemPickerDialog {
                 return true;
             }
         }
-        if (query.isEmpty() && (mouseX < panelX || mouseX > panelX + panelW || mouseY < panelY
-                || mouseY > panelY + panelH)) {
+        if (mouseX < panelX || mouseX > panelX + panelW || mouseY < panelY
+                || mouseY > panelY + panelH) {
+            // 30 期：面板外点击一律关闭（此前只有搜索词为空时才关，行为不一致）
             close();
         }
         return true;

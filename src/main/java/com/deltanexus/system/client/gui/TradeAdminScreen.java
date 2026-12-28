@@ -28,7 +28,8 @@ import org.lwjgl.glfw.GLFW;
 public class TradeAdminScreen extends Screen implements DnScreenFeedback {
 
     private static final int PAD = 12;
-    private static final int HEADER_H = 28;
+    /** 顶栏高（与 DnConfigChrome.HEADER_BAR_H 一致：管理页统一 24）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
     private static final int ROW_H = 24;
     private static final int FIELD_H = 16;
     private static final int LABEL_W = 132;
@@ -56,6 +57,11 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
     private long appliedVersion = -1L;
     private String statusKey = "";
     private boolean statusOk = true;
+    // 删除类动作二次确认（30 期）：第一次点只进入确认态（按钮文案 + 底部提示），
+    // 同一个目标 4 秒内再点一次才真正发包，误点一次不再直接删商品/分类。
+    private static final long CONFIRM_WINDOW_MS = 4000L;
+    private String pendingDelete = "";
+    private long pendingDeleteAt = 0L;
 
     // 全局设置
     private EditBox multBox;
@@ -378,6 +384,32 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
         }
     }
 
+    // ================================================================ 删除确认
+
+    private boolean isArmed(String token) {
+        return token.equals(this.pendingDelete) && System.currentTimeMillis() - this.pendingDeleteAt <= CONFIRM_WINDOW_MS;
+    }
+
+    /** 删除按钮文案：待确认态显示「再点一次确认」，否则用原语言键。 */
+    private Component deleteLabel(String token, String labelKey) {
+        return Component.literal(tr(this.isArmed(token) ? "gui.dn.tradeadmin.delete_confirm_label" : labelKey));
+    }
+
+    /** 第一次点只进入确认态并在底部提示；同一个目标 4 秒内再点一次才执行 action。 */
+    private void confirmDelete(String token, Runnable action) {
+        if (this.isArmed(token)) {
+            this.pendingDelete = "";
+            this.statusKey = "";
+            this.statusOk = true;
+            action.run();
+            return;
+        }
+        this.pendingDelete = token;
+        this.pendingDeleteAt = System.currentTimeMillis();
+        this.statusKey = "gui.dn.tradeadmin.delete_confirm_hint";
+        this.statusOk = false;
+    }
+
     // ================================================================ 动作
 
     private void act(String action, String id, String text, int intValue, boolean boolValue) {
@@ -547,7 +579,8 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
                 return true;
             }
             if (this.hit("gRemove", mx, my)) {
-                this.act("good_remove", g.id(), "", 0, false);
+                String goodId = g.id();
+                this.confirmDelete("good:" + goodId, () -> this.act("good_remove", goodId, "", 0, false));
                 return true;
             }
         }
@@ -583,7 +616,8 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
             return true;
         }
         if (this.hit("cRemove", mx, my)) {
-            this.act("cat_remove", this.selectedCat, "", 0, false);
+            String catId = this.selectedCat;
+            this.confirmDelete("cat:" + catId, () -> this.act("cat_remove", catId, "", 0, false));
             return true;
         }
         return false;
@@ -819,7 +853,7 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
         }
         int[] rm = this.r("gRemove");
         DnConfigChrome.glassDangerButton(gg, this.font, rm[0], rm[1], rm[2], rm[3],
-                Component.translatable("gui.dn.tradeadmin.good_remove"),
+                this.deleteLabel("good:" + g.id(), "gui.dn.tradeadmin.good_remove"),
                 DnConfigChrome.inRect(mouseX, mouseY, rm[0], rm[1], rm[2], rm[3]));
 
         int[] det = this.r("gDetail");
@@ -919,7 +953,7 @@ public class TradeAdminScreen extends Screen implements DnScreenFeedback {
         }
         int[] cr = this.r("cRemove");
         DnConfigChrome.glassDangerButton(gg, this.font, cr[0], cr[1], cr[2], cr[3],
-                Component.translatable("gui.dn.tradeadmin.cat_remove"),
+                this.deleteLabel("cat:" + this.selectedCat, "gui.dn.tradeadmin.cat_remove"),
                 DnConfigChrome.inRect(mouseX, mouseY, cr[0], cr[1], cr[2], cr[3]));
     }
 

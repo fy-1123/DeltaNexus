@@ -64,6 +64,12 @@ public class SafeLockScreen extends Screen {
     private int buttonX, buttonY;
     private int barX, barY, barW, barH;
 
+    /** 30 期：窄 / 矮窗口下整块面板等比缩小（1.0 = 原尺寸），避免 330×211 面板溢出。 */
+    private float uiScale = 1.0F;
+    private float originX;
+    private float originY;
+    /** 30 期：锁定按钮悬停提示延后到缩放还原之后再画（字不跟着缩小）。 */
+    private boolean hoverButtonTip;
     private long lastTickMs;
     /** 上次按键的反馈剩余时长（毫秒）：红闪 / 金闪。 */
     private double flashMs;
@@ -102,8 +108,15 @@ public class SafeLockScreen extends Screen {
         LockPuzzle puzzle = board.puzzle();
         int n = puzzle.columnCount();
 
-        panelX = (width - PANEL_W) / 2;
-        panelY = (height - PANEL_H) / 2;
+        // 30 期：屏幕比 330×211 小时整体缩小（下限 0.35），否则原样居中。
+        uiScale = Math.max(0.35F, Math.min(1.0F,
+                Math.min((width - 8.0F) / PANEL_W, (height - 8.0F) / PANEL_H)));
+        originX = (width - Math.round(width / uiScale) * uiScale) / 2.0F;
+        originY = (height - Math.round(height / uiScale) * uiScale) / 2.0F;
+        int vw = Math.round(width / uiScale);
+        int vh = Math.round(height / uiScale);
+        panelX = (vw - PANEL_W) / 2;
+        panelY = (vh - PANEL_H) / 2;
 
         colW = Math.max(12, (GRID_W - COL_GAP * (n - 1)) / n);
         rowH = Math.max(6, GRID_H / puzzle.rows());
@@ -163,7 +176,12 @@ public class SafeLockScreen extends Screen {
 
         LockPuzzle puzzle = board.puzzle();
         int n = puzzle.columnCount();
-
+        int mx = (int) Math.floor((mouseX - originX) / uiScale);
+        int my = (int) Math.floor((mouseY - originY) / uiScale);
+        hoverButtonTip = false;
+        gg.pose().pushPose();
+        gg.pose().translate(originX, originY, 0);
+        gg.pose().scale(uiScale, uiScale, 1.0F);
         DnConfigChrome.glassPanel(gg, panelX, panelY, PANEL_W, PANEL_H);
         DnConfigChrome.glassHeader(gg, panelX, panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
         DnConfigChrome.glassTitle(gg, font, panelX, panelY, PANEL_W - 60,
@@ -175,9 +193,13 @@ public class SafeLockScreen extends Screen {
         }
         renderInfoPanel(gg, puzzle);
         renderProgress(gg);
-        renderActionButton(gg, mouseX, mouseY);
+        renderActionButton(gg, mx, my);
         renderResultBanner(gg);
-
+        gg.pose().popPose();
+        if (hoverButtonTip) {
+            gg.renderTooltip(font, List.of(Component.translatable("gui.dn.lock.tip")),
+                    java.util.Optional.empty(), mouseX, mouseY);
+        }
         super.render(gg, mouseX, mouseY, partialTick);
     }
 
@@ -224,8 +246,8 @@ public class SafeLockScreen extends Screen {
         int bandTop = y + puzzle.targetRow() * rowH;
         gg.fill(x, bandTop, x + w, bandTop + rowH, BAND_BG);
 
-        // 文字带（裁到列框内）
-        gg.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        // 文字带（裁到列框内）；scissor 是屏幕坐标，不受 pose 缩放影响，要按 uiScale 换算。
+        gg.enableScissor(toScreenX(x + 1), toScreenY(y + 1), toScreenX(x + w - 1), toScreenY(y + h - 1));
         double scroll = board.renderScroll(index, partialTick);
         for (int i = 0; i < rows; i++) {
             String text = puzzle.columns().get(index).candidates().get(i);
@@ -332,8 +354,7 @@ public class SafeLockScreen extends Screen {
                         buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE), !cooling);
 
         if (!cooling && DnConfigChrome.inRect(mouseX, mouseY, buttonX, buttonY, BUTTON_SIZE, BUTTON_SIZE)) {
-            gg.renderTooltip(font, List.of(Component.translatable("gui.dn.lock.tip")),
-                    java.util.Optional.empty(), mouseX, mouseY);
+            hoverButtonTip = true;
         }
     }
 
@@ -371,7 +392,9 @@ public class SafeLockScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && DnConfigChrome.inRect(mouseX, mouseY, buttonX, buttonY,
+        double lx = (mouseX - originX) / uiScale;
+        double ly = (mouseY - originY) / uiScale;
+        if (button == 0 && DnConfigChrome.inRect(lx, ly, buttonX, buttonY,
                 BUTTON_SIZE, BUTTON_SIZE)) {
             pressLock();
             return true;
@@ -418,6 +441,14 @@ public class SafeLockScreen extends Screen {
     // ------------------------------------------------------------------
     // 坐标
     // ------------------------------------------------------------------
+
+    private int toScreenX(double localX) {
+        return (int) Math.floor(originX + localX * uiScale);
+    }
+
+    private int toScreenY(double localY) {
+        return (int) Math.floor(originY + localY * uiScale);
+    }
 
     /** 第 {@code index} 列的左边界。 */
     private int columnX(int index) {

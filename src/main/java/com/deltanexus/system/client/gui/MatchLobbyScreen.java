@@ -359,7 +359,7 @@ public class MatchLobbyScreen extends Screen {
 
         if (maxScroll > 0) {
             DnConfigChrome.scrollbar(gg, listX + listW - 4, listY, listH,
-                    entries.size() * ROW_H, scrollRow, false);
+                    entries.size() * ROW_H, scrollRow * ROW_H, false);
         }
     }
 

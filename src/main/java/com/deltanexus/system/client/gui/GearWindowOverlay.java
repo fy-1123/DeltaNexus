@@ -11,6 +11,7 @@ import com.deltanexus.system.network.packet.C2SGearWindowClickPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -53,9 +54,17 @@ public final class GearWindowOverlay {
                 || screen instanceof WarehouseScreen;
     }
 
-    /** 界面打开 / 重排：清空旧窗口。 */
+    /**
+     * 界面打开 / 重排：只在切换到的界面仍是「承载窗口的容器屏」时清空旧窗口。
+     *
+     * <p>30 期：原实现对<b>所有</b> Screen（包括聊天 / 暂停 / 设置 / 提示框）无条件 clear，
+     * 结果一开设置或按 E 关聊天浮窗就没了；现在只对 {@link #applies} 的界面清。</p>
+     */
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
+        if (!applies(event.getScreen())) {
+            return;
+        }
         GearWindowState.clear();
         dragging = null;
     }
@@ -92,7 +101,8 @@ public final class GearWindowOverlay {
 
         DnUiTheme.drawPanelShell(gg, x, y, width, height);
         gg.fill(x + 1, y + 1, x + width - 1, y + GearWindowState.TITLE_H, DnUiTheme.HEADER_BACKGROUND);
-        String title = w.gear.isEmpty() ? "容器" : w.gear.getHoverName().getString();
+        String title = w.gear.isEmpty() ? Component.translatable("gui.dn.gear_window.title").getString()
+                : w.gear.getHoverName().getString();
         DnUiTheme.drawString(gg, mc.font, title, x + 6, y + 4, DnUiTheme.TEXT_PRIMARY);
 
         // 关闭按钮（右上角）
@@ -101,7 +111,8 @@ public final class GearWindowOverlay {
         boolean overClose = inRect(mx, my, closeX, closeY, CLOSE_SIZE, CLOSE_SIZE);
         gg.fill(closeX, closeY, closeX + CLOSE_SIZE, closeY + CLOSE_SIZE,
                 overClose ? DnUiTheme.TEXT_WARNING : DnUiTheme.PANEL_BACKGROUND);
-        DnUiTheme.drawString(gg, mc.font, "x", closeX + 3, closeY + 1, DnUiTheme.TEXT_PRIMARY);
+        DnUiTheme.drawString(gg, mc.font, Component.translatable("gui.dn.gear_window.close").getString(),
+                closeX + 3, closeY + 1, DnUiTheme.TEXT_PRIMARY);
 
         // 网格底框与物品（内容是服务端下发的任意一层网格，没有 GearKind：走容器重载）
         GearGridRender.drawSection(gg, w.container, 0, GearWindowState.PITCH, gridXY(w));

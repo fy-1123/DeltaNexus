@@ -107,6 +107,9 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     private int rightCols = 9;
     private int rightCount;
 
+    /** 30 期性能：布局签名（装备 / 安全箱 / 窗口尺寸不变时跳过每帧槽位重排）。 */
+    private String layoutSignature = "";
+
     protected DnInventoryScreen(AbstractContainerMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.playerInv = inventory;
@@ -154,6 +157,7 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         this.rightCols = Math.max(1, rightColumnColumns());
         this.rightCount = rightColumnSlots().size();
         refreshLayout();
+        layoutSignature = layoutSignature();
     }
 
     @Override
@@ -174,6 +178,25 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
     private void refreshLayout() {
         recalculateLayout();
         repositionSlots();
+    }
+
+    /** 布局签名变化时才重排（装备 / 安全箱同步到达或窗口变化后才需要搬槽位）。 */
+    private void refreshLayoutIfChanged() {
+        String sig = layoutSignature();
+        if (sig.equals(layoutSignature)) {
+            return;
+        }
+        layoutSignature = sig;
+        refreshLayout();
+    }
+
+    private String layoutSignature() {
+        SyncSafeBoxPacket st = SafeBoxOverlay.lastState();
+        return (containerMode() ? "c" : "i") + ":" + this.width + "x" + this.height
+                + ":r" + GearClientState.equipped(GearKind.RIG).isEmpty() + ":" + gearRows(GearKind.RIG)
+                + ":b" + GearClientState.equipped(GearKind.BACKPACK).isEmpty() + ":" + gearRows(GearKind.BACKPACK)
+                + ":s" + (SafeBoxOverlay.safeAllowed(st) ? SafeBoxOverlay.safeHeight(st) : -1)
+                + ":" + (this.menu == null ? -1 : this.menu.slots.size());
     }
 
     /** recalculateLayout（309-332）。 */
@@ -426,8 +449,8 @@ public abstract class DnInventoryScreen extends AbstractContainerScreen<Abstract
         if (mc == null || mc.player == null || mc.level == null) {
             return;
         }
-        // 装备 / 安全箱同步可能在界面打开后一 tick 才到达：每帧重排，保证与面板同帧一致
-        refreshLayout();
+        // 装备 / 安全箱同步可能在界面打开后一 tick 才到达：布局变化时立即重排（未变化时跳过）
+        refreshLayoutIfChanged();
         // 世界遮罩（纯色压暗，不用原版模糊背景）
         gg.fill(0, 0, this.width, this.height, DnUiTheme.worldColor(DnUiTheme.WORLD_BACKGROUND));
         gg.pose().pushPose();

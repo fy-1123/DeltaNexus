@@ -122,7 +122,9 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         // 左侧：仓库升级卡片
         DnPanelTheme.drawPanel(gg, cardX, cardY, cardW, cardH);
         DnPanelTheme.drawTitle(gg, font, cardX, cardY, cardW,
-                Component.translatable("gui.dn.special.warehouse").getString() + "  Lv" + sync.warehouseLevel,
+                Component.translatable("gui.dn.special.warehouse_level",
+                        Component.translatable("gui.dn.special.warehouse").getString(),
+                        Component.translatable("gui.dn.special.level_short", sync.warehouseLevel).getString()).getString(),
                 DnPanelTheme.GOLD);
         renderCard(gg, cardX, cardY, mouseX, mouseY,
                 sync.nextLevel, sync.nextCostMoney, sync.nextMaterials,
@@ -132,8 +134,10 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         int sx = cardX + cardW + 24;
         DnPanelTheme.drawPanel(gg, sx, cardY, cardW, cardH);
         DnPanelTheme.drawTitle(gg, font, sx, cardY, cardW,
-                Component.translatable("gui.dn.special.safe").getString()
-                        + "  Lv" + sync.safeLevel + "  " + sync.safeHeight + "x" + sync.safeWidth,
+                Component.translatable("gui.dn.special.safe_level",
+                        Component.translatable("gui.dn.special.safe").getString(),
+                        Component.translatable("gui.dn.special.level_short", sync.safeLevel).getString(),
+                        sync.safeHeight, sync.safeWidth).getString(),
                 DnPanelTheme.GOLD);
         renderCard(gg, sx, cardY, mouseX, mouseY,
                 sync.safeNextLevel, sync.safeNextCostMoney, sync.safeNextMaterials,
@@ -162,8 +166,15 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
                     x + cardW / 2, y + 40, DnPanelTheme.TEXT_DIM);
             return;
         }
-        String lv = "§7Lv" + (nextLevel - 1) + "§r ➜ §eLv" + nextLevel;
-        DnUiTheme.drawCenteredString(gg, font, lv, x + cardW / 2, y + 26, DnTokens.TEXT_PRIMARY);
+        // 30 期：原 "§7Lv…§r ➜ §eLv…" 色码串改成分段绘制，颜色全部走 DnTokens；Lv / 箭头文案走 lang。
+        String lvFrom = Component.translatable("gui.dn.special.level_short", nextLevel - 1).getString();
+        String lvArrow = " " + Component.translatable("gui.dn.special.level_arrow").getString() + " ";
+        String lvTo = Component.translatable("gui.dn.special.level_short", nextLevel).getString();
+        int lvWidth = font.width(lvFrom) + font.width(lvArrow) + font.width(lvTo);
+        int lvX = x + (cardW - lvWidth) / 2;
+        gg.drawString(font, lvFrom, lvX, y + 26, DnTokens.TEXT_MUTED, false);
+        gg.drawString(font, lvArrow, lvX + font.width(lvFrom), y + 26, DnTokens.TEXT_SECONDARY, false);
+        gg.drawString(font, lvTo, lvX + font.width(lvFrom) + font.width(lvArrow), y + 26, DnTokens.ACCENT, false);
 
         // 货币行
         int cy = y + 44;
@@ -177,7 +188,8 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
                 gg.drawString(font, text, x + 34, cy + 4, needColor(sync.currencyCount, nextCost), false);
                 if (!money.isEmpty() && isHovered(x + 12, cy, 16, 16, mouseX, mouseY)) {
                     setHover(money, x + 12, cy,
-                            Component.literal("§7" + FormatUtil.compactNeed(sync.currencyCount, nextCost)));
+                            Component.literal(FormatUtil.compactNeed(sync.currencyCount, nextCost))
+                                    .withStyle(st -> st.withColor(DnTokens.TEXT_MUTED)));
                 }
             } else {
                 String text = currencyLabel() + ": " + FormatUtil.compactNeed(sync.currencyCount, nextCost);
@@ -219,11 +231,16 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
             gg.drawString(font, FormatUtil.compactNeed(m.held, m.needed), mx + 21, my + 6,
                     needColor(m.held, m.needed), false);
             if (!stack.isEmpty() && hov) {
-                setHover(stack, mx + 2, my + 2,
-                        Component.literal("§7" + Component.translatable("gui.dn.warehouse.material_need",
-                                FormatUtil.compact(m.held), FormatUtil.compact(m.needed)).getString()
-                                + (m.nbt != null && !m.nbt.isBlank()
-                                ? "\n§7" + Component.translatable("gui.dn.warehouse.material_nbt", m.matchMode).getString() : "")));
+                Component needLine = Component.translatable("gui.dn.warehouse.material_need",
+                        FormatUtil.compact(m.held), FormatUtil.compact(m.needed))
+                        .withStyle(st -> st.withColor(DnTokens.TEXT_MUTED));
+                if (m.nbt != null && !m.nbt.isBlank()) {
+                    setHover(stack, mx + 2, my + 2, needLine, Component.translatable(
+                            "gui.dn.warehouse.material_nbt", m.matchMode)
+                                    .withStyle(st -> st.withColor(DnTokens.TEXT_MUTED)));
+                } else {
+                    setHover(stack, mx + 2, my + 2, needLine);
+                }
             }
         }
         if (materials.size() > perPage) {
@@ -301,12 +318,14 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
         int step = delta > 0 ? -1 : 1;
         int perPage = matCols * matRows;
         // 材料区滚轮（按鼠标所在卡片）
-        if (mouseX >= cardX && mouseX < cardX + cardW) {
+        if (mouseX >= cardX && mouseX < cardX + cardW
+                && mouseY >= cardY && mouseY < cardY + cardH) {
             int max = Math.max(0, sync == null ? 0 : sync.nextMaterials.size() - perPage);
             whScroll = Math.max(0, Math.min(max, whScroll + step));
             return true;
         }
-        if (sync != null && mouseX >= safeBtnX - 10 && mouseX < safeBtnX - 10 + cardW) {
+        if (sync != null && mouseX >= cardX + cardW + 24 && mouseX < cardX + cardW + 24 + cardW
+                && mouseY >= cardY && mouseY < cardY + cardH) {
             int max = Math.max(0, sync.safeNextMaterials.size() - perPage);
             safeScroll = Math.max(0, Math.min(max, safeScroll + step));
             return true;
@@ -333,15 +352,16 @@ public class SpecialOpsScreen extends Screen implements DnScreenFeedback {
     // 工具
     // ==================================================================
 
-    private void setHover(ItemStack stack, int x, int y, Component extra) {
+    /** 悬停信息：{@code extra} 每一项是一整行（保留各自的样式颜色，不再拆换行字符串）。 */
+    private void setHover(ItemStack stack, int x, int y, Component... extra) {
         hoverStack = stack;
         hoverX = x;
         hoverY = y;
         List<Component> lines = new ArrayList<>(stack.getTooltipLines(
                 Minecraft.getInstance().player, TooltipFlag.Default.NORMAL));
-        if (extra != null) {
-            for (String line : extra.getString().split("\n")) {
-                lines.add(Component.literal(line));
+        for (Component line : extra) {
+            if (line != null) {
+                lines.add(line);
             }
         }
         hoverLines = lines;

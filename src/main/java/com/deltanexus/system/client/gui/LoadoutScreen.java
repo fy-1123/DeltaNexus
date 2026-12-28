@@ -115,6 +115,14 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     @Nullable
     private LoadoutSlot selectedSlot;
 
+    /** 30 期性能：无槽位过滤时的可见商品缓存（按目录 revision + 分类失效）。 */
+    private long goodsCacheRevision = Long.MIN_VALUE;
+    private String goodsCacheCategory;
+    private List<SyncTradeCatalogPacket.Good> goodsCache = List.of();
+    /** 30 期性能：物品图标栈缓存（按目录 revision 失效）。 */
+    private long stackCacheRevision = Long.MIN_VALUE;
+    private final java.util.Map<String, ItemStack> stackCache = new java.util.HashMap<>();
+
     /** 确认弹窗：待确认的商品（null = 没弹）。 */
     private SyncTradeCatalogPacket.Good pending;
     /** 确认弹窗里的数量。 */
@@ -585,6 +593,9 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             return true;
         }
         if (DnConfigChrome.inRect(mx, my, bottomButtonX(1), y, w, BTN_H)) {
+            if (pendingReturnToDfs && ClientLoadoutState.revision() == saveRevision) {
+                return true;
+            }
             PacketHandler.sendToServer(new C2SLoadoutSavePacket());
             // ★ 用户 m13853：「点击保存起装之后应该返回 dfs 开始游戏界面」。
             // 回 DFS 的动作挂在服务端回执上（见 tick），这里只记一个「等回执」的意图：
@@ -649,7 +660,7 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
             pending = null;
             return true;
         }
-        int qtyY = y + 66;
+        int qtyY = y + 70;
         if (DnConfigChrome.inRect(mx, my, x + PAD, qtyY, 16, 14)) {
             pendingQty = Math.max(1, pendingQty - 1);
             return true;
@@ -675,6 +686,9 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (pending != null) {
+            return true;
+        }
         double sx = mouseX / uiScale - this.leftPos;
         double sy = mouseY / uiScale - this.topPos;
         int x = tradeX + PAD;
@@ -721,13 +735,19 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     private List<SyncTradeCatalogPacket.Good> visibleGoods() {
         List<SyncTradeCatalogPacket.Good> all = TradeClientState.goods();
         List<SyncTradeCatalogPacket.Category> cats = TradeClientState.categories();
-        List<SyncTradeCatalogPacket.Good> out = new ArrayList<>();
         String catId = null;
         if (!cats.isEmpty()) {
             int idx = Math.max(0, Math.min(categoryIndex, cats.size() - 1));
             catId = cats.get(idx).id;
         }
+        // 30 期性能：无槽位过滤时按目录 revision + 分类缓存可见列表，避免每帧重建。
+        long rev = TradeClientState.revision();
+        if (selectedSlot == null && rev == goodsCacheRevision
+                && java.util.Objects.equals(catId, goodsCacheCategory)) {
+            return goodsCache;
+        }
         var player = Minecraft.getInstance().player;
+        List<SyncTradeCatalogPacket.Good> out = new ArrayList<>();
         for (SyncTradeCatalogPacket.Good g : all) {
             if (catId != null && !catId.equals(g.categoryId)) {
                 continue;
@@ -736,6 +756,11 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
                 continue;
             }
             out.add(g);
+        }
+        if (selectedSlot == null) {
+            goodsCacheRevision = rev;
+            goodsCacheCategory = catId;
+            goodsCache = out;
         }
         return out;
     }
@@ -763,21 +788,31 @@ public class LoadoutScreen extends AbstractContainerScreen<LoadoutMenu>
     }
 
     private ItemStack itemStackOf(SyncTradeCatalogPacket.Good g) {
-        ItemStack stack = ItemStack.EMPTY;
         if (g == null || g.itemId == null || g.itemId.isEmpty()) {
-            return stack;
+            return ItemStack.EMPTY;
         }
+        long rev = TradeClientState.revision();
+        if (rev != stackCacheRevision) {
+            stackCache.clear();
+            stackCacheRevision = rev;
+        }
+        String key = g.itemId + '\u0000' + (g.nbt == null ? "" : g.nbt);
+        ItemStack cached = stackCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        ItemStack stack = ItemStack.EMPTY;
         var item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(g.itemId));
-        if (item == null) {
-            return stack;
-        }
-        stack = new ItemStack(item, 1);
-        if (g.nbt != null && !g.nbt.isEmpty()) {
-            var tag = NbtMatcher.parseTag(g.nbt);
-            if (tag != null) {
-                stack.setTag(tag);
+        if (item != null) {
+            stack = new ItemStack(item, 1);
+            if (g.nbt != null && !g.nbt.isEmpty()) {
+                var tag = NbtMatcher.parseTag(g.nbt);
+                if (tag != null) {
+                    stack.setTag(tag);
+                }
             }
         }
+        stackCache.put(key, stack);
         return stack;
     }
 

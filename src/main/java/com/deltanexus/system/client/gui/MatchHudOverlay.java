@@ -92,7 +92,8 @@ public final class MatchHudOverlay {
 
         int lines = showValue ? 4 : 3;
         int panelH = HEADER_H + LINE_H * lines + BOTTOM_PAD + 3;
-        int x = screenWidth - PANEL_W - MARGIN;
+        // 30 期：窄窗口夹回屏幕内（原来 x 可能为负，面板画到屏幕外）。
+        int x = Math.max(0, screenWidth - PANEL_W - MARGIN);
         int y = MARGIN;
 
         DnUiTheme.drawPanelShell(gg, x, y, PANEL_W, panelH);
@@ -100,7 +101,7 @@ public final class MatchHudOverlay {
         gg.fill(x + 1, y + 1, x + PANEL_W - 1, y + HEADER_H, DnUiTheme.HEADER_BACKGROUND);
         gg.fill(x + 1, y + HEADER_H, x + PANEL_W - 1, y + HEADER_H + 1, DnUiTheme.EDGE_DARK);
 
-        String title = Component.translatable(KEY_TITLE).getString();
+        String title = cached(KEY_TITLE, () -> Component.translatable(KEY_TITLE).getString());
         DnUiTheme.drawStringWithShadow(gg, mc.font,
                 DnUiTheme.truncatePx(mc.font, title, PANEL_W - PAD * 2),
                 x + PAD, y + 3, DnUiTheme.TEXT_PRIMARY);
@@ -132,6 +133,29 @@ public final class MatchHudOverlay {
         }
     }
 
+    // 30 期：每帧重复的翻译 / 格式化结果按 key 缓存一两项即可（HUD 只有这几行字）。
+    private static String cachedTitleKey;
+    private static String cachedTitleValue;
+    private static String cachedTimeKey;
+    private static String cachedTimeValue;
+
+    private static String cached(String key, java.util.function.Supplier<String> supplier) {
+        if ("time_none".equals(key) || key.startsWith("time:")) {
+            if (key.equals(cachedTimeKey) && cachedTimeValue != null) {
+                return cachedTimeValue;
+            }
+            cachedTimeKey = key;
+            cachedTimeValue = supplier.get();
+            return cachedTimeValue;
+        }
+        if (key.equals(cachedTitleKey) && cachedTitleValue != null) {
+            return cachedTitleValue;
+        }
+        cachedTitleKey = key;
+        cachedTitleValue = supplier.get();
+        return cachedTitleValue;
+    }
+
     /** 画一行正文，返回下一行的 y（文字统一截断到面板内宽，硬投影走 DnUiTheme）。 */
     private static int drawLine(GuiGraphics gg, Minecraft mc, Component text,
                                 int x, int y, int maxPx, int color) {
@@ -143,8 +167,10 @@ public final class MatchHudOverlay {
     /** 倒计时文本：{@code 1:23}；没有倒计时时用翻译键占位（与大厅界面一致）。 */
     private static String countdown(int secondsLeft) {
         if (secondsLeft <= 0) {
-            return Component.translatable("gui.dn.match.time_none").getString();
+            return cached("time_none", () -> Component.translatable("gui.dn.match.time_none").getString());
         }
-        return String.format(Locale.ROOT, "%d:%02d", secondsLeft / 60, secondsLeft % 60);
+        // 30 期：同一秒内每帧格式化的结果一样，按秒缓存，避免每帧 String.format。
+        return cached("time:" + secondsLeft,
+                () -> String.format(Locale.ROOT, "%d:%02d", secondsLeft / 60, secondsLeft % 60));
     }
 }

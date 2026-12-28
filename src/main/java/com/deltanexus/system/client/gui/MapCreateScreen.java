@@ -42,6 +42,16 @@ public class MapCreateScreen extends Screen {
 
     @Override
     protected void init() {
+        // 30 期：窗口缩放会重跑 init；先记下旧输入与焦点，重建后还原，避免打了一半的字被清空。
+        String prevId = idBox == null ? "" : idBox.getValue();
+        String prevName = nameBox == null ? "" : nameBox.getValue();
+        String prevDim = dimBox == null ? "" : dimBox.getValue();
+        boolean focusId = idBox != null && idBox.isFocused();
+        boolean focusName = nameBox != null && nameBox.isFocused();
+        boolean focusDim = dimBox != null && dimBox.isFocused();
+        int cursorId = idBox == null ? 0 : idBox.getCursorPosition();
+        int cursorName = nameBox == null ? 0 : nameBox.getCursorPosition();
+        int cursorDim = dimBox == null ? 0 : dimBox.getCursorPosition();
         uiScale = Math.max(0.35F, Math.min(0.86F,
                 Math.min((width - 8.0F) / PANEL_W, (height - 8.0F) / PANEL_H)));
         originX = (width - PANEL_W * uiScale) / 2.0F;
@@ -61,9 +71,21 @@ public class MapCreateScreen extends Screen {
         dimBox = new EditBox(font, panelX + 12, panelY + 118, PANEL_W - 24, 18,
                 Component.translatableWithFallback("gui.dn.mapcfg.create.dimension", "维度 id"));
         dimBox.setMaxLength(96);
-        dimBox.setValue("minecraft:overworld");
+        dimBox.setValue(prevDim.isEmpty() ? "minecraft:overworld" : prevDim);
         dimBox.setBordered(false);
         dimBox.setTextColor(DnTokens.GLASS_TEXT);
+        if (!prevId.isEmpty()) {
+            idBox.setValue(prevId);
+            idBox.setCursorPosition(cursorId);
+        }
+        if (!prevName.isEmpty()) {
+            nameBox.setValue(prevName);
+            nameBox.setCursorPosition(cursorName);
+        }
+        dimBox.setCursorPosition(Math.min(cursorDim, dimBox.getValue().length()));
+        idBox.setFocused(focusId);
+        nameBox.setFocused(focusName);
+        dimBox.setFocused(focusDim);
     }
 
     @Override

@@ -151,6 +151,12 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
     private long appliedVersion = -1L;
     private String appliedKey = "";
 
+    // 删除类动作的二次确认（30 期）：第一次点只记下动作并把按钮文案换成确认态，
+    // 同一个动作 4 秒内再点一次才真正发包——误点一次不再直接删掉刷兵器/点位/点组。
+    private static final long CONFIRM_WINDOW_MS = 4000L;
+    private String pendingDelete = "";
+    private long pendingDeleteAt = 0L;
+
     public SpawnerAdminScreen(Screen parent) {
         super(Component.translatableWithFallback("gui.dn.spawnadmin.title", "刷怪器管理"));
         this.parent = parent;
@@ -475,7 +481,7 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
                 text("gui.dn.spawnadmin.new", "新建"),
                 DnConfigChrome.inRect(mouseX, mouseY, LIST_X + 4, LIST_BTN_Y, bw, BTN_H), editable);
         DnConfigChrome.glassButton(gg, font, LIST_X + 8 + bw, LIST_BTN_Y, bw, BTN_H,
-                text("gui.dn.spawnadmin.delete", "删除"),
+                deleteLabel("spawner:" + selectedSpawner, "gui.dn.spawnadmin.delete", "删除"),
                 DnConfigChrome.inRect(mouseX, mouseY, LIST_X + 8 + bw, LIST_BTN_Y, bw, BTN_H),
                 editable && ClientSpawnerAdminState.spawner(selectedSpawner) != null);
 
@@ -621,7 +627,7 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
                 text("gui.dn.spawnadmin.point.add", "加点(当前位置)"),
                 DnConfigChrome.inRect(mouseX, mouseY, POOL_LIST_X + 4, POOL_BTN_Y, bw, BTN_H), editable);
         DnConfigChrome.glassButton(gg, font, POOL_LIST_X + 8 + bw, POOL_BTN_Y, bw, BTN_H,
-                text("gui.dn.spawnadmin.point.delete", "删点"),
+                deleteLabel("point:" + selectedPoint, "gui.dn.spawnadmin.point.delete", "删点"),
                 DnConfigChrome.inRect(mouseX, mouseY, POOL_LIST_X + 8 + bw, POOL_BTN_Y, bw, BTN_H),
                 editable && ClientSpawnerAdminState.point(selectedPoint) != null);
 
@@ -666,7 +672,7 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
                 text("gui.dn.spawnadmin.group.new", "新建组"),
                 DnConfigChrome.inRect(mouseX, mouseY, GROUP_X + 4, GROUP_BTN1_Y, gbw, BTN_H), editable);
         DnConfigChrome.glassButton(gg, font, GROUP_X + 8 + gbw, GROUP_BTN1_Y, gbw, BTN_H,
-                text("gui.dn.spawnadmin.group.delete", "删除组"),
+                deleteLabel("group:" + selectedGroup, "gui.dn.spawnadmin.group.delete", "删除组"),
                 DnConfigChrome.inRect(mouseX, mouseY, GROUP_X + 8 + gbw, GROUP_BTN1_Y, gbw, BTN_H),
                 editable && ClientSpawnerAdminState.group(selectedGroup) != null);
         DnConfigChrome.glassButton(gg, font, GROUP_X + 4, GROUP_BTN2_Y, gbw, BTN_H,
@@ -764,7 +770,7 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
                 text("gui.dn.spawnadmin.point.add", "加点(当前位置)"),
                 DnConfigChrome.inRect(mouseX, mouseY, bx, T_ADD_Y, btnW, BTN_H), editable);
         DnConfigChrome.glassButton(gg, font, bx, T_DEL_Y, btnW, BTN_H,
-                text("gui.dn.spawnadmin.point.delete", "删点"),
+                deleteLabel("point:" + selectedPoint, "gui.dn.spawnadmin.point.delete", "删点"),
                 DnConfigChrome.inRect(mouseX, mouseY, bx, T_DEL_Y, btnW, BTN_H),
                 editable && ClientSpawnerAdminState.point(selectedPoint) != null);
 
@@ -859,6 +865,33 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
     // ------------------------------------------------------------------
     // 交互
     // ------------------------------------------------------------------
+
+    /** 删除按钮文案：待确认态显示「再点一次确认」，否则用原语言键。 */
+    private Component deleteLabel(String token, String labelKey, String fallback) {
+        if (isArmed(token)) {
+            return text("gui.dn.spawnadmin.delete_confirm", "再点一次确认");
+        }
+        return text(labelKey, fallback);
+    }
+
+    private boolean isArmed(String token) {
+        return token.equals(pendingDelete) && !token.endsWith(":")
+                && System.currentTimeMillis() - pendingDeleteAt <= CONFIRM_WINDOW_MS;
+    }
+
+    /**
+     * 删除类动作的二次确认：同一个动作 4 秒内点第二次才执行 {@code action}；
+     * 第一次只进入确认态（按钮文案变化），不改变选中项。
+     */
+    private void confirmDelete(String token, Runnable action) {
+        if (isArmed(token)) {
+            pendingDelete = "";
+            action.run();
+            return;
+        }
+        pendingDelete = token;
+        pendingDeleteAt = System.currentTimeMillis();
+    }
 
     private EditBox focusedBox() {
         for (EditBox b : allBoxes) {
@@ -969,8 +1002,10 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
         if (DnConfigChrome.inRect(lx, ly, LIST_X + 8 + bw, LIST_BTN_Y, bw, BTN_H)) {
             String name = selectedSpawner;
             if (ClientSpawnerAdminState.spawner(name) != null) {
-                selectedSpawner = "";
-                send("delete", name);
+                confirmDelete("spawner:" + name, () -> {
+                    selectedSpawner = "";
+                    send("delete", name);
+                });
             }
             return true;
         }
@@ -1088,7 +1123,8 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
         }
         if (DnConfigChrome.inRect(lx, ly, POOL_LIST_X + 8 + bw, POOL_BTN_Y, bw, BTN_H)) {
             if (ClientSpawnerAdminState.point(selectedPoint) != null) {
-                send("point_delete", selectedPoint);
+                String point = selectedPoint;
+                confirmDelete("point:" + point, () -> send("point_delete", point));
             }
             return true;
         }
@@ -1123,8 +1159,12 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
         if (DnConfigChrome.inRect(lx, ly, GROUP_X + 8 + gbw, GROUP_BTN1_Y, gbw, BTN_H)) {
             if (ClientSpawnerAdminState.group(selectedGroup) != null) {
                 String g = selectedGroup;
-                selectedGroup = "";
-                send("group_delete", g);
+                confirmDelete("group:" + g, () -> {
+                    if (g.equals(selectedGroup)) {
+                        selectedGroup = "";
+                    }
+                    send("group_delete", g);
+                });
             }
             return true;
         }
@@ -1183,7 +1223,8 @@ public final class SpawnerAdminScreen extends Screen implements DnScreenFeedback
         }
         if (DnConfigChrome.inRect(lx, ly, bx, T_DEL_Y, btnW, BTN_H)) {
             if (editable && ClientSpawnerAdminState.point(selectedPoint) != null) {
-                send("point_delete", selectedPoint);
+                String point = selectedPoint;
+                confirmDelete("point:" + point, () -> send("point_delete", point));
             }
             return true;
         }

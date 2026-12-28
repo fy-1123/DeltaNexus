@@ -124,7 +124,9 @@ public final class SafeBoxOverlay {
         if (!st.allowed) {
             return Component.translatable("gui.dn.safe_box_disabled").getString();
         }
-        return Component.translatable("gui.dn.safe_box").getString() + " Lv" + st.safeLevel;
+        // 30 期：" Lv" 硬编码改走 lang（gui.dn.safe_box_title = "%s Lv%s"）。
+        return Component.translatable("gui.dn.safe_box_title",
+                Component.translatable("gui.dn.safe_box").getString(), st.safeLevel).getString();
     }
 
     /** 安全箱是否可用（状态已同步且未被禁用；被禁用时不渲染任何格子）。 */
@@ -280,8 +282,16 @@ public final class SafeBoxOverlay {
         Minecraft mc = Minecraft.getInstance();
         int w = safeWidth(s);
         int h = safeHeight(s);
-        int x = mc.getWindow().getGuiScaledWidth() - w * DnUiLayout.SLOT_PITCH - 14 - 72;
-        int y = mc.getWindow().getGuiScaledHeight() / 2 - h * DnUiLayout.SLOT_PITCH / 2 - 6 + 27;
+        // 30 期：窄 / 矮窗口下夹回屏幕内（面板画在 x-8 .. x-8+pw、y-26 .. y-26+ph）。
+        // 注意 onRender / onMousePressed 都用本方法，命中区与画面自动一致。
+        int sw = mc.getWindow().getGuiScaledWidth();
+        int sh = mc.getWindow().getGuiScaledHeight();
+        int pw = w * DnUiLayout.SLOT_PITCH + 16;
+        int ph = h * DnUiLayout.SLOT_PITCH + 26 + 8;
+        int x = sw - w * DnUiLayout.SLOT_PITCH - 14 - 72;
+        x = Math.max(8, Math.min(sw - pw + 8, x));
+        int y = sh / 2 - h * DnUiLayout.SLOT_PITCH / 2 - 6 + 27;
+        y = Math.max(26, Math.min(sh - ph + 26, y));
         return new int[]{x, y, w, h};
     }
 

@@ -79,6 +79,10 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     private int panelY;
     private String statusText = "";
     private int renderedVersion = -1;
+    /** 30 期：窄 / 矮窗口下整块面板等比缩小（1.0 = 原尺寸），避免 360×300 面板溢出。 */
+    private float uiScale = 1.0F;
+    private float originX;
+    private float originY;
 
     public DnDfsWorkbenchScreen() {
         super(Component.translatable("msg.dn.config.dfs.title"));
@@ -98,9 +102,32 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     @Override
     protected void init() {
         super.init();
-        this.panelX = (this.width - PANEL_W) / 2;
-        this.panelY = (this.height - PANEL_H) / 2;
+        // 30 期：屏幕比 360×300 小时整体缩小（下限 0.35），否则原样居中。
+        uiScale = Math.max(0.35F, Math.min(1.0F,
+                Math.min((width - 8.0F) / PANEL_W, (height - 8.0F) / PANEL_H)));
+        int vw = Math.round(this.width / uiScale);
+        int vh = Math.round(this.height / uiScale);
+        originX = (this.width - vw * uiScale) / 2.0F;
+        originY = (this.height - vh * uiScale) / 2.0F;
+        this.panelX = (vw - PANEL_W) / 2;
+        this.panelY = (vh - PANEL_H) / 2;
         this.rebuild();
+    }
+
+    private int toScreenX(double localX) {
+        return (int) Math.floor(originX + localX * uiScale);
+    }
+
+    private int toScreenY(double localY) {
+        return (int) Math.floor(originY + localY * uiScale);
+    }
+
+    private double localX(double mouseX) {
+        return (mouseX - originX) / uiScale;
+    }
+
+    private double localY(double mouseY) {
+        return (mouseY - originY) / uiScale;
     }
 
     @Override
@@ -121,16 +148,30 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
      * 玩家没在敲字，重建是无感的。</p>
      */
     private void rebuild() {
+        // 30 期：窗口缩放 / 服务端回包重建输入框时保留玩家已有输入（可能是正在敲的中间态）；
+        // 只有原本没有输入框时才从快照取值。
+        String[] keep = new String[3];
+        for (int i = 0; i < Math.min(3, this.boxes.size()); i++) {
+            keep[i] = this.boxes.get(i).getValue();
+        }
         this.clearWidgets();
         this.boxes.clear();
-        this.addNumberBox(fmt(ClientDfsWorkbenchState.exchangeGain()), this.rowY(0));
-        this.addNumberBox(fmt(ClientDfsWorkbenchState.sacrificePercent()), this.rowY(1));
-        this.addNumberBox(fmt(ClientDfsWorkbenchState.improvePercent()), this.rowY(2));
+        String[] defaults = {
+                fmt(ClientDfsWorkbenchState.exchangeGain()),
+                fmt(ClientDfsWorkbenchState.sacrificePercent()),
+                fmt(ClientDfsWorkbenchState.improvePercent()),
+        };
+        for (int i = 0; i < 3; i++) {
+            this.addNumberBox(keep[i] != null ? keep[i] : defaults[i], this.rowY(i));
+        }
     }
 
     private void addNumberBox(String value, int y) {
-        EditBox box = new EditBox(this.font, this.panelX + PAD + LABEL_W, y,
-                FIELD_W - 4, FIELD_H - 4, Component.literal(value));
+        EditBox box = new EditBox(this.font,
+                this.toScreenX(this.panelX + PAD + LABEL_W), this.toScreenY(y),
+                Math.max(24, (int) Math.round((FIELD_W - 4) * uiScale)),
+                Math.max(9, (int) Math.round((FIELD_H - 4) * uiScale)),
+                Component.literal(value));
         box.setMaxLength(16);
         // 只挡明显非法的字符；真正的范围夹取在服务端（与旧版 setPattern 的宽松口径一致）。
         box.setFilter(s -> s.matches("-?[0-9]*\\.?[0-9]*"));
@@ -164,6 +205,11 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
     @Override
     public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
         gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
+        int mx = (int) Math.floor(this.localX(mouseX));
+        int my = (int) Math.floor(this.localY(mouseY));
+        gg.pose().pushPose();
+        gg.pose().translate(originX, originY, 0);
+        gg.pose().scale(uiScale, uiScale, 1.0F);
         DnConfigChrome.glassPanel(gg, this.panelX, this.panelY, PANEL_W, PANEL_H);
         DnConfigChrome.glassHeader(gg, this.panelX, this.panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
         DnConfigChrome.glassTitle(gg, this.font, this.panelX, this.panelY, PANEL_W,
@@ -179,7 +225,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         // ---- 改枪台总开关（改动立即提交）
         int toggleY = this.panelY + TOGGLE_TOP;
         boolean enabled = ClientDfsWorkbenchState.enabled();
-        boolean toggleHover = DnConfigChrome.inRect(mouseX, mouseY,
+        boolean toggleHover = DnConfigChrome.inRect(mx, my,
                 this.panelX + PAD, toggleY, LABEL_W + 20, FIELD_H);
         DnConfigChrome.toggle(gg, this.panelX + PAD, toggleY, TOGGLE_SIZE, enabled, toggleHover);
         gg.drawString(this.font, Component.translatable("msg.dn.config.dfs.enabled"),
@@ -199,7 +245,7 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         for (int i = 0; i < LINK_KEYS.length; i++) {
             int linkY = this.linkRowY(i);
             boolean on = linkValue(i);
-            boolean hover = DnConfigChrome.inRect(mouseX, mouseY,
+            boolean hover = DnConfigChrome.inRect(mx, my,
                     this.panelX + PAD, linkY, LABEL_W + 20, FIELD_H);
             DnConfigChrome.toggle(gg, this.panelX + PAD, linkY, TOGGLE_SIZE, on, hover);
             gg.drawString(this.font, Component.translatable(LINK_KEYS[i]),
@@ -214,16 +260,17 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         boolean editable = ClientDfsWorkbenchState.editable();
         DnConfigChrome.glassButton(gg, this.font, btnX, btnY, 72, BTN_H,
                 Component.translatable("msg.dn.config.dfs.save"),
-                DnConfigChrome.inRect(mouseX, mouseY, btnX, btnY, 72, BTN_H), editable);
+                DnConfigChrome.inRect(mx, my, btnX, btnY, 72, BTN_H), editable);
         DnConfigChrome.glassButton(gg, this.font, btnX + 78, btnY, 96, BTN_H,
                 Component.translatable("msg.dn.config.dfs.vanilla"),
-                DnConfigChrome.inRect(mouseX, mouseY, btnX + 78, btnY, 96, BTN_H), editable);
+                DnConfigChrome.inRect(mx, my, btnX + 78, btnY, 96, BTN_H), editable);
 
         if (!this.statusText.isEmpty()) {
             gg.drawString(this.font,
                     DnConfigChrome.ellipsize(this.font, this.statusText, PANEL_W - PAD * 2),
                     this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
+        gg.pose().popPose();
         super.render(gg, mouseX, mouseY, partialTick);
     }
 
@@ -244,19 +291,21 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         if (button != 0) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
+        double lx = this.localX(mouseX);
+        double ly = this.localY(mouseY);
         if (!ClientDfsWorkbenchState.editable()) {
             // 无 OP2 时界面只读，连开关都不翻（旧版同样只读）。
             return super.mouseClicked(mouseX, mouseY, button);
         }
         int toggleY = this.panelY + TOGGLE_TOP;
-        if (DnConfigChrome.inRect(mouseX, mouseY, this.panelX + PAD, toggleY, LABEL_W + 20, FIELD_H)) {
+        if (DnConfigChrome.inRect(lx, ly, this.panelX + PAD, toggleY, LABEL_W + 20, FIELD_H)) {
             this.sendWith(enabled -> !enabled, links -> links);
             return true;
         }
         // 联动四个开关：点哪个翻哪个，其余保持当前快照值。
         for (int i = 0; i < LINK_KEYS.length; i++) {
             int linkY = this.linkRowY(i);
-            if (DnConfigChrome.inRect(mouseX, mouseY, this.panelX + PAD, linkY, LABEL_W + 20, FIELD_H)) {
+            if (DnConfigChrome.inRect(lx, ly, this.panelX + PAD, linkY, LABEL_W + 20, FIELD_H)) {
                 final int index = i;
                 this.sendWith(enabled -> enabled, links -> flip(links, index));
                 return true;
@@ -264,11 +313,11 @@ public class DnDfsWorkbenchScreen extends Screen implements DnScreenFeedback {
         }
         int btnY = this.panelY + PANEL_H - STATUS_H - BTN_H - PAD;
         int btnX = this.panelX + PAD;
-        if (DnConfigChrome.inRect(mouseX, mouseY, btnX, btnY, 72, BTN_H)) {
+        if (DnConfigChrome.inRect(lx, ly, btnX, btnY, 72, BTN_H)) {
             this.sendWith(enabled -> enabled, links -> links);
             return true;
         }
-        if (DnConfigChrome.inRect(mouseX, mouseY, btnX + 78, btnY, 96, BTN_H)) {
+        if (DnConfigChrome.inRect(lx, ly, btnX + 78, btnY, 96, BTN_H)) {
             this.send(false, VANILLA_GAIN, VANILLA_SACRIFICE, VANILLA_IMPROVE, this.linkFlags());
             return true;
         }

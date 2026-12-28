@@ -48,7 +48,8 @@ public class AdminItemScreen extends Screen {
     // ================================================================ 几何常量
 
     private static final int PAD = 12;
-    private static final int HEADER_H = 28;
+    /** 顶栏高（与 DnConfigChrome.HEADER_BAR_H 一致：管理页统一 24）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
     private static final int CELL = 26;
     private static final int FIELD_H = 16;
     private static final int BTN_H = 16;

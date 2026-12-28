@@ -55,6 +55,10 @@ public class DnContainerScreen extends DnInventoryScreen {
 
     private final int columns;
 
+    /** 容器槽位缓存（30 期：菜单槽表创建后不再变，避免 renderBg / 压暗层每帧 new 列表）。 */
+    private List<Integer> containerSlotsCache;
+    private int containerSlotsCacheSize = -1;
+
     /**
      * 参与搜刮表现绘制的容器槽位上限（0..53）。
      *
@@ -94,6 +98,9 @@ public class DnContainerScreen extends DnInventoryScreen {
         if (m == null) {
             return List.of();
         }
+        if (containerSlotsCache != null && containerSlotsCacheSize == m.slots.size()) {
+            return containerSlotsCache;
+        }
         List<Integer> out = new ArrayList<>();
         for (int i = 0; i < m.slots.size(); i++) {
             Slot s = m.slots.get(i);
@@ -101,6 +108,8 @@ public class DnContainerScreen extends DnInventoryScreen {
                 out.add(i);
             }
         }
+        containerSlotsCache = out;
+        containerSlotsCacheSize = m.slots.size();
         return out;
     }
 
@@ -131,7 +140,13 @@ public class DnContainerScreen extends DnInventoryScreen {
         gg.pose().popPose();
     }
 
-    /** 绘制搜刮覆盖层（调用方已把 pose 缩放到 uiScale）。 */
+    /**
+     * 绘制搜刮覆盖层（调用方已把 pose 缩放到 uiScale）。
+     *
+     * <p>本层必须画在 {@code super.render()} 之后才能盖住槽位里的占位物品；悬浮提示不受影响：
+     * {@link DnInventoryScreen#renderTooltip} 故意留空，提示统一由 {@link DnTooltipPass}
+     * 在 {@code ScreenEvent.Render.Post} 以 z+{@code TOOLTIP_Z} 绘制，晚于本层，始终在最上面。</p>
+     */
     private void drawSearchOverlay(GuiGraphics gg) {
         List<Integer> slots = rightColumnSlots();
         int limit = Math.min(SEARCH_MAX_SLOT, slots.size());

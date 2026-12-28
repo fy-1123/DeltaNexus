@@ -35,7 +35,15 @@ public final class GearOverlayClick {
      * @param button 鼠标键（1 = 右键）
      * @param shift  是否按住 Shift
      */
+    /** 30 期性能：点击节流（120ms 内重复下发忽略，避免连点把服务端刷爆）。 */
+    private static long lastClickMs;
+
     public static void clickGear(int target, int cell, int button, boolean shift) {
+        long now = System.currentTimeMillis();
+        if (now - lastClickMs < 120L) {
+            return;
+        }
+        lastClickMs = now;
         GearKind kind = target == C2SOverlayClickPacket.TARGET_RIG ? GearKind.RIG : GearKind.BACKPACK;
         GridStore store = GearClientState.container(kind).store();
         int anchor = store.anchorAt(cell);

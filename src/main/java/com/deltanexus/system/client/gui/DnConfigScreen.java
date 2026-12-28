@@ -139,9 +139,17 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
 
     /** 同页可选的其它文件（多文件页才有）。 */
     private static List<String> fileIds = List.of();
-
-    /** 状态行文字（已含 § 颜色码）。 */
+    /** 状态行文字（纯文本；颜色由 {@link #statusColor} 用 DnTokens 给）。 */
     private static String statusText = "";
+
+    /** 状态行颜色（DnTokens 令牌；不再把 § 色码拼进文案串）。 */
+    private static int statusColor = DnTokens.GLASS_TEXT_SECONDARY;
+
+    /** 写状态行（文案 + 颜色分开给，不再拼 § 色码）。 */
+    private static void setStatus(String text, int color) {
+        statusText = text;
+        statusColor = color;
+    }
 
     /** 是否在等回包。 */
     private static boolean waiting = false;
@@ -289,10 +297,13 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         fileIds = ClientCfgState.fileIds();
         List<String> errors = ClientCfgState.errors();
         if (!errors.isEmpty()) {
-            statusText = "\u00a7c" + String.join("\uff1b", errors);
+            setStatus(String.join(tr("gui.dn.cfg.sep", "\uff1b"), errors), DnTokens.GLASS_DANGER);
         } else {
-            statusText = "\u00a77" + (schema == null ? "\u65e0\u5b57\u6bb5"
-                    : schema.fields().size() + " \u7ec4\u5b57\u6bb5") + " \u00b7 \u6539\u5b8c\u70b9\u300c\u4fdd\u5b58\u300d";
+            setStatus(schema == null
+                    ? tr("gui.dn.cfg.status.no_fields", "\u65e0\u5b57\u6bb5")
+                    : tr("gui.dn.cfg.status.loaded",
+                            "%s \u7ec4\u5b57\u6bb5 \u00b7 \u6539\u5b8c\u70b9\u300c\u4fdd\u5b58\u300d", schema.fields().size()),
+                    DnTokens.GLASS_TEXT_SECONDARY);
         }
         rebuild();
         // 文件认下来了：场景 id 才完整（raid:<id> 带文件名）。
@@ -309,7 +320,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
 
         if (schema == null || schema.fields().isEmpty()) {
             rows.add(new Row(K_EMPTY, 0, null, Component.literal(waiting
-                    ? "\u00a77\u6b63\u5728\u8bfb\u53d6\u2026" : "\u00a77\u8fd9\u4e2a\u9875\u9762\u6ca1\u6709\u53ef\u7f16\u8f91\u5b57\u6bb5"), -1, ""));
+                    ? tr("gui.dn.raidcfg.reading", "\u6b63\u5728\u8bfb\u53d6\u2026")
+                    : tr("gui.dn.cfg.status.no_editable", "\u8fd9\u4e2a\u9875\u9762\u6ca1\u6709\u53ef\u7f16\u8f91\u5b57\u6bb5")), -1, ""));
             layout();
             return;
         }
@@ -326,7 +338,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 if (field.children().isEmpty()) {
                     addLeaf(field, depth);
                 } else {
-                    rows.add(new Row(K_GROUP, depth, null, Component.literal("\u00a76" + labelOf(field)), -1, ""));
+                    rows.add(new Row(K_GROUP, depth, null, Component.literal(labelOf(field)), -1, ""));
                     for (CfgField child : field.children()) {
                         // ★ 必须用 descend 重算路径：子字段声明的路径带 `<id>` 这类占位符，
                         // 不重算就会永远停在字面量上——读不到值，写进去还会长出键名是 `<id>` 的条目（B10e 踩过）。
@@ -349,13 +361,13 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     private void appendList(CfgField field, int depth) {
         int count = CfgJsonPath.arraySize(draft, field.path());
         rows.add(new Row(K_LIST_HEADER, depth, field,
-                Component.literal("\u00a76" + labelOf(field) + "  \u00a77(" + count + " \u9879)"), -1, ""));
+                Component.literal(tr("gui.dn.cfg.list_header", "%s  (%s \u9879)", labelOf(field), count)), -1, ""));
         if (count == 0) {
             // 撤离点为空不是「暂时没数据」而是「一个点都不追踪、站哪儿都撤不出去」，
             // 所以这里给一条专门的提示，别让玩家以为是加载中（B10e 加的）。
             String key = isRaidExtractPoints(field) ? "gui.dn.cfg.empty.extract_points" : "gui.dn.cfg.empty.list";
             rows.add(new Row(K_EMPTY, depth + 1, null,
-                    Component.literal("\u00a78" + Component.translatable(key).getString()), -1, ""));
+                    Component.literal(Component.translatable(key).getString()), -1, ""));
         }
         CfgField element = field.element();
         for (int i = 0; i < count; i++) {
@@ -369,30 +381,30 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 rows.add(new Row(K_LEAF, depth + 1, rebased, null, i, ""));
             }
         }
-        rows.add(new Row(K_ADD, depth, field, Component.literal("\u00a7a+ \u65b0\u589e\u4e00\u9879"), -1, ""));
+        rows.add(new Row(K_ADD, depth, field, Component.literal(tr("gui.dn.raidcfg.additem", "+ \u65b0\u589e\u4e00\u9879")), -1, ""));
     }
 
     /** 字典。 */
     private void appendMap(CfgField field, int depth) {
         List<String> keys = CfgJsonPath.mapKeys(draft, field.path());
         rows.add(new Row(K_LIST_HEADER, depth, field,
-                Component.literal("\u00a76" + labelOf(field) + "  \u00a77(" + keys.size() + " \u9879)"), -1, ""));
+                Component.literal(tr("gui.dn.cfg.list_header", "%s  (%s \u9879)", labelOf(field), keys.size())), -1, ""));
         if (keys.isEmpty()) {
             rows.add(new Row(K_EMPTY, depth + 1, null,
-                    Component.literal("\u00a78" + Component.translatable("gui.dn.cfg.empty.map").getString()), -1, ""));
+                    Component.literal(Component.translatable("gui.dn.cfg.empty.map").getString()), -1, ""));
         }
         CfgField value = field.element();
         for (String key : keys) {
             String childPath = field.path().isEmpty() ? key : field.path() + "." + key;
             if (value.type() == CfgFieldType.OBJECT) {
                 rows.add(new Row(K_MAP_KEY_HEADER, depth, field,
-                        Component.literal("\u00a7b" + key), -1, key));
+                        Component.literal(key), -1, key));
                 for (CfgField child : value.children()) {
                     appendField(CfgJsonPath.descend(child, childPath), depth + 1);
                 }
             } else if (value.type() == CfgFieldType.LIST || value.type() == CfgFieldType.MAP) {
                 rows.add(new Row(K_MAP_KEY_HEADER, depth, field,
-                        Component.literal("\u00a7b" + key), -1, key));
+                        Component.literal(key), -1, key));
                 appendField(CfgJsonPath.descend(value, childPath), depth + 1);
             } else {
                 CfgField rebased = CfgJsonPath.descend(value, childPath);
@@ -402,7 +414,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 rows.get(rows.size() - 1).fieldOverride = rebased;
             }
         }
-        rows.add(new Row(K_MAP_ADD, depth, field, Component.literal("\u00a7a+ \u65b0\u589e\u952e"), -1, ""));
+        rows.add(new Row(K_MAP_ADD, depth, field, Component.literal(tr("gui.dn.raidcfg.addkey", "+ \u65b0\u589e\u952e")), -1, ""));
     }
 
     // ================================================================ 布局
@@ -505,7 +517,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 return;
             }
             setValue(field, path, text);
-            statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + text;
+            setStatus(tr("gui.dn.raidcfg.changed", "\u5df2\u6539\uff1a%s = %s", labelOf(field), text),
+                    DnTokens.GLASS_TEXT_SECONDARY);
         });
         return box;
     }
@@ -551,14 +564,14 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         int y = panelY + 36;
         int x = panelX + PAD;
         if (CfgSchemaProvider.needsFileChoice(fileIds)) {
-            drawButton(gg, x, y, 110, BTN_H, "\u00a7b\u9009\u6587\u4ef6",
+            drawButton(gg, x, y, 110, BTN_H, tr("gui.dn.cfg.select_file", "\u9009\u6587\u4ef6"),
                     DnConfigChrome.inRect(mouseX, mouseY, x, y, 110, BTN_H), true);
             x += 114;
         }
-        drawButton(gg, x, y, 60, BTN_H, "\u00a77\u91cd\u65b0\u52a0\u8f7d",
+        drawButton(gg, x, y, 60, BTN_H, tr("gui.dn.raidcfg.reload", "\u91cd\u65b0\u52a0\u8f7d"),
                 DnConfigChrome.inRect(mouseX, mouseY, x, y, 60, BTN_H), true);
         x += 64;
-        drawButton(gg, x, y, 60, BTN_H, "\u00a7a\u4fdd\u5b58",
+        drawButton(gg, x, y, 60, BTN_H, tr("gui.dn.raidcfg.save", "\u4fdd\u5b58"),
                 DnConfigChrome.inRect(mouseX, mouseY, x, y, 60, BTN_H), schema != null);
     }
 
@@ -631,7 +644,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 // ★ 填充色与边框色必须不同：旧版两者同色时，一排开关打开就连成一片黄，
                 // 数不清开了几个（W18 事故，用户 m02470）。不变量由 DnTokenTests 守着。
                 DnConfigChrome.glassToggle(gg, cx, cy, TOGGLE_SIZE, value, hover);
-                gg.drawString(this.font, value ? "\u5f00" : "\u5173", cx + TOGGLE_SIZE + 6, ry + 4,
+                gg.drawString(this.font, value ? tr("gui.dn.cfg.on", "\u5f00") : tr("gui.dn.cfg.off", "\u5173"),
+                        cx + TOGGLE_SIZE + 6, ry + 4,
                         value ? DnTokens.GLASS_SUCCESS : DnTokens.GLASS_TEXT_FAINT, false);
             }
             case ENUM -> {
@@ -735,7 +749,7 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         int y = panelY + PANEL_H - STATUS_H + 2;
         gg.drawString(this.font,
                 DnConfigChrome.ellipsize(this.font, plain(statusText), PANEL_W - PAD * 2),
-                panelX + PAD, y, DnTokens.GLASS_TEXT_SECONDARY, false);
+                panelX + PAD, y, statusColor, false);
     }
 
     /** 滚动条。 */
@@ -875,7 +889,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                 if (DnConfigChrome.inRect(mx, my, rx, ry, 72, BTN_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId, row.field.path(), -1, ""));
                     waiting = true;
-                    statusText = "\u00a77\u6b63\u5728\u65b0\u589e\u2026";
+                    setStatus(tr("gui.dn.cfg.status.adding_item", "\u6b63\u5728\u65b0\u589e\u2026"),
+                            DnTokens.GLASS_TEXT_SECONDARY);
                     return true;
                 }
             }
@@ -884,7 +899,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), -1, nextPlaceholderKey(row.field)));
                     waiting = true;
-                    statusText = "\u00a77\u6b63\u5728\u65b0\u589e\u952e\u2026";
+                    setStatus(tr("gui.dn.cfg.status.adding_key", "\u6b63\u5728\u65b0\u589e\u952e\u2026"),
+                            DnTokens.GLASS_TEXT_SECONDARY);
                     return true;
                 }
             }
@@ -893,17 +909,19 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), row.index, ""));
                     waiting = true;
-                    statusText = "\u00a77\u6b63\u5728\u5220\u9664\u7b2c " + (row.index + 1) + " \u9879\u2026";
+                    setStatus(tr("gui.dn.cfg.status.deleting_item", "\u6b63\u5728\u5220\u9664\u7b2c %s \u9879\u2026",
+                            row.index + 1), DnTokens.GLASS_TEXT_SECONDARY);
                     return true;
                 }
             }
             case K_MAP_KEY_HEADER -> {
-                int keyW = this.font.width("\u00a7b" + row.key);
+                int keyW = this.font.width(row.key);
                 if (DnConfigChrome.inRect(mx, my, rx + keyW + 6, ry + 1, 14, FIELD_H)) {
                     PacketHandler.sendToServer(new C2SCfgArrayPacket(pageId, fileId,
                             row.field.path(), -1, row.key));
                     waiting = true;
-                    statusText = "\u00a77\u6b63\u5728\u5220\u9664\u952e " + row.key + "\u2026";
+                    setStatus(tr("gui.dn.cfg.status.deleting_key", "\u6b63\u5728\u5220\u9664\u952e %s\u2026", row.key),
+                            DnTokens.GLASS_TEXT_SECONDARY);
                     return true;
                 }
             }
@@ -930,7 +948,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
             if (DnConfigChrome.inRect(mx, my, cx, cy, TOGGLE_SIZE + 24, TOGGLE_SIZE)) {
                 boolean now = CfgJsonPath.getBool(draft, path, false);
                 CfgJsonPath.set(draft, path, new com.google.gson.JsonPrimitive(!now));
-                statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + !now;
+                setStatus(tr("gui.dn.raidcfg.changed", "\u5df2\u6539\uff1a%s = %s", labelOf(field), !now),
+                        DnTokens.GLASS_TEXT_SECONDARY);
                 return true;
             }
             return false;
@@ -1029,15 +1048,17 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     /** 保存：只发改过的叶子。 */
     private void save() {
         if (schema == null) {
-            statusText = "\u00a7c\u8fd8\u6ca1\u8bfb\u5230\u914d\u7f6e\uff0c\u65e0\u6cd5\u4fdd\u5b58";
+            setStatus(tr("gui.dn.raidcfg.noschema", "\u8fd8\u6ca1\u8bfb\u5230\u914d\u7f6e\uff0c\u65e0\u6cd5\u4fdd\u5b58"),
+                    DnTokens.GLASS_DANGER);
             return;
         }
         List<CfgSchemaProvider.Edit> edits = CfgSchemaDiff.diff(schema.fields(), baseline, draft);
         if (edits.isEmpty()) {
-            statusText = "\u00a77\u6ca1\u6709\u6539\u52a8";
+            setStatus(tr("gui.dn.raidcfg.nochange", "\u6ca1\u6709\u6539\u52a8"), DnTokens.GLASS_TEXT_SECONDARY);
             return;
         }
-        statusText = "\u00a77\u6b63\u5728\u4fdd\u5b58 " + edits.size() + " \u9879\u2026";
+        setStatus(tr("gui.dn.raidcfg.saving", "\u6b63\u5728\u4fdd\u5b58 %s \u9879\u2026", edits.size()),
+                DnTokens.GLASS_TEXT_SECONDARY);
         waiting = true;
         PacketHandler.sendToServer(new C2SCfgEditPacket(pageId, fileId, edits));
     }
@@ -1064,10 +1085,12 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         if (index < 0 && !current.isEmpty()) {
             // 当前值不在候选里（配置被手改过 / 版本升级后选项变了）：照实说明，
             // 不假装「已改成 X」——玩家得知道自己原来那个值被顶掉了。
-            statusText = "\u00a7e\u5f53\u524d\u503c " + current
-                    + " \u4e0d\u5728\u53ef\u9009\u9879\u91cc\uff0c\u70b9\u4e00\u4e0b\u6539\u6210 " + next;
+            setStatus(tr("gui.dn.cfg.status.enum_stale",
+                    "\u5f53\u524d\u503c %s \u4e0d\u5728\u53ef\u9009\u9879\u91cc\uff0c\u70b9\u4e00\u4e0b\u6539\u6210 %s", current, next),
+                    DnTokens.GLASS_ACCENT);
         } else {
-            statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + next;
+            setStatus(tr("gui.dn.raidcfg.changed", "\u5df2\u6539\uff1a%s = %s", labelOf(field), next),
+                    DnTokens.GLASS_TEXT_SECONDARY);
         }
     }
 
@@ -1085,7 +1108,8 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         if (box != null) {
             box.setValue(next);
         }
-        statusText = "\u00a77\u5df2\u6539\uff1a" + labelOf(field) + " = " + next;
+        setStatus(tr("gui.dn.raidcfg.changed", "\u5df2\u6539\uff1a%s = %s", labelOf(field), next),
+                DnTokens.GLASS_TEXT_SECONDARY);
     }
 
     /** 字典新增键时的占位键名。 */
@@ -1102,6 +1126,12 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
     }
 
     // ================================================================ 文案
+
+    /** 取一条界面文案：优先语言键，缺键时用兜底中文。 */
+    private static String tr(String key, String fallback, Object... args) {
+        String pattern = DnConfigChrome.text(key, fallback);
+        return args.length == 0 ? pattern : String.format(pattern, args);
+    }
 
     /** 页标题：有翻译用翻译，否则用 schema id。 */
     private String pageTitle() {
@@ -1131,13 +1161,13 @@ public class DnConfigScreen extends Screen implements DnScreenFeedback {
         if (!translated.equals(genericKey)) {
             return translated;
         }
-        return field.key() == null || field.key().isEmpty() ? "\uff08\u6839\uff09" : field.key();
+        return field.key() == null || field.key().isEmpty() ? tr("gui.dn.cfg.root", "\uff08\u6839\uff09") : field.key();
     }
 
     /** 枚举值文案：{@code cfg.enum.<值>}，没有就用原值。 */
     private String enumLabel(String current) {
         if (current == null || current.isEmpty()) {
-            return "\uff08\u7a7a\uff09";
+            return tr("gui.dn.cfg.enum_empty", "\uff08\u7a7a\uff09");
         }
         String key = "cfg.enum." + current;
         String translated = Component.translatable(key).getString();

@@ -71,6 +71,10 @@ public class ComputerDecryptScreen extends Screen {
     private int cellW;
     private int cellGap;
 
+    /** 30 期：窄 / 矮窗口下整块面板等比缩小（1.0 = 原尺寸），避免 330×220 面板溢出。 */
+    private float uiScale = 1.0F;
+    /** 30 期：数据框悬停提示延后到缩放还原之后再画，字不跟着缩小。 */
+    private boolean hoverDataTip;
     private long lastTickMs;
     private double flashMs;
     private boolean lastWrong;
@@ -92,8 +96,13 @@ public class ComputerDecryptScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        panelX = (width - PANEL_W) / 2;
-        panelY = (height - PANEL_H) / 2;
+        // 30 期：屏幕比 330×220 小时整体缩小（下限 0.35），否则原样居中。
+        uiScale = Math.max(0.35F, Math.min(1.0F,
+                Math.min((width - 8.0F) / PANEL_W, (height - 8.0F) / PANEL_H)));
+        int vw = Math.round(this.width / uiScale);
+        int vh = Math.round(this.height / uiScale);
+        panelX = (vw - PANEL_W) / 2;
+        panelY = (vh - PANEL_H) / 2;
         leftX = panelX + 10;
         // 玻璃标题带 24px 压在面板顶上，两块子面板要从它下面开始，否则标题文字会盖住内容。
         leftY = panelY + DnConfigChrome.HEADER_BAR_H + 2;
@@ -154,18 +163,26 @@ public class ComputerDecryptScreen extends Screen {
         // 玻璃面板直接压在世界上（不调 renderBackground：那层模糊/泥土底会把世界盖住）。
         gg.fill(0, 0, this.width, this.height, DnTokens.GLASS_SCRIM);
         DecryptPuzzle puzzle = board.puzzle();
-
+        int mx = (int) Math.floor(mouseX / uiScale);
+        int my = (int) Math.floor(mouseY / uiScale);
+        hoverDataTip = false;
+        gg.pose().pushPose();
+        gg.pose().scale(uiScale, uiScale, 1.0F);
         DnConfigChrome.glassPanel(gg, panelX, panelY, PANEL_W, PANEL_H);
         DnConfigChrome.glassHeader(gg, panelX, panelY, PANEL_W, DnConfigChrome.HEADER_BAR_H);
         DnConfigChrome.glassTitle(gg, font, panelX, panelY, PANEL_W - 60,
                 DnConfigChrome.HEADER_BAR_H, source.title());
 
-        renderDataPanel(gg, puzzle, mouseX, mouseY);
+        renderDataPanel(gg, puzzle, mx, my);
         renderLegend(gg, puzzle);
-        renderInputPanel(gg, puzzle, mouseX, mouseY);
+        renderInputPanel(gg, puzzle, mx, my);
         renderAutoCrack(gg, puzzle);
         renderResultBanner(gg);
-
+        gg.pose().popPose();
+        if (hoverDataTip) {
+            gg.renderTooltip(font, List.of(Component.translatable("gui.dn.decrypt.data_tip")),
+                    java.util.Optional.empty(), mouseX, mouseY);
+        }
         super.render(gg, mouseX, mouseY, partialTick);
     }
 
@@ -193,8 +210,7 @@ public class ComputerDecryptScreen extends Screen {
         }
 
         if (DnConfigChrome.inRect(mouseX, mouseY, bx, by, bw, bh)) {
-            gg.renderTooltip(font, List.of(Component.translatable("gui.dn.decrypt.data_tip")),
-                    java.util.Optional.empty(), mouseX, mouseY);
+            hoverDataTip = true;
         }
     }
 
@@ -346,9 +362,11 @@ public class ComputerDecryptScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        double lx = mouseX / uiScale;
+        double ly = mouseY / uiScale;
         if (button == 0) {
             if (board.phase() != DecryptBoard.Phase.RUNNING) {
-                if (DnConfigChrome.inRect(mouseX, mouseY, panelX, panelY, PANEL_W, PANEL_H)) {
+                if (DnConfigChrome.inRect(lx, ly, panelX, panelY, PANEL_W, PANEL_H)) {
                     restart();
                     return true;
                 }
@@ -362,7 +380,7 @@ public class ComputerDecryptScreen extends Screen {
                     }
                     int x = keypadX + col * (KEY_W + KEY_GAP);
                     int y = keypadY + row * (KEY_H + KEY_GAP);
-                    if (DnConfigChrome.inRect(mouseX, mouseY, x, y, KEY_W, KEY_H)) {
+                    if (DnConfigChrome.inRect(lx, ly, x, y, KEY_W, KEY_H)) {
                         pressDigit(digit);
                         return true;
                     }

@@ -27,7 +27,8 @@ import org.lwjgl.glfw.GLFW;
 public class BasicSettingsScreen extends Screen implements DnScreenFeedback {
 
     private static final int PAD = 12;
-    private static final int HEADER_H = 28;
+    /** 顶栏高（与 DnConfigChrome.HEADER_BAR_H 一致：管理页统一 24）。 */
+    private static final int HEADER_H = DnConfigChrome.HEADER_BAR_H;
     private static final int ROW_H = 24;
     private static final int FIELD_H = 16;
     private static final int LABEL_W = 132;
@@ -54,6 +55,8 @@ public class BasicSettingsScreen extends Screen implements DnScreenFeedback {
     private long renderedVersion = -1L;
     private String statusKey = "";
     private boolean statusOk = true;
+    /** 字段区滚动偏移（像素；矮窗口下 6 行放不下时滚轮滚动，30 期）。 */
+    private int scroll;
 
     public BasicSettingsScreen() {
         super(Component.translatable("gui.dn.basic.title"));
@@ -140,19 +143,41 @@ public class BasicSettingsScreen extends Screen implements DnScreenFeedback {
         int fieldW = Math.max(40, colW - LABEL_W - 6);
         int leftX = PAD;
         int rightX = PAD + colW + COL_GAP;
+        // 保存按钮：正常窗口贴在字段区下方（与原布局一致），矮窗口改钉在状态行上方。
+        int saveY = Math.min(rowsTop + 6 * ROW_H + 2, Math.max(rowsTop, this.height - 20 - 24));
+        this.put("save", this.width - PAD - 96, saveY, 96, 20);
+        this.put("status", PAD, this.height - 20, this.width - PAD * 2, 12);
+        int viewH = Math.max(1, saveY - 2 - rowsTop);
+        int maxScroll = Math.max(0, 6 * ROW_H - viewH);
+        this.scroll = Math.max(0, Math.min(maxScroll, this.scroll));
         String[] left = {"currency", "scoreboard", "lore", "mode", "mult", "queue"};
         String[] right = {"debounce", "rows", "baseSlots", "safeW", "safeH", "whitelist"};
-        this.putRow(left, leftX, rowsTop, colW, fieldW, 0);
-        this.putRow(right, rightX, rowsTop, colW, fieldW, 0);
-        int btnY = rowsTop + 6 * ROW_H + 2;
-        this.put("save", this.width - PAD - 96, btnY, 96, 20);
-        this.put("status", PAD, this.height - 20, this.width - PAD * 2, 12);
+        this.putRow(left, leftX, rowsTop - this.scroll, colW, fieldW, 0);
+        this.putRow(right, rightX, rowsTop - this.scroll, colW, fieldW, 0);
     }
 
     private void putRow(String[] ids, int x, int rowsTop, int colW, int fieldW, int from) {
         for (int i = from; i < ids.length; i++) {
             int y = rowsTop + i * ROW_H;
             this.put(ids[i], x + LABEL_W, y + 2, fieldW, FIELD_H);
+        }
+    }
+
+    /** 滚动后同步 EditBox 的位置与可见性（EditBox 由 super.render 绘制，不随 scissor 裁剪，只能自己藏）。 */
+    private void syncBoxes() {
+        int rowsTop = this.r("hint")[1] + 16;
+        int viewH = Math.max(1, this.r("save")[1] - 2 - rowsTop);
+        String[] ids = {"scoreboard", "lore", "mult", "queue", "debounce", "rows",
+                "baseSlots", "safeW", "safeH", "whitelist"};
+        for (String id : ids) {
+            EditBox b = this.box(id);
+            int[] rect = this.r(id);
+            if (b == null || rect[2] <= 0) {
+                continue;
+            }
+            b.setVisible(rect[1] >= rowsTop && rect[1] + rect[3] <= rowsTop + viewH);
+            b.setX(rect[0] + 3);
+            b.setY(rect[1] + 3);
         }
     }
 
@@ -311,6 +336,20 @@ public class BasicSettingsScreen extends Screen implements DnScreenFeedback {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        this.computeLayout();
+        int rowsTop = this.r("hint")[1] + 16;
+        int viewH = Math.max(1, this.r("save")[1] - 2 - rowsTop);
+        int maxScroll = Math.max(0, 6 * ROW_H - viewH);
+        if (maxScroll > 0) {
+            this.scroll = Math.max(0, Math.min(maxScroll, this.scroll - (int) Math.round(delta * ROW_H)));
+            this.computeLayout();
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
             DnHubScreen.open();
@@ -347,8 +386,24 @@ public class BasicSettingsScreen extends Screen implements DnScreenFeedback {
         int rightX = PAD + colW + COL_GAP;
         String[] left = {"currency", "scoreboard", "lore", "mode", "mult", "queue"};
         String[] right = {"debounce", "rows", "baseSlots", "safeW", "safeH", "whitelist"};
-        this.renderColumn(gg, mouseX, mouseY, left, leftX, rowsTop, colW, fieldW);
-        this.renderColumn(gg, mouseX, mouseY, right, rightX, rowsTop, colW, fieldW);
+        int viewH = Math.max(1, this.r("save")[1] - 2 - rowsTop);
+        boolean clipped = 6 * ROW_H > viewH;
+        if (clipped) {
+            gg.enableScissor(0, rowsTop - 1, this.width, rowsTop + viewH + 1);
+        }
+        try {
+            this.renderColumn(gg, mouseX, mouseY, left, leftX, rowsTop - this.scroll, colW, fieldW);
+            this.renderColumn(gg, mouseX, mouseY, right, rightX, rowsTop - this.scroll, colW, fieldW);
+        } finally {
+            if (clipped) {
+                gg.disableScissor();
+            }
+        }
+        if (clipped) {
+            DnConfigChrome.glassScrollbar(gg, this.width - PAD + 4, rowsTop, viewH, 6 * ROW_H,
+                    this.scroll, false);
+        }
+        this.syncBoxes();
 
         int[] save = this.r("save");
         DnConfigChrome.glassButton(gg, this.font, save[0], save[1], save[2], save[3],

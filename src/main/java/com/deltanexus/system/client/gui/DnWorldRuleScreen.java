@@ -73,6 +73,8 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
 
     private int panelX;
     private int panelY;
+    /** 顶栏让出的高度（DnShellNav.barHeight()；0 表示无顶栏）。 */
+    private int navH;
     private int scroll;
     private int contentH;
     private int listTop;
@@ -103,7 +105,9 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     protected void init() {
         super.init();
         this.panelX = (this.width - PANEL_W) / 2;
-        this.panelY = (this.height - PANEL_H) / 2;
+        this.navH = DnShellNav.barHeight();
+        // 30 期：接上常驻顶栏后，面板整体让出顶栏高度（矮窗口下允许贴到顶栏下沿，不压顶栏）。
+        this.panelY = Math.max(this.navH + 2, this.navH + (this.height - this.navH - PANEL_H) / 2);
         // 玻璃标题带 24 + 两行说明（维度 / 提示）后再留 4px 间隙。
         this.listTop = this.panelY + DnConfigChrome.HEADER_BAR_H + 30;
         this.listHeight = PANEL_H - (DnConfigChrome.HEADER_BAR_H + 30) - STATUS_H - PAD;
@@ -114,8 +118,8 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
     @Override
     public void tick() {
         super.tick();
-        // 位图变化（服务端回包 / 切维度）后重算一次内容高，滚动条位置不会悬空。
-        this.layout();
+        // 30 期：行结构只在 init 里建，内容高不随 tick 变化；每 tick layout() 纯属浪费，改成只在滚动越界时夹一下。
+        this.scroll = clampScroll(this.scroll);
     }
 
     /**
@@ -189,6 +193,7 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
                     this.panelX + PAD, this.panelY + PANEL_H - STATUS_H + 2, DnTokens.GLASS_TEXT_SECONDARY, false);
         }
         super.render(gg, mouseX, mouseY, partialTick);
+        DnShellNav.render(gg, this.font, this.width, this, DnShellNav.SETTINGS, mouseX, mouseY);
     }
 
     private void renderRows(GuiGraphics gg, int mouseX, int mouseY) {
@@ -259,6 +264,9 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && DnShellNav.mouseClicked(this, DnShellNav.SETTINGS, mouseX, mouseY, button)) {
+            return true;
+        }
         if (button != 0) {
             return super.mouseClicked(mouseX, mouseY, button);
         }
@@ -325,7 +333,9 @@ public class DnWorldRuleScreen extends Screen implements DnScreenFeedback {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        if (inListViewport(mouseY)) {
+        // 30 期：滚轮热区补上 X 判定（原先整屏任何 X 处滚轮都会滚列表，包括顶栏 / 滚动条外）。
+        if (inListViewport(mouseY)
+                && mouseX >= this.panelX + PAD && mouseX <= this.panelX + PANEL_W - PAD) {
             this.scroll = clampScroll(this.scroll - (int) (delta * ROW_H * 2));
             return true;
         }

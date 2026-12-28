@@ -118,16 +118,28 @@ public class OperatorScreen extends Screen implements DnScreenFeedback {
         listX = 8;
         listY = DnShellNav.barHeight() + 8;
         listH = Math.max(80, height - listY - 8);
+        // 30 期：固定 5 列在窄窗口会把右栏挤出屏幕（原 rightW = max(160, width-rightX-8) 直接溢出）。
+        // 先按可用宽度减列数（最少 2 列），仍放不下再收列宽（44..60），最后 listW / rightW 都落在窗口内。
         cellW = 60;
         cellH = 58;
-        cols = 5;
         gap = 6;
+        cols = 5;
+        int minRight = 200;
+        int availForList = Math.max(180, width - 8 - 10 - minRight - 8);
+        int desiredListW = 16 + cols * cellW + (cols - 1) * gap + 8;
+        if (desiredListW > availForList) {
+            while (cols > 2 && (16 + cols * cellW + (cols - 1) * gap + 8) > availForList) {
+                cols--;
+            }
+            int fit = (availForList - 16 - (cols - 1) * gap - 8) / cols;
+            cellW = Math.max(44, Math.min(60, fit));
+        }
         listW = 16 + cols * cellW + (cols - 1) * gap + 8;
         contentH = measureContent();
 
         rightX = listX + listW + 10;
         rightY = listY;
-        rightW = Math.max(160, width - rightX - 8);
+        rightW = Math.max(120, width - rightX - 8);
         rightH = listH;
 
         scroll = clampScroll(scroll);
@@ -183,16 +195,11 @@ public class OperatorScreen extends Screen implements DnScreenFeedback {
         if (s != null && !s.isEmpty() && !s.equals("dealt_force_skills.role." + role)) {
             return s;
         }
-        return switch (role) {
-            case "assault" -> "突击";
-            case "support" -> "支援";
-            case "engineer" -> "工程";
-            case "recon" -> "侦查";
-            case "boss" -> "首领";
-            case "special" -> "特殊";
-            case "valorant" -> "瓦罗兰特";
-            default -> role.isEmpty() ? "其他" : role;
-        };
+        // 30 期：兜底职业名不再写死中文，走 gui.dn.operator.role.<role> + fallback（缺译时显示原 role 键）。
+        if (role.isEmpty()) {
+            return text("gui.dn.operator.role.other", "Other");
+        }
+        return text("gui.dn.operator.role." + role, role);
     }
 
     private static String slotLabel(String slot) {
@@ -375,7 +382,8 @@ public class OperatorScreen extends Screen implements DnScreenFeedback {
                 if (ty >= skillBottom) {
                     break;
                 }
-                String head = "【" + slotLabel(skill.slot()) + "】" + skill.name();
+                String head = Component.translatable("gui.dn.operator.skill.head",
+                        slotLabel(skill.slot()), skill.name()).getString();
                 DnUiTheme.drawString(gg, font, DnConfigChrome.ellipsize(font, head, tw), tx, ty, DnTokens.GLASS_ACCENT);
                 ty += 12;
                 if (skill.description() != null && !skill.description().isEmpty()) {

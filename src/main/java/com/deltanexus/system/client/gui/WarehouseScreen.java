@@ -1011,7 +1011,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                         DnTokens.withAlpha(DnTokens.ACCENT, 0x55));
                 gg.renderOutline(slot.x - 1, slot.y - 1, 18, 18, DnTokens.ACCENT);
                 gg.renderOutline(slot.x, slot.y, 16, 16, DnTokens.ACCENT);
-                String badge = sel.qty >= slot.getItem().getCount() ? "堆" : String.valueOf(sel.qty);
+                String badge = sel.qty >= slot.getItem().getCount() ? stackBadge() : String.valueOf(sel.qty);
                 gg.pose().pushPose();
                 gg.pose().translate(slot.x + 1, slot.y + 9, 200);
                 gg.pose().scale(0.5f, 0.5f, 1f);
@@ -1023,6 +1023,11 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
             }
         }
         renderGearSellHighlight(gg);
+    }
+
+    /** 出售数量角标：整堆时显示本地化「整堆」（30 期：原来写死中文「堆」，英文界面也出中文）。 */
+    private static String stackBadge() {
+        return Component.translatable("gui.dn.warehouse.badge_stack").getString();
     }
 
     /** 胸挂 / 背包网格（非菜单槽）的回收高亮：按锚点物品的可回收/选中状态，逐格画边框。 */
@@ -1056,7 +1061,7 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
                     gg.fill(x, y, x + 16, y + 16, DnTokens.withAlpha(DnTokens.ACCENT, 0x55));
                     gg.renderOutline(x - 1, y - 1, 18, 18, DnTokens.ACCENT);
                     gg.renderOutline(x, y, 16, 16, DnTokens.ACCENT);
-                    String badge = sel.qty >= en.stack().getCount() ? "堆" : String.valueOf(sel.qty);
+                    String badge = sel.qty >= en.stack().getCount() ? stackBadge() : String.valueOf(sel.qty);
                     gg.pose().pushPose();
                     gg.pose().translate(x + 1, y + 9, 200);
                     gg.pose().scale(0.5f, 0.5f, 1f);
@@ -1358,25 +1363,6 @@ public class WarehouseScreen extends AbstractContainerScreen<WarehouseMenu>
     private record BtnRect(int x, int y, int w, int h) {
         boolean contains(double px, double py) {
             return DnUiTheme.inRect(px, py, x, y, w, h);
-        }
-    }
-
-    @net.minecraftforge.fml.common.Mod.EventBusSubscriber(
-            modid = DeltaNexus.MODID, value = net.minecraftforge.api.distmarker.Dist.CLIENT)
-    public static final class ScrollInterceptor {
-
-        private ScrollInterceptor() {
-        }
-
-        @net.minecraftforge.eventbus.api.SubscribeEvent
-        public static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.screen instanceof WarehouseScreen s) {
-                double gx = event.getMouseX() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth();
-                double gy = event.getMouseY() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight();
-                s.handleScroll(gx, gy, event.getScrollDelta());
-                event.setCanceled(true);
-            }
         }
     }
 }

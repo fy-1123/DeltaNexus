@@ -81,6 +81,13 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     /** 列表滚动偏移（像素）。 */
     private int scroll;
 
+    /** 30 期性能：选择发包节流（上一帧 120ms 内重复点击忽略）。 */
+    private long lastSelectMs;
+
+    /** 30 期性能：面板宽度缓存（按屏幕宽度失效，避免每帧对每个选项反复量文本）。 */
+    private int cachedPanelW = -1;
+    private int cachedPanelForWidth = -1;
+
     public ToolSelectScreen(S2CToolSelectOptionsPacket packet) {
         super(Component.translatable(packet == null ? "" : packet.titleKey()));
         this.packet = packet;
@@ -98,6 +105,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
     // ------------------------------------------------------------------
 
     private int panelWidth() {
+        if (cachedPanelW >= 0 && cachedPanelForWidth == this.width) {
+            return cachedPanelW;
+        }
         int wanted = MAX_PANEL_W;
         // 长 id（刷兵器名 / 表 id）给宽一点，但别超出屏幕
         for (Option option : options) {
@@ -110,7 +120,9 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
                 wanted = need;
             }
         }
-        return Math.max(MIN_PANEL_W, Math.min(wanted, this.width - 40));
+        cachedPanelW = Math.max(MIN_PANEL_W, Math.min(wanted, this.width - 40));
+        cachedPanelForWidth = this.width;
+        return cachedPanelW;
     }
 
     private int viewHeight() {
@@ -155,7 +167,14 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
             return -1;
         }
         int index = (int) ((mouseY - top + scroll) / ROW_H);
-        return index >= 0 && index < options.size() ? index : -1;
+        if (index < 0 || index >= options.size()) {
+            return -1;
+        }
+        int rowY = top + index * ROW_H - scroll;
+        if (rowY < top || rowY + ROW_H > bottom) {
+            return -1;
+        }
+        return index;
     }
 
     // ------------------------------------------------------------------
@@ -356,6 +375,11 @@ public class ToolSelectScreen extends Screen implements DnScreenFeedback {
             openNumberInput(option);
             return true;
         }
+        long now = System.currentTimeMillis();
+        if (now - lastSelectMs < 120L) {
+            return true;
+        }
+        lastSelectMs = now;
         PacketHandler.sendToServer(new C2SToolSelectPacket(
                 packet.kind(), packet.hand(), option.id()));
         if (!stepContinues()) {
