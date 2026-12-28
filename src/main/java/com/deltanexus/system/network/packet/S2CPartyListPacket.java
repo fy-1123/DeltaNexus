@@ -3,7 +3,6 @@ package com.deltanexus.system.network.packet;
 import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.party.Party;
 import com.deltanexus.system.match.party.PartyManager;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -74,23 +73,6 @@ public class S2CPartyListPacket {
         }
         String raw = owner == null ? "" : owner.toString();
         return raw.length() >= 8 ? raw.substring(0, 8) : raw;
-    }
-
-    /**
-     * 把最新列表推给所有能使用功能的玩家（建队/解散/人数变化后调用）。
-     *
-     * @param server 服务端实例（null 时静默返回）
-     */
-    public static void broadcast(MinecraftServer server) {
-        if (server == null) {
-            return;
-        }
-        S2CPartyListPacket msg = of(server);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (PermissionManager.canUseFeatures(player)) {
-                com.deltanexus.system.network.PacketHandler.sendToPlayer(player, msg);
-            }
-        }
     }
 
     public static void encode(S2CPartyListPacket msg, FriendlyByteBuf buf) {

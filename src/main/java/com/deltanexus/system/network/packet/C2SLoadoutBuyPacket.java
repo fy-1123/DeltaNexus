@@ -1,6 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.server.LoadoutService;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -42,21 +43,8 @@ public class C2SLoadoutBuyPacket {
         return new C2SLoadoutBuyPacket(buf.readUtf(MAX_ID_LEN), buf.readVarInt(), buf.readVarInt());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.LoadoutHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SLoadoutBuyPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!com.deltanexus.system.server.PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            if (!com.deltanexus.system.server.DnGate.check(player, com.deltanexus.system.server.DnGate.Feature.TRADE,
-                    "msg.dn.perm.denied.trade")) {
-                return;
-            }
-            int moved = LoadoutService.buyAndEquip(player, msg.goodId, msg.qty, msg.targetSlot);
-            if (moved <= 0) {
-                com.deltanexus.system.server.ServerFeedback.hotbar(player, "msg.dn.loadout.buy.fail");
-            } else {
-                com.deltanexus.system.server.ServerFeedback.hotbar(player, "msg.dn.loadout.buy.ok", moved);
-            }
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

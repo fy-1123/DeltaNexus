@@ -3,7 +3,6 @@ package com.deltanexus.system.network.packet;
 import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.party.Party;
 import com.deltanexus.system.match.party.PartyManager;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -180,7 +179,7 @@ public class S2CPartyStatePacket {
         DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
-    /** 给 {@link PermissionManager} 之外的调用方（如战局加入时）复用的判定：是否本队成员。 */
+    /** 给 PermissionManager 之外的调用方（如战局加入时）复用的判定：是否本队成员。 */
     public boolean hasMember(UUID uuid) {
         if (uuid == null) {
             return false;

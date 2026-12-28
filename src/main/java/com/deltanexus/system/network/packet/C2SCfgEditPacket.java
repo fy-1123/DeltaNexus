@@ -1,11 +1,8 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.config.schema.CfgSchemaProvider;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -31,11 +28,11 @@ import java.util.function.Supplier;
 public class C2SCfgEditPacket {
 
     /** 一次最多提交多少条改动（防滥用；正常保存一页也就几十条）。 */
-    private static final int MAX_EDITS = 512;
+    public static final int MAX_EDITS = 512;
     /** 单条路径长度上限。 */
-    private static final int MAX_PATH_LEN = 256;
+    public static final int MAX_PATH_LEN = 256;
     /** 单条值长度上限。 */
-    private static final int MAX_VALUE_LEN = 4096;
+    public static final int MAX_VALUE_LEN = 4096;
 
     public final String pageId;
     public final String fileId;
@@ -76,62 +73,8 @@ public class C2SCfgEditPacket {
         return new C2SCfgEditPacket(pageId, fileId, edits);
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.CfgHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SCfgEditPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-                PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(msg.pageId, msg.fileId,
-                        new com.google.gson.JsonObject(), new com.google.gson.JsonObject(),
-                        List.of(), List.of("需要管理员权限")));
-                return;
-            }
-            CfgSchemaProvider.Result result = CfgSchemaProvider.applyEdits(
-                    msg.pageId, msg.fileId, msg.edits);
-            if (result.ok()) {
-                player.sendSystemMessage(Component.translatable("msg.dn.config.saved"));
-            }
-            PacketHandler.sendToPlayer(player, snapshot(msg.pageId, msg.fileId, result, player.getServer()));
-        });
-    }
-
-    /**
-     * 组一份回执快照（保存成功与失败共用）。
-     *
-     * <p>成功时用**回读的文件内容**而不是提交上来的值：文件可能被 clamp 过，回读才是真值。</p>
-     */
-    static S2CCfgSchemaPacket snapshot(String pageId, String fileId, CfgSchemaProvider.Result result) {
-        return snapshot(pageId, fileId, result, null);
-    }
-
-    /**
-     * 组一份回执快照，带服务端用于现算补全候选（B11）。
-     *
-     * <p>保存后的回执也必须带候选值：客户端拿到它会把整张表单重建一次，
-     * 没有候选的 schema 会让刚出现的下拉又变回输入框。</p>
-     */
-    static S2CCfgSchemaPacket snapshot(String pageId, String fileId, CfgSchemaProvider.Result result,
-                                       net.minecraft.server.MinecraftServer server) {
-        var schema = com.deltanexus.system.config.schema.CfgSchemas.byPage(pageId);
-        com.google.gson.JsonObject schemaJson = schema == null
-                ? new com.google.gson.JsonObject()
-                : com.deltanexus.system.config.schema.CfgSchemaJson.encode(
-                        com.deltanexus.system.config.schema.CfgSuggests.apply(schema, pageId, server));
-        // B10g：回执必须带「真正读写的那份文件」的 id，不能原样透传客户端传来的空串。
-        // 否则 ClientCfgState.fileId 被写成空串 → 标题丢了 [文件名]、下一次保存又变回「没指定」，
-        // 玩家每次都要重新选文件，观感就是「保存没生效」。
-        String realFileId = CfgSchemaProvider.effectiveFileId(pageId, fileId);
-        com.google.gson.JsonObject values = result.json() == null
-                ? CfgSchemaProvider.snapshot(pageId, realFileId)
-                : result.json();
-        return new S2CCfgSchemaPacket(pageId, realFileId, schemaJson, values,
-                CfgSchemaProvider.listFileIds(pageId), result.errors());
-    }
-
-    /** 供 GameTest 直调的落盘入口（不走网络）。 */
-    public static CfgSchemaProvider.Result applyDirect(ServerPlayer player, C2SCfgEditPacket msg) {
-        if (player == null || msg == null
-                || !PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-            return new CfgSchemaProvider.Result(false, List.of("需要管理员权限"), null);
-        }
-        return CfgSchemaProvider.applyEdits(msg.pageId, msg.fileId, msg.edits);
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

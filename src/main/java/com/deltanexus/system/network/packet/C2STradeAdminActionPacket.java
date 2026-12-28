@@ -1,8 +1,6 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.ServerFeedback;
-import com.deltanexus.system.server.TradeAdminService;
+import com.deltanexus.system.network.ServerPacketRegistry;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -49,15 +47,8 @@ public class C2STradeAdminActionPacket {
                 buf.readInt(), buf.readDouble(), buf.readBoolean());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.TradeHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2STradeAdminActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            boolean editable = TradeAdminService.canEdit(player);
-            if (!editable) {
-                ServerFeedback.hotbar(player, "msg.dn.trade_admin.no_permission");
-            } else if (!TradeAdminService.applyAction(player, msg)) {
-                ServerFeedback.hotbar(player, "msg.dn.trade_admin.fail");
-            }
-            PacketHandler.sendToPlayer(player, TradeAdminService.snapshot(editable));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

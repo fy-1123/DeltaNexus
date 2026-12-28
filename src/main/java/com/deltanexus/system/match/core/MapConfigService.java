@@ -6,6 +6,7 @@ import com.deltanexus.system.extract.ExtractConfig;
 import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractShape;
 import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.network.packet.S2CMapConfigPacket;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -1312,5 +1313,38 @@ public final class MapConfigService {
 
     private static Result fail(String key, String arg) {
         return new Result(false, key, arg == null ? "" : arg, list());
+    }
+
+    /** 31期 P2：从 {@code C2SMapConfigActionPacket} 迁入的视图映射（包只负责编解码）。 */
+    public static List<S2CMapConfigPacket.Entry> map(List<MapEntry> entries) {
+
+        java.util.List<S2CMapConfigPacket.Entry> out = new java.util.ArrayList<>();
+        if (entries != null) {
+            for (MapConfigService.MapEntry entry : entries) {
+                java.util.List<S2CMapConfigPacket.SpawnInfo> spawns = new java.util.ArrayList<>();
+                for (MapConfigService.SpawnView spawn : entry.spawnList()) {
+                    spawns.add(new S2CMapConfigPacket.SpawnInfo(
+                            spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch(), spawn.weight()));
+                }
+                java.util.List<S2CMapConfigPacket.ExtractInfo> extracts = new java.util.ArrayList<>();
+                for (MapConfigService.ExtractView extract : entry.extractList()) {
+                    extracts.add(new S2CMapConfigPacket.ExtractInfo(
+                            extract.id(), extract.name(), extract.dimension(), extract.shape(),
+                            extract.minX(), extract.minY(), extract.minZ(),
+                            extract.maxX(), extract.maxY(), extract.maxZ(),
+                            extract.centerX(), extract.centerY(), extract.centerZ(),
+                            extract.radius(), extract.height(), extract.enabled(),
+                            extract.probability()));
+                }
+                out.add(new S2CMapConfigPacket.Entry(
+                        entry.id(), entry.name(), entry.dimension(), entry.enabled(),
+                        entry.hasBounds(), entry.minX(), entry.minY(), entry.minZ(),
+                        entry.maxX(), entry.maxY(), entry.maxZ(),
+                        entry.teamMaxTeams(), entry.teamMaxSize(),
+                        entry.spawns(), entry.extracts(), entry.running(),
+                        java.util.List.copyOf(spawns), java.util.List.copyOf(extracts)));
+            }
+        }
+        return out;
     }
 }

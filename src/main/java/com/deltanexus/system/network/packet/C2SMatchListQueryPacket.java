@@ -1,8 +1,8 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.match.core.MatchType;
 import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -47,12 +47,8 @@ public class C2SMatchListQueryPacket {
         return new C2SMatchListQueryPacket(type);
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.MatchHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SMatchListQueryPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            PacketHandler.sendToPlayer(player, new S2CMatchListPacket(msg.type));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

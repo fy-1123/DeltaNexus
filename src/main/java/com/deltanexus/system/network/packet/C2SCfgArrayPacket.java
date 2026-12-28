@@ -1,14 +1,10 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.config.schema.CfgSchemaProvider;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -27,7 +23,7 @@ import java.util.function.Supplier;
 public class C2SCfgArrayPacket {
 
     /** 单条路径 / key 长度上限。 */
-    private static final int MAX_PATH_LEN = 256;
+    public static final int MAX_PATH_LEN = 256;
 
     public final String pageId;
     public final String fileId;
@@ -68,37 +64,8 @@ public class C2SCfgArrayPacket {
                 buf.readVarInt(), buf.readUtf(MAX_PATH_LEN));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.CfgHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SCfgArrayPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-                PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(msg.pageId, msg.fileId,
-                        new com.google.gson.JsonObject(), new com.google.gson.JsonObject(),
-                        List.of(), List.of("需要管理员权限")));
-                return;
-            }
-            CfgSchemaProvider.Result result;
-            if (msg.key.isBlank()) {
-                result = CfgSchemaProvider.mutateArray(msg.pageId, msg.fileId, msg.arrayPath, msg.index);
-            } else {
-                result = CfgSchemaProvider.mutateMapKey(msg.pageId, msg.fileId, msg.arrayPath, msg.key);
-            }
-            if (result.ok()) {
-                player.sendSystemMessage(Component.translatable("msg.dn.config.saved"));
-            }
-            PacketHandler.sendToPlayer(player,
-                    C2SCfgEditPacket.snapshot(msg.pageId, msg.fileId, result, player.getServer()));
-        });
-    }
-
-    /** 供 GameTest 直调的落盘入口（不走网络）。 */
-    public static CfgSchemaProvider.Result applyDirect(ServerPlayer player, C2SCfgArrayPacket msg) {
-        if (player == null || msg == null
-                || !PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-            return new CfgSchemaProvider.Result(false, List.of("需要管理员权限"), null);
-        }
-        if (msg.key.isBlank()) {
-            return CfgSchemaProvider.mutateArray(msg.pageId, msg.fileId, msg.arrayPath, msg.index);
-        }
-        return CfgSchemaProvider.mutateMapKey(msg.pageId, msg.fileId, msg.arrayPath, msg.key);
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

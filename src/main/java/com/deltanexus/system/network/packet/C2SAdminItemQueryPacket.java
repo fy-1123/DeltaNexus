@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.AdminItemService;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -16,8 +15,8 @@ import java.util.function.Supplier;
  */
 public final class C2SAdminItemQueryPacket {
 
-    private static final int MAX_ID = 128;
-    private static final int MAX_NBT = 8192;
+    public static final int MAX_ID = 128;
+    public static final int MAX_NBT = 8192;
     public final String itemId;
     /** 变体 NBT 模板（SNBT）；空串 = 物品级。 */
     public final String nbt;
@@ -40,18 +39,8 @@ public final class C2SAdminItemQueryPacket {
         return new C2SAdminItemQueryPacket(buf.readUtf(MAX_ID), buf.readUtf(MAX_NBT));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.AdminItemHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SAdminItemQueryPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!isAdmin(player)) {
-                PacketHandler.sendToPlayer(player, AdminItemService.denied(msg.itemId, msg.nbt));
-                return;
-            }
-            PacketHandler.sendToPlayer(player, AdminItemService.query(msg.itemId, msg.nbt));
-        });
-    }
-
-    /** 管理员口径：功能未被禁用 且 有 OP2。 */
-    static boolean isAdmin(net.minecraft.server.level.ServerPlayer player) {
-        return PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

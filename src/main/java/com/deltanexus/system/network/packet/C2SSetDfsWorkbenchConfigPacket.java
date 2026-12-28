@@ -1,12 +1,9 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.compat.dfs.DfsLinkConfig;
 import com.deltanexus.system.compat.dfs.DfsWorkbenchConfig;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -64,36 +61,8 @@ public class C2SSetDfsWorkbenchConfigPacket {
                 buf.readBoolean());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.DfsWorkbenchHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SSetDfsWorkbenchConfigPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            boolean ok = apply(player, msg);
-            // 无论成败都回一份新快照：界面用它刷新，玩家也能立刻看到「到底存成了什么」。
-            PacketHandler.sendToPlayer(player, S2CDfsWorkbenchConfigPacket.ofCurrent(
-                    PermissionManager.canUseFeatures(player) && player.hasPermissions(2)));
-            if (!ok) {
-                return;
-            }
-        });
-    }
-
-    /**
-     * 落盘并立刻生效（抽成静态方法便于 GameTest 直接调用，不走网络）。
-     *
-     * @return 是否有权限并成功写入
-     */
-    public static boolean apply(ServerPlayer player, C2SSetDfsWorkbenchConfigPacket msg) {
-        if (player == null || msg == null) {
-            return false;
-        }
-        if (!PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-            player.sendSystemMessage(Component.translatable("msg.dn.dfs.workbench.no_permission"));
-            return false;
-        }
-        DfsWorkbenchConfig.save(new DfsWorkbenchConfig.Rules(msg.enabled, msg.exchangeGain,
-                msg.sacrificePercent, msg.improvePercent));
-        DfsLinkConfig.save(new DfsLinkConfig.Rules(msg.raidEnabled, msg.homeTakeover,
-                msg.specialOpsDisabled, msg.unlimitedReselect));
-        player.sendSystemMessage(Component.translatable("msg.dn.dfs.workbench.saved"));
-        return true;
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

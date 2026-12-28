@@ -1,8 +1,8 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -35,18 +35,8 @@ public class C2SLootTableDetailRequestPacket {
         return new C2SLootTableDetailRequestPacket(buf.readUtf(128));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.LootHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SLootTableDetailRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            boolean allowed = PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
-            String id = msg.tableId == null ? "" : msg.tableId.trim();
-            if (!allowed || id.isEmpty()) {
-                // 无权限 / 没选表 → 回空数组，客户端据此结束「加载中」状态
-                com.deltanexus.system.network.PacketHandler.sendToPlayer(player,
-                        new S2CLootTableDetailPacket(id, "[]"));
-                return;
-            }
-            com.deltanexus.system.network.PacketHandler.sendToPlayer(player,
-                    S2CLootTableDetailPacket.of(id));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.container.PuzzleSessionService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -23,9 +24,9 @@ import java.util.function.Supplier;
 public class C2SPuzzleSolvedPacket {
 
     /** 会话 token 最大长度（服务端生成的是 UUID 字符串，36 位；留余量）。 */
-    private static final int MAX_TOKEN_LEN = 64;
+    public static final int MAX_TOKEN_LEN = 64;
     /** 答案最大长度：密码锁列数上限 12，解密位数上限 12，留足余量。 */
-    private static final int MAX_ANSWER_LEN = 128;
+    public static final int MAX_ANSWER_LEN = 128;
 
     /** 本次挑战的会话 token（空串表示无效请求）。 */
     public final String token;
@@ -46,7 +47,8 @@ public class C2SPuzzleSolvedPacket {
         return new C2SPuzzleSolvedPacket(buf.readUtf(MAX_TOKEN_LEN), buf.readUtf(MAX_ANSWER_LEN));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.PuzzleHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SPuzzleSolvedPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> PuzzleSessionService.solve(player, msg.token, msg.answer));
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

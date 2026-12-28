@@ -70,6 +70,8 @@ public class DeltaNexus {
 
         // 网络通道（协议版本见 PacketHandler.PROTOCOL；握手只比这个固定串，没有任何指纹机制）
         PacketHandler.register();
+        // 31期 P2：C2S 包的服务端处理器分发注册
+        com.deltanexus.system.server.handler.ServerHandlers.register();
 
         // 2.0.7Alpha：注册回归测试（GameTestRegistry.register；普通服务器无害，仅 GameTestServer 执行）
         com.deltanexus.system.test.DnRegressionTests.register();

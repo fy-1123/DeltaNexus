@@ -1,11 +1,8 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.menu.WarehouseMenu;
-import com.deltanexus.system.server.PermissionManager;
-import com.deltanexus.system.server.TradeService;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -42,30 +39,8 @@ public class C2SSellModePacket {
         return new C2SSellModePacket(buf.readBoolean());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.TradeHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SSellModePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        // 权限门（canUseFeatures / canOpenTrade）留在 lambda 体内，不进公共骨架
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            if (!PermissionManager.canOpenTrade(player)) {
-                TradeService.msg(player, "msg.dn.perm.denied.trade");
-                return;
-            }
-            AbstractContainerMenu menu = player.containerMenu;
-            if (!(menu instanceof WarehouseMenu warehouse)) {
-                return;
-            }
-            warehouse.setSellMode(msg.active);
-            com.deltanexus.system.DeltaNexus.LOGGER.info("[DN] 服务端出售模式：{}（{}）",
-                    msg.active ? "开启" : "关闭", player.getGameProfile().getName());
-            if (msg.active) {
-                // 进入出售模式：光标上残留的占位物先修复（否则会被冻结在手上）
-                com.deltanexus.system.grid.core.GridService.repairCarriedSlave(player);
-            }
-            // 状态变化后同 Tick 收敛并同步（布局/选中状态与客户端一致）
-            com.deltanexus.system.grid.core.GridService.markDirty(player);
-            menu.broadcastChanges();
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

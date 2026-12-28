@@ -22,7 +22,6 @@ import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
 import com.deltanexus.system.match.worldrule.WorldRuleService;
 import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.network.packet.C2SMapConfigActionPacket;
 import com.deltanexus.system.network.packet.S2CMapConfigPacket;
 import com.deltanexus.system.spawner.Spawner;
 import com.deltanexus.system.spawner.SpawnerManager;
@@ -667,7 +666,7 @@ public class ToolStickItem extends Item {
             return;
         }
         PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
-                true, "", raidId, C2SMapConfigActionPacket.map(MapConfigService.list()), raidId));
+                true, "", raidId, MapConfigService.map(MapConfigService.list()), raidId));
     }
 
     // ------------------------------------------------------------------

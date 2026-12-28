@@ -1,13 +1,9 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
-import com.deltanexus.system.server.PermissionManager;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -50,60 +46,8 @@ public class C2SSetLootTableLootListPacket {
                 buf.readUtf(S2CLootTableDetailPacket.MAX_JSON_LENGTH));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.LootHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SSetLootTableLootListPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            if (!player.hasPermissions(2)) {
-                return;
-            }
-            apply(player, msg.tableId, msg.lootJson);
-        });
-    }
-
-    /**
-     * 校验并落盘（抽成静态方法便于 GameTest 直接调用）。
-     *
-     * @param player   发起者（只用于日志）
-     * @param tableId  表 id
-     * @param lootJson 新的 {@code loot_list} JSON 数组文本
-     * @return 是否写盘成功
-     */
-    public static boolean apply(ServerPlayer player, String tableId, String lootJson) {
-        String key = tableId == null ? "" : tableId.trim();
-        if (key.isEmpty() || LootConfig.table(key) == null) {
-            return false;
-        }
-        JsonArray array = parseArray(lootJson);
-        if (array == null) {
-            return false;
-        }
-        if (!LootConfig.updateTableLootList(key, array)) {
-            return false;
-        }
-        com.deltanexus.system.DeltaNexus.LOGGER.info("[DN] 战利品条目树改自游戏内界面：{}（{}）",
-                key, player.getGameProfile().getName());
-        return true;
-    }
-
-    /**
-     * 把传输文本解析成 JSON 数组。
-     *
-     * @param lootJson 文本（空白 = 空数组）
-     * @return 数组；解析失败 / 不是数组返回 {@code null}
-     */
-    private static JsonArray parseArray(String lootJson) {
-        String text = lootJson == null ? "" : lootJson.trim();
-        if (text.isEmpty()) {
-            return new JsonArray();
-        }
-        try {
-            JsonElement element = JsonParser.parseString(text);
-            return element.isJsonArray() ? element.getAsJsonArray() : null;
-        } catch (RuntimeException e) {
-            com.deltanexus.system.DeltaNexus.LOGGER.warn("[DN] 战利品条目树 JSON 解析失败：{}", e.toString());
-            return null;
-        }
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

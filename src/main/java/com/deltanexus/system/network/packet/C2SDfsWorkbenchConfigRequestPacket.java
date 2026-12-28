@@ -1,7 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -29,14 +29,8 @@ public class C2SDfsWorkbenchConfigRequestPacket {
         return new C2SDfsWorkbenchConfigRequestPacket();
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.DfsWorkbenchHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SDfsWorkbenchConfigRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            // 无权限也回包：客户端在「收到回包 → 再开界面」的流程里等这个包，
-            // 不回包会让界面永远打不开。
-            boolean allowed = PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
-            PacketHandler.sendToPlayer(player, allowed
-                    ? S2CDfsWorkbenchConfigPacket.ofCurrent(true)
-                    : S2CDfsWorkbenchConfigPacket.ofCurrent(false));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

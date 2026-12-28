@@ -1,5 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import java.util.function.Supplier;
 
 import net.minecraft.network.FriendlyByteBuf;
@@ -37,7 +39,7 @@ public final class C2SConfigScenePacket {
     /** 空场景 id = 离开配置场景（服务端回一条空场景，客户端清屏）。 */
     public static final String SCENE_NONE = "";
 
-    private final String scene;
+    public final String scene;
 
     /**
      * 构造。
@@ -69,19 +71,13 @@ public final class C2SConfigScenePacket {
         return new C2SConfigScenePacket(buf.readUtf(MAX_SCENE));
     }
 
-    /**
-     * 处理：切到服务端主线程后交给配置场景服务。
-     *
-     * @param msg 包体
-     * @param ctx 网络上下文
-     */
-    public static void handle(C2SConfigScenePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player ->
-                com.deltanexus.system.config.scene.ConfigSceneService.enter(player, msg.scene));
-    }
-
     /** @return 场景 id（空串 = 离开） */
     public String scene() {
         return scene;
+    }
+
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.CfgHandlers}，这里只负责编解码与转发。 */
+    public static void handle(C2SConfigScenePacket msg, Supplier<NetworkEvent.Context> ctx) {
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

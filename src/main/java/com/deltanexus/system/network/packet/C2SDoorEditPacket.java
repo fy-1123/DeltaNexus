@@ -1,26 +1,12 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.door.DoorCardDef;
-import com.deltanexus.system.door.DoorCards;
-import com.deltanexus.system.door.DoorEntry;
-import com.deltanexus.system.door.DoorManager;
-import com.deltanexus.system.door.DoorStateService;
-import com.deltanexus.system.door.DoorWorldStore;
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
-import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
@@ -54,21 +40,21 @@ public class C2SDoorEditPacket {
     public static final int SET_CARDS = 6;
 
     /** 与 {@code DoorCommand.LOOK_RANGE} 保持一致。 */
-    private static final double LOOK_RANGE = 6.0D;
+    public static final double LOOK_RANGE = 6.0D;
 
-    private final int action;
-    private final String dimension;
-    private final int x;
-    private final int y;
-    private final int z;
-    private final List<String> cards;
-    private final boolean onceOnly;
-    private final String cardId;
-    private final String kind;
-    private final int uses;
-    private final String itemId;
-    private final int count;
-    private final String displayName;
+    public final int action;
+    public final String dimension;
+    public final int x;
+    public final int y;
+    public final int z;
+    public final List<String> cards;
+    public final boolean onceOnly;
+    public final String cardId;
+    public final String kind;
+    public final int uses;
+    public final String itemId;
+    public final int count;
+    public final String displayName;
 
     public C2SDoorEditPacket(int action, String dimension, int x, int y, int z, List<String> cards,
                              boolean onceOnly, String cardId, String kind, int uses, String itemId,
@@ -234,150 +220,8 @@ public class C2SDoorEditPacket {
                 itemId, count, displayName);
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.DoorHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SDoorEditPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            String statusKey = apply(player, msg);
-            DoorWorldStore store = DoorManager.world(player.serverLevel());
-            if (statusKey != null) {
-                // 20期反馈：发卡回执带占位符（「已发放 %s 张「%s」」），必须补参数，否则动作栏显示原始 %s
-                Component feedback;
-                if ("msg.dn.door.card.given".equals(statusKey)) {
-                    DoorCardDef def = store == null ? null : store.card(msg.cardId);
-                    int want = Math.max(1, Math.min(msg.count, 64));
-                    feedback = Component.translatable(statusKey, want,
-                            def == null ? msg.cardId : def.label());
-                } else {
-                    feedback = Component.translatable(statusKey);
-                }
-                player.displayClientMessage(feedback, true);
-            }
-            // 无论成功失败都回最新快照：失败时界面也能回到真实状态（避免本地显示已被拒绝的改动）。
-            PacketHandler.sendToPlayer(player, new S2CDoorConfigPacket(
-                    C2SDoorConfigRequestPacket.doorRows(store),
-                    C2SDoorConfigRequestPacket.cardRows(store)));
-        });
-    }
-
-    /**
-     * 执行一次编辑（抽成静态方法便于 GameTest 直接调，不必造网络包）。
-     *
-     * @param player 操作者
-     * @param msg    请求
-     * @return 回执语言键；{@code null} 表示无回执（不该发生，仅防御）
-     */
-    public static String apply(ServerPlayer player, C2SDoorEditPacket msg) {
-        if (player == null || msg == null) {
-            return null;
-        }
-        if (!PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-            return "msg.dn.door.no_permission";
-        }
-        ServerLevel level = player.serverLevel();
-        DoorWorldStore store = DoorManager.world(level);
-        if (store == null) {
-            return "msg.dn.door.no_world";
-        }
-        switch (msg.action) {
-            case ADD_LOOKED:
-                return addLooked(player, level, store, msg.cards, msg.onceOnly);
-            case REMOVE: {
-                boolean removed = store.removeDoor(msg.dimension, msg.x, msg.y, msg.z);
-                if (removed) {
-                    store.saveNow();
-                }
-                return removed ? "msg.dn.door.removed" : "msg.dn.door.not_managed";
-            }
-            case SET_ONCE: {
-                DoorEntry existing = store.doorAt(msg.dimension, msg.x, msg.y, msg.z);
-                if (existing == null) {
-                    return "msg.dn.door.not_managed";
-                }
-                store.putDoor(new DoorEntry(existing.dimension, existing.x, existing.y, existing.z,
-                        existing.cards, msg.onceOnly));
-                store.saveNow();
-                return "msg.dn.door.updated";
-            }
-            case SET_CARDS: {
-                DoorEntry existing = store.doorAt(msg.dimension, msg.x, msg.y, msg.z);
-                if (existing == null) {
-                    return "msg.dn.door.not_managed";
-                }
-                for (String card : msg.cards) {
-                    if (store.card(card) == null) {
-                        return "msg.dn.door.card.unknown";
-                    }
-                }
-                store.putDoor(new DoorEntry(existing.dimension, existing.x, existing.y, existing.z,
-                        List.copyOf(msg.cards), existing.onceOnly));
-                store.saveNow();
-                return "msg.dn.door.updated";
-            }
-            case GIVE_CARD: {
-                DoorCardDef def = store.card(msg.cardId);
-                if (def == null) {
-                    return "msg.dn.door.card.unknown";
-                }
-                int want = Math.max(1, Math.min(msg.count, 64));
-                ItemStack stack = DoorCards.create(def, want);
-                if (!player.getInventory().add(stack)) {
-                    player.drop(stack, false);
-                }
-                return "msg.dn.door.card.given";
-            }
-            case SET_CARD: {
-                DoorCardDef.Kind parsed = DoorCardDef.Kind.parse(msg.kind);
-                if (parsed == null) {
-                    return "msg.dn.door.card.bad_kind";
-                }
-                String id = msg.cardId.trim().toLowerCase(Locale.ROOT);
-                if (id.isEmpty()) {
-                    return "msg.dn.door.card.bad_id";
-                }
-                DoorCardDef existing = store.card(id);
-                String askedDisplay = msg.displayName.trim();
-                String display = askedDisplay.isEmpty()
-                        ? (existing == null ? id : existing.displayName) : askedDisplay;
-                String item = msg.itemId.isBlank() ? "minecraft:iron_ingot" : msg.itemId.trim();
-                store.putCard(new DoorCardDef(id, display, parsed, msg.uses, item));
-                store.saveNow();
-                return "msg.dn.door.card.saved";
-            }
-            case REMOVE_CARD: {
-                boolean removed = store.removeCard(msg.cardId);
-                if (removed) {
-                    store.saveNow();
-                }
-                return removed ? "msg.dn.door.card.removed" : "msg.dn.door.card.unknown";
-            }
-            default:
-                return "msg.dn.door.unknown_action";
-        }
-    }
-
-    /** 「把准星所指的门加进来」：服务端自己射线，客户端不传坐标。 */
-    private static String addLooked(ServerPlayer player, ServerLevel level, DoorWorldStore store,
-                                    List<String> cards, boolean onceOnly) {
-        if (cards.isEmpty()) {
-            return "msg.dn.door.cards.missing";
-        }
-        for (String card : cards) {
-            if (store.card(card) == null) {
-                return "msg.dn.door.card.unknown";
-            }
-        }
-        HitResult hit = player.pick(LOOK_RANGE, 0.0F, false);
-        if (!(hit instanceof BlockHitResult blockHit) || blockHit.getType() != HitResult.Type.BLOCK) {
-            return "msg.dn.door.pos.missing";
-        }
-        BlockPos target = blockHit.getBlockPos();
-        BlockPos lower = DoorStateService.lowerHalf(level, target);
-        if (lower == null) {
-            return "msg.dn.door.not_a_door";
-        }
-        String dimension = level.dimension().location().toString();
-        store.putDoor(new DoorEntry(dimension, lower.getX(), lower.getY(), lower.getZ(),
-                List.copyOf(cards), onceOnly));
-        store.saveNow();
-        return "msg.dn.door.added_simple";
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

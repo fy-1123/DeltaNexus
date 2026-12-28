@@ -1,15 +1,10 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.loot.LootConfig;
-import com.deltanexus.system.loot.LootTable;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -39,33 +34,8 @@ public class C2SLootConfigRequestPacket {
         return new C2SLootConfigRequestPacket();
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.LootHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SLootConfigRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            // 无权限也回一个空清单：客户端在「收到回包 → 再开界面」的流程里等这个包
-            // （见 ClientConfigCommand#openLoot），不回包会让界面永远打不开、玩家也不知道为什么。
-            // 空清单不会泄露任何东西（表 id 与标题本来就在玩家开箱子时可见）。
-            boolean allowed = PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
-            PacketHandler.sendToPlayer(player, new S2CLootTablesPacket(allowed ? rows() : List.of()));
-        });
-    }
-
-    /**
-     * 从 {@link LootConfig} 的快照拼出下发清单（抽成静态方法便于 GameTest 直接调用）。
-     *
-     * @return 每张表的 (id, display_name, reset_seconds, global)，按 id 字典序
-     */
-    public static List<S2CLootTablesPacket.Row> rows() {
-        List<S2CLootTablesPacket.Row> out = new ArrayList<>();
-        for (String id : LootConfig.tableIds()) {
-            LootTable table = LootConfig.table(id);
-            if (table == null) {
-                continue;
-            }
-            out.add(new S2CLootTablesPacket.Row(id,
-                    table.hasDisplayName() ? table.displayName() : "",
-                    table.resetSeconds(), table.resetModeId(), table.global(), table.entryCount(),
-                    String.join(", ", table.autoBindBlocks())));
-        }
-        return List.copyOf(out);
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

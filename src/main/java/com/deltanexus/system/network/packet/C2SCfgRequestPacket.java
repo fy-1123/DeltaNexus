@@ -1,16 +1,10 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.config.schema.CfgSchemaJson;
-import com.deltanexus.system.config.schema.CfgSchemaProvider;
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.config.schema.CfgSchemas;
-import com.deltanexus.system.config.schema.CfgSuggests;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
-import com.google.gson.JsonObject;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -46,33 +40,8 @@ public class C2SCfgRequestPacket {
         return new C2SCfgRequestPacket(buf.readUtf(64), buf.readUtf(64));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.CfgHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SCfgRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            boolean allowed = PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
-            if (!allowed) {
-                // 空 schema + 空内容：客户端会显示「需要管理员权限」而不是一片空白
-                PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(msg.pageId, msg.fileId,
-                        new JsonObject(), new JsonObject(), List.of()));
-                return;
-            }
-            var schema = CfgSchemas.byPage(msg.pageId);
-            if (schema == null) {
-                PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(msg.pageId, msg.fileId,
-                        new JsonObject(), new JsonObject(), List.of("未知配置页: " + msg.pageId)));
-                return;
-            }
-            List<String> fileIds = CfgSchemaProvider.listFileIds(msg.pageId);
-            // 多文件页面没指定文件时用第一个（通常是唯一的那个示例文件）。
-            // B10g：这段语义收进 CfgSchemaProvider.effectiveFileId，与 resolve() 共用一份，
-            // 避免「请求侧替换了、保存/回执侧没替换」这种两套规则各走一边的事故。
-            String fileId = CfgSchemaProvider.effectiveFileId(msg.pageId, msg.fileId);
-            // B11 补全：候选值（维度 id / 撤离点 id / 战局 id）是运行期才确定的，
-            // 静态 schema 里写不了，所以每次请求现算一份挂上去。
-            JsonObject schemaJson = CfgSchemaJson.encode(
-                    CfgSuggests.apply(schema, msg.pageId, player.getServer()));
-            JsonObject values = CfgSchemaProvider.snapshot(msg.pageId, fileId);
-            PacketHandler.sendToPlayer(player, new S2CCfgSchemaPacket(
-                    msg.pageId, fileId, schemaJson, values, fileIds));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

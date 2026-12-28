@@ -1,7 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.AdminItemService;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -20,11 +20,11 @@ import java.util.function.Supplier;
 public final class C2SAdminItemActionPacket {
 
     public static final int MAX_ACTION = 24;
-    private static final int MAX_ID = 128;
-    private static final int MAX_NAME = 128;
-    private static final int MAX_KIND = 16;
-    private static final int MAX_NBT = 8192;
-    private static final int MAX_MODE = 24;
+    public static final int MAX_ID = 128;
+    public static final int MAX_NAME = 128;
+    public static final int MAX_KIND = 16;
+    public static final int MAX_NBT = 8192;
+    public static final int MAX_MODE = 24;
 
     public final String action;
     public final String itemId;
@@ -80,13 +80,8 @@ public final class C2SAdminItemActionPacket {
                 buf.readDouble(), buf.readVarInt(), buf.readVarInt());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.AdminItemHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SAdminItemActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!C2SAdminItemQueryPacket.isAdmin(player)) {
-                PacketHandler.sendToPlayer(player, AdminItemService.denied(msg.itemId, msg.nbt));
-                return;
-            }
-            PacketHandler.sendToPlayer(player, AdminItemService.handle(player, msg));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

@@ -1,6 +1,6 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.server.BasicSettingsService;
+import com.deltanexus.system.network.ServerPacketRegistry;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -87,15 +87,8 @@ public class C2SBasicSettingsSavePacket {
                 rows, baseSlots, safeW, safeH, whitelist);
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.BasicSettingsHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SBasicSettingsSavePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            boolean editable = BasicSettingsService.canEdit(player);
-            if (editable) {
-                BasicSettingsService.apply(player, msg);
-            } else {
-                com.deltanexus.system.server.ServerFeedback.hotbar(player, "msg.dn.basic.no_permission");
-            }
-            com.deltanexus.system.network.PacketHandler.sendToPlayer(player, BasicSettingsService.snapshot(editable));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

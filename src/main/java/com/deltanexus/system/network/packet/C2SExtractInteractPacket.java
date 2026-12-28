@@ -1,7 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.extract.ExtractService;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 public final class C2SExtractInteractPacket {
 
     /** 点位 id 协议上限。 */
-    private static final int MAX_POINT_ID_LEN = 64;
+    public static final int MAX_POINT_ID_LEN = 64;
 
     /** 目标撤离点 id（语言键前缀 + 点位 id）。 */
     public final String pointId;
@@ -38,12 +38,8 @@ public final class C2SExtractInteractPacket {
         return new C2SExtractInteractPacket(buf.readUtf(MAX_POINT_ID_LEN));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.ExtractHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SExtractInteractPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            ExtractService.interact(player, msg.pointId);
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

@@ -1,10 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.match.core.MapConfigService;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -101,52 +98,8 @@ public class C2SMapConfigActionPacket {
                 buf.readDouble(), buf.readDouble(), buf.readDouble());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.MapConfigHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SMapConfigActionPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player) || !player.hasPermissions(2)) {
-                PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
-                        false, "msg.dn.mapcfg.no_perm", "",
-                        java.util.List.of()));
-                return;
-            }
-            ServerPlayer serverPlayer = player;
-            MapConfigService.Result result = MapConfigService.handle(
-                    serverPlayer, msg.action, msg.mapId, msg.name, msg.dimension, msg.enabled,
-                    msg.index, msg.pointId, msg.shape, msg.value, msg.value2, msg.value3);
-            PacketHandler.sendToPlayer(player, new S2CMapConfigPacket(
-                    result.ok(), result.messageKey(), result.messageArg(), map(result.entries())));
-        });
-    }
-
-    public static java.util.List<S2CMapConfigPacket.Entry> map(
-            java.util.List<MapConfigService.MapEntry> entries) {
-        java.util.List<S2CMapConfigPacket.Entry> out = new java.util.ArrayList<>();
-        if (entries != null) {
-            for (MapConfigService.MapEntry entry : entries) {
-                java.util.List<S2CMapConfigPacket.SpawnInfo> spawns = new java.util.ArrayList<>();
-                for (MapConfigService.SpawnView spawn : entry.spawnList()) {
-                    spawns.add(new S2CMapConfigPacket.SpawnInfo(
-                            spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch(), spawn.weight()));
-                }
-                java.util.List<S2CMapConfigPacket.ExtractInfo> extracts = new java.util.ArrayList<>();
-                for (MapConfigService.ExtractView extract : entry.extractList()) {
-                    extracts.add(new S2CMapConfigPacket.ExtractInfo(
-                            extract.id(), extract.name(), extract.dimension(), extract.shape(),
-                            extract.minX(), extract.minY(), extract.minZ(),
-                            extract.maxX(), extract.maxY(), extract.maxZ(),
-                            extract.centerX(), extract.centerY(), extract.centerZ(),
-                            extract.radius(), extract.height(), extract.enabled(),
-                            extract.probability()));
-                }
-                out.add(new S2CMapConfigPacket.Entry(
-                        entry.id(), entry.name(), entry.dimension(), entry.enabled(),
-                        entry.hasBounds(), entry.minX(), entry.minY(), entry.minZ(),
-                        entry.maxX(), entry.maxY(), entry.maxZ(),
-                        entry.teamMaxTeams(), entry.teamMaxSize(),
-                        entry.spawns(), entry.extracts(), entry.running(),
-                        java.util.List.copyOf(spawns), java.util.List.copyOf(extracts)));
-            }
-        }
-        return out;
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

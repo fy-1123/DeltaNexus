@@ -1,8 +1,8 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -26,20 +26,8 @@ public class C2SPartyListQueryPacket {
         return new C2SPartyListQueryPacket();
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.PartyHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SPartyListQueryPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                // 权限不足也必须回包（回空列表），否则客户端界面永远停在「加载中」——
-                // 这是 W19 配置页踩过的坑，这里提前避开。
-                com.deltanexus.system.network.PacketHandler.sendToPlayer(
-                        player, new S2CPartyListPacket(java.util.List.of()));
-                com.deltanexus.system.network.PacketHandler.sendToPlayer(
-                        player, S2CPartyStatePacket.none());
-                return;
-            }
-            com.deltanexus.system.network.PacketHandler.sendToPlayer(
-                    player, S2CPartyListPacket.of(player.getServer()));
-            C2SPartyActionPacket.syncEmpty(player);
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

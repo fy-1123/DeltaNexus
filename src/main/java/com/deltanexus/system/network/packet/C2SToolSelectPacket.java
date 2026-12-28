@@ -2,6 +2,7 @@ package com.deltanexus.system.network.packet;
 
 import java.util.function.Supplier;
 
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.tool.ToolSelectionService;
 
 import net.minecraft.network.FriendlyByteBuf;
@@ -26,9 +27,9 @@ public final class C2SToolSelectPacket {
     /** 值 / 键字符串长度上限（与服务端下发侧一致）。 */
     public static final int MAX_STRING = 256;
 
-    private final int kind;
-    private final int hand;
-    private final String value;
+    public final int kind;
+    public final int hand;
+    public final String value;
 
     /**
      * @param kind  {@link S2CToolSelectOptionsPacket} 的 {@code KIND_*} 常量
@@ -63,17 +64,6 @@ public final class C2SToolSelectPacket {
         return new C2SToolSelectPacket(buf.readVarInt(), buf.readVarInt(), buf.readUtf(MAX_STRING));
     }
 
-    /**
-     * 处理：切回服务端主线程后写物品 NBT。
-     *
-     * @param msg 包体
-     * @param ctx 网络上下文
-     */
-    public static void handle(C2SToolSelectPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player ->
-                ToolSelectionService.applySelection(player, msg.kind, msg.hand, msg.value));
-    }
-
     /** @return 选择种类（{@code KIND_*}） */
     public int kind() {
         return kind;
@@ -87,5 +77,10 @@ public final class C2SToolSelectPacket {
     /** @return 选中的 id */
     public String value() {
         return value;
+    }
+
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.ToolHandlers}，这里只负责编解码与转发。 */
+    public static void handle(C2SToolSelectPacket msg, Supplier<NetworkEvent.Context> ctx) {
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

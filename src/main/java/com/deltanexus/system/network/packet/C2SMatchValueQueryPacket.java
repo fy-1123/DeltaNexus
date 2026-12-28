@@ -1,10 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.match.core.MatchInstance;
-import com.deltanexus.system.match.core.MatchManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import com.deltanexus.system.value.ValueCalculator;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -58,34 +55,8 @@ public class C2SMatchValueQueryPacket {
         return new C2SMatchValueQueryPacket(buf.readUtf(MAX_ID_LEN));
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.MatchHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SMatchValueQueryPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-
-            MatchInstance instance = null;
-            if (msg.matchId != null && !msg.matchId.isEmpty()) {
-                instance = MatchManager.byId(msg.matchId).orElse(null);
-            }
-            if (instance == null) {
-                instance = MatchManager.byPlayer(player.getUUID()).orElse(null);
-            }
-            if (instance == null) {
-                PacketHandler.sendToPlayer(player, S2CMatchValuePacket.none());
-                return;
-            }
-
-            long total = ValueCalculator.total(player);
-            long min = 0L;
-            long max = Long.MAX_VALUE;
-            if (instance instanceof RaidMatchInstance raid) {
-                min = Math.max(0L, raid.minValue());
-                max = raid.maxValue() <= 0L ? Long.MAX_VALUE : raid.maxValue();
-            }
-            boolean allowed = ValueCalculator.meetsAccess(total, min, max);
-            PacketHandler.sendToPlayer(player,
-                    S2CMatchValuePacket.of(instance.id(), total, min, max, allowed));
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

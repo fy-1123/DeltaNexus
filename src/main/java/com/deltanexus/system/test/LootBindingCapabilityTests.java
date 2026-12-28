@@ -962,7 +962,7 @@ public class LootBindingCapabilityTests {
             LootConfig.load(file);
             ServerPlayer player = makeTestPlayer(helper);
             // 改 search：标题换掉、冷却改 30 秒、刷新方式 time、开全服共享
-            if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (!com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "前线补给箱", 30L, "time", true)) {
                 helper.fail("改表级字段应成功");
                 return;
@@ -1003,31 +1003,31 @@ public class LootBindingCapabilityTests {
             LootConfig.load(writeConfig(base, FIELDS_CONFIG_JSON));
             ServerPlayer player = makeTestPlayer(helper);
             // 不存在的表 id
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "nope", "x", 0L, "never", false)) {
                 helper.fail("不存在的表 id 应被拒");
                 return;
             }
             // 空 id
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "", "x", 0L, "never", false)) {
                 helper.fail("空表 id 应被拒");
                 return;
             }
             // 冷却越界：上限之上
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "x", LootTable.MAX_RESET_SECONDS + 1L, "time", false)) {
                 helper.fail("超过上限的 reset_seconds 应被拒");
                 return;
             }
             // 冷却越界：负数
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "x", -1L, "time", false)) {
                 helper.fail("负的 reset_seconds 应被拒");
                 return;
             }
             // 未知刷新方式
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "x", 600L, "bogus", false)) {
                 helper.fail("未知的 reset_mode 应被拒");
                 return;
@@ -1040,7 +1040,7 @@ public class LootBindingCapabilityTests {
                 return;
             }
             // match 模式：给的秒数被归一成 0，且不再进时间冷却
-            if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (!com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "示例补给箱", 600L, "match", false)) {
                 helper.fail("改成 match 模式应成功");
                 return;
@@ -1063,7 +1063,7 @@ public class LootBindingCapabilityTests {
         Path base = tempBase("cfglist");
         try {
             LootConfig.load(writeConfig(base, FIELDS_CONFIG_JSON));
-            var rows = com.deltanexus.system.network.packet.C2SLootConfigRequestPacket.rows();
+            var rows = com.deltanexus.system.server.handler.LootHandlers.rows();
             // 字典序：plain 在 search 之前（tableIds 已排序）
             if (rows.size() != 2) {
                 helper.fail("应下发 2 张表，实际 " + rows.size());
@@ -1380,7 +1380,7 @@ public class LootBindingCapabilityTests {
                         ] }
                     ]
                     """;
-            if (!com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket.apply(
+            if (!com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", tree)) {
                 helper.fail("写回条目树应成功");
                 return;
@@ -1409,17 +1409,17 @@ public class LootBindingCapabilityTests {
                 return;
             }
             // 拒绝路径：非法 JSON / 空 id / 不存在的表
-            if (com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "search", "{")) {
                 helper.fail("非法 JSON 应被拒");
                 return;
             }
-            if (com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "", "[]")) {
                 helper.fail("空表 id 应被拒");
                 return;
             }
-            if (com.deltanexus.system.network.packet.C2SSetLootTableLootListPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "nope", "[]")) {
                 helper.fail("不存在的表 id 应被拒");
                 return;
@@ -1655,7 +1655,7 @@ public class LootBindingCapabilityTests {
             }
             // 网络侧：改 plain 的 auto_bind，成功后清单里也带上
             ServerPlayer player = makeTestPlayer(helper);
-            if (!com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (!com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "plain", "", 0L, "never", false, "minecraft:furnace, minecraft:chest")) {
                 helper.fail("给 plain 设置 auto_bind 应成功");
                 return;
@@ -1672,7 +1672,7 @@ public class LootBindingCapabilityTests {
                 helper.fail("熔炉方块应命中 plain 表");
                 return;
             }
-            var rows = com.deltanexus.system.network.packet.C2SLootConfigRequestPacket.rows();
+            var rows = com.deltanexus.system.server.handler.LootHandlers.rows();
             var plainRow = rows.stream().filter(r -> "plain".equals(r.tableId())).findFirst().orElse(null);
             if (plainRow == null || !"minecraft:furnace, minecraft:chest".equals(plainRow.autoBind())) {
                 helper.fail("下发清单的 plain.autoBind 应带自动绑定列表，实际 "
@@ -1680,7 +1680,7 @@ public class LootBindingCapabilityTests {
                 return;
             }
             // 非法方块 id：整包拒绝，原 auto_bind 不变
-            if (com.deltanexus.system.network.packet.C2SSetLootTableFieldsPacket.apply(
+            if (com.deltanexus.system.server.handler.LootHandlers.apply(
                     player, "plain", "", 0L, "never", false, "minecraft:furnace, not a block")) {
                 helper.fail("含非法方块 id 的 auto_bind 应被拒");
                 return;

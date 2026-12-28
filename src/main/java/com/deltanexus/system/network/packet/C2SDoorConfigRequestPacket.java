@@ -1,17 +1,10 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.door.DoorCardDef;
-import com.deltanexus.system.door.DoorEntry;
-import com.deltanexus.system.door.DoorManager;
-import com.deltanexus.system.door.DoorWorldStore;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
+import com.deltanexus.system.network.ServerPacketRegistry;
+
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -38,67 +31,8 @@ public class C2SDoorConfigRequestPacket {
         return new C2SDoorConfigRequestPacket();
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.DoorHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SDoorConfigRequestPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            // 无权限也回一个空快照：客户端在「收到回包 → 再开界面」的流程里等这个包，
-            // 不回包会让界面永远打不开、玩家也不知道为什么。
-            boolean allowed = PermissionManager.canUseFeatures(player) && player.hasPermissions(2);
-            List<S2CDoorConfigPacket.DoorRow> doors = List.of();
-            List<S2CDoorConfigPacket.CardRow> cards = List.of();
-            if (allowed) {
-                DoorWorldStore store = DoorManager.world(player.serverLevel());
-                if (store != null) {
-                    doors = doorRows(store);
-                    cards = cardRows(store);
-                }
-            }
-            PacketHandler.sendToPlayer(player, new S2CDoorConfigPacket(doors, cards));
-        });
-    }
-
-    /**
-     * 从 store 拼出门列表（抽成静态方法便于 GameTest 直接调用）。
-     *
-     * @param store 世界层 store
-     * @return 每扇门的 (维度, x, y, z, 认哪些卡, 是否一次性)
-     */
-    public static List<S2CDoorConfigPacket.DoorRow> doorRows(DoorWorldStore store) {
-        if (store == null) {
-            return List.of();
-        }
-        List<S2CDoorConfigPacket.DoorRow> out = new ArrayList<>();
-        for (DoorEntry door : store.allDoors()) {
-            out.add(new S2CDoorConfigPacket.DoorRow(door.dimension, door.x, door.y, door.z,
-                    List.copyOf(door.cards), door.onceOnly));
-        }
-        return List.copyOf(out);
-    }
-
-    /**
-     * 从 store 拼出卡定义列表。
-     *
-     * @param store 世界层 store
-     * @return 每种卡的 (id, 显示名, 种类, 耐久, 外壳物品)
-     */
-    public static List<S2CDoorConfigPacket.CardRow> cardRows(DoorWorldStore store) {
-        if (store == null) {
-            return List.of();
-        }
-        List<S2CDoorConfigPacket.CardRow> out = new ArrayList<>();
-        for (DoorCardDef def : store.allCards()) {
-            out.add(new S2CDoorConfigPacket.CardRow(def.id, def.displayName, def.kind.id(),
-                    def.uses, def.itemId));
-        }
-        return List.copyOf(out);
-    }
-
-    /**
-     * 服务端入口（测试/内部调用用，避免为了拿一个 store 走网络）。
-     *
-     * @param level 任意服务端世界（用于定位世界文件夹）
-     * @return 当前世界的 store；拿不到返回 {@code null}
-     */
-    public static DoorWorldStore storeOf(ServerLevel level) {
-        return level == null ? null : DoorManager.world(level);
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }

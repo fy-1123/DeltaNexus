@@ -1,13 +1,10 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.match.core.MatchInstance;
+import com.deltanexus.system.network.ServerPacketRegistry;
 import com.deltanexus.system.match.core.MatchManager;
-import com.deltanexus.system.network.PacketHandler;
-import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -34,23 +31,8 @@ public class C2SMatchReadyPacket {
         return new C2SMatchReadyPacket(buf.readBoolean());
     }
 
+    /** 31期 P2：业务逻辑在 {@link com.deltanexus.system.server.handler.MatchHandlers}，这里只负责编解码与转发。 */
     public static void handle(C2SMatchReadyPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnServer(ctx, player -> {
-            if (!PermissionManager.canUseFeatures(player)) {
-                return;
-            }
-            Optional<MatchInstance> own = MatchManager.byPlayer(player.getUUID());
-            if (own.isEmpty()) {
-                return;
-            }
-            MatchInstance instance = own.get();
-            if (!instance.setReady(player.getUUID(), msg.ready)) {
-                return;
-            }
-            long now = System.currentTimeMillis();
-            PacketHandler.sendToPlayer(player, S2CMatchStatePacket.of(instance, player.getUUID(), now));
-            // B10d（用户 m06261「准备之后也是 0/16」）：准备状态也算大厅可见状态，同样主动刷新列表。
-            S2CMatchListPacket.broadcast(player.getServer(), instance.type());
-        });
+        DnPacket.runOnServer(ctx, player -> ServerPacketRegistry.dispatch(msg, player));
     }
 }
