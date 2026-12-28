@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩写 `dn`，兼容 Mohist。  
-当前版本 **`0.6.32`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
+当前版本 **`0.6.33`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
 
 ## 功能总览
 
@@ -117,13 +117,15 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.32.jar`
+产物：`build/libs/deltanexus-0.6.33.jar`
 
 - 本项目以 **MIT License** 发布（保留版权声明，无担保）。
 - 第三方组件：**Rhino 1.7.15**（MPL 2.0 / GPL 双许可，交易行价格引擎 JS 沙箱，以已编译类内置）；Minecraft Forge / MCP 等 MDK 模板文件沿用原始授权。
 - 客户端**不需要**任何界面前置库（ModularUI 已移除）；DFS、Xaero 地图、TACZ 等为可选软依赖。
 
 ## 版本历史
+
+**0.6.33（2026-12-28）**：31 期无用资产清理（调研文档 P0）——① 删除 4 个孤儿物品模型（`bomb_defuse_stick` / `bomb_plant_stick` / `c4` / `pliers`）与 3 个孤儿贴图（`lock_icon` / `slot_locked` / `warehouse_gui`）；② 清理死亡语言键 63 条（中英同步）：孤儿物品名、多余的 `cfg.field.*`、`gui.dn.*` 死文案等，语言键 2543 → 2480；③ 删除 MDK 残留（根 `README.txt` / `changelog.txt` / `META-INF/`）、`tools/*.class`（`.gitignore` 增加 `*.class`）、过期的根 `diagrams/`、空目录 `web/` / `grid/enchantment/` / `src/test/java|resources`、过期文档 `docs/ref-libs/REF-BOMBDEFUSE.md`；④ 17 期修改文档状态标注「已落地」。
 
 **0.6.32（2026-12-28）**：30 期全面逐屏打磨——① **战局 / 撤离 / 流程收尾**：`/dn match stop`、全员离场回 IDLE、死亡不可重入统一走终局收尾（送玩家回大厅、清背包快照与人机、清拉闸 / 撤离点倒计时 / 战利品锁、清客户端状态）；入局前查 `byPlayer`，同一玩家不能同时挂两个战局；CopyJob 用战局定义里的源维度、空气格也写入（修掉复用格位残留）、按区块边界推进并复用已加载区块、`isReady` 语义修正；撤离结算先离场成功再扣费入库（失败回滚并回包），`round_end` 到点多人结算分批进行、统一用传入的 `nowMs`，计时结算失败回包保留进度；撤离状态只推给在局玩家、`LAST_SENT_SIZE` 按玩家清理；② **性能热路径**：刷怪（实体数上限按 tick 缓存、区块上限不再逐实体 `getChunk`+AABB、NBT 模板解析缓存 + 只做一次 copy、`execute` 加主线程 / 阶段守卫且保留试运行与手动指令）、刷怪驱动（缓存 groupPoints / 轻量剪枝）、`MatchManager.byPlayer` 索引表、战利品搜索结束后清记录、界面列表 / 布局 / 物品栈 / 文本宽度按帧缓存；③ **配置体系**：`gridclass / upgrade / lore / safebox / sizes / workbenches` 保存后补重载；schema 补 `auto_bind`、`attributes`、`enabled`/`entity_pool`/`nbt`、`search_seconds` 等字段，`classes` 不再写死；世界规则补 `gui.dn.world.feature.*` 中英文案；值域统一、大整数走独立路径；8 页补默认骨架、B7 测试不再跳过空页；写入往返校验补齐 6 页；`legacy 迁移清单`补到 29 条（`ConfigPaths.KNOWN_FILES`，`match/global.json` 不再与刷兵 `global.json` 混淆）；设置页双入口去重；④ **界面统一**：管理页标题高度统一 `DnConfigChrome.HEADER_BAR_H`、通用配置页状态文案走语言键、刷怪 / 交易管理页删除二次确认、基本设置页滚动；配装 / 物品选择 / 工具选择 / 大厅滚动条 / 数字输入框负号 / 装备界面颜色等交互 bug 修复；窄窗口夹取（大厅 / HUD / 干员 / 保险箱 / 固定尺寸面板 `uiScale`）；特勤处 / 仓库 / 干员 / 保险箱 / 装备窗口 / HUD 文案走语言键与 `DnTokens`；地图创建 / DFS 改枪台重建保留输入；防连点与覆盖层拦截滚轮；删仓库死代码 `ScrollInterceptor`；⑤ **指令 / 文本 / 文档**：补 13 个缺失语言键（战利品表编辑 / 刷怪管理 / 物品选择等）并清理死键；`/dn gear set` 夹取尺寸真正写盘、`equip` 失败给原因；`/dn extract` 损坏 JSON 不再覆盖原文件、`info/edit` 补 `round_seconds` / `max_opens`、负数报错、id 参数补全；`/dn gear` / `/dn lore` / `/dn open` 裸命令给 help；`botpreset` 进 `/dn help` 与 `/dn admin`；客户端配置 `reset()` 清待弹截止时间、`PAGE_IDS` 改为从 `CfgSchemas.pageIds()` 派生、`/dn config edit` 无页给帮助；gear / lore / `/dn info` / `/dn grid` / `/dn class` 中文硬编码抽语言键；README 更正（OP2、`unequip|open`、`core/global_lore.json`、TAB 补全说法）。
 
