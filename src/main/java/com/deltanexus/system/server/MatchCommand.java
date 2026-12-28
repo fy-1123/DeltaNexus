@@ -505,7 +505,7 @@ public final class MatchCommand {
     /**
      * 把 {@code value} 写入 {@code json} 的 {@code field} 路径（点号分隔嵌套对象）。
      * <p>支持字段：display_name/enabled/dimension/spawn_strategy/duration_seconds/invulnerable_seconds/
-     * access_value.min、access_value.max、team.xx、mid_join.xx、death_rejoin.xx、multi_open.xx、inventory.xx。</p>
+     * access_value.min、access_value.max、team.xx、mid_join.xx、death_rejoin.xx、inventory.xx。</p>
      *
      * @return 是否写入成功（字段未知或数值非法返回 false）
      */
@@ -551,7 +551,7 @@ public final class MatchCommand {
                     target.add(key, pool);
                 }
                 case "duration_seconds", "invulnerable_seconds", "deadline_second", "max_times",
-                        "max_concurrent", "queue_min_wait_seconds", "min_teams", "max_teams",
+                        "queue_min_wait_seconds", "min_teams", "max_teams",
                         "min_size", "max_size", "min", "max", "weight" ->
                         target.addProperty(key, Long.parseLong(value.trim()));
                 default -> {

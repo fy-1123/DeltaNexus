@@ -106,26 +106,26 @@ public final class ExtractCommand {
                 .then(Commands.literal("list")
                         .executes(ExtractCommand::list))
                 .then(Commands.literal("info")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .executes(ExtractCommand::info)))
                 .then(Commands.literal("create")
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .executes(ExtractCommand::create)))
                 .then(Commands.literal("delete")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .executes(ExtractCommand::delete)))
                 .then(Commands.literal("enable")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .executes(ctx -> setEnabled(ctx, true))))
                 .then(Commands.literal("disable")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .executes(ctx -> setEnabled(ctx, false))))
                 .then(Commands.literal("pos")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .executes(ExtractCommand::pos)))
                 .then(leverNode())
                 .then(Commands.literal("edit")
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgumentType.word()).suggests(EXTRACT_IDS)
                                 .then(Commands.argument("field", StringArgumentType.word())
                                         .then(Commands.argument("value", StringArgumentType.greedyString())
                                                 .executes(ExtractCommand::edit)))));
@@ -174,6 +174,8 @@ public final class ExtractCommand {
         sendField(source, "time.warmup_seconds", Integer.toString(point.time().warmupSeconds()));
         sendField(source, "time.open_seconds", Integer.toString(point.time().openSeconds()));
         sendField(source, "time.stay_seconds", Integer.toString(point.time().staySeconds()));
+        sendField(source, "time.round_seconds", Integer.toString(point.time().roundSeconds()));
+        sendField(source, "max_opens", Integer.toString(point.maxOpens()));
         sendField(source, "settlement", point.settlement().id());
         if (point.box() != null) {
             sendField(source, "box", point.box().minX() + "," + point.box().minY() + ","
@@ -196,7 +198,10 @@ public final class ExtractCommand {
         CommandSourceStack source = ctx.getSource();
         String id = StringArgumentType.getString(ctx, "id");
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
         if (points.has(id)) {
             source.sendFailure(Component.translatable(LANG_PREFIX + "create.exists", id));
@@ -222,7 +227,10 @@ public final class ExtractCommand {
         CommandSourceStack source = ctx.getSource();
         String id = StringArgumentType.getString(ctx, "id");
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
         if (!points.has(id)) {
             return notFound(source, id);
@@ -242,7 +250,10 @@ public final class ExtractCommand {
         CommandSourceStack source = ctx.getSource();
         String id = StringArgumentType.getString(ctx, "id");
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
         JsonElement element = points.get(id);
         if (element == null || !element.isJsonObject()) {
@@ -271,7 +282,10 @@ public final class ExtractCommand {
             return 0;
         }
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
 
         JsonObject pointJson = points.has(id) && points.get(id).isJsonObject()
@@ -309,13 +323,28 @@ public final class ExtractCommand {
         String field = StringArgumentType.getString(ctx, "field");
         String value = StringArgumentType.getString(ctx, "value");
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
         JsonElement element = points.get(id);
         if (element == null || !element.isJsonObject()) {
             return notFound(source, id);
         }
         JsonObject pointJson = element.getAsJsonObject();
+        // 数值字段先显式校验：负数/非整数直接报错，不再静默夹成 0
+        if (isNonNegativeIntField(field)) {
+            try {
+                if (Integer.parseInt(value.trim()) < 0) {
+                    source.sendFailure(Component.translatable(LANG_PREFIX + "edit.negative", field, value));
+                    return 0;
+                }
+            } catch (NumberFormatException e) {
+                source.sendFailure(Component.translatable(LANG_PREFIX + "edit.failed", id, field, value));
+                return 0;
+            }
+        }
         if (!applyEdit(pointJson, field, value)) {
             source.sendFailure(Component.translatable(LANG_PREFIX + "edit.failed", id, field, value));
             return 0;
@@ -437,7 +466,10 @@ public final class ExtractCommand {
             coords = new int[]{looked.getX(), looked.getY(), looked.getZ()};
         }
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return 0;
+        }
         JsonObject points = pointsObject(root);
         JsonElement element = points.get(id);
         if (element == null || !element.isJsonObject()) {
@@ -600,7 +632,10 @@ public final class ExtractCommand {
             return false;
         }
         Path file = ExtractConfig.standardPath();
-        JsonObject root = readFile(file);
+        JsonObject root = readFile(source, file);
+        if (root == null) {
+            return false;
+        }
         JsonObject points = pointsObject(root);
         JsonElement element = points.get(id);
         if (element == null || !element.isJsonObject()) {
@@ -671,7 +706,8 @@ public final class ExtractCommand {
      * 把「字段路径 → 值」应用到单个点位 JSON（供 {@code edit} 与测试复用）。
      *
      * <p>支持字段：{@code display_name / enabled / dimension / shape / requirement.mode /
-     * time.warmup_seconds / time.open_seconds / time.stay_seconds / settlement}。</p>
+     * time.warmup_seconds / time.open_seconds / time.stay_seconds / time.round_seconds /
+     * max_opens / settlement}。整数时间字段与 {@code max_opens} 不接受负数。</p>
      *
      * @param pointJson 点位 JSON（会被原地修改）
      * @param field     字段名
@@ -712,14 +748,15 @@ public final class ExtractCommand {
                     return true;
                 }
                 case "time.warmup_seconds":
-                    putInt(childObject(pointJson, "time"), "warmup_seconds", text);
-                    return true;
+                    return putNonNegativeInt(childObject(pointJson, "time"), "warmup_seconds", text);
                 case "time.open_seconds":
-                    putInt(childObject(pointJson, "time"), "open_seconds", text);
-                    return true;
+                    return putNonNegativeInt(childObject(pointJson, "time"), "open_seconds", text);
                 case "time.stay_seconds":
-                    putInt(childObject(pointJson, "time"), "stay_seconds", text);
-                    return true;
+                    return putNonNegativeInt(childObject(pointJson, "time"), "stay_seconds", text);
+                case "time.round_seconds":
+                    return putNonNegativeInt(childObject(pointJson, "time"), "round_seconds", text);
+                case "max_opens":
+                    return putNonNegativeInt(pointJson, "max_opens", text);
                 case "settlement": {
                     ExtractSettlementMode mode = ExtractSettlementMode.byId(text);
                     if (mode == null) {
@@ -736,9 +773,29 @@ public final class ExtractCommand {
         }
     }
 
-    private static JsonObject readFile(Path file) {
+    /** 需要非负整数校验的字段（时间秒数与每局次数）。 */
+    private static boolean isNonNegativeIntField(String field) {
+        String key = field == null ? "" : field.trim();
+        return key.equals("time.warmup_seconds") || key.equals("time.open_seconds")
+                || key.equals("time.stay_seconds") || key.equals("time.round_seconds")
+                || key.equals("max_opens");
+    }
+
+    /**
+     * 写盘前读配置。文件不存在 → 返回默认骨架（供 create 新建）；文件存在但解析失败 →
+     * 报错并返回 {@code null}，调用方必须中止，避免把损坏的原文件覆盖成默认。
+     */
+    @Nullable
+    private static JsonObject readFile(CommandSourceStack source, Path file) {
+        if (!Files.exists(file)) {
+            return ExtractConfig.defaultJson();
+        }
         JsonObject root = JsonConfigWriter.readJson(file);
-        return root == null ? ExtractConfig.defaultJson() : root;
+        if (root == null) {
+            source.sendFailure(Component.translatable(LANG_PREFIX + "read.failed", file.toString()));
+            return null;
+        }
+        return root;
     }
 
     private static JsonObject pointsObject(JsonObject root) {
@@ -773,8 +830,14 @@ public final class ExtractCommand {
         return created;
     }
 
-    private static void putInt(JsonObject parent, String key, String value) {
-        parent.addProperty(key, Math.max(0, Integer.parseInt(value.trim())));
+    /** 写入非负整数；负数或非整数返回 false（不静默夹 0）。 */
+    private static boolean putNonNegativeInt(JsonObject parent, String key, String value) {
+        int parsed = Integer.parseInt(value.trim());
+        if (parsed < 0) {
+            return false;
+        }
+        parent.addProperty(key, parsed);
+        return true;
     }
 
     private static boolean parseBoolean(String text) {
@@ -785,7 +848,7 @@ public final class ExtractCommand {
         if ("false".equalsIgnoreCase(trimmed) || "0".equals(trimmed)) {
             return false;
         }
-        throw new NumberFormatException("非法布尔值：" + text);
+        throw new NumberFormatException("invalid boolean: " + text);
     }
 
     private static void sendField(CommandSourceStack source, String field, String value) {

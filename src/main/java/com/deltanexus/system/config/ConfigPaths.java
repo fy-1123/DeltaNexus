@@ -92,12 +92,25 @@ public final class ConfigPaths {
         public final boolean directory;
         /** 旧位置是否可能是 {@code config/<名>}（模组文件夹的上一级，0.5.1Beta 前的极旧位置）。 */
         public final boolean legacyAtConfigRoot;
+        /**
+         * 旧位置是否可能是模组根下的同名平铺文件（分目录前的 {@code config/deltanexus/<名>}）。
+         *
+         * <p>默认 {@code true}。仅当同名平铺文件属于<b>另一个</b>配置时置 {@code false}——
+         * 例如 {@code match/global.json} 与刷兵的根下 {@code global.json} 同名不同物，
+         * 若按同名平铺去迁移会把刷兵全局保护偷成战局全局规则。</p>
+         */
+        public final boolean legacyFlat;
 
         KnownFile(Module module, String fileName, boolean directory, boolean legacyAtConfigRoot) {
+            this(module, fileName, directory, legacyAtConfigRoot, true);
+        }
+
+        KnownFile(Module module, String fileName, boolean directory, boolean legacyAtConfigRoot, boolean legacyFlat) {
             this.module = module;
             this.fileName = fileName;
             this.directory = directory;
             this.legacyAtConfigRoot = legacyAtConfigRoot;
+            this.legacyFlat = legacyFlat;
         }
 
         @Override
@@ -205,19 +218,43 @@ public final class ConfigPaths {
 
     /** 已知配置清单（迁移 + {@link #migrate(Module, String)} 的目录/旧位置判定都以此为准）。 */
     private static final List<KnownFile> KNOWN_FILES = List.of(
+            // ---- 核心模块 config/deltanexus/core/ ----
             new KnownFile(Module.CORE, "global_lore.json", false, false),
             new KnownFile(Module.CORE, "safe_box_restrictions.json", false, false),
             new KnownFile(Module.CORE, "workbenches.json", false, false),
             new KnownFile(Module.CORE, "map_preview.json", false, false),
+            new KnownFile(Module.CORE, "hud.json", false, false),
+            // ---- 网格模块 config/deltanexus/grid/ ----
             new KnownFile(Module.GRID, "upgrade_tree.json", false, false),
             new KnownFile(Module.GRID, "recipes", true, false),
             new KnownFile(Module.GRID, "deltanexus-sizes.json", false, true),
             new KnownFile(Module.GRID, "grid_classes.json", false, false),
             new KnownFile(Module.GRID, "gear.json", false, false),
+            // ---- 模组根 config/deltanexus/（新旧同路径） ----
             new KnownFile(Module.ROOT, "permissions.json", false, false),
+            new KnownFile(Module.ROOT, "world_rules.json", false, false),
+            new KnownFile(Module.ROOT, "trade.json", false, false),
+            new KnownFile(Module.ROOT, "trade-stock.json", false, false),
+            new KnownFile(Module.ROOT, "global.json", false, false),
+            new KnownFile(Module.ROOT, "logging.json", false, false),
+            new KnownFile(Module.ROOT, "lock_demo.json", false, false),
+            new KnownFile(Module.ROOT, "decrypt_demo.json", false, false),
+            // ---- DFS config/deltanexus/dfs/ ----
             new KnownFile(Module.DFS, "dfs_workbench.json", false, false),
+            new KnownFile(Module.DFS, "dfs_link.json", false, false),
+            // ---- 刷怪器 config/deltanexus/spawner/ ----
             new KnownFile(Module.SPAWNER, "spawners.json", false, false),
-            new KnownFile(Module.SPAWNER, "groups.json", false, false)
+            new KnownFile(Module.SPAWNER, "groups.json", false, false),
+            // ---- 战局 config/deltanexus/match/ ----
+            // match/global.json 与根下刷兵的 global.json 同名不同物：不按同名平铺迁移
+            new KnownFile(Module.MATCH, "global.json", false, false, false),
+            new KnownFile(Module.MATCH, "bot_presets.json", false, false),
+            new KnownFile(Module.MATCH, "raids", true, false),
+            // ---- 撤离点 / 战利品 / 物品价值 / 解谜容器 ----
+            new KnownFile(Module.EXTRACT, "points.json", false, false),
+            new KnownFile(Module.LOOT, "tables.json", false, false),
+            new KnownFile(Module.VALUE, "item_values.json", false, false),
+            new KnownFile(Module.CONTAINER, "puzzle_containers.json", false, false)
     );
 
     /** 串行化迁移（多线程首次初始化时避免同一文件被并发改名的噪音日志）。 */
@@ -305,9 +342,11 @@ public final class ConfigPaths {
     /** 旧位置候选（按优先级：模组根扁平 → 模组根的上一级 config/，仅显式声明的条目）。 */
     private List<Path> legacyCandidates(KnownFile known) {
         List<Path> out = new ArrayList<>(2);
-        Path flat = legacy(known.fileName);
-        if (!samePath(flat, of(known.module, known.fileName))) {
-            out.add(flat);
+        if (known.legacyFlat) {
+            Path flat = legacy(known.fileName);
+            if (!samePath(flat, of(known.module, known.fileName))) {
+                out.add(flat);
+            }
         }
         Path parent = base.getParent();
         if (known.legacyAtConfigRoot && parent != null) {

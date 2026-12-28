@@ -994,6 +994,84 @@ public final class CfgSchemaProvider {
                     }
                     return null;
                 }
+                case "gridclass": {
+                    JsonElement classesEl = json.get("classes");
+                    if (classesEl != null) {
+                        if (!classesEl.isJsonObject()) {
+                            return "grid_classes.json 的 classes 必须是对象";
+                        }
+                        for (var entry : classesEl.getAsJsonObject().entrySet()) {
+                            JsonElement value = entry.getValue();
+                            if (value == null || !value.isJsonArray()
+                                    || value.getAsJsonArray().size() < 3) {
+                                return "颜色类 " + entry.getKey() + " 必须是 [R,G,B] 或 [R,G,B,A]";
+                            }
+                        }
+                    }
+                    JsonElement itemsEl = json.get("items");
+                    if (itemsEl != null && !itemsEl.isJsonObject()) {
+                        return "grid_classes.json 的 items 必须是对象";
+                    }
+                    JsonElement secondsEl = json.get("search_seconds");
+                    if (secondsEl != null && !secondsEl.isJsonObject()) {
+                        return "grid_classes.json 的 search_seconds 必须是对象";
+                    }
+                    return null;
+                }
+                case "upgrade": {
+                    for (String key : new String[]{"warehouse_upgrades", "safe_box_upgrades"}) {
+                        JsonElement element = json.get(key);
+                        if (element != null && !element.isJsonNull() && !element.isJsonArray()) {
+                            return "upgrade_tree.json 的 " + key + " 必须是数组";
+                        }
+                    }
+                    return null;
+                }
+                case "lore": {
+                    JsonElement rulesEl = json.get("rules");
+                    if (rulesEl != null && !rulesEl.isJsonArray()) {
+                        return "global_lore.json 的 rules 必须是数组";
+                    }
+                    return null;
+                }
+                case "safebox": {
+                    JsonElement rulesEl = json.get("restrictions");
+                    if (rulesEl != null && !rulesEl.isJsonArray()) {
+                        return "safe_box_restrictions.json 的 restrictions 必须是数组";
+                    }
+                    return null;
+                }
+                case "sizes": {
+                    for (var entry : json.entrySet()) {
+                        JsonElement value = entry.getValue();
+                        if (value == null || !value.isJsonObject()) {
+                            return "物品 " + entry.getKey() + " 的尺寸必须是 {w,h} 对象";
+                        }
+                        JsonObject obj = value.getAsJsonObject();
+                        for (String side : new String[]{"w", "h"}) {
+                            JsonElement v = obj.get(side);
+                            if (v != null && (!v.isJsonPrimitive()
+                                    || !v.getAsJsonPrimitive().isNumber())) {
+                                return "物品 " + entry.getKey() + " 的 " + side + " 必须是数字";
+                            }
+                        }
+                    }
+                    return null;
+                }
+                case "workbenches": {
+                    JsonElement listEl = json.get("workbenches");
+                    if (listEl != null && !listEl.isJsonArray()) {
+                        return "workbenches.json 的 workbenches 必须是数组";
+                    }
+                    if (listEl != null) {
+                        for (JsonElement el : listEl.getAsJsonArray()) {
+                            if (!el.isJsonObject() || !el.getAsJsonObject().has("id")) {
+                                return "工作台条目必须是带 id 的对象";
+                            }
+                        }
+                    }
+                    return null;
+                }
                 default:
                     // 其余页面没有专门的 fromJson，靠 JSON 合法性兜底（能读出 JsonObject 就算合法）
                     return null;
@@ -1075,6 +1153,31 @@ public final class CfgSchemaProvider {
                     g.add("groups", new JsonObject());
                     return g;
                 }
+                // 30 期批次 3：以下页面以前落 default 返回空对象，文件不存在时编辑器
+                // 连一个字段骨架都没有。直接用内存里的当前配置当骨架（模块 reload 后就在内存里）。
+                case "trade":
+                    return com.deltanexus.system.trade.TradeConfig.get().toJson();
+                case "gridclass":
+                    return com.deltanexus.system.grid.GridClassConfig.toJson();
+                case "upgrade":
+                    return com.deltanexus.system.config.UpgradeConfig.get().toJson();
+                case "lore":
+                    return com.deltanexus.system.config.GlobalLoreConfig.get().toJson();
+                case "safebox":
+                    return com.deltanexus.system.config.SafeBoxRestrictions.toJson();
+                case "sizes":
+                    return com.deltanexus.system.grid.ItemSizeConfig.toJson();
+                case "workbenches":
+                    return com.deltanexus.system.common.WorkbenchRegistry.get().toJson();
+                case "spawner": {
+                    JsonObject sp = new JsonObject();
+                    JsonObject example = new JsonObject();
+                    example.addProperty("entity", "minecraft:zombie");
+                    example.addProperty("count", "1");
+                    example.add("points", new com.google.gson.JsonArray());
+                    sp.add("example", example);
+                    return sp;
+                }
                 default:
                     return new JsonObject();
             }
@@ -1125,6 +1228,25 @@ public final class CfgSchemaProvider {
                 case "spawner":
                 case "spawngroups":
                     com.deltanexus.system.spawner.SpawnerManager.reloadCached();
+                    break;
+                // 30 期批次 3：这几页以前没有 reload，保存后内存不跟着变（显示已保存、实际没生效）。
+                case "gridclass":
+                    com.deltanexus.system.grid.GridClassConfig.load();
+                    break;
+                case "upgrade":
+                    com.deltanexus.system.config.UpgradeConfig.get().reload();
+                    break;
+                case "lore":
+                    com.deltanexus.system.config.GlobalLoreConfig.get().reload();
+                    break;
+                case "safebox":
+                    com.deltanexus.system.config.SafeBoxRestrictions.reload();
+                    break;
+                case "sizes":
+                    com.deltanexus.system.grid.ItemSizeConfig.load();
+                    break;
+                case "workbenches":
+                    com.deltanexus.system.common.WorkbenchRegistry.get().reload();
                     break;
                 default:
                     // 其余页面没有独立 reload（静态配置或懒加载），不需要处理

@@ -122,8 +122,9 @@ public class B7ConfigSchemaTests {
             JsonObject defaults = CfgSchemaProvider.snapshot(id, "");
             CfgSchemaDiff.Coverage coverage = CfgSchemaDiff.coverage(schema.fields(), defaults);
             if (coverage.total() <= 0) {
-                // 默认配置是空对象（如 grid 的 sizes）时没有分母，跳过
-                continue;
+                // 30 期批次 3：每页都有默认骨架了，空对象说明 defaultFor 没接上
+                helper.fail("配置页默认快照为空，无法判断覆盖率：" + id);
+                return;
             }
             totalCovered += coverage.covered();
             totalPaths += coverage.total();

@@ -159,34 +159,35 @@ public final class CommandDN {
 
     /** {@code /dn help <模块>} 的模块名补全（W14：分组帮助页；B8 起补 admin）。 */
     private static final SuggestionProvider<CommandSourceStack> HELP_MODULES = (ctx, builder) -> {
-        builder.suggest("admin", Component.literal("管理指令统一入口"));
-        builder.suggest("open", Component.literal("打开界面"));
-        builder.suggest("reload", Component.literal("重载全部配置"));
-        builder.suggest("export", Component.literal("导出配置备份"));
-        builder.suggest("setting", Component.literal("全局设置"));
-        builder.suggest("warehouse", Component.literal("仓库配置"));
-        builder.suggest("info", Component.literal("当前配置概览"));
-        builder.suggest("workbench", Component.literal("工作台管理"));
-        builder.suggest("recipe", Component.literal("配方管理"));
-        builder.suggest("tree", Component.literal("升级树管理"));
-        builder.suggest("data", Component.literal("玩家数据"));
-        builder.suggest("safe", Component.literal("安全箱配置"));
-        builder.suggest("perm", Component.literal("权限管理"));
-        builder.suggest("feature", Component.literal("功能总开关"));
-        builder.suggest("grid", Component.literal("网格背包配置"));
-        builder.suggest("class", Component.literal("物品分类颜色"));
-        builder.suggest("trade", Component.literal("交易行管理"));
-        builder.suggest("gear", Component.literal("背包装备"));
-        builder.suggest("lore", Component.literal("全局 lore"));
-        builder.suggest("world", Component.literal("世界规则"));
-        builder.suggest("raid", Component.literal("搜打撤战局"));
-        builder.suggest("loot", Component.literal("战利品表"));
-        builder.suggest("door", Component.literal("门禁（受管门/卡）"));
-        builder.suggest("dfs", Component.literal("DFS 改枪台兑换规则"));
-        builder.suggest("spawner", Component.literal("刷兵运行入口"));
-        builder.suggest("tool", Component.literal("配置标记棒"));
-        builder.suggest("migrate", Component.literal("旧配置迁移"));
-        builder.suggest("help", Component.literal("本帮助"));
+        builder.suggest("admin", Component.translatable("msg.dn.help.module.admin"));
+        builder.suggest("open", Component.translatable("msg.dn.help.module.open"));
+        builder.suggest("reload", Component.translatable("msg.dn.help.module.reload"));
+        builder.suggest("export", Component.translatable("msg.dn.help.module.export"));
+        builder.suggest("setting", Component.translatable("msg.dn.help.module.setting"));
+        builder.suggest("warehouse", Component.translatable("msg.dn.help.module.warehouse"));
+        builder.suggest("info", Component.translatable("msg.dn.help.module.info"));
+        builder.suggest("workbench", Component.translatable("msg.dn.help.module.workbench"));
+        builder.suggest("recipe", Component.translatable("msg.dn.help.module.recipe"));
+        builder.suggest("tree", Component.translatable("msg.dn.help.module.tree"));
+        builder.suggest("data", Component.translatable("msg.dn.help.module.data"));
+        builder.suggest("safe", Component.translatable("msg.dn.help.module.safe"));
+        builder.suggest("perm", Component.translatable("msg.dn.help.module.perm"));
+        builder.suggest("feature", Component.translatable("msg.dn.help.module.feature"));
+        builder.suggest("grid", Component.translatable("msg.dn.help.module.grid"));
+        builder.suggest("class", Component.translatable("msg.dn.help.module.class"));
+        builder.suggest("trade", Component.translatable("msg.dn.help.module.trade"));
+        builder.suggest("gear", Component.translatable("msg.dn.help.module.gear"));
+        builder.suggest("lore", Component.translatable("msg.dn.help.module.lore"));
+        builder.suggest("world", Component.translatable("msg.dn.help.module.world"));
+        builder.suggest("raid", Component.translatable("msg.dn.help.module.raid"));
+        builder.suggest("loot", Component.translatable("msg.dn.help.module.loot"));
+        builder.suggest("door", Component.translatable("msg.dn.help.module.door"));
+        builder.suggest("dfs", Component.translatable("msg.dn.help.module.dfs"));
+        builder.suggest("botpreset", Component.translatable("msg.dn.help.module.botpreset"));
+        builder.suggest("spawner", Component.translatable("msg.dn.help.module.spawner"));
+        builder.suggest("tool", Component.translatable("msg.dn.help.module.tool"));
+        builder.suggest("migrate", Component.translatable("msg.dn.help.module.migrate"));
+        builder.suggest("help", Component.translatable("msg.dn.help.module.help"));
         return builder.buildFuture();
     };
 
@@ -199,8 +200,9 @@ public final class CommandDN {
         dispatcher.register(Commands.literal("dn")
                 // 裸 /dn 打印同一份总览（W14：此前裸 /dn 报「命令不完整」）
                 .executes(ctx -> help(ctx.getSource()))
-                // open：打开界面
+                // open：打开界面（裸 /dn open 也给 help）
                 .then(Commands.literal("open")
+                        .executes(ctx -> helpOpen(ctx.getSource()))
                         .then(Commands.literal("help").executes(ctx -> helpOpen(ctx.getSource())))
                         .then(Commands.literal("warehouse")
                                 .executes(ctx -> openWarehouse(ctx.getSource())))
@@ -903,7 +905,7 @@ public final class CommandDN {
     private static final String[] ADMIN_MIRROR = {
             "open", "setting", "warehouse", "info", "workbench", "recipe", "tree", "data",
             "safe", "perm", "feature", "grid", "class", "trade", "gear", "lore",
-            "world", "raid", "loot", "door", "dfs", "spawner", "tool",
+            "world", "raid", "loot", "door", "dfs", "botpreset", "spawner", "tool",
             "migrate", "reload", "export",
     };
 
@@ -1185,81 +1187,96 @@ public final class CommandDN {
 
     /**
      * 查看当前全部配置（2.0.7Alpha 分节排版：全局/仓库/安全箱/权限/格式背包/其他）。
-     * 与旧版单行堆积不同，逐项分行 + 着色，管理员一眼可读。
+     * 与旧版单行堆积不同，逐项分行 + 着色，管理员一眼可读；全部文案走 lang 键，按玩家语言显示。
      */
     private static int info(CommandSourceStack source) {
-        StringBuilder sb = new StringBuilder("§e========== 三角联结配置 ==========§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.header"), false);
 
         // 全局设置
-        sb.append("§a[全局设置]§r\n");
-        sb.append("  §7速度倍率§r: §f").append(ModConfig.timeMultiplier()).append("x§r")
-                .append("  §7并行队列§r: §f").append(ModConfig.maxQueueSize()).append("§r")
-                .append("  §7计时模式§r: §f")
-                .append(ModConfig.onlineMode() ? "在线，仅在线计时" : "离线，离线照常计时").append("§r\n");
-        sb.append("  §7货币§r: §f").append(currencySummary()).append("§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.global"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.global",
+                ModConfig.timeMultiplier(),
+                ModConfig.maxQueueSize(),
+                Component.translatable(ModConfig.onlineMode()
+                        ? "msg.dn.info.mode.online" : "msg.dn.info.mode.offline")), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.currency", currencySummary()), false);
 
         // 仓库
-        sb.append("§a[仓库]§r\n");
-        sb.append("  §7升级树最大等级§r: §fLv").append(UpgradeConfig.get().maxLevel()).append("§r")
-                .append("  §7总行数§r: §f").append(ModConfig.warehouseRows()).append("§r")
-                .append("  §70级解锁§r: §f").append(ModConfig.baseSlots()).append(" 格§r")
-                .append("  §7总容量§r: §f").append(ModConfig.warehouseRows() * 9).append(" 格§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.warehouse"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.warehouse",
+                UpgradeConfig.get().maxLevel(),
+                ModConfig.warehouseRows(),
+                ModConfig.baseSlots(),
+                ModConfig.warehouseRows() * 9), false);
 
         // 安全箱
-        sb.append("§a[安全箱]§r\n");
-        sb.append("  §7默认尺寸§r: §f").append(ModConfig.safeBoxWidth()).append("x").append(ModConfig.safeBoxHeight()).append("§r")
-                .append("  §7升级树最大等级§r: §fLv").append(UpgradeConfig.get().safeMaxLevel()).append("§r")
-                .append("  §7NBT限制§r: §f").append(com.deltanexus.system.config.SafeBoxRestrictions.size()).append(" 条§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.safebox"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.safebox",
+                ModConfig.safeBoxWidth(),
+                ModConfig.safeBoxHeight(),
+                UpgradeConfig.get().safeMaxLevel(),
+                com.deltanexus.system.config.SafeBoxRestrictions.size()), false);
 
         // 权限
-        sb.append("§a[权限默认]§r\n");
-        sb.append("  §7OP豁免§r=§f").append(PermissionManager.opExempt() ? "是" : "否").append("§r")
-                .append("  §7仓库§r=§f").append(PermissionManager.defaultWarehouse() ? "允许" : "拒绝").append("§r")
-                .append("  §7工作台§r=§f").append(PermissionManager.defaultWorkbench() ? "允许" : "拒绝").append("§r")
-                .append("  §7特勤处§r=§f").append(PermissionManager.defaultSpecial() ? "允许" : "拒绝").append("§r")
-                .append("  §7安全箱§r=§f").append(PermissionManager.defaultSafeBox() ? "允许" : "拒绝").append("§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.perm"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.perm",
+                yesNoText(PermissionManager.opExempt()),
+                boolText(PermissionManager.defaultWarehouse()),
+                boolText(PermissionManager.defaultWorkbench()),
+                boolText(PermissionManager.defaultSpecial()),
+                boolText(PermissionManager.defaultSafeBox())), false);
 
         // 格式背包
-        sb.append("§a[格式背包]§r\n");
-        sb.append("  §7快捷栏规则§r: §f").append(String.join(",", com.deltanexus.system.grid.GridConfig.rules())).append("§r\n");
-        sb.append("  §7自定义尺寸§r: §f").append(com.deltanexus.system.grid.ItemSizeConfig.allCustom().size()).append(" 个§r")
-                .append("  §7类§r: §f").append(com.deltanexus.system.grid.GridClassConfig.allClasses().size()).append(" 个§r")
-                .append("  §7已归属物品§r: §f").append(com.deltanexus.system.grid.GridClassConfig.allItemClasses().size()).append(" 个§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.grid"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.grid",
+                String.join(",", com.deltanexus.system.grid.GridConfig.rules()),
+                com.deltanexus.system.grid.ItemSizeConfig.allCustom().size(),
+                com.deltanexus.system.grid.GridClassConfig.allClasses().size(),
+                com.deltanexus.system.grid.GridClassConfig.allItemClasses().size()), false);
 
         // 其他
-        sb.append("§a[其他]§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.section.other"), false);
         int online = source.getServer() != null ? source.getServer().getPlayerList().getPlayers().size() : 0;
-        sb.append("  §7在线玩家§r: §f").append(online).append("§r\n");
-        sb.append("  §7模组版本§r: §f").append(modVersion()).append("§r\n");
-
-        source.sendSuccess(() -> Component.literal(sb.toString()), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.info.other", online, modVersion()), false);
         return 1;
     }
 
+    /** 允许 / 拒绝的本地化文本（信息总览用）。 */
+    private static Component boolText(boolean value) {
+        return Component.translatable(value ? "msg.dn.info.allow" : "msg.dn.info.deny");
+    }
+
+    /** 是 / 否的本地化文本（信息总览用）。 */
+    private static Component yesNoText(boolean value) {
+        return Component.translatable(value ? "msg.dn.info.yes" : "msg.dn.info.no");
+    }
+
     /** 货币类型摘要（含可用性自诊断）。 */
-    private static String currencySummary() {
+    private static Component currencySummary() {
         String type = ModConfig.currencyType();
         switch (type) {
             case "vault" -> {
                 return CurrencyManager.isVaultAvailable()
-                        ? "vault，Vault 经济提供者已连接"
+                        ? Component.translatable("msg.dn.info.currency.vault.ok")
                         : (CurrencyManager.isVaultApiPresent()
-                                ? "vault，未找到经济提供者" : "vault，未检测到 Vault API");
+                                ? Component.translatable("msg.dn.info.currency.vault.no_provider")
+                                : Component.translatable("msg.dn.info.currency.vault.no_api"));
             }
             case "playerpoints" -> {
                 return CurrencyManager.isPlayerPointsAvailable()
-                        ? "playerpoints，点券插件已连接" : "playerpoints，插件不可用";
+                        ? Component.translatable("msg.dn.info.currency.playerpoints.ok")
+                        : Component.translatable("msg.dn.info.currency.playerpoints.unavailable");
             }
             case "scoreboard" -> {
-                return "scoreboard，计分板 " + ModConfig.currencyScoreboard();
+                return Component.translatable("msg.dn.info.currency.scoreboard", ModConfig.currencyScoreboard());
             }
             case InternalEconomy.CURRENCY_ID -> {
                 return InternalEconomy.isReady()
-                        ? "nexus，模组内置 N币（economy.json 已加载）"
-                        : "nexus，模组内置 N币（余额存储未就绪）";
+                        ? Component.translatable("msg.dn.info.currency.nexus.ready")
+                        : Component.translatable("msg.dn.info.currency.nexus.not_ready");
             }
             default -> {
-                return "scoreboard，计分板 " + ModConfig.currencyScoreboard();
+                return Component.translatable("msg.dn.info.currency.scoreboard", ModConfig.currencyScoreboard());
             }
         }
     }
@@ -2313,6 +2330,7 @@ public final class CommandDN {
             case "loot" -> "msg.dn.help.loot";
             case "door" -> "msg.dn.help.door";
             case "dfs" -> "msg.dn.help.dfs";
+            case "botpreset" -> "msg.dn.help.botpreset";
             case "spawner" -> "msg.dn.help.spawner";
             case "tool" -> "msg.dn.help.tool";
             case "migrate" -> "msg.dn.migrate.help";
@@ -2334,44 +2352,43 @@ public final class CommandDN {
     /** 查看自定义物品尺寸与快捷栏规则。 */
     private static int gridList(CommandSourceStack source) {
         java.util.LinkedHashMap<String, int[]> sizes = com.deltanexus.system.grid.ItemSizeConfig.allCustom();
-        StringBuilder sb = new StringBuilder("§e=== 格式背包配置 ===§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.grid.list.header"), false);
         if (sizes.isEmpty()) {
-            sb.append("§7自定义物品尺寸：无，全部按默认 1x1§r\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.grid.list.sizes_empty"), false);
         } else {
-            sb.append("§a自定义物品尺寸§r:\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.grid.list.sizes_header"), false);
             for (java.util.Map.Entry<String, int[]> e : sizes.entrySet()) {
-                sb.append("  ").append(e.getKey()).append(" -> ")
-                        .append(e.getValue()[0]).append("x").append(e.getValue()[1]).append("\n");
+                String line = "  " + e.getKey() + " -> " + e.getValue()[0] + "x" + e.getValue()[1];
+                source.sendSuccess(() -> Component.literal(line), false);
             }
         }
-        sb.append("§a快捷栏规则§r: ").append(String.join(", ", com.deltanexus.system.grid.GridConfig.rules()));
-        sb.append("\n§a已注册模组容器§r: ")
-                .append(com.deltanexus.system.grid.GridRegistry.registeredNames().isEmpty()
-                        ? "§7无（原版容器与玩家背包/仓库/安全箱为内置注册）§r"
-                        : String.join(", ", com.deltanexus.system.grid.GridRegistry.registeredNames()));
-        sb.append("\n§a兼容开关 legacy_any_container§r: ")
-                .append(com.deltanexus.system.grid.GridConfig.legacyAnyContainer() ? "§a开§r" : "§7关§r");
-        source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.grid.list.hotbar",
+                String.join(", ", com.deltanexus.system.grid.GridConfig.rules())), false);
+        java.util.Set<String> names = com.deltanexus.system.grid.GridRegistry.registeredNames();
+        source.sendSuccess(() -> names.isEmpty()
+                ? Component.translatable("msg.dn.grid.list.containers_none")
+                : Component.translatable("msg.dn.grid.list.containers",
+                        String.join(", ", names)), false);
+        source.sendSuccess(() -> Component.translatable(com.deltanexus.system.grid.GridConfig.legacyAnyContainer()
+                ? "msg.dn.grid.list.legacy_on" : "msg.dn.grid.list.legacy_off"), false);
         return 1;
     }
 
     /** 列出已注册的模组容器（0.3.0Beta）。 */
     private static int gridContainers(CommandSourceStack source) {
         java.util.Set<String> names = com.deltanexus.system.grid.GridRegistry.registeredNames();
-        StringBuilder sb = new StringBuilder("§e=== 网格容器注册 ===§r\n");
-        sb.append("§7内置：玩家背包 / 仓库 / 安全箱 / 原版 ≥9 格容器（合成格除外）§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.grid.containers.header"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.grid.containers.builtin"), false);
         if (names.isEmpty()) {
-            sb.append("§7模组容器：无（用 /dn grid register <类名> 添加）§r");
+            source.sendSuccess(() -> Component.translatable("msg.dn.grid.containers.none"), false);
         } else {
-            sb.append("§a模组容器§r:\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.grid.containers.list_header"), false);
             for (String n : names) {
-                sb.append("  ").append(n).append("\n");
+                source.sendSuccess(() -> Component.literal("  " + n), false);
             }
         }
-        sb.append("\n§acommon.toml legacy_any_container§r: ")
-                .append(com.deltanexus.system.grid.GridConfig.legacyAnyContainer()
-                        ? "§a开（所有 ≥9 格容器一律接管）§r" : "§7关（仅原版 + 已注册）§r");
-        source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
+        source.sendSuccess(() -> Component.translatable(com.deltanexus.system.grid.GridConfig.legacyAnyContainer()
+                ? "msg.dn.grid.containers.legacy_on" : "msg.dn.grid.containers.legacy_off"), false);
         return 1;
     }
 
@@ -2398,7 +2415,7 @@ public final class CommandDN {
     /** 设置主手物品占用尺寸（1 ~ 9 x 1 ~ 9，写入 deltanexus-sizes.json 并同步客户端；2.1Alpha 不再需要物品 ID）。 */
     private static int gridSize(CommandSourceStack source, int w, int h) {
         if (!(source.getEntity() instanceof ServerPlayer sp)) {
-            source.sendFailure(Component.literal("该指令需由玩家执行，需手持物品"));
+            source.sendFailure(Component.translatable("msg.dn.grid.player_only_held"));
             return 0;
         }
         HeldItem held = HeldItem.of(sp);
@@ -2445,43 +2462,40 @@ public final class CommandDN {
         var seconds = com.deltanexus.system.grid.GridClassConfig.allSearchSeconds();
         boolean searchByClass = com.deltanexus.system.grid.GridClassConfig.searchClassSecondsEnabled();
         double fallback = com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds();
-        StringBuilder sb = new StringBuilder("§e=== 物品类配置 ===§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.list.header"), false);
         if (classes.isEmpty()) {
-            sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> [A] 添加（A = 透明度，缺省 255）§r\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.list.empty"), false);
         } else {
-            sb.append("§a类§r:\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.list.classes_header"), false);
             for (java.util.Map.Entry<String, int[]> e : classes.entrySet()) {
                 int[] v = e.getValue();
-                sb.append("  ").append(e.getKey()).append(" -> ");
-                if (v.length >= 4) {
-                    sb.append("RGBA(").append(v[0]).append(",").append(v[1]).append(",")
-                            .append(v[2]).append(",").append(v[3]).append(")");
-                } else {
-                    sb.append("RGB(").append(v[0]).append(",").append(v[1]).append(",")
-                            .append(v[2]).append(")");
-                }
+                String color = v.length >= 4
+                        ? "RGBA(" + v[0] + "," + v[1] + "," + v[2] + "," + v[3] + ")"
+                        : "RGB(" + v[0] + "," + v[1] + "," + v[2] + ")";
                 // W22（用户 m06309）：类时长与默认时长的优先级
                 Double sec = seconds.get(e.getKey());
-                if (!searchByClass) {
-                    sb.append("  搜刮§7" ).append(fallback).append("s（类时长已关闭）§r\n");
-                } else if (sec == null) {
-                    sb.append("  搜刮§7").append(fallback).append("s（未配置，回落兜底）§r\n");
-                } else {
-                    sb.append("  搜刮§a").append(sec).append("s§r\n");
-                }
+                Component suffix = !searchByClass
+                        ? Component.translatable("msg.dn.class.list.search_disabled", fallback)
+                        : (sec == null
+                                ? Component.translatable("msg.dn.class.list.search_fallback", fallback)
+                                : Component.translatable("msg.dn.class.list.search_set", sec));
+                Component line = Component.literal("  " + e.getKey() + " -> " + color).append(suffix);
+                source.sendSuccess(() -> line, false);
             }
         }
-        sb.append("§7类时长优先: ").append(searchByClass ? "启用" : "关闭")
-                .append("，兜底 ").append(fallback).append("s；用 /dn class search 调整§r\n");
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.list.search_summary",
+                Component.translatable(searchByClass
+                        ? "msg.dn.class.list.search_on" : "msg.dn.class.list.search_off"),
+                fallback), false);
         if (items.isEmpty()) {
-            sb.append("§7物品归属：无，使用默认灰色背景§r");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.list.items_empty"), false);
         } else {
-            sb.append("§a物品归属§r:\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.list.items_header"), false);
             for (java.util.Map.Entry<String, String> e : items.entrySet()) {
-                sb.append("  ").append(e.getKey()).append(" -> ").append(e.getValue()).append("\n");
+                String line = "  " + e.getKey() + " -> " + e.getValue();
+                source.sendSuccess(() -> Component.literal(line), false);
             }
         }
-        source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
         return 1;
     }
 
@@ -2494,30 +2508,27 @@ public final class CommandDN {
     private static int classSearchList(CommandSourceStack source) {
         var seconds = com.deltanexus.system.grid.GridClassConfig.allSearchSeconds();
         var classes = com.deltanexus.system.grid.GridClassConfig.allClasses();
-        StringBuilder sb = new StringBuilder("§e=== 搜刮单格时长 ===§r\n");
         boolean enabled = com.deltanexus.system.grid.GridClassConfig.searchClassSecondsEnabled();
-        sb.append("§a类时长优先§r: ").append(enabled ? "§2启用" : "§c关闭")
-                .append("§r（")
-                .append(enabled ? "先取物品所属类的时长，类没配则回落兜底" : "全部物品走兜底时长")
-                .append("）\n");
-        sb.append("§a兜底时长§r: ")
-                .append(com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds()).append(" 秒\n");
+        double fallback = com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds();
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.list.header"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.list.mode",
+                Component.translatable(enabled
+                        ? "msg.dn.class.search.list.on" : "msg.dn.class.search.list.off"),
+                Component.translatable(enabled
+                        ? "msg.dn.class.search.list.mode_class" : "msg.dn.class.search.list.mode_all")), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.class.search.list.default", fallback), false);
         if (classes.isEmpty()) {
-            sb.append("§7无类，用 /dn class set <类名> <R> <G> <B> 添加§r");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.search.list.empty"), false);
         } else {
-            sb.append("§a各类时长§r:\n");
+            source.sendSuccess(() -> Component.translatable("msg.dn.class.search.list.classes_header"), false);
             for (String name : classes.keySet()) {
                 Double value = seconds.get(name);
-                sb.append("  ").append(name).append(" -> ");
-                if (value == null) {
-                    sb.append("§7未配置（回落兜底 ").append(
-                            com.deltanexus.system.grid.GridClassConfig.searchDefaultSeconds()).append(" 秒）§r\n");
-                } else {
-                    sb.append(value).append(" 秒\n");
-                }
+                Component line = Component.literal("  " + name + " -> ").append(value == null
+                        ? Component.translatable("msg.dn.class.search.list.unset", fallback)
+                        : Component.translatable("msg.dn.class.search.list.value", value));
+                source.sendSuccess(() -> line, false);
             }
         }
-        source.sendSuccess(() -> Component.literal(sb.toString().trim()), false);
         return 1;
     }
 

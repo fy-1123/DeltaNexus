@@ -31,7 +31,7 @@ import net.minecraft.network.chat.Component;
  * /dn config loot       打开「战利品表级配置」页
  * /dn config door       打开「门禁配置」页
  * /dn config dfs        打开「DFS 改枪台兑换规则」页
- * /dn config edit &lt;页&gt; [文件]  打开通用配置编辑器（16 个配置页共用）
+ * /dn config edit &lt;页&gt; [文件]  打开通用配置编辑器（18 个配置页共用）
  * </pre>
  *
  * <p><b>通用配置编辑器（B7）</b>：{@code edit} 这一个子命令覆盖其余全部配置页——战局、爆破、战局全局、
@@ -102,13 +102,8 @@ public final class ClientConfigCommand {
     private static String pendingEditPage = "";
     private static String pendingEditFile = "";
 
-    /** 18 个配置页 id（与 {@code CfgSchemas.pageIds()} 保持一致；客户端不加载服务端 schema 类）。 */
-    private static final String[] PAGE_IDS = {
-            "raid", "matchglobal", "extract", "loot", "worldrules", "value",
-            "puzzle", "trade", "gridclass", "upgrade", "lore",
-            "safebox", "dfs", "botpresets", "sizes", "workbenches",
-            "spawner", "spawngroups"
-    };
+    /** 配置页 id：直接从 schema 注册表派生，不再手抄镜像（加页只改 CfgSchemas）。 */
+    private static final String[] PAGE_IDS = CfgSchemas.pageIds().toArray(new String[0]);
 
     /** 页面 id 的补全（顺序与 {@link #PAGE_IDS} 一致，也就是游戏内菜单顺序）。 */
     private static final SuggestionProvider<CommandSourceStack> PAGE_SUGGESTIONS =
@@ -138,6 +133,8 @@ public final class ClientConfigCommand {
                 .then(Commands.literal(DFS)
                         .executes(context -> openDfs(context.getSource())))
                 .then(Commands.literal(EDIT)
+                        // 不带页参数时打印配置页总览（与 /dn config 的 help 一致）
+                        .executes(context -> list(context.getSource()))
                         .then(Commands.argument(ARG_PAGE, StringArgumentType.word())
                                 .suggests(PAGE_SUGGESTIONS)
                                 .executes(context -> openEdit(context.getSource(),
@@ -537,12 +534,23 @@ public final class ClientConfigCommand {
         return openGenericPage("raid", "");
     }
 
-    /** 通用配置编辑器支持的页 id（供统一功能大厅列出「其他配置页」）。 */
+    /** 已有专属管理页的配置页：「其他配置页」网格里不再重复列出（/dn config edit 仍可打开）。 */
+    private static final String[] DEDICATED_PAGES = {
+            "raid", "extract", "loot", "worldrules", "trade", "spawner", "spawngroups", "dfs"
+    };
+
+    /** 通用配置编辑器支持的页 id（供统一功能大厅列出「其他配置页」；有专属页的已剔除）。 */
     public static java.util.List<String> pageIds() {
-        return java.util.Arrays.asList(PAGE_IDS);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String id : PAGE_IDS) {
+            if (!java.util.Arrays.asList(DEDICATED_PAGES).contains(id)) {
+                out.add(id);
+            }
+        }
+        return out;
     }
 
-    /** 打开通用配置编辑器的指定页（页 id 必须是 16 页之一）。 */
+    /** 打开通用配置编辑器的指定页（页 id 必须是 18 页之一）。 */
     public static boolean openGenericPage(String page, String file) {
         if (!readyForConfig()) {
             return false;
@@ -574,6 +582,9 @@ public final class ClientConfigCommand {
         pendingLootTable = "";
         pendingDoorDeadline = 0L;
         pendingDfsDeadline = 0L;
+        pendingBasicDeadline = 0L;
+        pendingTradeAdminDeadline = 0L;
+        pendingSpawnerAdminDeadline = 0L;
         pendingEditDeadline = 0L;
         pendingEditPage = "";
         pendingEditFile = "";
@@ -581,5 +592,8 @@ public final class ClientConfigCommand {
         ClientLootConfigState.clear();
         ClientDoorConfigState.clear();
         ClientDfsWorkbenchState.clear();
+        ClientBasicSettingsState.clear();
+        ClientTradeAdminState.clear();
+        ClientSpawnerAdminState.clear();
     }
 }

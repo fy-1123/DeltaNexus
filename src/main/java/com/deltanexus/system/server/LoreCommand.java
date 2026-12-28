@@ -21,7 +21,8 @@ import java.util.Locale;
  * {@code /dn lore} 指令树（0.5.1Beta 全局 lore，P8）。
  *
  * <p>与 {@code /dn gear}、{@code /dn spawner} 同级，整棵子树权限等级 2（OP）。
- * 规则写入 {@code config/deltanexus/global_lore.json} 并经 {@code LoreRuleService} 即时对在线玩家重新下发（虚 lore）。</p>
+ * 规则写入 {@code config/deltanexus/core/global_lore.json} 并经 {@code LoreRuleService}
+ * 即时对在线玩家重新下发（虚 lore）。</p>
  *
  * <pre>
  * /dn lore list                              列出全部规则
@@ -40,16 +41,19 @@ public final class LoreCommand {
     /** 规则 id 动态补全。 */
     private static final SuggestionProvider<CommandSourceStack> RULE_IDS = (ctx, b) -> {
         for (GlobalLoreConfig.Rule r : GlobalLoreConfig.get().rules()) {
-            b.suggest(r.id, Component.literal(r.item + (r.enabled ? "" : "（停用）")));
+            Component tip = r.enabled
+                    ? Component.literal(r.item)
+                    : Component.literal(r.item).append(Component.translatable("msg.dn.lore.suggest.disabled"));
+            b.suggest(r.id, tip);
         }
         return b.buildFuture();
     };
 
     /** 匹配模式补全。 */
     private static final SuggestionProvider<CommandSourceStack> MODES = (ctx, b) -> {
-        b.suggest("id", Component.literal("仅按物品 ID（忽略 NBT）"));
-        b.suggest("full_nbt", Component.literal("整份 NBT 完全匹配"));
-        b.suggest("partial_nbt", Component.literal("按 match_keys 部分匹配"));
+        b.suggest("id", Component.translatable("msg.dn.lore.suggest.mode.id"));
+        b.suggest("full_nbt", Component.translatable("msg.dn.lore.suggest.mode.full_nbt"));
+        b.suggest("partial_nbt", Component.translatable("msg.dn.lore.suggest.mode.partial_nbt"));
         return b.buildFuture();
     };
 
@@ -58,6 +62,8 @@ public final class LoreCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> loreNode() {
         return Commands.literal("lore")
+                // 裸 /dn lore 也给 help（与 /dn lore help 一致）
+                .executes(ctx -> help(ctx.getSource()))
                 .then(Commands.literal("help").executes(ctx -> help(ctx.getSource())))
                 .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("add")
@@ -115,26 +121,22 @@ public final class LoreCommand {
     private static int list(CommandSourceStack source) {
         List<GlobalLoreConfig.Rule> rules = GlobalLoreConfig.get().rules();
         if (rules.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("§7当前没有任何全局 lore 规则"), false);
+            source.sendSuccess(() -> Component.translatable("msg.dn.lore.list.empty"), false);
             return 1;
         }
-        StringBuilder sb = new StringBuilder("§e=== 全局 lore 规则（共 " + rules.size() + " 条）===§r");
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.list.header", rules.size()), false);
         for (GlobalLoreConfig.Rule r : rules) {
-            sb.append("\n§a").append(r.id)
-                    .append(r.enabled ? " §7[启用]" : " §c[停用]")
-                    .append(" §f").append(r.item)
-                    .append(" §7匹配: ").append(r.matchMode.key);
-            if (r.nbt != null && !r.nbt.isBlank()) {
-                sb.append(" §7NBT: §f").append(r.nbt);
-            }
-            sb.append("\n  §7lore: ");
-            if (r.lore.isEmpty()) {
-                sb.append("§8（空）");
-            } else {
-                sb.append(String.join(" §8| §r", r.lore));
-            }
+            Component state = Component.translatable(r.enabled
+                    ? "msg.dn.lore.state.enabled" : "msg.dn.lore.state.disabled");
+            Component nbt = (r.nbt != null && !r.nbt.isBlank())
+                    ? Component.translatable("msg.dn.lore.list.nbt", r.nbt)
+                    : Component.empty();
+            Component lore = r.lore.isEmpty()
+                    ? Component.translatable("msg.dn.lore.list.lore_empty")
+                    : Component.literal(String.join(" §8| §r", r.lore));
+            source.sendSuccess(() -> Component.translatable("msg.dn.lore.list.entry",
+                    r.id, state, r.item, r.matchMode.key, nbt, lore), false);
         }
-        source.sendSuccess(() -> Component.literal(sb.toString()), false);
         return 1;
     }
 
@@ -142,17 +144,17 @@ public final class LoreCommand {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack held = player.getMainHandItem();
         if (held.isEmpty()) {
-            source.sendFailure(Component.literal("§c请手持要匹配的物品（用于确定物品 ID）"));
+            source.sendFailure(Component.translatable("msg.dn.lore.add.no_held"));
             return 0;
         }
         String id = normalizeId(rawId);
         if (id.isEmpty()) {
-            source.sendFailure(Component.literal("§cid 只能包含小写字母、数字、下划线、点、连字符"));
+            source.sendFailure(Component.translatable("msg.dn.lore.add.bad_id"));
             return 0;
         }
         GlobalLoreConfig cfg = GlobalLoreConfig.get();
         if (cfg.idTaken(id)) {
-            source.sendFailure(Component.literal("§c规则 id 已存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.add.exists", id));
             return 0;
         }
         GlobalLoreConfig.Rule rule = new GlobalLoreConfig.Rule();
@@ -162,39 +164,40 @@ public final class LoreCommand {
         cfg.add(rule);
         cfg.save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a已新增全局 lore 规则 " + id + "（物品 " + rule.item + "）"), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.add.ok", id, rule.item), true);
         return 1;
     }
 
     private static int remove(CommandSourceStack source, String id) {
         GlobalLoreConfig cfg = GlobalLoreConfig.get();
         if (!cfg.remove(id)) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         cfg.save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a已删除全局 lore 规则 " + id), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.remove.ok", id), true);
         return 1;
     }
 
     private static int toggle(CommandSourceStack source, String id, boolean enabled) {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         rule.enabled = enabled;
         GlobalLoreConfig.get().save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + (enabled ? " 已启用" : " 已停用")), true);
+        source.sendSuccess(() -> Component.translatable(enabled
+                ? "msg.dn.lore.toggle.enabled" : "msg.dn.lore.toggle.disabled", id), true);
         return 1;
     }
 
     private static int item(CommandSourceStack source, String id, String itemId) throws CommandSyntaxException {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         String target = itemId;
@@ -202,28 +205,28 @@ public final class LoreCommand {
             ServerPlayer player = source.getPlayerOrException();
             ItemStack held = player.getMainHandItem();
             if (held.isEmpty()) {
-                source.sendFailure(Component.literal("§c请手持物品，或显式指定物品 ID"));
+                source.sendFailure(Component.translatable("msg.dn.lore.item.no_held"));
                 return 0;
             }
             target = idOf(held);
         }
         target = target.toLowerCase(Locale.ROOT);
         if (ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(target)) == null) {
-            source.sendFailure(Component.literal("§c未知物品 ID：" + target));
+            source.sendFailure(Component.translatable("msg.dn.lore.item.unknown", target));
             return 0;
         }
         rule.item = target;
         GlobalLoreConfig.get().save();
         applyToOnline(source);
         final String resolved = target;
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + " 匹配物品设为 " + resolved), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.item.ok", id, resolved), true);
         return 1;
     }
 
     private static int mode(CommandSourceStack source, String id, String modeStr) {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         NbtSpec.MatchMode mode = NbtSpec.MatchMode.parse(modeStr);
@@ -231,14 +234,14 @@ public final class LoreCommand {
         rule.normalizeMatch();
         GlobalLoreConfig.get().save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + " 匹配模式设为 " + mode.key), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.mode.ok", id, mode.key), true);
         return 1;
     }
 
     private static int nbt(CommandSourceStack source, String id, String nbt) {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         rule.nbt = nbt;
@@ -246,49 +249,38 @@ public final class LoreCommand {
         rule.normalizeMatch();
         GlobalLoreConfig.get().save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + " 的 NBT 模板已更新"), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.nbt.ok", id), true);
         return 1;
     }
 
     private static int lore(CommandSourceStack source, String id, String line) {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         rule.lore.add(line);
         GlobalLoreConfig.get().save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + " 已追加 lore（共 "
-                + rule.lore.size() + " 行）"), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.lore.ok", id, rule.lore.size()), true);
         return 1;
     }
 
     private static int clearLore(CommandSourceStack source, String id) {
         GlobalLoreConfig.Rule rule = GlobalLoreConfig.get().byId(id);
         if (rule == null) {
-            source.sendFailure(Component.literal("§c规则不存在：" + id));
+            source.sendFailure(Component.translatable("msg.dn.lore.not_found", id));
             return 0;
         }
         rule.lore.clear();
         GlobalLoreConfig.get().save();
         applyToOnline(source);
-        source.sendSuccess(() -> Component.literal("§a规则 " + id + " 的自定义 lore 已清空"), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.lore.clearlore.ok", id), true);
         return 1;
     }
 
     private static int help(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("""
-                §b/dn lore §7全局 lore（按 id / NBT 匹配为物品追加自定义 lore，写入 config/deltanexus/global_lore.json）
-                §f/dn lore list §7列出全部规则
-                §f/dn lore add <id> §7以手持物品新增规则
-                §f/dn lore remove <id> §7删除规则
-                §f/dn lore enable|disable <id> §7启用/停用规则
-                §f/dn lore item <id> [物品ID] §7设置匹配物品（缺省用主手物品）
-                §f/dn lore mode <id> <id|full_nbt|partial_nbt> §7设置匹配模式
-                §f/dn lore nbt <id> <nbt> §7设置 NBT 模板（SNBT）
-                §f/dn lore lore <id> <文本> §7追加一行自定义 lore
-                §f/dn lore clearlore <id> §7清空规则的自定义 lore"""), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.help.lore"), false);
         return 1;
     }
 

@@ -1,8 +1,8 @@
 package com.deltanexus.system.config.schema;
 
+import com.deltanexus.system.grid.GridClassConfig;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
-import com.deltanexus.system.match.worldrule.WorldFeature;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -205,12 +205,6 @@ public final class CfgSchemas {
                 "cfg.raid.bot_fill_enabled", "cfg.raid.bot_fill_enabled.hint"));
         fields.add(commandList("bot_pool", "bot_pool", "cfg.raid.bot_pool"));
 
-        // 并发
-        fields.add(CfgField.object("multi_open", "multi_open", "cfg.raid.multi_open", "", List.of(
-                CfgField.bool("enabled", "multi_open.enabled", "cfg.raid.multi_open.enabled"),
-                CfgField.integer("max_concurrent", "multi_open.max_concurrent",
-                        "cfg.raid.multi_open.max_concurrent", "", 1, 64))));
-
         // 背包规则
         fields.add(CfgField.object("inventory", "inventory", "cfg.raid.inventory", "", List.of(
                 CfgField.bool("snapshot_on_join", "inventory.snapshot_on_join",
@@ -258,9 +252,7 @@ public final class CfgSchemas {
                 CfgField.bool("allow_manual_leave", "raid.allow_manual_leave",
                         "cfg.matchglobal.raid.allow_manual_leave"),
                 CfgField.bool("reset_skills_on_start", "raid.reset_skills_on_start",
-                        "cfg.matchglobal.raid.reset_skills_on_start"),
-                CfgField.integer("max_concurrent_instances", "raid.max_concurrent_instances",
-                        "cfg.matchglobal.raid.max_concurrent_instances", "", 1, 64))));
+                        "cfg.matchglobal.raid.reset_skills_on_start"))));
 
         fields.add(CfgField.object("death_box", "death_box", "cfg.matchglobal.death_box", "", List.of(
                 CfgField.bool("enabled", "death_box.enabled", "cfg.matchglobal.death_box.enabled"),
@@ -432,6 +424,10 @@ public final class CfgSchemas {
                         CfgField.integer("reset_seconds", "tables.<id>.reset_seconds",
                                 "cfg.loot.table.reset_seconds", "", 0, 864_000),
                         CfgField.bool("global", "tables.<id>.global", "cfg.loot.table.global"),
+                        // 29 期：方块 id / #标签 自动绑定本表（保存后 LootContainerEvents 自动认领）。
+                        CfgField.list("auto_bind", "tables.<id>.auto_bind", "cfg.loot.table.auto_bind",
+                                "cfg.loot.table.auto_bind.hint",
+                                CfgField.text(null, "tables.<id>.auto_bind[0]", "")),
                         CfgField.list("loot_list", "tables.<id>.loot_list", "cfg.loot.table.loot_list",
                                 "cfg.loot.table.loot_list.hint",
                                 CfgField.object(null, "tables.<id>.loot_list[0]", "", "",
@@ -574,27 +570,27 @@ public final class CfgSchemas {
         fields.add(CfgField.integer("version", "version", "cfg.trade.version", "", 1, 99));
         fields.add(CfgField.object("settings", "settings", "cfg.trade.settings", "", List.of(
                 CfgField.decimal("multiplier", "settings.multiplier", "cfg.trade.settings.multiplier",
-                        "cfg.trade.settings.multiplier.hint", 0.0D, null),
+                        "cfg.trade.settings.multiplier.hint", 0.01D, null),
                 CfgField.integer("feed_refresh_interval_s", "settings.feed_refresh_interval_s",
                         "cfg.trade.settings.feed_refresh_interval_s", "", 1, 86_400),
                 CfgField.integer("eval_timeout_ms", "settings.eval_timeout_ms",
-                        "cfg.trade.settings.eval_timeout_ms", "", 1, 60_000),
+                        "cfg.trade.settings.eval_timeout_ms", "", 1, 1_000),
                 CfgField.bool("sell_enabled", "settings.sell_enabled", "cfg.trade.settings.sell_enabled"),
                 CfgField.enums("sell_spread_guard", "settings.sell_spread_guard",
                         "cfg.trade.settings.sell_spread_guard", "",
                         List.of("off", "warn", "block")),
                 CfgField.integer("refill_amount", "settings.refill_amount",
-                        "cfg.trade.settings.refill_amount", "", 0, 999),
+                        "cfg.trade.settings.refill_amount", "", 1, 999),
                 CfgField.bool("empty_refill_enabled", "settings.empty_refill_enabled",
                         "cfg.trade.settings.empty_refill_enabled"),
                 CfgField.integer("empty_refill_amount", "settings.empty_refill_amount",
-                        "cfg.trade.settings.empty_refill_amount", "", 0, 999),
+                        "cfg.trade.settings.empty_refill_amount", "", 1, 999),
                 CfgField.integer("empty_refill_interval_s", "settings.empty_refill_interval_s",
                         "cfg.trade.settings.empty_refill_interval_s", "", 1, 86_400),
                 CfgField.bool("timer_refill_enabled", "settings.timer_refill_enabled",
                         "cfg.trade.settings.timer_refill_enabled"),
                 CfgField.integer("timer_refill_amount", "settings.timer_refill_amount",
-                        "cfg.trade.settings.timer_refill_amount", "", 0, 999),
+                        "cfg.trade.settings.timer_refill_amount", "", 1, 999),
                 CfgField.integer("timer_refill_interval_s", "settings.timer_refill_interval_s",
                         "cfg.trade.settings.timer_refill_interval_s", "", 1, 86_400))));
         // categories / goods 是列表（TradeConfig 读的是数组，不是字典）。
@@ -664,13 +660,35 @@ public final class CfgSchemas {
     public static CfgSchema gridClass() {
         List<CfgField> fields = new ArrayList<>();
         List<CfgField> classes = new ArrayList<>();
-        for (String name : List.of("common", "rare", "epic", "legendary")) {
-            classes.add(CfgField.list(name, "classes." + name, "cfg.gridclass.class." + name, "",
+        // 类名可以自己加（grid_classes.json 里多出来的类也要能在配置页里调色）。
+        List<String> names = new ArrayList<>(List.of("common", "rare", "epic", "legendary"));
+        try {
+            for (String name : GridClassConfig.allClasses().keySet()) {
+                if (name != null && !name.isBlank() && !names.contains(name)) {
+                    names.add(name);
+                }
+            }
+        } catch (Throwable ignored) {
+            // 配置还没加载时退回四个默认类名
+        }
+        for (String name : names) {
+            boolean builtin = List.of("common", "rare", "epic", "legendary").contains(name);
+            classes.add(CfgField.list(name, "classes." + name,
+                    builtin ? "cfg.gridclass.class." + name : "", "",
                     CfgField.integer(null, "classes." + name + "[0]", "")));
         }
         fields.add(CfgField.object("classes", "classes", "cfg.gridclass.classes", "", classes));
         fields.add(CfgField.map("items", "items", "cfg.gridclass.items", "cfg.gridclass.items.hint",
                 CfgField.text(null, "items.<id>", "")));
+        fields.add(CfgField.map("search_seconds", "search_seconds", "cfg.gridclass.search_seconds",
+                "cfg.gridclass.search_seconds.hint",
+                CfgField.decimal(null, "search_seconds.<id>", "", "",
+                        GridClassConfig.MIN_SEARCH_SECONDS, GridClassConfig.MAX_SEARCH_SECONDS)));
+        fields.add(CfgField.bool("search_enabled", "search_enabled", "cfg.gridclass.search_enabled",
+                "cfg.gridclass.search_enabled.hint"));
+        fields.add(CfgField.decimal("search_default_seconds", "search_default_seconds",
+                "cfg.gridclass.search_default_seconds", "cfg.gridclass.search_default_seconds.hint",
+                GridClassConfig.MIN_SEARCH_SECONDS, GridClassConfig.MAX_SEARCH_SECONDS));
         return CfgSchema.of("gridclass", "msg.dn.config.page.gridclass", "msg.dn.config.page.gridclass.desc",
                 "GRID", "grid_classes.json", fields);
     }
@@ -683,7 +701,7 @@ public final class CfgSchemas {
                 CfgField.integer("cost_money", "warehouse_upgrades[0].cost_money",
                         "cfg.upgrade.cost_money", "", 0, null),
                 CfgField.integer("unlock_slots", "warehouse_upgrades[0].unlock_slots",
-                        "cfg.upgrade.unlock_slots", "", 0, 999),
+                        "cfg.upgrade.unlock_slots", "", 1, 999),
                 CfgField.list("required_items", "warehouse_upgrades[0].required_items",
                         "cfg.upgrade.required_items", "",
                         CfgField.object(null, "warehouse_upgrades[0].required_items[0]", "", "", List.of(
@@ -697,11 +715,11 @@ public final class CfgSchemas {
                 CfgField.integer("cost_money", "safe_box_upgrades[0].cost_money",
                         "cfg.upgrade.cost_money", "", 0, null),
                 CfgField.integer("unlock_slots", "safe_box_upgrades[0].unlock_slots",
-                        "cfg.upgrade.unlock_slots", "", 0, 999),
+                        "cfg.upgrade.unlock_slots", "", 1, 999),
                 CfgField.integer("unlock_rows", "safe_box_upgrades[0].unlock_rows",
-                        "cfg.upgrade.unlock_rows", "", 0, 99),
+                        "cfg.upgrade.unlock_rows", "", 1, 3),
                 CfgField.integer("unlock_cols", "safe_box_upgrades[0].unlock_cols",
-                        "cfg.upgrade.unlock_cols", "", 0, 99),
+                        "cfg.upgrade.unlock_cols", "", 1, 3),
                 CfgField.list("required_items", "safe_box_upgrades[0].required_items",
                         "cfg.upgrade.required_items", "",
                         CfgField.object(null, "safe_box_upgrades[0].required_items[0]", "", "", List.of(
@@ -795,7 +813,13 @@ public final class CfgSchemas {
                                         1, 1000),
                                 CfgField.decimal("difficulty_scale", "presets.<id>.difficulty_scale",
                                         "cfg.botpresets.entry.difficulty_scale",
-                                        "cfg.botpresets.entry.difficulty_scale.hint", 0.05D, 5.0D)))));
+                                        "cfg.botpresets.entry.difficulty_scale.hint", 0.05D, 5.0D),
+                                // 逐属性倍率覆盖（键名同 DFS 可调属性，见 BotPresetConfig）
+                                CfgField.map("attributes", "presets.<id>.attributes",
+                                        "cfg.botpresets.entry.attributes",
+                                        "cfg.botpresets.entry.attributes.hint",
+                                        CfgField.decimal(null, "presets.<id>.attributes.<attr>", "", "",
+                                                0.0D, null))))));
         return CfgSchema.of("botpresets", "msg.dn.config.page.botpresets",
                 "msg.dn.config.page.botpresets.desc", "MATCH", "bot_presets.json", fields);
     }
@@ -837,8 +861,21 @@ public final class CfgSchemas {
         List<CfgField> fields = List.of(
                 CfgField.map("__root", "", "msg.dn.config.page.spawner", "msg.dn.config.page.spawner.desc",
                         CfgField.object(null, "<id>", "", "", List.of(
+                                CfgField.bool("enabled", "<id>.enabled", "cfg.spawner.enabled",
+                                        "cfg.spawner.enabled.hint"),
                                 CfgField.text("entity", "<id>.entity", "cfg.spawner.entity",
                                         "cfg.spawner.entity.hint"),
+                                // 随机实体池（与 entity 二选一）：[{id, weight}]
+                                CfgField.list("entity_pool", "<id>.entity_pool", "cfg.spawner.entity_pool",
+                                        "cfg.spawner.entity_pool.hint",
+                                        CfgField.object(null, "<id>.entity_pool[0]", "", "", List.of(
+                                                CfgField.text("id", "<id>.entity_pool[0].id",
+                                                        "cfg.spawner.entity_pool.id"),
+                                                CfgField.integer("weight", "<id>.entity_pool[0].weight",
+                                                        "cfg.spawner.entity_pool.weight", "", 1, 100_000)))),
+                                // 刷出的实体附带的 NBT（自由对象，留空用默认）
+                                CfgField.object("nbt", "<id>.nbt", "cfg.spawner.nbt",
+                                        "cfg.spawner.nbt.hint", List.of()),
                                 CfgField.text("count", "<id>.count", "cfg.spawner.count",
                                         "cfg.spawner.count.hint"),
                                 CfgField.list("points", "<id>.points", "cfg.spawner.points",

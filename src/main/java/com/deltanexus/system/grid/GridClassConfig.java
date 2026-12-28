@@ -205,6 +205,19 @@ public class GridClassConfig {
         return Math.max(0, Math.min(255, v));
     }
 
+    /** 当前内存配置的 JSON 形态（配置页默认骨架用）。 */
+    public static synchronized JsonObject toJson() {
+        try {
+            JsonElement parsed = GSON.fromJson(toJsonString(), JsonElement.class);
+            if (parsed != null && parsed.isJsonObject()) {
+                return parsed.getAsJsonObject();
+            }
+        } catch (Exception ignored) {
+            // 回落到空对象：调用方只是要一份骨架
+        }
+        return new JsonObject();
+    }
+
     public static void save() {
         try {
             Files.createDirectories(PATH.getParent());

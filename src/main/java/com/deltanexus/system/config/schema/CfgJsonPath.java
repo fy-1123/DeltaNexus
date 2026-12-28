@@ -471,6 +471,11 @@ public final class CfgJsonPath {
             return primitive.getAsBoolean() ? "true" : "false";
         }
         if (primitive.isNumber()) {
+            // 整数字面量直接原文返回：走 double 会让 >2^53 的 long 丢精度（18.2）。
+            String raw = primitive.getAsNumber().toString();
+            if (raw.indexOf('.') < 0 && raw.indexOf('e') < 0 && raw.indexOf('E') < 0) {
+                return raw;
+            }
             double v = primitive.getAsDouble();
             if (Math.abs(v - Math.rint(v)) < 1.0e-9D) {
                 return Long.toString((long) Math.rint(v));
@@ -544,6 +549,21 @@ public final class CfgJsonPath {
         if (field == null || value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
             return value;
         }
+        if (field.type() == CfgFieldType.INT) {
+            long lv;
+            try {
+                lv = Long.parseLong(value.getAsNumber().toString());
+            } catch (RuntimeException e) {
+                lv = Math.round(value.getAsDouble());
+            }
+            if (field.min() != null && lv < field.min()) {
+                lv = (long) Math.ceil(field.min());
+            }
+            if (field.max() != null && lv > field.max()) {
+                lv = (long) Math.floor(field.max());
+            }
+            return new JsonPrimitive(lv);
+        }
         double v = value.getAsDouble();
         Double min = field.min();
         Double max = field.max();
@@ -552,9 +572,6 @@ public final class CfgJsonPath {
         }
         if (max != null && v > max) {
             v = max;
-        }
-        if (field.type() == CfgFieldType.INT) {
-            return new JsonPrimitive(Math.round(v));
         }
         return new JsonPrimitive(v);
     }

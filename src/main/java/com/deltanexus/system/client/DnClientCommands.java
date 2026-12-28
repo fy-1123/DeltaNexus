@@ -16,18 +16,19 @@ import net.minecraft.commands.Commands;
  * /dn config   [world]                                        游戏内配置页（W16；B12-B 起自绘，无前置库）
  * </pre>
  *
- * <p><b>W12 删除</b>：{@code /dn match} 与 {@code /dn extract} 两个根（服务端对应的
- * {@code /dn admin} 节点也一起删掉）。撤离点管理移到 {@code /dn raid extract ...}；
- * 客户端不再需要独立的撤离点调试指令，因此 {@code ClientExtractCommand} /
- * {@code ClientMatchCommand} 两个类随之删除，由 {@link ClientRaidCommand} 取代。</p>
+ * <p><b>W12 删除</b>：{@code /dn match} 与 {@code /dn extract} 两个根（服务端的指令镜像
+ * {@code /dn admin} 仍由 {@code CommandDN#attachAdminMirror} 注册并 redirect 到各管理子节点）。
+ * 撤离点管理移到 {@code /dn raid extract ...}；客户端不再需要独立的撤离点调试指令，因此
+ * {@code ClientExtractCommand} / {@code ClientMatchCommand} 两个类随之删除，由
+ * {@link ClientRaidCommand} 取代。</p>
  *
  * <p>实现依赖 Brigadier 的节点合并语义：{@code CommandDispatcher.register(Commands.literal("dn")...)}
  * 在 {@code /dn} 根已存在时会复用该根并递归合并子节点（见 {@code CommandNode#addChild}），
  * 因此客户端无需感知服务端是否已注册 {@code /dn}，也不会出现两个 {@code /dn} 根。</p>
  *
  * <p>子命令均为客户端本地执行，不需要 OP。P 键终端与 Web 编辑器已废除，配置入口保留为
- * <b>指令</b>（{@code /dn config ...}）与 <b>J 键地图配置</b>；裸 {@code /dn} 不再挂
- * {@code executes}，因此回落到服务端注册的 {@code /dn help}。</p>
+ * <b>指令</b>（{@code /dn config ...}）；裸 {@code /dn} 不再挂 {@code executes}，
+ * 因此回落到服务端注册的 {@code /dn help}。</p>
  */
 public final class DnClientCommands {
 

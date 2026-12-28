@@ -132,6 +132,11 @@ public class ItemSizeConfig {
         }
     }
 
+    /** 当前内存配置的 JSON 形态（配置页默认骨架用）。 */
+    public static synchronized JsonObject toJson() {
+        return buildJson();
+    }
+
     public static synchronized void save() {
         ensureParent();
         try (Writer writer = Files.newBufferedWriter(CONFIG_PATH)) {

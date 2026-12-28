@@ -48,6 +48,8 @@ public final class GearCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> gearNode() {
         return Commands.literal("gear")
+                // 裸 /dn gear 也给 help（与 /dn gear help 一致）
+                .executes(ctx -> help(ctx.getSource()))
                 .then(Commands.literal("help").executes(ctx -> help(ctx.getSource())))
                 .then(Commands.literal("set")
                         .then(Commands.argument("kind", StringArgumentType.word()).suggests(KIND_SUG)
@@ -78,24 +80,25 @@ public final class GearCommand {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack held = player.getMainHandItem();
         if (held.isEmpty()) {
-            source.sendFailure(Component.literal("§c请手持要登记为装备的物品"));
+            source.sendFailure(Component.translatable("msg.dn.gear.set.no_held"));
             return 0;
         }
         GearKind kind = GearKind.byId(kindId);
         if (kind == null) {
-            source.sendFailure(Component.literal("§c未知装备种类：" + kindId + "（可用：backpack / rig）"));
+            source.sendFailure(Component.translatable("msg.dn.gear.unknown_kind", kindId));
             return 0;
         }
-        GridSize size = new GridSize(w, h);
+        // 先按该种类上限夹取，再把夹取后的尺寸真正交给 GearConfig.set 写入
         GridSize clamped = new GridSize(Math.min(kind.maxSize().w(), w), Math.min(kind.maxSize().h(), h));
-        if (!GearConfig.set(held.getItem(), kind, size)) {
-            source.sendFailure(Component.literal("§c登记失败：物品 id 无效"));
+        if (!GearConfig.set(held.getItem(), kind, clamped)) {
+            source.sendFailure(Component.translatable("msg.dn.gear.set.failed"));
             return 0;
         }
         String id = idOf(held.getItem());
-        source.sendSuccess(() -> Component.literal("§a已登记 " + id + " 为 " + kindId
-                + " " + clamped.w() + "×" + clamped.h()
-                + (clamped.w() != w || clamped.h() != h ? "（超出上限已夹取）" : "")), true);
+        boolean wasClamped = clamped.w() != w || clamped.h() != h;
+        Component suffix = wasClamped ? Component.translatable("msg.dn.gear.set.clamped") : Component.empty();
+        source.sendSuccess(() -> Component.translatable("msg.dn.gear.set.ok",
+                id, kindId, clamped.w(), clamped.h(), suffix), true);
         return 1;
     }
 
@@ -103,29 +106,29 @@ public final class GearCommand {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack held = player.getMainHandItem();
         if (held.isEmpty()) {
-            source.sendFailure(Component.literal("§c请手持要取消登记的物品"));
+            source.sendFailure(Component.translatable("msg.dn.gear.remove.no_held"));
             return 0;
         }
         if (!GearConfig.remove(held.getItem())) {
-            source.sendFailure(Component.literal("§c该物品未被登记为装备"));
+            source.sendFailure(Component.translatable("msg.dn.gear.remove.not_found"));
             return 0;
         }
         String id = idOf(held.getItem());
-        source.sendSuccess(() -> Component.literal("§a已取消登记 " + id), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.gear.remove.ok", id), true);
         return 1;
     }
 
     private static int list(CommandSourceStack source) {
         Map<String, GearConfig.GearSpec> all = GearConfig.all();
         if (all.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("§7当前没有任何装备登记项"), false);
+            source.sendSuccess(() -> Component.translatable("msg.dn.gear.list.empty"), false);
             return 1;
         }
-        source.sendSuccess(() -> Component.literal("§7装备登记表（共 " + all.size() + " 项）"), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.gear.list.header", all.size()), false);
         for (Map.Entry<String, GearConfig.GearSpec> e : all.entrySet()) {
             GearConfig.GearSpec spec = e.getValue();
-            source.sendSuccess(() -> Component.literal("§f" + e.getKey() + " §7→ §b" + spec.kind().id()
-                    + " §7" + spec.size().w() + "×" + spec.size().h()), false);
+            source.sendSuccess(() -> Component.translatable("msg.dn.gear.list.entry",
+                    e.getKey(), spec.kind().id(), spec.size().w(), spec.size().h()), false);
         }
         return 1;
     }
@@ -137,23 +140,42 @@ public final class GearCommand {
     private static int equip(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack held = player.getMainHandItem();
-        if (held.isEmpty() || GearConfig.kindOf(held) == null) {
-            source.sendFailure(Component.literal("§c手持物品不是已登记的背包/胸挂"));
+        GearKind kind = held.isEmpty() ? null : GearConfig.kindOf(held);
+        if (kind == null) {
+            source.sendFailure(Component.translatable("msg.dn.gear.equip.no_held"));
             return 0;
         }
-        return GearService.equip(player, held, InteractionHand.MAIN_HAND) ? 1 : 0;
+        // 权限 / 世界规则 / 战局禁用：DnGate 会给出具体快捷栏提示，这里再补一条失败回执
+        if (!DnGate.check(player, DnGate.Feature.GEAR, "msg.dn.perm.denied.gear")) {
+            source.sendFailure(Component.translatable("msg.dn.gear.equip.denied"));
+            return 0;
+        }
+        IPlayerData data = GearService.data(player);
+        if (data == null) {
+            source.sendFailure(Component.translatable("msg.dn.gear.equip.no_data"));
+            return 0;
+        }
+        if (!data.getEquipped(kind).isEmpty()) {
+            source.sendFailure(Component.translatable("msg.dn.gear.equip.occupied", kindName(kind)));
+            return 0;
+        }
+        if (!GearService.equip(player, held, InteractionHand.MAIN_HAND)) {
+            source.sendFailure(Component.translatable("msg.dn.gear.equip.failed"));
+            return 0;
+        }
+        return 1;
     }
 
     private static int unequip(CommandSourceStack source, String kindId) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         GearKind kind = GearKind.byId(kindId);
         if (kind == null) {
-            source.sendFailure(Component.literal("§c未知装备种类：" + kindId));
+            source.sendFailure(Component.translatable("msg.dn.gear.unknown_kind", kindId));
             return 0;
         }
         IPlayerData data = GearService.data(player);
         if (data == null || data.getEquipped(kind).isEmpty()) {
-            source.sendFailure(Component.literal("§c未装备" + GearService.displayName(kind)));
+            source.sendFailure(Component.translatable("msg.dn.gear.unequip.not_equipped", kindName(kind)));
             return 0;
         }
         // 先拷贝再清空：getEquipped 返回活引用，清空后原栈可能被复用
@@ -164,7 +186,7 @@ public final class GearCommand {
         }
         // 客户端装备缓存同步清空（否则界面仍画着已卸下的图标）
         GearService.sendSync(player, kind);
-        source.sendSuccess(() -> Component.literal("§a已卸下" + GearService.displayName(kind)), true);
+        source.sendSuccess(() -> Component.translatable("msg.dn.gear.unequip.ok", kindName(kind)), true);
         return 1;
     }
 
@@ -172,7 +194,7 @@ public final class GearCommand {
         ServerPlayer player = source.getPlayerOrException();
         GearKind kind = GearKind.byId(kindId);
         if (kind == null) {
-            source.sendFailure(Component.literal("§c未知装备种类：" + kindId));
+            source.sendFailure(Component.translatable("msg.dn.gear.unknown_kind", kindId));
             return 0;
         }
         GearService.openGear(player, kind);
@@ -180,15 +202,12 @@ public final class GearCommand {
     }
 
     private static int help(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.literal("""
-                §b/dn gear §7格子背包装备
-                §f/dn gear set <backpack|rig> <宽> <高> §7手持物品登记（上限 9×6）
-                §f/dn gear remove §7取消手持物品的登记
-                §f/dn gear list §7列出全部登记项
-                §f/dn gear equip §7手持装备穿上
-                §f/dn gear unequip <backpack|rig> §7卸下并放回背包
-                §f/dn gear open <backpack|rig> §7打开已装备的容器"""), false);
+        source.sendSuccess(() -> Component.translatable("msg.dn.help.gear"), false);
         return 1;
+    }
+
+    private static Component kindName(GearKind kind) {
+        return Component.translatable("msg.dn.gear.kind." + kind.id());
     }
 
     private static String idOf(Item item) {
