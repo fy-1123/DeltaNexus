@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.gui;
+package com.deltanexus.system.common;
 
 /**
  * 类塔克夫界面几何（0.5.0Beta）：照抄 {@code sakura-inventory-ui} 的双面板几何。
@@ -9,14 +9,14 @@ package com.deltanexus.system.client.gui;
  *       + 生命 / 饥饿 / 护甲读数；</li>
  *   <li><b>主面板（188 宽）</b>：口袋 5 → 胸挂网格 → 背包网格 → 安全箱网格（可滚动），
  *       底部固定快捷栏 9；</li>
- *   <li><b>容器面板（188 宽）</b>：容器 / 仓库网格（{@link DnInventoryScreen} 无此列）。</li>
+ *   <li><b>容器面板（188 宽）</b>：容器 / 仓库网格（{@code DnInventoryScreen} 无此列）。</li>
  * </ul>
  *
  * <p>槽位几何照抄 sakura：格框 18px（{@link #SLOT_SIZE}）、步距 17px（{@link #SLOT_PITCH}），
  * 相邻格框叠边 1px。本模组的网格引擎（NxN 跨格物品、类色墙体、足迹判定）
  * 一并迁移到 17px 步距，与面板网格严格对齐。</p>
  *
- * <p>纵向位置一律由 {@link DnInventoryScreen} 顺序累加得出（分组多高就往下推多少），
+ * <p>纵向位置一律由 {@code DnInventoryScreen} 顺序累加得出（分组多高就往下推多少），
  * 不使用固定坐标，避免分组高度变化时互相重叠。</p>
  */
 public final class DnUiLayout {
@@ -74,7 +74,7 @@ public final class DnUiLayout {
     /**
      * 装备格视觉修正（右移 / 下移）：格子以装备图标为中心，不是以槽位左上角对齐。
      *
-     * <p>盔甲列与装备列、{@code PlayerLayout} 与 {@link DnInventoryScreen} 都用同一个 2——
+     * <p>盔甲列与装备列、{@code PlayerLayout} 与 {@code DnInventoryScreen} 都用同一个 2——
      * 这是「同一视觉决定」而非巧合，故提为常量，避免三处各写一个 2 后各自漂移。</p>
      */
     public static final int NUDGE = 2;

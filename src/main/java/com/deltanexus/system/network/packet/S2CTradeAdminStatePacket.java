@@ -1,10 +1,8 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.config.ClientTradeAdminState;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -139,17 +137,6 @@ public class S2CTradeAdminStatePacket {
     }
 
     public static void handle(S2CTradeAdminStatePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        static void handle(S2CTradeAdminStatePacket msg) {
-            ClientTradeAdminState.set(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

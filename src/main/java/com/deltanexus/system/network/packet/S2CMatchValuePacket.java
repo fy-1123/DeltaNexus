@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -79,15 +78,6 @@ public class S2CMatchValuePacket {
     }
 
     public static void handle(S2CMatchValuePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CMatchValuePacket msg) {
-            com.deltanexus.system.client.match.ClientValueState.set(
-                    msg.matchId, msg.totalValue, msg.minValue, msg.maxValue, msg.allowed);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

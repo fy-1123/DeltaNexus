@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.decrypt;
+package com.deltanexus.system.puzzle;
 
 /**
  * 电脑解密的盘面（0.6.0Beta）。

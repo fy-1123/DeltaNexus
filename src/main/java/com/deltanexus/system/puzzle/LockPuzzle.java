@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.lock;
+package com.deltanexus.system.puzzle;
 
 import java.util.List;
 

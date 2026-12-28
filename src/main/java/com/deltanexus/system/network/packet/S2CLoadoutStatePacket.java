@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -76,18 +75,6 @@ public class S2CLoadoutStatePacket {
     }
 
     public static void handle(S2CLoadoutStatePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        static void handle(S2CLoadoutStatePacket msg) {
-            com.deltanexus.system.client.loadout.ClientLoadoutState.set(
-                    msg.hasSnapshot, msg.restored, msg.missing);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

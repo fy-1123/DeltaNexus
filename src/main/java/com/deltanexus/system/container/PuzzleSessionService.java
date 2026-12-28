@@ -385,7 +385,7 @@ public final class PuzzleSessionService {
             return challenge.toString();
         }
         if (kind == PuzzleContainerConfig.PuzzleKind.SAFE_LOCK) {
-            com.deltanexus.system.client.lock.LockPuzzleFactory.Settings settings =
+            com.deltanexus.system.puzzle.LockPuzzleFactory.Settings settings =
                     PuzzleVerifier.lockSettings(challenge);
             challenge.addProperty("password", randomPassword(settings.columns(), settings.alphabet()));
         } else {
@@ -420,7 +420,7 @@ public final class PuzzleSessionService {
     /** 从字母表随机生成指定长度的密码（字母表为空时回落默认字符集）。 */
     private static String randomPassword(int columns, String alphabet) {
         String pool = alphabet == null || alphabet.isBlank()
-                ? com.deltanexus.system.client.lock.LockPuzzleFactory.DEFAULT_ALPHABET
+                ? com.deltanexus.system.puzzle.LockPuzzleFactory.DEFAULT_ALPHABET
                 : alphabet;
         StringBuilder out = new StringBuilder(Math.max(1, columns));
         for (int i = 0; i < Math.max(1, columns); i++) {

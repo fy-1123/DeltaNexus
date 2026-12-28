@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -23,18 +22,6 @@ public class S2COpenSpawnerAdminPacket {
     }
 
     public static void handle(S2COpenSpawnerAdminPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle());
-    }
-
-    /** 客户端处理（专用服务端不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        static void handle() {
-            com.deltanexus.system.client.config.ClientConfigCommand.openSpawnerAdminPage();
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

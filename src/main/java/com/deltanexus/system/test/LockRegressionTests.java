@@ -1,8 +1,8 @@
 package com.deltanexus.system.test;
 
-import com.deltanexus.system.client.lock.LockBoard;
-import com.deltanexus.system.client.lock.LockPuzzle;
-import com.deltanexus.system.client.lock.LockPuzzleFactory;
+import com.deltanexus.system.puzzle.LockBoard;
+import com.deltanexus.system.puzzle.LockPuzzle;
+import com.deltanexus.system.puzzle.LockPuzzleFactory;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
@@ -20,7 +20,7 @@ import java.util.Set;
  * 配置夹取与盘面校验。</p>
  *
  * <p><b>刻意不引用任何 {@code Screen} / 客户端类</b>：{@code LockBoard} 一族位于
- * {@code client.lock} 包下，但本身零 Minecraft 依赖，所以能在专用服务端上直接加载。
+ * {@code puzzle} 包下，但本身零 Minecraft 依赖，所以能在专用服务端上直接加载。
  * 一旦有人往这些类里塞进渲染或 {@code Minecraft} 引用，这里会第一时间炸出来。</p>
  */
 public class LockRegressionTests {

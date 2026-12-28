@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.grid.InventoryGridHandler;
 import com.deltanexus.system.network.PacketHandler;
@@ -19,6 +21,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.items.ItemStackHandler;
 import net.minecraftforge.items.SlotItemHandler;
+import com.deltanexus.system.common.DnUiLayout;
 
 /**
  * 安全箱数据同步与渲染（1.1.0Alpha；2.0.8Alpha UI 重构）。
@@ -193,7 +196,7 @@ public final class SafeBoxOverlay {
                 if (dim.is1x1()) {
                     // 2.0.5Alpha：1x1 物品同样按类着色（类色墙 + 图标）
                     if (com.deltanexus.system.grid.GridClassConfig.isClassed(stack)) {
-                        com.deltanexus.system.grid.GridClientRendering.renderGridStack(gg, stack, sx, sy,
+                        GridClientRendering.renderGridStack(gg, stack, sx, sy,
                                 new InventoryGridHandler.ItemDim(1, 1), false,
                                 com.deltanexus.system.grid.GridClassConfig.bgOf(stack));
                     } else {
@@ -202,7 +205,7 @@ public final class SafeBoxOverlay {
                     }
                 } else {
                     boolean rotated = InventoryGridHandler.isRotated(stack);
-                    com.deltanexus.system.grid.GridClientRendering.renderGridStack(gg, stack, sx, sy, dim, rotated);
+                    GridClientRendering.renderGridStack(gg, stack, sx, sy, dim, rotated);
                 }
             }
         }

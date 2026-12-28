@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.decrypt;
+package com.deltanexus.system.puzzle;
 
 import java.util.ArrayList;
 import java.util.List;

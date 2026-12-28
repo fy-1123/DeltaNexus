@@ -1,9 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -14,7 +12,7 @@ import java.util.function.Supplier;
  * 服务端 -> 客户端：交易行目录快照（分类 + 商品 + 已解析价格/库存）。
  *
  * <p>打开交易行前由服务端先行下发（同通道有序，先目录后开屏），买入/补货/重载后
- * 亦重新下发以刷新界面。客户端内容仅经 {@link ClientHandler} 写入暂存，
+ * 亦重新下发以刷新界面。客户端内容仅经 {@code ClientPacketRegistry} 转发写入暂存，
  * 具体界面（TradeScreen）从暂存读取。</p>
  *
  * <p>价格编码：{@code price} 为服务端已按全局倍率取整的单价（&gt;=1）；
@@ -194,14 +192,6 @@ public class SyncTradeCatalogPacket {
     }
 
     public static void handle(SyncTradeCatalogPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(SyncTradeCatalogPacket msg) {
-            com.deltanexus.system.client.TradeClientState.setCatalog(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

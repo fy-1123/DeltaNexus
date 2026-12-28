@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.party.Party;
 import com.deltanexus.system.match.party.PartyManager;
 import com.deltanexus.system.server.PermissionManager;
@@ -116,14 +117,6 @@ public class S2CPartyListPacket {
     }
 
     public static void handle(S2CPartyListPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CPartyListPacket msg) {
-            com.deltanexus.system.client.party.ClientPartyState.setList(msg.entries);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

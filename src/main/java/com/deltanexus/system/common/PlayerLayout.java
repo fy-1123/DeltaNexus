@@ -1,9 +1,9 @@
-package com.deltanexus.system.client.gui;
+package com.deltanexus.system.common;
 
 /**
  * 仓库界面布局（0.5.0Beta）：<b>照抄 {@code sakura-inventory-ui} 的双面板几何</b>。
  *
- * <p>与背包/容器界面（{@link DnInventoryScreen}）共用同一套 sakura 几何：</p>
+ * <p>与背包/容器界面（{@code DnInventoryScreen}）共用同一套 sakura 几何：</p>
  * <ul>
  *   <li><b>左面板</b>（{@link #EQUIP_W} = 128 宽）：装备（胸挂 / 背包本体槽）+ 盔甲（仅头盔 / 胸甲，
  *       照抄 sakura 只留两格，护腿 / 靴子 / 副手隐藏）；</li>
@@ -155,7 +155,7 @@ public final class PlayerLayout {
 
     /**
      * 同 {@link #compute(int, int, int, int)}，但在屏幕顶部让出 {@code topInset} 像素
-     * （0.6.15 常驻顶栏 {@link DnShellNav#barHeight()}）。
+     * （0.6.15 常驻顶栏 {@code DnShellNav#barHeight()}）。
      */
     public static PlayerLayout compute(int screenW, int screenH, int safeRows, int whRows, int topInset) {
         int totalW = EQUIP_W + COL_GAP + MAIN_W + COL_GAP + RIGHT_W;

@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.gui;
+package com.deltanexus.system.common;
 
 /**
  * DeltaNexus 设计令牌（Design Tokens）——<b>唯一真源</b>。
@@ -10,13 +10,13 @@ package com.deltanexus.system.client.gui;
  * tacz_armory 自己有 7 套主题类并存、14 个色值跨类重复、338 个硬编码 ARGB 散落在 1,967 处，
  * 改一个主题色要改 6 个地方。我们自己此前也有同样的问题：</p>
  * <ul>
- *   <li>{@link DnUiTheme}：25 个界面共用的「战术面板」配色（背包 / 仓库 / 容器）；</li>
- *   <li>{@link DnPanelTheme}：7 个界面共用的「渐变卡片」配色（交易行 / 大厅 / 队伍 / 战备）；</li>
+ *   <li>{@code DnUiTheme}：25 个界面共用的「战术面板」配色（背包 / 仓库 / 容器）；</li>
+ *   <li>{@code DnPanelTheme}：7 个界面共用的「渐变卡片」配色（交易行 / 大厅 / 队伍 / 战备）；</li>
  *   <li>两个类里<b>同一个语义的值不一样</b>——主文本一个是 {@code 0xF0F2F8}、一个是 {@code 0xE0E6F0}；
  *       金色一个叫 {@code HOVER_BORDER} 是 {@code 0xFFE3B653}、一个叫 {@code GOLD} 是 {@code 0xFFE0A0}。</li>
  * </ul>
  *
- * <p>本类把<b>语义</b>收成一份：以后要调色只改这里。{@link DnUiTheme} 与 {@link DnPanelTheme}
+ * <p>本类把<b>语义</b>收成一份：以后要调色只改这里。{@code DnUiTheme} 与 {@code DnPanelTheme}
  * 的常量改成指向本类的别名（{@code public static final int X = DnTokens.Y;}），
  * 25 + 7 个界面的调用点<b>一行都不用改</b>，编译期内联，运行时零开销。</p>
  *

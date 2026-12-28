@@ -1,12 +1,11 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.compat.dfs.DfsLinkConfig;
 import com.deltanexus.system.compat.dfs.DfsWorkbenchCompat;
 import com.deltanexus.system.compat.dfs.DfsWorkbenchConfig;
 import com.deltanexus.system.network.packet.DnPacket;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -102,18 +101,6 @@ public class S2CDfsWorkbenchConfigPacket {
     }
 
     public static void handle(S2CDfsWorkbenchConfigPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（类隔离，专用服务端不会加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        static void handle(S2CDfsWorkbenchConfigPacket msg) {
-            com.deltanexus.system.client.dfs.ClientDfsWorkbenchState.set(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

@@ -1,7 +1,7 @@
 package com.deltanexus.system.test;
 
 import com.deltanexus.system.client.gui.DnPanelTheme;
-import com.deltanexus.system.client.gui.DnTokens;
+import com.deltanexus.system.common.DnTokens;
 import com.deltanexus.system.client.gui.DnUiTheme;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;

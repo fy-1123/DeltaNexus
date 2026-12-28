@@ -1,9 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.container.ClientPuzzleState;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -55,18 +53,6 @@ public class S2CPuzzleChallengePacket {
     }
 
     public static void handle(S2CPuzzleChallengePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理器：只在物理客户端加载，避免专用服务端类加载客户端状态类。 */
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        private static void handle(S2CPuzzleChallengePacket msg) {
-            ClientPuzzleState.setChallenge(msg.kind, msg.seed, msg.challengeJson, msg.token);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

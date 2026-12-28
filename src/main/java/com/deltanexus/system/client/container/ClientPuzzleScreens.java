@@ -1,12 +1,12 @@
 package com.deltanexus.system.client.container;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.decrypt.DecryptBoard;
-import com.deltanexus.system.client.decrypt.DecryptPuzzle;
+import com.deltanexus.system.puzzle.DecryptBoard;
+import com.deltanexus.system.puzzle.DecryptPuzzle;
 import com.deltanexus.system.client.gui.ComputerDecryptScreen;
 import com.deltanexus.system.client.gui.SafeLockScreen;
-import com.deltanexus.system.client.lock.LockBoard;
-import com.deltanexus.system.client.lock.LockPuzzle;
+import com.deltanexus.system.puzzle.LockBoard;
+import com.deltanexus.system.puzzle.LockPuzzle;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.C2SPuzzleSolvedPacket;
 import net.minecraft.client.Minecraft;
@@ -111,7 +111,7 @@ public final class ClientPuzzleScreens {
     /**
      * 期望锁盘面：按当前挑战 token 缓存，token 变化时重建。
      *
-     * <p>重建用与服务端相同的 {@link com.deltanexus.system.client.lock.LockPuzzleFactory} 与种子，
+     * <p>重建用与服务端相同的 {@link com.deltanexus.system.puzzle.LockPuzzleFactory} 与种子，
      * 因此拼出来的答案与服务端 {@code PuzzleVerifier} 校验的答案同源。</p>
      */
     private static LockPuzzle expectedLockPuzzle() {

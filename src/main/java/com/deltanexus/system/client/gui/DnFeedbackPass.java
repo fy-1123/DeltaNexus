@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.mixin.GuiAccessor;
 import net.minecraft.client.Minecraft;

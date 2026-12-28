@@ -1,6 +1,6 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.map.ClientMapConfigState;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -228,12 +228,7 @@ public final class S2CMapConfigPacket {
     }
 
     public static void handle(S2CMapConfigPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> {
-            ClientMapConfigState.accept(msg);
-            if (msg.previewId != null && !msg.previewId.isEmpty()) {
-                ClientMapConfigState.previewId(msg.previewId);
-            }
-        });
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     private static String clamp(String value, int max) {

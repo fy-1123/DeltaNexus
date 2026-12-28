@@ -1,10 +1,9 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootTable;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -50,7 +49,7 @@ public class S2CLootTableDetailPacket {
     }
 
     public static void handle(S2CLootTableDetailPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     /**
@@ -71,13 +70,5 @@ public class S2CLootTableDetailPacket {
             }
         }
         return new S2CLootTableDetailPacket(tableId, array.toString());
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CLootTableDetailPacket msg) {
-            com.deltanexus.system.client.loot.ClientLootConfigState.setDetail(msg.tableId, msg.lootJson);
-        }
     }
 }

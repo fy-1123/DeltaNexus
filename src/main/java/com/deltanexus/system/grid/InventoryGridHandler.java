@@ -32,7 +32,7 @@ import net.minecraftforge.items.SlotItemHandler;
  *   <li>{@code grid.adapter} —— 适配层：{@link MenuGridAdapter}（菜单槽位 ↔ 网格视图）、
  *       {@link com.deltanexus.system.grid.adapter.HandlerGridAdapter}（裸处理器）、
  *       {@link com.deltanexus.system.grid.adapter.InputGate}（出售模式/白名单/功能开关统一门闸）、
- *       {@link com.deltanexus.system.grid.adapter.GridRenderAdapter}（客户端渲染）；</li>
+ *       {@link com.deltanexus.system.client.gui.GridRenderAdapter}（客户端渲染）；</li>
  *   <li>本类只保留<b>旧静态入口</b>与三个事件订阅，内部一律委托新引擎。</li>
  * </ul>
  *

@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -7,8 +8,6 @@ import java.util.function.Supplier;
 import com.deltanexus.system.network.packet.PointMarkersTypes.MarkerPoint;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 /**
@@ -116,7 +115,7 @@ public final class PointMarkersPacket {
      * @param ctx 网络上下文
      */
     public static void handle(PointMarkersPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     /** @return 维度 id（空串 = 未知） */
@@ -132,13 +131,5 @@ public final class PointMarkersPacket {
     /** @return 点位数量 */
     public int count() {
         return points.size();
-    }
-
-    /** 客户端处理（专用服务器不加载本类：不 import 任何客户端类型，只在方法体里用全限定名）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(PointMarkersPacket msg) {
-            com.deltanexus.system.client.points.ClientPointMarkers.accept(msg.dimension, msg.points);
-        }
     }
 }

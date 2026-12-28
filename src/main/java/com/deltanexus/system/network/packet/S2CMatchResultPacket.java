@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -75,15 +76,6 @@ public final class S2CMatchResultPacket {
     }
 
     public static void handle(S2CMatchResultPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 仅客户端；服务端不会加载（{@link DnPacket#runOnClient} 包了 DistExecutor）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CMatchResultPacket msg) {
-            com.deltanexus.system.client.extract.ClientExtractState.setResult(
-                    msg.reason, msg.lootValue, msg.detailKey);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

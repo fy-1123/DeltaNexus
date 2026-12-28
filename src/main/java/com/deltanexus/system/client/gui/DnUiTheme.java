@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.compat.DfsCompat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -13,6 +15,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
+import com.deltanexus.system.common.DnUiLayout;
 
 /**
  * 类塔克夫界面主题（0.5.0Beta，B12-B 起配色改由 {@link DnTokens} 统一供给）。

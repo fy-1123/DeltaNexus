@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.menu.GearMenu;
 import net.minecraft.client.gui.GuiGraphics;

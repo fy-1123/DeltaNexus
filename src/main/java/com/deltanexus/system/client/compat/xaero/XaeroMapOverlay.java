@@ -2,7 +2,7 @@ package com.deltanexus.system.client.compat.xaero;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.client.extract.ClientExtractState;
-import com.deltanexus.system.client.gui.DnTokens;
+import com.deltanexus.system.common.DnTokens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;

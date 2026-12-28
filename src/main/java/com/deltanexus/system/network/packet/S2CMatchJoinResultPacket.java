@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -112,30 +111,6 @@ public class S2CMatchJoinResultPacket {
     }
 
     public static void handle(S2CMatchJoinResultPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CMatchJoinResultPacket msg) {
-            com.deltanexus.system.client.match.ClientMatchState.setJoinResult(
-                    msg.matchId, msg.success, msg.reasonKey,
-                    msg.carriedValue, msg.minValue, msg.maxValue);
-
-            // 聊天栏回执：从 /dnmatch join 发起时大厅界面可能没开，失败原因不能只留在缓存里。
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.player == null) {
-                return;
-            }
-            if (msg.success) {
-                mc.player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                        "msg.dn.match.join.ok", msg.matchId), false);
-            } else {
-                mc.player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                        "msg.dn.match.error",
-                        com.deltanexus.system.client.match.ClientMatchState.lastError()), false);
-            }
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

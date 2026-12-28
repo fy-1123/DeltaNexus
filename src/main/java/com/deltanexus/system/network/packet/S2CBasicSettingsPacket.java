@@ -1,10 +1,8 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.config.ClientBasicSettingsState;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -103,18 +101,6 @@ public class S2CBasicSettingsPacket {
     }
 
     public static void handle(S2CBasicSettingsPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（类隔离，专用服务端不会加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        static void handle(S2CBasicSettingsPacket msg) {
-            ClientBasicSettingsState.set(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

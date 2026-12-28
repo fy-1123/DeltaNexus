@@ -1,6 +1,5 @@
 package com.deltanexus.system.menu;
 
-import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.grid.GearData;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GridStore;
@@ -124,7 +123,7 @@ public class LoadoutMenu extends AbstractContainerMenu {
 
     /**
      * @param live {@code true} = 服务端（建可写视图 + 落盘回调）；
-     *             {@code false} = 客户端（用 {@link GearClientState} 的只读影子）
+     *             {@code false} = 客户端（用 {@code GearClientState} 的只读影子）
      */
     private LoadoutMenu(int id, Inventory inv, boolean live) {
         super(ModMenus.LOADOUT.get(), id);
@@ -133,8 +132,8 @@ public class LoadoutMenu extends AbstractContainerMenu {
             this.rigGrid = serverView(player, GearKind.RIG);
             this.backpackGrid = serverView(player, GearKind.BACKPACK);
         } else {
-            this.rigGrid = GearClientState.container(GearKind.RIG);
-            this.backpackGrid = GearClientState.container(GearKind.BACKPACK);
+            this.rigGrid = MenuClientShadow.container(GearKind.RIG);
+            this.backpackGrid = MenuClientShadow.container(GearKind.BACKPACK);
         }
 
         // ---- 四个装备槽（必须最先加：下标 = LoadoutSlot.ordinal()）----

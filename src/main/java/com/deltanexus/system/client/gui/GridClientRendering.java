@@ -1,7 +1,8 @@
-package com.deltanexus.system.grid;
+package com.deltanexus.system.client.gui;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.grid.adapter.GridRenderAdapter;
+import com.deltanexus.system.client.KeyBindings;
+import com.deltanexus.system.grid.InventoryGridHandler;
 import com.deltanexus.system.grid.adapter.InputGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,7 +21,8 @@ import net.minecraftforge.fml.common.Mod;
  *
  * <p>本类以 {@code value = Dist.CLIENT} 限定，专用服务器（含 Mohist）完全不加载；
  * 具体渲染见 {@link GridRenderAdapter}，交互门闸见 {@link InputGate}——
- * grid 包不再引用任何具体屏幕类（不再反向依赖 {@code WarehouseScreen}）。</p>
+ * 0.6.33（31期 P1）：本类随 GridRenderAdapter 一并从 grid 包迁入 client.gui，
+ * 直接以同包方式引用 {@link WarehouseScreen} 与 {@link KeyBindings}。</p>
  */
 @Mod.EventBusSubscriber(modid = DeltaNexus.MODID, value = Dist.CLIENT)
 public final class GridClientRendering {
@@ -56,7 +58,7 @@ public final class GridClientRendering {
         }
         GridRenderAdapter.renderSlots(event.getGuiGraphics(), screen);
         // 问题5修复：出售高亮画在网格渲染<b>之后</b>，否则会被跨格物品的 class 背景墙盖住
-        if (screen instanceof com.deltanexus.system.client.gui.WarehouseScreen ws) {
+        if (screen instanceof WarehouseScreen ws) {
             ws.renderSellHighlight(event.getGuiGraphics());
         }
     }
@@ -79,7 +81,7 @@ public final class GridClientRendering {
         if (InputGate.clientFrozen()) {
             return;
         }
-        if (!com.deltanexus.system.client.KeyBindings.ROTATE_ITEM.matches(event.getKeyCode(), event.getScanCode())) {
+        if (!KeyBindings.ROTATE_ITEM.matches(event.getKeyCode(), event.getScanCode())) {
             return;
         }
         ItemStack carried = screen.getMenu().getCarried();

@@ -24,6 +24,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import com.deltanexus.system.common.DnUiLayout;
 
 /**
  * 类塔克夫容器界面基类（0.5.0Beta）。

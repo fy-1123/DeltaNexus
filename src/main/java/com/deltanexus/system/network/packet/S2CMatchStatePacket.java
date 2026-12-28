@@ -1,11 +1,10 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.core.MatchPlayerView;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
@@ -102,15 +101,6 @@ public class S2CMatchStatePacket {
     }
 
     public static void handle(S2CMatchStatePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CMatchStatePacket msg) {
-            com.deltanexus.system.client.match.ClientMatchState.setSelf(
-                    msg.matchId, msg.phaseOrdinal, msg.teamId, msg.secondsLeft);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

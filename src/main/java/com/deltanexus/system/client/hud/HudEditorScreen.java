@@ -2,7 +2,7 @@ package com.deltanexus.system.client.hud;
 
 import com.deltanexus.system.client.gui.DnConfigChrome;
 import com.deltanexus.system.client.gui.DnHubScreen;
-import com.deltanexus.system.client.gui.DnTokens;
+import com.deltanexus.system.common.DnTokens;
 import com.deltanexus.system.client.gui.ExtractPromptOverlay;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;

@@ -1,8 +1,7 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -24,7 +23,8 @@ import java.util.function.Supplier;
  * </ul>
  *
  * <p>客户端收到后写入 {@code LoreClientState}，tooltip 渲染时读取；内容仅经
- * {@link ClientHandler} 写入，不在包内做任何匹配或渲染。</p>
+ * {@code ClientPacketRegistry} 转发、由 {@code client.ClientPacketHandlers} 写入，
+ * 不在包内做任何匹配或渲染。</p>
  */
 public class SyncLoreRulesPacket {
 
@@ -118,14 +118,6 @@ public class SyncLoreRulesPacket {
     }
 
     public static void handle(SyncLoreRulesPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(SyncLoreRulesPacket msg) {
-            com.deltanexus.system.client.LoreClientState.set(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

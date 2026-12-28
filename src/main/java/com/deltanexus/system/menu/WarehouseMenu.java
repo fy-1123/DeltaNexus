@@ -1,7 +1,7 @@
 package com.deltanexus.system.menu;
 
 import com.deltanexus.system.api.IPlayerData;
-import com.deltanexus.system.client.gui.PlayerLayout;
+import com.deltanexus.system.common.PlayerLayout;
 import com.deltanexus.system.init.ModMenus;
 import com.deltanexus.system.server.ManufacturingService;
 import net.minecraft.world.entity.player.Inventory;
@@ -72,12 +72,9 @@ public class WarehouseMenu extends GridAwareMenu {
     /** 客户端构造（MenuSupplier 签名）：起始行取自最近同步包（服务端先发包再开菜单，通道有序）；
      *  安全箱宽度取自最近安全箱同步包；影子容器注册到网格引擎。 */
     public WarehouseMenu(int id, Inventory inv) {
-        this(id, inv, resolveClientHandler(inv),
-                com.deltanexus.system.client.gui.WarehouseScreen.lastSync != null
-                        ? com.deltanexus.system.client.gui.WarehouseScreen.lastSync.scrollRow : 0,
-                PlayerLayout.compute(net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledWidth(),
-                        net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScaledHeight(),
-                        3, 12, com.deltanexus.system.client.gui.DnShellNav.barHeight()),
+        this(id, inv, resolveClientHandler(inv), clientScrollRow(),
+                PlayerLayout.compute(MenuClientShadow.guiWidth(), MenuClientShadow.guiHeight(),
+                        3, 12, MenuClientShadow.shellBarHeight()),
                 resolveClientSafeHandler(inv),
                 clientSafeWidth());
         com.deltanexus.system.grid.InventoryGridHandler.CLIENT_WAREHOUSE_HANDLER = this.handler;
@@ -188,6 +185,12 @@ public class WarehouseMenu extends GridAwareMenu {
         }
     }
 
+    /** 客户端起始行：取自最近同步包（服务端先发包再开菜单，通道有序）。 */
+    private static int clientScrollRow() {
+        com.deltanexus.system.network.packet.SyncWarehousePacket sync = MenuClientShadow.warehouseSync();
+        return sync != null ? sync.scrollRow : 0;
+    }
+
     /** 客户端影子容器：容量取总行数上限（64 行 x 9 = 576），
      *  客户端无法读取服务端 rows 配置；真实数据以服务端槽位同步为准。 */
     private static ItemStackHandler resolveClientHandler(Inventory inv) {
@@ -206,13 +209,11 @@ public class WarehouseMenu extends GridAwareMenu {
      */
     private static int resolveSafeSlots(Inventory inv, int safeW) {
         if (inv.player.level().isClientSide) {
-            com.deltanexus.system.network.packet.SyncWarehousePacket sync =
-                    com.deltanexus.system.client.gui.WarehouseScreen.lastSync;
+            com.deltanexus.system.network.packet.SyncWarehousePacket sync = MenuClientShadow.warehouseSync();
             if (sync != null) {
                 return Math.max(0, Math.min(SAFE_SLOTS, sync.safeUnlockedSlots));
             }
-            com.deltanexus.system.network.packet.SyncSafeBoxPacket st =
-                    com.deltanexus.system.client.gui.SafeBoxOverlay.lastState();
+            com.deltanexus.system.network.packet.SyncSafeBoxPacket st = MenuClientShadow.safeBoxState();
             if (st != null) {
                 return Math.max(0, Math.min(SAFE_SLOTS, st.unlockedSlots));
             }
@@ -235,8 +236,7 @@ public class WarehouseMenu extends GridAwareMenu {
 
     /** 客户端安全箱宽度（优先最近同步包，回退配置）。 */
     private static int clientSafeWidth() {
-        com.deltanexus.system.network.packet.SyncSafeBoxPacket st =
-                com.deltanexus.system.client.gui.SafeBoxOverlay.lastState();
+        com.deltanexus.system.network.packet.SyncSafeBoxPacket st = MenuClientShadow.safeBoxState();
         return st != null ? Math.max(1, Math.min(3, st.width))
                 : com.deltanexus.system.config.ModConfig.safeBoxWidth();
     }
@@ -328,8 +328,7 @@ public class WarehouseMenu extends GridAwareMenu {
          * 交互上即便首帧误拒也会在同步到达后恢复，杜绝「未解锁区域仍渲染」。
          */
         private boolean clientUnlocked() {
-            com.deltanexus.system.network.packet.SyncWarehousePacket sync =
-                    com.deltanexus.system.client.gui.WarehouseScreen.lastSync;
+            com.deltanexus.system.network.packet.SyncWarehousePacket sync = MenuClientShadow.warehouseSync();
             if (sync == null || sync.unlocked == null || sync.unlocked.length == 0) {
                 return false;
             }

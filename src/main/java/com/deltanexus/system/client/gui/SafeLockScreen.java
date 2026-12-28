@@ -1,8 +1,10 @@
 package com.deltanexus.system.client.gui;
 
-import com.deltanexus.system.client.lock.LockBoard;
-import com.deltanexus.system.client.lock.LockPuzzle;
-import com.deltanexus.system.client.lock.LockPuzzleSource;
+import com.deltanexus.system.common.DnTokens;
+
+import com.deltanexus.system.puzzle.LockBoard;
+import com.deltanexus.system.puzzle.LockPuzzle;
+import com.deltanexus.system.puzzle.LockPuzzleSource;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

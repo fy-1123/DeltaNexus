@@ -1,4 +1,4 @@
-package com.deltanexus.system.client.decrypt;
+package com.deltanexus.system.puzzle;
 
 import net.minecraft.network.chat.Component;
 

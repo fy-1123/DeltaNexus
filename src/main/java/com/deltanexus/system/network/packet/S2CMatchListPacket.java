@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.core.MatchLobbyEntry;
 import com.deltanexus.system.match.core.MatchLobbyService;
 import com.deltanexus.system.match.core.MatchPhase;
@@ -10,8 +11,6 @@ import com.deltanexus.system.server.PermissionManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -144,7 +143,7 @@ public class S2CMatchListPacket {
     }
 
     public static void handle(S2CMatchListPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     // ------------------------------------------------------------------
@@ -180,14 +179,6 @@ public class S2CMatchListPacket {
                 continue;
             }
             PacketHandler.sendToPlayer(player, packet);
-        }
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CMatchListPacket msg) {
-            com.deltanexus.system.client.match.ClientMatchState.setEntries(msg.type, msg.entries);
         }
     }
 }

@@ -1,8 +1,10 @@
 package com.deltanexus.system.client.gui;
 
-import com.deltanexus.system.client.decrypt.DecryptBoard;
-import com.deltanexus.system.client.decrypt.DecryptPuzzle;
-import com.deltanexus.system.client.decrypt.DecryptPuzzleSource;
+import com.deltanexus.system.common.DnTokens;
+
+import com.deltanexus.system.puzzle.DecryptBoard;
+import com.deltanexus.system.puzzle.DecryptPuzzle;
+import com.deltanexus.system.puzzle.DecryptPuzzleSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;

@@ -1,10 +1,8 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.gui.SafeBoxOverlay;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -91,14 +89,6 @@ public class SyncSafeBoxPacket {
     }
 
     public static void handle(SyncSafeBoxPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（2.0.7Alpha 拆分：专用服务器不加载本类）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(SyncSafeBoxPacket msg) {
-            SafeBoxOverlay.receive(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

@@ -1,6 +1,6 @@
 package com.deltanexus.system.client;
 
-import com.deltanexus.system.client.gui.DnUiLayout;
+import com.deltanexus.system.common.DnUiLayout;
 import com.deltanexus.system.grid.GearConfig;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GridEntry;

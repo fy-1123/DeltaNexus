@@ -1,7 +1,7 @@
 package com.deltanexus.system.container;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.lock.LockPuzzleFactory;
+import com.deltanexus.system.puzzle.LockPuzzleFactory;
 import com.deltanexus.system.config.ConfigPaths;
 import com.deltanexus.system.config.JsonConfigWriter;
 import com.google.gson.JsonElement;

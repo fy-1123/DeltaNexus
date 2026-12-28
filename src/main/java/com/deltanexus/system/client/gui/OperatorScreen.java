@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.client.compat.DfsOperatorBridge;
 import com.deltanexus.system.client.compat.DfsOperatorBridge.OperatorInfo;
 import com.deltanexus.system.client.compat.DfsOperatorBridge.SkillInfo;

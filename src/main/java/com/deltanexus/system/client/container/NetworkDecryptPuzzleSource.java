@@ -1,7 +1,7 @@
 package com.deltanexus.system.client.container;
 
-import com.deltanexus.system.client.decrypt.DecryptPuzzle;
-import com.deltanexus.system.client.decrypt.DecryptPuzzleSource;
+import com.deltanexus.system.puzzle.DecryptPuzzle;
+import com.deltanexus.system.puzzle.DecryptPuzzleSource;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 

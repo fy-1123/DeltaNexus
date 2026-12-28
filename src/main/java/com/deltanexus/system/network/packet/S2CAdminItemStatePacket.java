@@ -1,6 +1,6 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.AdminItemClientState;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -225,6 +225,6 @@ public final class S2CAdminItemStatePacket {
     }
 
     public static void handle(S2CAdminItemStatePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> AdminItemClientState.accept(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -265,48 +266,10 @@ public final class S2CExtractionStatesPacket {
     }
 
     public static void handle(S2CExtractionStatesPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
-    }
-
-    /** 仅客户端；服务端不会加载（{@link DnPacket#runOnClient} 包了 DistExecutor）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CExtractionStatesPacket msg) {
-            // 服务端 Entry -> 客户端 Entry：两侧 record 组件同名同序，但类型不同，必须显式映射
-            List<com.deltanexus.system.client.extract.ClientExtractState.Entry> mapped =
-                    new ArrayList<>(msg.entries.size());
-            for (Entry entry : msg.entries) {
-                List<com.deltanexus.system.client.extract.ClientExtractState.Lever> levers =
-                        new ArrayList<>(entry.levers().size());
-                for (Lever lever : entry.levers()) {
-                    levers.add(new com.deltanexus.system.client.extract.ClientExtractState.Lever(
-                            lever.key(), lever.x(), lever.y(), lever.z()));
-                }
-                mapped.add(new com.deltanexus.system.client.extract.ClientExtractState.Entry(
-                        entry.pointId(),
-                        entry.displayNameKey(),
-                        entry.phaseOrdinal(),
-                        entry.requirementSummary(),
-                        entry.secondsRemaining(),
-                        entry.centerX(),
-                        entry.centerY(),
-                        entry.centerZ(),
-                        entry.dimension(),
-                        entry.shape(),
-                        entry.usable(),
-                        entry.g0(),
-                        entry.g1(),
-                        entry.g2(),
-                        entry.g3(),
-                        entry.g4(),
-                        entry.g5(),
-                        levers));
-            }
-            com.deltanexus.system.client.extract.ClientExtractState.setStates(mapped);
-        }
     }
 }

@@ -1,5 +1,7 @@
 package com.deltanexus.system.client;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.client.gui.WarehouseScreen;
 import com.deltanexus.system.init.ModMenus;
@@ -30,6 +32,8 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         KeyBindings.checkConflicts();
+        com.deltanexus.system.menu.MenuClientShadow.install(new ClientMenuShadowProvider());
+        ClientPacketHandlers.register();
         MenuScreens.register(ModMenus.WAREHOUSE.get(), WarehouseScreen::new);
         MenuScreens.register(ModMenus.GEAR.get(), com.deltanexus.system.client.gui.GearScreen::new);
         // 0.6.0Beta（B11c）：行前战备界面（左装备区 / 右交易行快捷购买）

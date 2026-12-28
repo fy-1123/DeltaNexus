@@ -1,9 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.container.ClientPuzzleState;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -42,18 +40,6 @@ public class S2CPuzzleFailPacket {
     }
 
     public static void handle(S2CPuzzleFailPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理器：只写客户端状态，由 W5-D 的界面层决定怎么展示。 */
-    @OnlyIn(Dist.CLIENT)
-    private static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        private static void handle(S2CPuzzleFailPacket msg) {
-            ClientPuzzleState.setFailure(msg.reasonKey, msg.attemptsLeft);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

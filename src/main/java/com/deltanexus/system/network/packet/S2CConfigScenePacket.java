@@ -1,12 +1,11 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 /**
@@ -289,7 +288,7 @@ public final class S2CConfigScenePacket {
      * @param ctx 网络上下文
      */
     public static void handle(S2CConfigScenePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     /** @return 场景 id（空串 = 无场景） */
@@ -310,13 +309,5 @@ public final class S2CConfigScenePacket {
     /** @return 是否空场景 */
     public boolean isEmpty() {
         return scene.isEmpty();
-    }
-
-    /** 客户端处理（专用服务器不加载本类：不 import 任何客户端类型，只在方法体里用全限定名）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CConfigScenePacket msg) {
-            com.deltanexus.system.client.scene.ClientConfigScene.accept(msg);
-        }
     }
 }

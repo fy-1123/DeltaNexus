@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.client.loot.ClientLootConfigState;
 import com.deltanexus.system.loot.LootCollection;
 import com.deltanexus.system.loot.LootEntry;

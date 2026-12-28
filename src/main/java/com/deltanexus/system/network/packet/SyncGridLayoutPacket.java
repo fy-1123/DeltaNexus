@@ -1,9 +1,8 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.grid.core.GridLayout;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -68,25 +67,6 @@ public class SyncGridLayoutPacket {
     }
 
     public static void handle(SyncGridLayoutPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.apply(msg));
-    }
-
-    /** 客户端处理（单独类，避免专用服务器加载客户端类型）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(Dist.CLIENT)
-    public static final class ClientHandler {
-
-        private ClientHandler() {
-        }
-
-        public static void apply(SyncGridLayoutPacket msg) {
-            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-            if (mc.player == null || mc.player.containerMenu == null) {
-                return;
-            }
-            if (mc.player.containerMenu.containerId != msg.containerId) {
-                return; // 过期/其他菜单的布局
-            }
-            com.deltanexus.system.client.GridLayoutClient.apply(msg.containerId, msg.revision, msg.entries);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Locale;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.gui.DnTokens;
+import com.deltanexus.system.common.DnTokens;
 import com.deltanexus.system.client.gui.DnUiTheme;
 import com.deltanexus.system.network.packet.PointMarkersTypes.MarkerPoint;
 import com.deltanexus.system.tool.PointProjection;

@@ -1,8 +1,8 @@
 package com.deltanexus.system.container;
 
-import com.deltanexus.system.client.decrypt.DecryptPuzzle;
-import com.deltanexus.system.client.lock.LockPuzzle;
-import com.deltanexus.system.client.lock.LockPuzzleFactory;
+import com.deltanexus.system.puzzle.DecryptPuzzle;
+import com.deltanexus.system.puzzle.LockPuzzle;
+import com.deltanexus.system.puzzle.LockPuzzleFactory;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 

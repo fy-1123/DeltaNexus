@@ -1,8 +1,8 @@
 package com.deltanexus.system.test;
 
-import com.deltanexus.system.client.decrypt.DecryptBoard;
-import com.deltanexus.system.client.decrypt.DecryptPuzzle;
-import com.deltanexus.system.client.decrypt.LocalDecryptPuzzleSource;
+import com.deltanexus.system.puzzle.DecryptBoard;
+import com.deltanexus.system.puzzle.DecryptPuzzle;
+import com.deltanexus.system.puzzle.LocalDecryptPuzzleSource;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestRegistry;
@@ -19,7 +19,7 @@ import java.util.Set;
  * <p>只在 GameTestServer（{@code gradlew runGameTestServer}）执行，全部针对<b>纯逻辑</b>：
  * 摩斯对照表、按对前进、按错清零、失误上限、自动破解计时、随机密码可复现、配置夹取。</p>
  *
- * <p><b>刻意不引用任何 {@code Screen} / 渲染类</b>：{@code client.decrypt} 包本身零 Minecraft
+ * <p><b>刻意不引用任何 {@code Screen} / 渲染类</b>：{@code puzzle} 包本身零 Minecraft
  * 依赖，所以能在专用服务端上直接加载；一旦有人往里塞渲染或 {@code Minecraft} 引用，这里会第一时间炸出来。</p>
  */
 public class DecryptRegressionTests {

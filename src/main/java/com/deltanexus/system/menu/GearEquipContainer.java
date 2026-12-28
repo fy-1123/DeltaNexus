@@ -1,6 +1,5 @@
 package com.deltanexus.system.menu;
 
-import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.server.GearService;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
  * （{@code /dn} 指令、死亡掉落、另一个界面），拿旧引用写回会把内容写到一件已经不在身上的
  * 物品里。这与 {@link LoadoutMenu#serverView} 的落盘回调是同一条纪律。</p>
  *
- * <p><b>客户端走 {@link GearClientState}</b>：客户端没有 capability，只能读服务端推过来的
+ * <p><b>客户端走 {@code GearClientState}</b>：客户端没有 capability，只能读服务端推过来的
  * 影子（{@code SyncGearPacket}）。写永远只在服务端发生——{@link #setItem} 里判
  * {@code ServerPlayer}，客户端那侧即使被调用也只更新本地影子，不会假装落盘。</p>
  */
@@ -42,7 +41,7 @@ public class GearEquipContainer implements Container {
             return ItemStack.EMPTY;
         }
         if (player.level().isClientSide()) {
-            return GearClientState.equipped(kind);
+            return MenuClientShadow.equipped(kind);
         }
         return GearService.equipped(player, kind);
     }

@@ -76,8 +76,7 @@ public class SafeBoxSlot extends SlotItemHandler {
     @Override
     public boolean isActive() {
         if (this.player.level().isClientSide()) {
-            com.deltanexus.system.network.packet.SyncSafeBoxPacket st =
-                    com.deltanexus.system.client.gui.SafeBoxOverlay.lastState();
+            com.deltanexus.system.network.packet.SyncSafeBoxPacket st = MenuClientShadow.safeBoxState();
             if (st != null && !st.allowed) {
                 return false;
             }

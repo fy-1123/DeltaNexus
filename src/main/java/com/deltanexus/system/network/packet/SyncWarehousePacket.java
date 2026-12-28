@@ -1,9 +1,7 @@
 package com.deltanexus.system.network.packet;
 
-import com.deltanexus.system.client.gui.WarehouseScreen;
+import com.deltanexus.system.network.ClientPacketRegistry;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
@@ -206,24 +204,6 @@ public class SyncWarehousePacket {
     }
 
     public static void handle(SyncWarehousePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /**
-     * 客户端处理（2.0.7Alpha 拆分：专用服务器不加载本类，修复客户端类型引用导致的启动崩溃）。
-     */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(SyncWarehousePacket msg) {
-            WarehouseScreen.lastSync = msg;
-            // 已打开的仓库屏幕实时刷新（升级后等级/解锁/货币立即更新，无需重开）
-            if (net.minecraft.client.Minecraft.getInstance().screen instanceof WarehouseScreen s) {
-                s.onSync(msg);
-            }
-            // 特勤处（2.0.2Alpha）：升级界面同样订阅仓库同步包实时刷新
-            if (net.minecraft.client.Minecraft.getInstance().screen instanceof com.deltanexus.system.client.gui.SpecialOpsScreen s) {
-                s.onSync(msg);
-            }
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 }

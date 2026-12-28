@@ -3,7 +3,6 @@ package com.deltanexus.system.client.gui;
 import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GridClassConfig;
-import com.deltanexus.system.grid.GridClientRendering;
 import com.deltanexus.system.grid.GridEntry;
 import com.deltanexus.system.grid.GridSize;
 import com.deltanexus.system.grid.GridStore;
@@ -15,6 +14,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 import java.util.Map;
+import com.deltanexus.system.common.DnUiLayout;
+import com.deltanexus.system.common.PlayerLayout;
 
 /**
  * 胸挂 / 背包网格渲染管线（0.5.1Beta）：底框、物品、命中、悬停高亮、提示框。

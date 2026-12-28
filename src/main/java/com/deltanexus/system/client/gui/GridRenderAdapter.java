@@ -1,9 +1,10 @@
-package com.deltanexus.system.grid.adapter;
+package com.deltanexus.system.client.gui;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.deltanexus.system.client.gui.DnTokens;
-import com.deltanexus.system.client.gui.DnUiLayout;
+import com.deltanexus.system.common.DnTokens;
+import com.deltanexus.system.common.DnUiLayout;
+import com.deltanexus.system.client.GridLayoutClient;
 import com.deltanexus.system.grid.GridClassConfig;
 import com.deltanexus.system.grid.GridSizes;
 import com.deltanexus.system.grid.InventoryGridHandler;
@@ -102,9 +103,9 @@ public final class GridRenderAdapter {
 
         // 0.3.0Beta 第二阶段：优先按服务端下发的布局渲染（唯一几何真相；覆盖格跳过逐槽绘制）
         Set<Integer> covered = java.util.Set.of();
-        var anchors = com.deltanexus.system.client.GridLayoutClient.anchors();
+        var anchors = GridLayoutClient.anchors();
         if (!anchors.isEmpty()) {
-            covered = com.deltanexus.system.client.GridLayoutClient.coveredSlots();
+            covered = GridLayoutClient.coveredSlots();
             for (var entry : anchors.entrySet()) {
                 int anchorSlot = entry.getKey();
                 if (anchorSlot < 0 || anchorSlot >= screen.getMenu().slots.size()) {
@@ -159,7 +160,7 @@ public final class GridRenderAdapter {
             // 问题3修复：只要服务端布局已到达，非“布局条目覆盖格”一律按 1x1 绘制——
             // 大图标只能来自服务端布局（否则“足迹放不下被降级为 1x1”的物品会被本地按配置尺寸画成 2x2，
             // 看起来就像几个小物品被“组合”成了一个大物品）。
-            if (com.deltanexus.system.client.GridLayoutClient.hasLayout()) {
+            if (GridLayoutClient.hasLayout()) {
                 dim = new InventoryGridHandler.ItemDim(1, 1);
             } else {
                 int gw = InventoryGridHandler.gridWidth(player, container);

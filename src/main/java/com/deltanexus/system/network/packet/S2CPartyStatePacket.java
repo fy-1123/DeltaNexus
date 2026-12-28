@@ -1,5 +1,6 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import com.deltanexus.system.match.party.Party;
 import com.deltanexus.system.match.party.PartyManager;
 import com.deltanexus.system.server.PermissionManager;
@@ -176,15 +177,7 @@ public class S2CPartyStatePacket {
     }
 
     public static void handle(S2CPartyStatePacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
-    }
-
-    /** 客户端处理（专用服务器不加载）。 */
-    @net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CPartyStatePacket msg) {
-            com.deltanexus.system.client.party.ClientPartyState.setSelf(msg);
-        }
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     /** 给 {@link PermissionManager} 之外的调用方（如战局加入时）复用的判定：是否本队成员。 */

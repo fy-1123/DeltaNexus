@@ -1,12 +1,11 @@
 package com.deltanexus.system.network.packet;
 
+import com.deltanexus.system.network.ClientPacketRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.network.NetworkEvent;
 
 /**
@@ -168,7 +167,7 @@ public final class S2CToolSelectOptionsPacket {
      * @param ctx 网络上下文
      */
     public static void handle(S2CToolSelectOptionsPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        DnPacket.runOnClient(ctx, () -> ClientHandler.handle(msg));
+        DnPacket.runOnClient(ctx, () -> ClientPacketRegistry.dispatch(msg));
     }
 
     /** @return 选择种类（{@code KIND_*}） */
@@ -209,14 +208,5 @@ public final class S2CToolSelectOptionsPacket {
     @Deprecated
     public boolean isIntermediate() {
         return false;
-    }
-
-    /** 客户端处理（专用服务器不加载本类：不 import 任何客户端类型，只在方法体里用全限定名）。 */
-    @OnlyIn(Dist.CLIENT)
-    private static class ClientHandler {
-        static void handle(S2CToolSelectOptionsPacket msg) {
-            net.minecraft.client.Minecraft.getInstance().setScreen(
-                    new com.deltanexus.system.client.gui.ToolSelectScreen(msg));
-        }
     }
 }

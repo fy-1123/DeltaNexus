@@ -1,9 +1,9 @@
 package com.deltanexus.system.client.container;
 
 import com.deltanexus.system.DeltaNexus;
-import com.deltanexus.system.client.lock.LockPuzzle;
-import com.deltanexus.system.client.lock.LockPuzzleFactory;
-import com.deltanexus.system.client.lock.LockPuzzleSource;
+import com.deltanexus.system.puzzle.LockPuzzle;
+import com.deltanexus.system.puzzle.LockPuzzleFactory;
+import com.deltanexus.system.puzzle.LockPuzzleSource;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 

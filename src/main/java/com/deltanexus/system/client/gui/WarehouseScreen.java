@@ -1,5 +1,7 @@
 package com.deltanexus.system.client.gui;
 
+import com.deltanexus.system.common.DnTokens;
+
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.client.TradeSellIndex;
@@ -27,6 +29,8 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import com.deltanexus.system.common.PlayerLayout;
+import com.deltanexus.system.common.DnUiLayout;
 
 /**
  * 仓库 GUI（0.5.0Beta 格子背包装备化：三列布局 + 原位滚动）。

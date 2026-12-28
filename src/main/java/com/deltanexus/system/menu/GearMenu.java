@@ -1,6 +1,5 @@
 package com.deltanexus.system.menu;
 
-import com.deltanexus.system.client.GearClientState;
 import com.deltanexus.system.grid.GearData;
 import com.deltanexus.system.grid.GearKind;
 import com.deltanexus.system.grid.GridSize;
@@ -26,7 +25,7 @@ import net.minecraft.world.item.ItemStack;
  * <ul>
  *   <li><b>服务端</b>：{@link StoreContainer} 直接架在装备物品 NBT 里的 {@link GridStore} 上，
  *       任何写入即写回物品 NBT（玩家数据持久化，无需额外同步槽位）；</li>
- *   <li><b>客户端</b>：影子容器来自 {@link GearClientState}（服务端在开菜单前整份下发几何），
+ *   <li><b>客户端</b>：影子容器来自 {@code GearClientState}（服务端在开菜单前整份下发几何），
  *       物品内容由原版槽位同步填充。</li>
  * </ul>
  *
@@ -62,7 +61,7 @@ public class GearMenu extends AbstractContainerMenu {
 
     /** 客户端构造（MenuType 供应商调用；几何来自服务端先前下发的 SyncGearPacket）。 */
     public GearMenu(int id, Inventory inv) {
-        this(id, inv, GearClientState.lastKind(), GearClientState.container(GearClientState.lastKind()));
+        this(id, inv, MenuClientShadow.lastGearKind(), MenuClientShadow.container(MenuClientShadow.lastGearKind()));
     }
 
     private GearMenu(int id, Inventory inv, GearKind kind, StoreContainer grid) {
