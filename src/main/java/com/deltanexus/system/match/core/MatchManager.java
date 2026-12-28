@@ -31,6 +31,12 @@ public final class MatchManager {
     /** 快照重建次数（诊断用：稳态下每 tick 不应增长）。 */
     private static final AtomicLong SNAPSHOT_REBUILDS = new AtomicLong();
 
+    /**
+     * 玩家 → 所在战局的索引（30 期性能：{@link #byPlayer(UUID)} 不再遍历实例并拷贝玩家表）。
+     * 由 {@link MatchInstance} 的加入/离开/重置钩子维护；查询时若索引缺失会回退扫一遍并补齐。
+     */
+    private static final Map<UUID, MatchInstance> PLAYER_INDEX = new ConcurrentHashMap<>();
+
     private MatchManager() {
     }
 
@@ -51,7 +57,10 @@ public final class MatchManager {
         if (instance == null) {
             return;
         }
-        INSTANCES.put(instance.id(), instance);
+        MatchInstance previous = INSTANCES.put(instance.id(), instance);
+        if (previous != null && previous != instance) {
+            unindexInstance(previous);
+        }
         invalidateSnapshot();
     }
 
@@ -64,7 +73,10 @@ public final class MatchManager {
         if (id == null) {
             return;
         }
-        INSTANCES.remove(id);
+        MatchInstance removed = INSTANCES.remove(id);
+        if (removed != null) {
+            unindexInstance(removed);
+        }
         invalidateSnapshot();
     }
 
@@ -89,12 +101,55 @@ public final class MatchManager {
         if (playerId == null) {
             return Optional.empty();
         }
+        MatchInstance indexed = PLAYER_INDEX.get(playerId);
+        if (indexed != null && indexed.player(playerId) != null) {
+            return Optional.of(indexed);
+        }
+        // 索引缺失/过期：回退扫一遍（只在异常路径发生），命中后补写索引。
         for (MatchInstance instance : instances()) {
-            if (instance.playersView().containsKey(playerId)) {
+            if (instance.player(playerId) != null) {
+                PLAYER_INDEX.put(playerId, instance);
                 return Optional.of(instance);
             }
         }
+        PLAYER_INDEX.remove(playerId);
         return Optional.empty();
+    }
+
+    /**
+     * 登记玩家索引（{@link MatchInstance#join} 成功后调用）。
+     *
+     * @param playerId 玩家 UUID
+     * @param instance 所在战局
+     */
+    public static void indexPlayer(UUID playerId, MatchInstance instance) {
+        if (playerId == null || instance == null) {
+            return;
+        }
+        PLAYER_INDEX.put(playerId, instance);
+    }
+
+    /**
+     * 移除单个玩家索引（{@link MatchInstance#leave} 成功后调用）。
+     *
+     * @param playerId 玩家 UUID
+     */
+    public static void unindexPlayer(UUID playerId) {
+        if (playerId != null) {
+            PLAYER_INDEX.remove(playerId);
+        }
+    }
+
+    /**
+     * 移除某个实例的全部玩家索引（战局注销/重置时调用）。
+     *
+     * @param instance 战局实例
+     */
+    public static void unindexInstance(MatchInstance instance) {
+        if (instance == null) {
+            return;
+        }
+        PLAYER_INDEX.entrySet().removeIf(entry -> entry.getValue() == instance);
     }
 
     /**
@@ -170,6 +225,7 @@ public final class MatchManager {
     /** 清空所有登记（测试/关服清理用）。 */
     public static void clear() {
         INSTANCES.clear();
+        PLAYER_INDEX.clear();
         invalidateSnapshot();
     }
 }

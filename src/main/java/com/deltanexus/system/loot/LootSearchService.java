@@ -454,8 +454,10 @@ public final class LootSearchService {
         if (TICK_COUNTER.get() % PRUNE_INTERVAL_TICKS == 0L) {
             pruneIdleContainers();
         }
-        for (UUID playerId : new ArrayList<>(SESSIONS.keySet())) {
-            LootSearchSession session = SESSIONS.get(playerId);
+        // 30 期性能：直接遍历 entrySet（ConcurrentHashMap 迭代安全，不再每 tick 拷贝 key 集）。
+        for (Map.Entry<UUID, LootSearchSession> entry : SESSIONS.entrySet()) {
+            UUID playerId = entry.getKey();
+            LootSearchSession session = entry.getValue();
             if (session == null) {
                 continue;
             }
@@ -505,8 +507,12 @@ public final class LootSearchService {
                 container.setItem(slot, real.copy());
             }
             markSearched(session.containerId(), player.getUUID(), slot);
-            playRevealSound(player);
             revealed++;
+        }
+        if (revealed > 0) {
+            // 30 期性能：同一 tick 揭开的格子合并成一次同步 + 一声音效（原先逐格各发包各播音）。
+            menu.broadcastChanges();
+            playRevealSound(player);
         }
         return revealed;
     }

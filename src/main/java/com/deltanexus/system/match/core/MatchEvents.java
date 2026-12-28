@@ -3,6 +3,7 @@ package com.deltanexus.system.match.core;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.raid.DeathBoxService;
 import com.deltanexus.system.match.raid.RaidDefinition;
+import com.deltanexus.system.match.raid.RaidInventoryService;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
 import com.deltanexus.system.match.world.VoidMatchWorldProvider;
 import com.deltanexus.system.network.PacketHandler;
@@ -133,9 +134,16 @@ public final class MatchEvents {
         if (player == null) {
             return;
         }
-        PENDING_EXIT.remove(player.getUUID());
+        UUID uuid = player.getUUID();
+        PENDING_EXIT.remove(uuid);
         // 0.6.0Beta（W3-B）：清背包快照（撤离路径已先清，此处幂等；防死亡/掉线/终局残留）
-        com.deltanexus.system.match.raid.RaidInventoryService.clear(player.getUUID());
+        RaidInventoryService.clear(uuid);
+        // 30 期：离开战局时一并清掉该玩家的搜刮会话/进度/冷却，不留到下一个战局。
+        com.deltanexus.system.loot.LootSearchService.clearPlayer(uuid);
+        // 30 期：撤离点 HUD 复位——玩家已不在战局，先按「无可用点」发一包空列表让客户端清屏
+        // （LAST_SENT_SIZE 记录在 clearPlayer 之前仍在，否则 sendTo 会跳过空包），再清追踪表。
+        com.deltanexus.system.extract.ExtractService.sendTo(player);
+        com.deltanexus.system.extract.ExtractService.clearPlayer(uuid);
         teleportOut(player);
         PacketHandler.sendToPlayer(player, S2CMatchStatePacket.none());
     }
@@ -199,6 +207,12 @@ public final class MatchEvents {
             // 不允许重入：立刻登记离场，重生后送回大厅（死亡瞬间不能传送）。
             instance.leave(player.getUUID());
             PENDING_EXIT.add(player.getUUID());
+            // 30 期：背包已交给死亡盒（或走原版掉落），本人不会再带回战利品——立即清背包快照、
+            // 撤离点追踪与客户端状态，避免这些服务端残留挂到「下一个战局」。
+            RaidInventoryService.clear(player.getUUID());
+            com.deltanexus.system.extract.ExtractService.sendTo(player);
+            com.deltanexus.system.extract.ExtractService.clearPlayer(player.getUUID());
+            com.deltanexus.system.loot.LootSearchService.clearPlayer(player.getUUID());
             PacketHandler.sendToPlayer(player, S2CMatchStatePacket.none());
             DeltaNexus.LOGGER.info("[DN] 玩家 {} 在战局 {} 死亡（第 {} 次），不允许重入，已移出战局",
                     name, raid.id(), deaths);
@@ -214,6 +228,12 @@ public final class MatchEvents {
             return;
         }
         if (PENDING_EXIT.remove(player.getUUID())) {
+            // 30 期：死亡不可重入后重生送回大厅——补清快照/撤离点追踪并补发状态复位包
+            RaidInventoryService.clear(player.getUUID());
+            com.deltanexus.system.extract.ExtractService.sendTo(player);
+            com.deltanexus.system.extract.ExtractService.clearPlayer(player.getUUID());
+            com.deltanexus.system.loot.LootSearchService.clearPlayer(player.getUUID());
+            PacketHandler.sendToPlayer(player, S2CMatchStatePacket.none());
             teleportOut(player);
             return;
         }
@@ -234,6 +254,10 @@ public final class MatchEvents {
         }
         MatchManager.byPlayer(player.getUUID()).ifPresent(instance -> {
             if (instance.leave(player.getUUID())) {
+                // 30 期：登出也要清服务端残留（背包快照 / 撤离点追踪），避免挂到下一个战局
+                RaidInventoryService.clear(player.getUUID());
+                com.deltanexus.system.extract.ExtractService.clearPlayer(player.getUUID());
+                com.deltanexus.system.loot.LootSearchService.clearPlayer(player.getUUID());
                 DeltaNexus.LOGGER.info("[DN] 玩家 {} 登出，已移出战局 {}",
                         playerName(player), instance.id());
             }
@@ -313,41 +337,13 @@ public final class MatchEvents {
                     DeltaNexus.LOGGER.warn("[DN] 战局 {} 人机填充失败：{}", raid.id(), e.toString());
                 }
             } else if (phase == MatchPhase.ENDED) {
-                if (instance instanceof RaidMatchInstance raid) {
-                    // 一局结束：清掉本局容器的战利品搜刮记录，下一局从干净状态开始
-                    resetLootForRaid(server, raid);
-                    dispatch(null, raid.hookCommandsOnEnd());
-                    for (UUID uuid : new ArrayList<>(raid.playersView().keySet())) {
-                        raid.leave(uuid);
-                        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
-                        if (online != null) {
-                            afterLeave(online);
-                        }
-                    }
-                    // B14-B：人机必须在释放世界**之前**删掉——空维度格子会被下一局复用，
-                    // 上一局的人机留着就会站在新一局里继续开枪。
-                    try {
-                        com.deltanexus.system.match.bot.BotFillService.release(raid, server);
-                    } catch (RuntimeException e) {
-                        DeltaNexus.LOGGER.warn("[DN] 战局 {} 人机回收失败：{}", raid.id(), e.toString());
-                    }
-                    // W13（反馈 #4）：玩家全部送回后再回收本局世界（动态维度）。
-                    try {
-                        MatchWorldProvider.forDefinition(raid.definition()).release(raid.definition());
-                    } catch (RuntimeException e) {
-                        DeltaNexus.LOGGER.warn("[DN] 战局 {} 世界释放失败：{}", raid.id(), e.toString());
-                    }
-                    // W14：清理本局撤离点拉杆/按钮进度
-                    com.deltanexus.system.extract.ExtractService.clearLeversForRaid(raid.id());
-                    // 0.6.0Beta（B2 / §6-2）：门禁状态随战局结束即清（战局内重连/死亡重入不清）
-                    int closedDoors = com.deltanexus.system.door.DoorStateService.clearForRaid(raid.id());
-                    if (closedDoors > 0) {
-                        DeltaNexus.LOGGER.info("[DN] 战局 {} 回收门禁状态 {} 扇", raid.id(), closedDoors);
-                    }
-                    MatchManager.unregister(raid.id());
-                    LAST_PHASE.remove(raid.id());
-                    DeltaNexus.LOGGER.info("[DN] 战局 {} 终局结算完毕，已回收", raid.id());
-                }
+                // 一局结束：统一走 finishRaid（清战利品记录 → on_end 钩子 → 全员送回 →
+                // 人机回收 → 世界释放 → 撤离点/门禁状态 → 注销实例）。
+                finishRaid(server, instance, true);
+            } else if (phase == MatchPhase.IDLE && previous != null && instance.playerCount() == 0) {
+                // 30 期：空局回到 IDLE（玩家全走光 / 被主控 reset）也做同一套回收，避免世界、门禁、
+                // 撤离点状态或人机残留。刚 start 注册的 IDLE 空局 previous 为 null，不走这里。
+                finishRaid(server, instance, false);
             }
         }
         // 已不再被 MatchManager 管理的战局：清掉阶段缓存，避免 map 无限增长。
@@ -426,6 +422,87 @@ public final class MatchEvents {
      */
     public static boolean isKeyCountdownSecond(int seconds) {
         return seconds == 10 || seconds == 5 || seconds == 3 || seconds == 2 || seconds == 1;
+    }
+
+    /**
+     * 统一回收一个战局实例（终局 / 强制停止 / 空局回 IDLE 共用，30 期审计修复）。
+     *
+     * <p>此前只有 {@code onServerTick} 的 ENDED 分支做完整收尾，{@code /dn raid stop}、玩家走光
+     * 回 IDLE、死亡不可重入这几条路径各自漏掉了世界/撤离/门禁/背包快照等清理。统一到这里后
+     * 所有「这局不再继续」的出口都走同一套顺序：</p>
+     * <ol>
+     *   <li>清本局容器的战利品搜刮记录（按战局 id + 按实际范围）；（终局时执行 {@code on_end} 钩子）</li>
+     *   <li>把仍在局的玩家移出并送回大厅（离线玩家只清服务端残留）；</li>
+     *   <li>回收人机（必须早于世界释放：空维度格子会被下一局复用）；</li>
+     *   <li>释放世界（动态维度按配置清场）；</li>
+     *   <li>清撤离点拉杆/倒计时窗口与门禁状态；</li>
+     *   <li>注销实例并清阶段/倒计时缓存。</li>
+     * </ol>
+     *
+     * @param server     服务端（可为 null：仅做内存态清理，供测试/离线场景）
+     * @param instance   要回收的实例
+     * @param runEndHook true = 执行 {@code hooks.on_end}（终局/强制停止）；false = 静默清理
+     */
+    public static void finishRaid(MinecraftServer server, MatchInstance instance, boolean runEndHook) {
+        if (instance == null) {
+            return;
+        }
+        boolean isRaid = instance instanceof RaidMatchInstance;
+        RaidMatchInstance raid = isRaid ? (RaidMatchInstance) instance : null;
+        String id = instance.id();
+        // 1) 战利品搜刮记录 + 终局钩子
+        if (raid != null) {
+            try {
+                resetLootForRaid(server, raid);
+            } catch (RuntimeException e) {
+                DeltaNexus.LOGGER.warn("[DN] 战局 {} 清理战利品搜刮记录失败：{}", id, e.toString());
+            }
+            if (runEndHook) {
+                dispatch(null, raid.hookCommandsOnEnd());
+            }
+        }
+        // 2) 玩家全部离场
+        for (UUID uuid : new ArrayList<>(instance.playersView().keySet())) {
+            instance.leave(uuid);
+            ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(uuid);
+            if (online != null) {
+                afterLeave(online);
+            } else {
+                PENDING_EXIT.remove(uuid);
+                RaidInventoryService.clear(uuid);
+                com.deltanexus.system.extract.ExtractService.clearPlayer(uuid);
+            }
+        }
+        // 3) 人机回收（必须早于世界释放）
+        if (raid != null) {
+            try {
+                com.deltanexus.system.match.bot.BotFillService.release(raid, server);
+            } catch (RuntimeException e) {
+                DeltaNexus.LOGGER.warn("[DN] 战局 {} 人机回收失败：{}", id, e.toString());
+            }
+        }
+        // 4) 世界释放（动态维度按配置清场）
+        try {
+            MatchWorldProvider.forDefinition(instance.definition()).release(instance.definition());
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 战局 {} 世界释放失败：{}", id, e.toString());
+        }
+        // 5) 撤离点 / 门禁状态
+        try {
+            com.deltanexus.system.extract.ExtractService.clearLeversForRaid(id);
+        } catch (RuntimeException e) {
+            DeltaNexus.LOGGER.warn("[DN] 战局 {} 清理撤离点状态失败：{}", id, e.toString());
+        }
+        int closedDoors = com.deltanexus.system.door.DoorStateService.clearForRaid(id);
+        if (closedDoors > 0) {
+            DeltaNexus.LOGGER.info("[DN] 战局 {} 回收门禁状态 {} 扇", id, closedDoors);
+        }
+        // 6) 注销 + 清缓存
+        MatchManager.unregister(id);
+        LAST_PHASE.remove(id);
+        LAST_COUNTDOWN.remove(id);
+        LAST_COUNTDOWN_AT.remove(id);
+        DeltaNexus.LOGGER.info("[DN] 战局 {} 结算完毕，已回收（{}）", id, runEndHook ? "终局" : "空局清理");
     }
 
     /**

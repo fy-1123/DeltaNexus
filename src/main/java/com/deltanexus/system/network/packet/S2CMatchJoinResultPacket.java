@@ -42,6 +42,8 @@ public class S2CMatchJoinResultPacket {
     public static final String REASON_VALUE = "msg.dn.match.fail.value";
     /** 该维度的世界规则把「搜打撤」关了（B6，§5 第 21 条）。 */
     public static final String REASON_WORLD = "msg.dn.match.fail.world";
+    /** 30 期：玩家已在某个战局里，不能同时加入第二个。 */
+    public static final String REASON_ALREADY_IN_MATCH = "msg.dn.match.fail.already_in_match";
     /** 不是队长却想代表全队入局（B11b）。 */
     public static final String REASON_PARTY_NOT_LEADER = "msg.dn.match.fail.party_not_leader";
     /** 队里还有人没点准备（B11b）。 */

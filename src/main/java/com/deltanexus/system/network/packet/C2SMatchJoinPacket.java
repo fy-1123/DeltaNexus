@@ -99,6 +99,11 @@ public class C2SMatchJoinPacket {
                 reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_WORLD, carried, 0L, 0L);
                 return;
             }
+            // 30 期：一个玩家同时只能在一个战局里——否则旧局的登记不会清，撤离/结算/HUD 会串局。
+            if (MatchManager.byPlayer(player.getUUID()).isPresent()) {
+                reject(player, msg.matchId, S2CMatchJoinResultPacket.REASON_ALREADY_IN_MATCH, carried, 0L, 0L);
+                return;
+            }
             Optional<MatchInstance> target = MatchManager.byId(msg.matchId);
             if (target.isEmpty()) {
                 // B10c（用户 m06735「无法进入」+ m06802 拍板「点加入就自动开一局」）：

@@ -171,6 +171,7 @@ public abstract class MatchInstance {
             return false;
         }
         players.put(uuid, new MatchPlayerView(uuid, id(), nowMs));
+        MatchManager.indexPlayer(uuid, this);
         if (phase == MatchPhase.IDLE) {
             transition(MatchPhase.QUEUED, nowMs);
         }
@@ -191,6 +192,7 @@ public abstract class MatchInstance {
         if (players.remove(uuid) == null) {
             return false;
         }
+        MatchManager.unindexPlayer(uuid);
         if (players.isEmpty() && phase != MatchPhase.ENDED) {
             startedAtMs = 0L;
             endedAtMs = 0L;
@@ -354,6 +356,7 @@ public abstract class MatchInstance {
      * @param nowMs 重置时间戳
      */
     public synchronized void reset(long nowMs) {
+        MatchManager.unindexInstance(this);
         players.clear();
         startedAtMs = 0L;
         endedAtMs = 0L;

@@ -111,7 +111,7 @@ public final class RaidSpawnerDriver {
                 continue;
             }
             for (int i = 0; i < rounds; i++) {
-                spawnRound(level, state);
+                spawnRound(level, state, nowMs);
             }
         }
         // 已从 MatchManager 移除的战局（含测试 clear）不再保留进度
@@ -133,18 +133,26 @@ public final class RaidSpawnerDriver {
     // ------------------------------------------------------------------
 
     /** 按配置的点位组刷一轮（点位组 → 点名 → 与刷兵器自身点位求交）。 */
-    private static void spawnRound(ServerLevel level, SessionState state) {
+    private static void spawnRound(ServerLevel level, SessionState state, long nowMs) {
         RaidDefinition.SpawnerSettings settings = state.session.settings();
         SpawnerWorldStore store = SpawnerManager.world(level);
 
-        Set<String> groupPoints = new LinkedHashSet<>();
-        Map<String, List<String>> groups = store.groups();
-        for (String group : settings.groups()) {
-            List<String> points = groups.get(group);
-            if (points != null) {
-                groupPoints.addAll(points);
+        // 30 期性能：每 tick 重建 groupPoints、拷贝整张刷兵器表 → 按 store 实例缓存。
+        if (state.cachedStore != store || state.cachedGroupPoints == null || state.cachedEntries == null) {
+            Set<String> expanded = new LinkedHashSet<>();
+            Map<String, List<String>> groups = store.groups();
+            for (String group : settings.groups()) {
+                List<String> points = groups.get(group);
+                if (points != null) {
+                    expanded.addAll(points);
+                }
             }
+            state.cachedStore = store;
+            state.cachedGroupPoints = Set.copyOf(expanded);
+            // snapshot：store 的映射可被 /dn spawner 编辑线程修改，遍历前先复制
+            state.cachedEntries = List.copyOf(new ArrayList<>(store.spawnersMutable().entrySet()));
         }
+        Set<String> groupPoints = state.cachedGroupPoints;
         if (groupPoints.isEmpty()) {
             state.warnMissingGroups(settings, level);
             return;
@@ -152,11 +160,14 @@ public final class RaidSpawnerDriver {
 
         int cap = settings.maxAlive();
         if (cap > 0) {
-            state.prune(level);
+            // 软上限修剪最多每秒一次；两次修剪之间靠本次实际刷出的数量累加。
+            if (nowMs - state.lastPruneMs >= 1000L) {
+                state.lastPruneMs = nowMs;
+                state.prune(level);
+            }
         }
 
-        // snapshot：store 的映射可被 /dn spawner 编辑线程修改，遍历前先复制
-        for (Map.Entry<String, Spawner> entry : new ArrayList<>(store.spawnersMutable().entrySet())) {
+        for (Map.Entry<String, Spawner> entry : state.cachedEntries) {
             Spawner spawner = entry.getValue();
             if (spawner == null) {
                 continue;
@@ -208,6 +219,12 @@ public final class RaidSpawnerDriver {
         private final Set<UUID> alive = new LinkedHashSet<>();
         private boolean warnedGroups;
         private boolean warnedLevel;
+        /** 30 期性能：组 → 点位展开结果按 store 实例缓存，配置/点位改动换了 store 才重算。 */
+        private SpawnerWorldStore cachedStore;
+        private Set<String> cachedGroupPoints;
+        private List<Map.Entry<String, Spawner>> cachedEntries;
+        /** 上次清理存活列表的时间（毫秒）；软上限修剪最多每秒做一次。 */
+        private long lastPruneMs;
 
         private SessionState(RaidSpawnerSession session) {
             this.session = session;

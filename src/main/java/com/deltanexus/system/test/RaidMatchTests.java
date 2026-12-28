@@ -123,10 +123,6 @@ public class RaidMatchTests {
             helper.fail("team 解析错误：" + def.team());
             return;
         }
-        if (def.multiOpen() == null || def.multiOpen().enabled() || def.multiOpen().maxConcurrent() != 1) {
-            helper.fail("multi_open 解析错误：" + def.multiOpen());
-            return;
-        }
         if (def.inventory() == null || !def.inventory().snapshotOnJoin()
                 || def.inventory().keepOnDeath() || !def.inventory().lootToWarehouse()) {
             helper.fail("inventory 解析错误：" + def.inventory());
@@ -1162,7 +1158,6 @@ public class RaidMatchTests {
         json.add("death_rejoin", deathRejoinObj(true, 2));
         json.add("access_value", accessObj(0L, 200_000L));
         json.add("team", teamObj(1, 2, 1, 4, 5));
-        json.add("multi_open", multiOpenObj(false, 1));
         json.add("inventory", inventoryObj(true, false, true));
         json.add("hooks", hooksObj(
                 array("say join %player%"),
@@ -1292,13 +1287,6 @@ public class RaidMatchTests {
         JsonObject json = new JsonObject();
         json.addProperty("min", min);
         json.addProperty("max", max);
-        return json;
-    }
-
-    private static JsonObject multiOpenObj(boolean enabled, int maxConcurrent) {
-        JsonObject json = new JsonObject();
-        json.addProperty("enabled", enabled);
-        json.addProperty("max_concurrent", maxConcurrent);
         return json;
     }
 

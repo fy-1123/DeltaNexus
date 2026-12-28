@@ -399,8 +399,7 @@ public final class MatchRegistryTests {
                 return;
             }
             MatchGlobalConfig config = MatchGlobalConfig.reload(global);
-            if (config.raid().allowManualLeave() || !config.raid().resetSkillsOnStart()
-                    || config.raid().maxConcurrentInstances() != 1) {
+            if (config.raid().allowManualLeave() || !config.raid().resetSkillsOnStart()) {
                 helper.fail("raid 全局默认值不符：" + config.raid());
                 return;
             }
@@ -421,7 +420,6 @@ public final class MatchRegistryTests {
             JsonObject raid = new JsonObject();
             raid.addProperty("allow_manual_leave", true);
             raid.addProperty("reset_skills_on_start", false);
-            raid.addProperty("max_concurrent_instances", 3);
             custom.add("raid", raid);
             JsonObject deathBox = new JsonObject();
             deathBox.addProperty("fallback", "keep");
@@ -429,8 +427,7 @@ public final class MatchRegistryTests {
             custom.add("death_box", deathBox);
             writeJson(global, custom);
             MatchGlobalConfig reloaded = MatchGlobalConfig.reload(global);
-            if (!reloaded.raid().allowManualLeave() || reloaded.raid().resetSkillsOnStart()
-                    || reloaded.raid().maxConcurrentInstances() != 3) {
+            if (!reloaded.raid().allowManualLeave() || reloaded.raid().resetSkillsOnStart()) {
                 helper.fail("raid 全局覆盖失败：" + reloaded.raid());
                 return;
             }

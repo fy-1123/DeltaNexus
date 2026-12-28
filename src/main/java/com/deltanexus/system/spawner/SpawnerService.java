@@ -19,14 +19,15 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -99,6 +100,12 @@ public final class SpawnerService {
                                        int maxEntities, boolean dryRun) {
         if (level == null || name == null || name.trim().isEmpty()) {
             return fail("§c刷兵目标参数缺失");
+        }
+        MinecraftServer srv = level.getServer();
+        if (srv != null && !srv.isSameThread()) {
+            // 30 期性能：刷兵要改世界、生成实体，只允许服务端主线程调用。
+            DeltaNexus.LOGGER.warn("[DN] 拒绝在主线程之外执行刷兵 {}", name);
+            return fail("§c刷兵只能在服务端主线程执行");
         }
         SpawnerWorldStore store = SpawnerManager.world(level);
         Spawner s = store.get(name);
@@ -191,9 +198,11 @@ public final class SpawnerService {
         int spawned = 0;
         int skipped = 0;
         List<UUID> spawnedIds = new ArrayList<>(total);
+        // 30 期性能：全局上限/每区块上限在一次执行内只在首次用到时统计一次，之后只累加本次刷出的数量。
+        LimitCache limit = new LimitCache(level, global);
         for (int i = 0; i < total; i++) {
             SpawnerPoint pt = round.get(i % round.size());
-            Entity e = trySpawnOne(level, type, s, pt, dryRun);
+            Entity e = trySpawnOne(level, type, s, pt, dryRun, limit);
             if (e != null) {
                 spawned++;
                 spawnedIds.add(e.getUUID());
@@ -365,9 +374,8 @@ public final class SpawnerService {
     // ------------------------------------------------------------------
 
     private static Entity trySpawnOne(ServerLevel level, EntityType<?> type, Spawner s,
-                                      SpawnerPoint pt, boolean dryRun) {
+                                      SpawnerPoint pt, boolean dryRun, LimitCache limit) {
         MinecraftServer server = level.getServer();
-        GlobalConfig global = GlobalConfig.get();
         RandomSource r = level.random;
 
         for (int attempt = 0; attempt < s.safety.maxAttemptsPerEntity; attempt++) {
@@ -381,10 +389,10 @@ public final class SpawnerService {
                 continue;
             }
             // 全局每区块限制（中途逐实体检查）
-            if (global.limitsActive() && chunkLimitBlocked(level, x, z, global)) {
+            if (limit.chunkBlocked(x, z)) {
                 continue;
             }
-            if (global.limitsActive() && worldLimitBlocked(level, global)) {
+            if (limit.worldBlocked()) {
                 continue;
             }
 
@@ -411,6 +419,7 @@ public final class SpawnerService {
             }
 
             level.addFreshEntity(e);
+            limit.noteSpawned(x, z);
             applySpawnEffect(level, s, e);
             runOnSpawnCommands(level, e, s);
             return e;
@@ -537,21 +546,60 @@ public final class SpawnerService {
         return null;
     }
 
-    private static boolean chunkLimitBlocked(ServerLevel level, double x, double z, GlobalConfig global) {
-        if (global.limits.maxEntitiesPerChunk <= 0) {
-            return false;
-        }
-        int cx = Math.floorDiv((int) Math.floor(x), 16);
-        int cz = Math.floorDiv((int) Math.floor(z), 16);
-        LevelChunk chunk = level.getChunk(cx, cz);
-        AABB box = new AABB(cx * 16, level.getMinBuildHeight(), cz * 16,
-                cx * 16 + 16, level.getMaxBuildHeight(), cz * 16 + 16);
-        return level.getEntitiesOfClass(Entity.class, box).size() >= global.limits.maxEntitiesPerChunk;
-    }
+    /**
+     * 30 期性能：一次 {@link #execute} 内的上限计数缓存。
+     *
+     * <p>原先每刷一只实体都全图遍历一次世界实体、再对所在区块做一次 AABB 查询；
+     * 现在世界总量与每个区块的现存数量都只在首次用到时统计一次，之后按本次实际成功刷出的数量累加。</p>
+     */
+    private static final class LimitCache {
 
-    private static boolean worldLimitBlocked(ServerLevel level, GlobalConfig global) {
-        return global.limits.maxTotalEntitiesPerWorld > 0
-                && countEntities(level) >= global.limits.maxTotalEntitiesPerWorld;
+        private final ServerLevel level;
+        private final GlobalConfig global;
+        private int worldCount = -1;
+        private final Map<Long, Integer> chunkCounts = new HashMap<>();
+
+        private LimitCache(ServerLevel level, GlobalConfig global) {
+            this.level = level;
+            this.global = global;
+        }
+
+        boolean worldBlocked() {
+            if (!global.limitsActive() || global.limits.maxTotalEntitiesPerWorld <= 0) {
+                return false;
+            }
+            if (worldCount < 0) {
+                worldCount = countEntities(level);
+            }
+            return worldCount >= global.limits.maxTotalEntitiesPerWorld;
+        }
+
+        boolean chunkBlocked(double x, double z) {
+            if (!global.limitsActive() || global.limits.maxEntitiesPerChunk <= 0) {
+                return false;
+            }
+            int cx = Math.floorDiv((int) Math.floor(x), 16);
+            int cz = Math.floorDiv((int) Math.floor(z), 16);
+            long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+            Integer cached = chunkCounts.get(key);
+            if (cached == null) {
+                AABB box = new AABB(cx * 16, level.getMinBuildHeight(), cz * 16,
+                        cx * 16 + 16, level.getMaxBuildHeight(), cz * 16 + 16);
+                cached = level.getEntitiesOfClass(Entity.class, box).size();
+                chunkCounts.put(key, cached);
+            }
+            return cached >= global.limits.maxEntitiesPerChunk;
+        }
+
+        void noteSpawned(double x, double z) {
+            int cx = Math.floorDiv((int) Math.floor(x), 16);
+            int cz = Math.floorDiv((int) Math.floor(z), 16);
+            long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+            chunkCounts.merge(key, 1, Integer::sum);
+            if (worldCount >= 0) {
+                worldCount++;
+            }
+        }
     }
 
     private static int countEntities(ServerLevel level) {

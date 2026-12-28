@@ -31,7 +31,7 @@ public final class MatchGlobalConfig {
     /** 默认配置文件名（相对 {@code config/deltanexus/match/}）。 */
     public static final String FILE_NAME = "global.json";
 
-    private static final Raid DEFAULT_RAID = new Raid(false, true, 1);
+    private static final Raid DEFAULT_RAID = new Raid(false, true);
     private static final DeathBox DEFAULT_DEATH_BOX =
             new DeathBox(true, "minecraft:chest", "all", false, 0, 0, true, "drop");
     private static final World DEFAULT_WORLD = new World(true, "deltanexus:matches", 1024, 4096, true);
@@ -66,9 +66,8 @@ public final class MatchGlobalConfig {
      *
      * @param allowManualLeave           RUNNING 中是否允许玩家手动离开
      * @param resetSkillsOnStart         每局开始是否重置技能冷却
-     * @param maxConcurrentInstances     同一定义允许同时运行的实例数（0 表示不限制）
      */
-    public record Raid(boolean allowManualLeave, boolean resetSkillsOnStart, int maxConcurrentInstances) {
+    public record Raid(boolean allowManualLeave, boolean resetSkillsOnStart) {
     }
 
     /**
@@ -298,8 +297,7 @@ public final class MatchGlobalConfig {
         JsonObject raidJson = objOrNull(json, "raid");
         Raid raid = new Raid(
                 boolOr(raidJson, "allow_manual_leave", DEFAULT_RAID.allowManualLeave()),
-                boolOr(raidJson, "reset_skills_on_start", DEFAULT_RAID.resetSkillsOnStart()),
-                clampInt(intOr(raidJson, "max_concurrent_instances", DEFAULT_RAID.maxConcurrentInstances()), 0, 1024));
+                boolOr(raidJson, "reset_skills_on_start", DEFAULT_RAID.resetSkillsOnStart()));
 
         JsonObject deathBoxJson = objOrNull(json, "death_box");
         String block = strOr(deathBoxJson, "block", DEFAULT_DEATH_BOX.block());
@@ -358,7 +356,6 @@ public final class MatchGlobalConfig {
         JsonObject raidJson = new JsonObject();
         raidJson.addProperty("allow_manual_leave", raid.allowManualLeave());
         raidJson.addProperty("reset_skills_on_start", raid.resetSkillsOnStart());
-        raidJson.addProperty("max_concurrent_instances", raid.maxConcurrentInstances());
         json.add("raid", raidJson);
 
         JsonObject deathBoxJson = new JsonObject();

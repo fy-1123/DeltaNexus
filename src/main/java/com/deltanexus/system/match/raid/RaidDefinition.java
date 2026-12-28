@@ -81,10 +81,6 @@ public class RaidDefinition extends MatchDefinition {
     public record TeamSettings(int minTeams, int maxTeams, int minSize, int maxSize, int queueMinWaitSeconds) {
     }
 
-    /** 多开限制。 */
-    public record MultiOpen(boolean enabled, int maxConcurrent) {
-    }
-
     /**
      * 刷兵规则（0.6.0Beta W12：刷兵并入摸金战局，战局定义即唯一开关）。
      *
@@ -221,7 +217,6 @@ public class RaidDefinition extends MatchDefinition {
     private final MidJoin midJoin;
     private final DeathRejoin deathRejoin;
     private final TeamSettings team;
-    private final MultiOpen multiOpen;
     private final InventoryRules inventory;
     private final SpawnerSettings spawner;
     /** 人机填充规则（B14-B；未配置时为 {@link #NO_BOTS}）。 */
@@ -261,7 +256,6 @@ public class RaidDefinition extends MatchDefinition {
                            MidJoin midJoin,
                            DeathRejoin deathRejoin,
                            TeamSettings team,
-                           MultiOpen multiOpen,
                            InventoryRules inventory,
                            SpawnerSettings spawner,
                            BotFill botFill,
@@ -284,7 +278,6 @@ public class RaidDefinition extends MatchDefinition {
         this.midJoin = midJoin;
         this.deathRejoin = deathRejoin;
         this.team = team;
-        this.multiOpen = multiOpen;
         this.inventory = inventory;
         this.spawner = spawner;
         this.botFill = botFill == null ? NO_BOTS : botFill;
@@ -373,10 +366,6 @@ public class RaidDefinition extends MatchDefinition {
             DeathRejoin deathRejoin = new DeathRejoin(boolOr(deathRejoinJson, "enabled", false),
                     clampInt(intOr(deathRejoinJson, "max_times", 0), 0, 1024));
 
-            JsonObject multiOpenJson = objOr(json, "multi_open");
-            MultiOpen multiOpen = new MultiOpen(boolOr(multiOpenJson, "enabled", false),
-                    clampInt(intOr(multiOpenJson, "max_concurrent", 1), 1, 1024));
-
             JsonObject inventoryJson = objOr(json, "inventory");
             InventoryRules inventory = new InventoryRules(
                     boolOr(inventoryJson, "snapshot_on_join", true),
@@ -431,7 +420,6 @@ public class RaidDefinition extends MatchDefinition {
                     midJoin,
                     deathRejoin,
                     team,
-                    multiOpen,
                     inventory,
                     spawner,
                     botFill,
@@ -545,11 +533,6 @@ public class RaidDefinition extends MatchDefinition {
         team.addProperty("queue_min_wait_seconds", 30);
         json.add("team", team);
 
-        JsonObject multiOpen = new JsonObject();
-        multiOpen.addProperty("enabled", false);
-        multiOpen.addProperty("max_concurrent", 1);
-        json.add("multi_open", multiOpen);
-
         JsonObject inventory = new JsonObject();
         inventory.addProperty("snapshot_on_join", true);
         inventory.addProperty("keep_on_death", false);
@@ -650,11 +633,6 @@ public class RaidDefinition extends MatchDefinition {
         teamJson.addProperty("max_size", team.maxSize());
         teamJson.addProperty("queue_min_wait_seconds", team.queueMinWaitSeconds());
         json.add("team", teamJson);
-
-        JsonObject multiOpenJson = new JsonObject();
-        multiOpenJson.addProperty("enabled", multiOpen.enabled());
-        multiOpenJson.addProperty("max_concurrent", multiOpen.maxConcurrent());
-        json.add("multi_open", multiOpenJson);
 
         JsonObject inventoryJson = new JsonObject();
         inventoryJson.addProperty("snapshot_on_join", inventory.snapshotOnJoin());
@@ -790,11 +768,6 @@ public class RaidDefinition extends MatchDefinition {
     /** @return 组队规则。 */
     public TeamSettings team() {
         return team;
-    }
-
-    /** @return 多开限制。 */
-    public MultiOpen multiOpen() {
-        return multiOpen;
     }
 
     /** @return 带入带出规则。 */

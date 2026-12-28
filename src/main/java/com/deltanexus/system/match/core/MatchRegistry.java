@@ -6,6 +6,7 @@ import com.deltanexus.system.config.JsonConfigWriter;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
 import com.google.gson.JsonObject;
+import net.minecraft.server.MinecraftServer;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -337,8 +338,7 @@ public final class MatchRegistry {
 
     /**
      * 启动指定定义的实例并注册到 {@link MatchManager}。
-     * <p>多开限制：定义 {@code multi_open} 关闭时同名实例只能有一个；开启时按
-     * {@code MatchGlobalConfig.raid().maxConcurrentInstances()} 限制（0 表示不限制）。</p>
+     * <p>同名实例同时只能有一个：已有运行中的实例时拒绝重复启动。</p>
      *
      * @param id    战局 id
      * @param nowMs 当前时间
@@ -352,12 +352,6 @@ public final class MatchRegistry {
         synchronized (LOCK) {
             if (MatchManager.byId(definition.id()).isPresent()) {
                 DeltaNexus.LOGGER.warn("[DN] 战局 {} 已有运行中实例，拒绝重复启动", definition.id());
-                return false;
-            }
-            int maxConcurrent = MatchGlobalConfig.get().raid().maxConcurrentInstances();
-            if (definition.multiOpen().enabled() && maxConcurrent > 0
-                    && countInstances(definition.id()) >= maxConcurrent) {
-                DeltaNexus.LOGGER.warn("[DN] 战局 {} 已达多开上限 {}", definition.id(), maxConcurrent);
                 return false;
             }
             // B13-C（用户 m18615）：开局前准备本局世界——多实例开启时把战局范围排进空维度的格子并起复制任务，
@@ -399,14 +393,10 @@ public final class MatchRegistry {
         }
         return MatchManager.byId(key).map(instance -> {
             instance.forceStop(nowMs);
-            MatchManager.unregister(instance.id());
-            com.deltanexus.system.extract.ExtractService.clearLeversForRaid(instance.id());
-            // W13（反馈 #4）：强制停止也释放本局世界（动态维度按配置回收）。
-            try {
-                MatchWorldProvider.forDefinition(instance.definition()).release(instance.definition());
-            } catch (RuntimeException e) {
-                DeltaNexus.LOGGER.warn("[DN] 释放战局 {} 世界失败：{}", instance.id(), e.toString());
-            }
+            // 30 期：强制停止与终局共用 finishRaid（清战利品记录/门禁/撤离/世界/人机/注销），
+            // 不再只清撤离点拉杆后直接注销，避免 world/门禁/快照/人机残留。
+            MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+            MatchEvents.finishRaid(server, instance, true);
             return true;
         }).orElse(false);
     }
@@ -432,16 +422,6 @@ public final class MatchRegistry {
     public static boolean isRunning(String id) {
         String key = normalizeId(id);
         return key != null && MatchManager.byId(key).isPresent();
-    }
-
-    private static long countInstances(String id) {
-        long count = 0L;
-        for (MatchInstance instance : MatchManager.instances()) {
-            if (instance.id().equals(id)) {
-                count++;
-            }
-        }
-        return count;
     }
 
     // ------------------------------------------------------------------

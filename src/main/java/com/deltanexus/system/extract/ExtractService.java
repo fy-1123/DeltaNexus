@@ -1,5 +1,6 @@
 package com.deltanexus.system.extract;
 
+import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.core.MatchInstance;
 import com.deltanexus.system.match.core.MatchManager;
 import com.deltanexus.system.match.core.MatchPhase;
@@ -96,7 +97,10 @@ public final class ExtractService {
     private static final ConcurrentMap<String, RoundState> ROUND_STATES = new ConcurrentHashMap<>();
 
     private static volatile long tickCounter;
-    private static volatile boolean probeRequested;
+    /** 30 期：按战局 id 请求下一次判定节拍全量重探（此前是全局布尔，一个战局拉闸会让所有战局一起重探）。 */
+    private static final Set<String> PROBE_REQUESTED = ConcurrentHashMap.newKeySet();
+    /** 全量重探（配置热重载 / 全部失效时用）。 */
+    private static volatile boolean probeAll;
 
     private ExtractService() {
     }
@@ -116,10 +120,13 @@ public final class ExtractService {
             return;
         }
         long tick = ++tickCounter;
-        boolean probe = probeRequested || tick % PROBE_INTERVAL == 0L;
-        if (probeRequested) {
-            probeRequested = false;
+        boolean periodicProbe = tick % PROBE_INTERVAL == 0L;
+        boolean probeAllNow = probeAll;
+        if (probeAllNow) {
+            probeAll = false;
         }
+        Set<String> probeIds = new HashSet<>(PROBE_REQUESTED);
+        PROBE_REQUESTED.clear();
         Set<Key> seen = new HashSet<>();
         Set<UUID> phaseChanged = new HashSet<>();
         List<ServerPlayer> online = server.getPlayerList().getPlayers();
@@ -134,6 +141,7 @@ public final class ExtractService {
             if (definition == null) {
                 continue;
             }
+            boolean probe = periodicProbe || probeAllNow || probeIds.contains(raid.id());
             tickRoundEnd(server, raid, nowMs, online, phaseChanged);
             for (ServerPlayer player : online) {
                 if (!raid.playersView().containsKey(player.getUUID())) {
@@ -167,11 +175,20 @@ public final class ExtractService {
                             point.time().warmupMs(), point.time().stayMs(), cell.inRegion, cell.requirementOk);
                     cell.state = next;
                     if (next.phase() == ExtractTimer.Phase.DONE) {
-                        CELLS.remove(key);
                         ExtractSettlement.Result result = ExtractSettlement.settle(server, player, raid, point);
                         if (result.success()) {
+                            CELLS.remove(key);
                             // 结算后客户端撤离点列表应为空
                             sendTo(player);
+                        } else {
+                            // 30 期：结算失败（需求/物品在最后一刻失效、点位被关等）不再静默丢状态：
+                            // 记日志并把该点计时重置，玩家重新看到等待状态而不是永远卡在 DONE。
+                            DeltaNexus.LOGGER.warn("[DN] 战局 {}：玩家 {} 在撤离点 {} 结算失败：{}",
+                                    raid.id(), player.getGameProfile().getName(), point.id(), result.reasonKey());
+                            cell.state = ExtractTimer.advance(null, nowMs, point.time().warmupMs(),
+                                    point.time().stayMs(), cell.inRegion, cell.requirementOk);
+                            PROBE_REQUESTED.add(raid.id());
+                            phaseChanged.add(player.getUUID());
                         }
                         break;
                     }
@@ -326,12 +343,20 @@ public final class ExtractService {
         PacketHandler.sendToPlayer(player, new S2CExtractionStatesPacket(entries));
     }
 
-    /** 推送撤离点状态给全服在线玩家。 */
+    /**
+     * 推送撤离点状态给在线玩家。
+     *
+     * <p>30 期：只给「在某个战局里」的玩家推送——不在局的玩家 {@code statesFor} 恒为空，且离开时
+     * 已由 {@code clearPlayer} 清掉发送记录，每 10 tick 给全服构造空表纯属浪费。</p>
+     */
     public static void sendToAll(MinecraftServer server) {
         if (server == null) {
             return;
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (MatchManager.byPlayer(player.getUUID()).isEmpty()) {
+                continue;
+            }
             sendTo(player);
         }
     }
@@ -392,12 +417,20 @@ public final class ExtractService {
         if (next.phase() != ExtractTimer.Phase.DONE) {
             return false;
         }
-        CELLS.remove(key);
         ExtractSettlement.Result result = ExtractSettlement.settle(player.getServer(), player, raid, point);
         if (result.success()) {
+            CELLS.remove(key);
             sendTo(player);
+            return true;
         }
-        return result.success();
+        // 30 期：主动交互结算失败时保留并重置计时（不再删状态静默失败）
+        DeltaNexus.LOGGER.warn("[DN] 战局 {}：玩家 {} 主动交互撤离点 {} 结算失败：{}",
+                raid.id(), player.getGameProfile().getName(), point.id(), result.reasonKey());
+        cell.state = ExtractTimer.advance(null, now, point.time().warmupMs(), point.time().stayMs(),
+                cell.inRegion, cell.requirementOk);
+        PROBE_REQUESTED.add(raid.id());
+        sendTo(player);
+        return false;
     }
 
     /**
@@ -418,7 +451,7 @@ public final class ExtractService {
             return;
         }
         OPEN_LEVERS.computeIfAbsent(matchId, ignored -> ConcurrentHashMap.newKeySet()).add(pointId);
-        probeRequested = true;
+        PROBE_REQUESTED.add(matchId);
     }
 
     /** 战局结束/强制停止时清掉该局的拉杆需求与点位进度（W14）。 */
@@ -599,11 +632,17 @@ public final class ExtractService {
                 toEvacuate.add(player);
             }
             for (ServerPlayer player : toEvacuate) {
-                ExtractSettlement.settle(server, player, raid, point);
-                sendTo(player);
-                phaseChanged.add(player.getUUID());
+                ExtractSettlement.Result result = ExtractSettlement.settle(server, player, raid, point);
+                if (result.success()) {
+                    sendTo(player);
+                    phaseChanged.add(player.getUUID());
+                } else {
+                    // 30 期：失败不当作已撤离——不能让客户端以为人走了而服务端还留着
+                    DeltaNexus.LOGGER.warn("[DN] 战局 {}：round_end 批量撤离时玩家 {} 结算失败：{}",
+                            raid.id(), player.getGameProfile().getName(), result.reasonKey());
+                }
             }
-            probeRequested = true;
+            PROBE_REQUESTED.add(raid.id());
         }
     }
 
@@ -628,7 +667,8 @@ public final class ExtractService {
         OPEN_LEVERS.clear();
         ROUND_STATES.clear();
         ExtractLeverProgress.clearAll();
-        probeRequested = true;
+        probeAll = true;
+        PROBE_REQUESTED.clear();
     }
 
     /** 清空全部运行时状态（GameTest 用）。 */
@@ -639,7 +679,8 @@ public final class ExtractService {
         ExtractLeverProgress.clearAll();
         LAST_SENT_SIZE.clear();
         tickCounter = 0L;
-        probeRequested = false;
+        probeAll = false;
+        PROBE_REQUESTED.clear();
     }
 
     /** @return 当前追踪的「玩家 × 撤离点」数量（测试/诊断用）。 */
@@ -653,6 +694,22 @@ public final class ExtractService {
      * <p>LEVER 模式的判定依赖 {@link #openLevers(String, String)} 的标记；
      * ITEM 模式按背包计数；CURRENCY 模式按货币余额。</p>
      */
+    /**
+     * 对外暴露的前置需求判定（30 期：{@link ExtractSettlement#settle} 需要独立复检，
+     * 不能只信调用方上一 tick 的结论）。
+     *
+     * @param player 玩家
+     * @param raid   所在战局
+     * @param point  撤离点
+     * @return 需求是否已满足（任一侧为 null 返回 false）
+     */
+    public static boolean requirementMet(ServerPlayer player, RaidMatchInstance raid, ExtractPoint point) {
+        if (player == null || raid == null || point == null) {
+            return false;
+        }
+        return requirementSatisfied(player, raid, point);
+    }
+
     private static boolean requirementSatisfied(ServerPlayer player, RaidMatchInstance raid, ExtractPoint point) {
         ExtractRequirement requirement = point.requirement();
         if (requirement == null) {

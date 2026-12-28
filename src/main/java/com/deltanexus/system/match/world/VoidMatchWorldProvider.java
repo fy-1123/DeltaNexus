@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -79,6 +80,12 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
     /** 格子分配表：战局定义 id → 格子原点（X 与 Z）。 */
     private final Map<String, Grid> grids = new ConcurrentHashMap<>();
 
+    /**
+     * 复制完成的战局 id（30 期：{@code isReady} 只在复制真正结束、且任务未被释放时返回 true；
+     * 此前「没有任务」也返回 true，准备期未登记/已释放时会误判就绪）。
+     */
+    private final Set<String> readyIds = ConcurrentHashMap.newKeySet();
+
     private VoidMatchWorldProvider() {
     }
 
@@ -130,7 +137,8 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
             grid = allocateGrid(definition);
             grids.put(definition.id(), grid);
         }
-        jobs.put(definition.id(), CopyJob.copy(definition.id(), bounds, grid));
+        readyIds.remove(definition.id());
+        jobs.put(definition.id(), CopyJob.copy(definition.id(), bounds, grid, definition.dimension()));
         DeltaNexus.LOGGER.info("[DN] 战局 {} 已排入空维度复制队列：格子原点 ({}, {})，范围 {}×{}×{} = {} 格",
                 definition.id(), grid.originX(), grid.originZ(),
                 bounds.sizeX(), bounds.sizeY(), bounds.sizeZ(), bounds.volume());
@@ -159,7 +167,9 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
                 it.remove();
                 if (job.clearMode()) {
                     grids.remove(job.matchId());
+                    readyIds.remove(job.matchId());
                 } else {
+                    readyIds.add(job.matchId());
                     DeltaNexus.LOGGER.info("[DN] 战局 {} 的地已铺完（{} 格）", job.matchId(), job.total());
                 }
             }
@@ -168,14 +178,13 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
 
     /**
      * @param definition 本局定义
-     * @return 这一局的地是否已经铺好（没有登记过任务时返回 false）
+     * @return 这一局的地是否已经铺好（未登记过复制任务 / 已释放 / 正在清场时返回 false）
      */
     public boolean isReady(@Nullable MatchDefinition definition) {
         if (definition == null) {
             return false;
         }
-        CopyJob job = jobs.get(definition.id());
-        return job == null || job.done();
+        return readyIds.contains(definition.id());
     }
 
     @Override
@@ -252,6 +261,7 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
         if (definition == null) {
             return;
         }
+        readyIds.remove(definition.id());
         MatchDefinition.Bounds bounds = definition.bounds();
         if (bounds == null) {
             jobs.remove(definition.id());
@@ -321,6 +331,7 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
     public void clearForTests() {
         jobs.clear();
         grids.clear();
+        readyIds.clear();
     }
 
     /**
@@ -370,27 +381,35 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
         private final MatchDefinition.Bounds bounds;
         private final Grid grid;
         private final boolean clearMode;
+        /** 源维度 id（30 期：取战局定义里的 dimension，不再写死主世界）。 */
+        private final String sourceDimensionId;
 
         private long cursor;
         private final long total;
         /** 上一次确保加载的目标区块坐标；游标跨区块时才重新 ensure，避免每格查 9 次。 */
         private int lastEnsureChunkX = Integer.MIN_VALUE;
         private int lastEnsureChunkZ = Integer.MIN_VALUE;
+        /** 已经 ensure 过的目标区块（打包成 long 键）；30 期：复用已加载区块，每个只加载一次。 */
+        private final Set<Long> ensuredChunks = new java.util.HashSet<>();
+        /** 源维度缺失的警告只打一次，避免每 tick 刷日志。 */
+        private boolean warnedSource;
 
-        private CopyJob(String matchId, MatchDefinition.Bounds bounds, Grid grid, boolean clearMode) {
+        private CopyJob(String matchId, MatchDefinition.Bounds bounds, Grid grid, boolean clearMode,
+                        @Nullable String sourceDimensionId) {
             this.matchId = matchId;
             this.bounds = bounds;
             this.grid = grid;
             this.clearMode = clearMode;
+            this.sourceDimensionId = sourceDimensionId;
             this.total = bounds.volume();
         }
 
-        static CopyJob copy(String matchId, MatchDefinition.Bounds bounds, Grid grid) {
-            return new CopyJob(matchId, bounds, grid, false);
+        static CopyJob copy(String matchId, MatchDefinition.Bounds bounds, Grid grid, @Nullable String sourceDimensionId) {
+            return new CopyJob(matchId, bounds, grid, false, sourceDimensionId);
         }
 
         static CopyJob clear(String matchId, MatchDefinition.Bounds bounds, Grid grid) {
-            return new CopyJob(matchId, bounds, grid, true);
+            return new CopyJob(matchId, bounds, grid, true, null);
         }
 
         String matchId() {
@@ -420,7 +439,7 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
                 return;
             }
             MinecraftServer server = target.getServer();
-            ServerLevel source = server == null ? null : server.overworld();
+            ServerLevel source = resolveSource(server);
             int sizeX = bounds.sizeX();
             int sizeZ = bounds.sizeZ();
             int processed = 0;
@@ -444,7 +463,8 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
                 if (targetChunkX != lastEnsureChunkX || targetChunkZ != lastEnsureChunkZ) {
                     // 目标区块及其 3×3 邻域先 ensure FULL：南瓜类方块 onPlace → BlockPattern.find
                     // 用 loadChunks=false 读邻居，未加载区块会让 BlockInWorld.getState() 返回 null → NPE。
-                    ensureChunksAround(target, targetChunkX, targetChunkZ);
+                    // 30 期：ensure 过的区块记进 ensuredChunks，跨区块时只补新缺的，避免逐格 9 次尖刺。
+                    ensureChunksAround(target, targetChunkX, targetChunkZ, ensuredChunks);
                     lastEnsureChunkX = targetChunkX;
                     lastEnsureChunkZ = targetChunkZ;
                 }
@@ -462,12 +482,13 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
                 }
                 BlockPos sourcePos = new BlockPos(sourceX, sourceY, sourceZ);
                 BlockState state = source.getBlockState(sourcePos);
-                if (state.isAir()) {
-                    continue;
-                }
+                // 30 期：空气也要写——复用同一格位时上一局残留的方块必须被清掉，不能跳过。
                 // ★ 只用 UPDATE_CLIENTS：带 UPDATE_NEIGHBORS 会让每放一格都触发邻居更新，
                 //   几万格就是几万次连锁（青苗、红石、流体），服务器直接卡死。
                 target.setBlock(targetPos, state, Block.UPDATE_CLIENTS);
+                if (state.isAir()) {
+                    continue;
+                }
                 BlockEntity sourceEntity = source.getBlockEntity(sourcePos);
                 if (sourceEntity != null) {
                     var tag = sourceEntity.saveWithoutMetadata();
@@ -483,11 +504,44 @@ public final class VoidMatchWorldProvider implements MatchWorldProvider {
             }
         }
 
-        /** 把目标区块及其 3×3 邻域以 FULL 状态加载到内存（尚未加载时才真正生成）。 */
-        private static void ensureChunksAround(ServerLevel target, int chunkX, int chunkZ) {
+        /**
+         * 解析源维度（30 期：取战局定义里的 dimension；缺失/失败时回落主世界并只警告一次）。
+         *
+         * @param server 服务端（null 返回 null）
+         * @return 源维度；无法解析返回 null
+         */
+        @Nullable
+        private ServerLevel resolveSource(@Nullable MinecraftServer server) {
+            if (server == null) {
+                return null;
+            }
+            if (sourceDimensionId != null && !sourceDimensionId.isBlank()) {
+                ResourceLocation id = ResourceLocation.tryParse(sourceDimensionId);
+                if (id != null) {
+                    ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+                    if (level != null) {
+                        return level;
+                    }
+                }
+                if (!warnedSource) {
+                    warnedSource = true;
+                    DeltaNexus.LOGGER.warn("[DN] 战局 {} 的源维度 {} 未加载，复制回落到主世界",
+                            matchId, sourceDimensionId);
+                }
+            }
+            return server.overworld();
+        }
+
+        /** 把目标区块及其 3×3 邻域以 FULL 状态加载到内存（已确保过的区块跳过）。 */
+        private static void ensureChunksAround(ServerLevel target, int chunkX, int chunkZ, Set<Long> ensured) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    target.getChunk(chunkX + dx, chunkZ + dz, ChunkStatus.FULL, true);
+                    int cx = chunkX + dx;
+                    int cz = chunkZ + dz;
+                    long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+                    if (ensured.add(key)) {
+                        target.getChunk(cx, cz, ChunkStatus.FULL, true);
+                    }
                 }
             }
         }

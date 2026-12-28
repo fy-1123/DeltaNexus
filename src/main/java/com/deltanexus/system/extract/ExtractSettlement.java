@@ -2,6 +2,7 @@ package com.deltanexus.system.extract;
 
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.core.MatchEvents;
+import com.deltanexus.system.match.core.MatchPhase;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.raid.RaidInventoryService;
 import com.deltanexus.system.match.raid.RaidMatchInstance;
@@ -43,6 +44,10 @@ public final class ExtractSettlement {
     public static final String LANG_FAIL_NOT_IN_REGION = "msg.dn.extract.fail.not_in_region";
     /** 前置需求未满足 / 支付失败。 */
     public static final String LANG_FAIL_REQUIREMENT = "msg.dn.extract.fail.requirement";
+    /** 30 期：战局不在进行中，不能结算。 */
+    public static final String LANG_FAIL_PHASE = "msg.dn.extract.fail.phase";
+    /** 30 期：撤离点被禁用，或不属于该玩家队伍可用集合。 */
+    public static final String LANG_FAIL_POINT = "msg.dn.extract.fail.point";
     /** 货币不足。 */
     public static final String LANG_FAIL_CURRENCY = "msg.dn.extract.fail.currency";
     /** 移出战局失败。 */
@@ -88,8 +93,33 @@ public final class ExtractSettlement {
         if (!instance.playersView().containsKey(playerId)) {
             return Result.fail(LANG_FAIL_NOT_IN_MATCH);
         }
-        // 1) 先扣撤离成本，再算战利品：避免把「刚交出去的物品」算成带出战利品
+        // 30 期：补上注释一直声称的防御性复检。round_end 批量撤离、拉闸被关、队伍可用点变化
+        // 都可能让调用方上一 tick 的结论过期；扣费与入库不可逆，宁可失败也不重复发放。
+        if (instance.phase() != MatchPhase.RUNNING) {
+            return Result.fail(LANG_FAIL_PHASE);
+        }
+        if (!point.enabled()
+                || !instance.allowedExtractsFor(instance.teamIdOf(playerId)).contains(point.id())) {
+            return Result.fail(LANG_FAIL_POINT);
+        }
+        String dimensionId = player.level().dimension().location().toString();
+        if (!point.contains(dimensionId, player.getX(), player.getY(), player.getZ())) {
+            return Result.fail(LANG_FAIL_NOT_IN_REGION);
+        }
+        if (!ExtractService.requirementMet(player, instance, point)) {
+            return Result.fail(LANG_FAIL_REQUIREMENT);
+        }
+        // 30 期：顺序改为「先离场成功 → 再扣费 → 再入库」，避免先扣费后 leave 失败白扣物品，
+        // 以及先入库后 leave 失败让同一份战利品变成两份（复制）。快照在 leave 后仍保留，
+        // 战利品增量仍在扣费之后计算（刚交出去的成本不算带出战利品）。
+        if (!instance.leave(playerId)) {
+            return Result.fail(LANG_FAIL_LEAVE);
+        }
+        // 1) 扣撤离成本
         if (!consumeRequirement(player, point)) {
+            // 已离场但支付失败：补完离场收尾并告知原因（玩家已不在战局，不存在复制风险）
+            RaidInventoryService.clear(playerId);
+            MatchEvents.afterLeave(player);
             return Result.fail(LANG_FAIL_REQUIREMENT);
         }
         // 2) 战利品增量
@@ -106,10 +136,7 @@ public final class ExtractSettlement {
         }
         // 4) 清快照
         RaidInventoryService.clear(playerId);
-        // 5) 移出战局 + 客户端状态
-        if (!instance.leave(playerId)) {
-            return Result.fail(LANG_FAIL_LEAVE);
-        }
+        // 5) 客户端离场状态
         MatchEvents.afterLeave(player);
         // 6) 撤离钩子
         String playerName = player.getGameProfile().getName();
