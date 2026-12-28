@@ -56,12 +56,15 @@ public final class ToolSelectKinds {
     /** 撤离点每局最多开启次数（1/2/3/不限）。 */
     public static final int KIND_EXTRACT_MAX_OPENS = 21;
 
+    /** 撤离点启用 / 停用（32 期标签页：启用 页）。 */
+    public static final int KIND_EXTRACT_ENABLED = 22;
+
     private ToolSelectKinds() {
     }
 
     /** @return 本类新增的 kind 数量（自检/测试用） */
     public static int count() {
-        return 14;
+        return 15;
     }
 
     /**
@@ -78,7 +81,7 @@ public final class ToolSelectKinds {
         return switch (kind) {
             case KIND_EXTRACT_EDIT, KIND_EXTRACT_SHAPE, KIND_EXTRACT_REQUIREMENT, KIND_EXTRACT_TIME,
                  KIND_EXTRACT_RAID, KIND_EXTRACT_SETTLEMENT, KIND_EXTRACT_PROBABILITY,
-                 KIND_EXTRACT_MAX_OPENS, KIND_RULE_DIM -> true;
+                 KIND_EXTRACT_MAX_OPENS, KIND_EXTRACT_ENABLED, KIND_RULE_DIM -> true;
             default -> false;
         };
     }

@@ -54,6 +54,7 @@ import com.deltanexus.system.network.packet.S2CPartyStatePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleChallengePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
 import com.deltanexus.system.network.packet.S2CSpawnerAdminPacket;
+import com.deltanexus.system.network.packet.S2CToolPanelPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CTradeAdminStatePacket;
 import com.deltanexus.system.network.packet.S2CWorldRulesPacket;
@@ -192,6 +193,8 @@ public final class ClientPacketHandlers {
         ClientPacketRegistry.register(S2CPartyListPacket.class, msg -> ClientPartyState.setList(msg.entries));
         ClientPacketRegistry.register(S2CPartyStatePacket.class, ClientPartyState::setSelf);
         ClientPacketRegistry.register(S2CToolSelectOptionsPacket.class,
+                msg -> Minecraft.getInstance().setScreen(new ToolSelectScreen(msg)));
+        ClientPacketRegistry.register(S2CToolPanelPacket.class,
                 msg -> Minecraft.getInstance().setScreen(new ToolSelectScreen(msg)));
         ClientPacketRegistry.register(SyncGearPacket.class, msg -> {
             GearKind kind = GearKind.values()[msg.kindOrdinal];

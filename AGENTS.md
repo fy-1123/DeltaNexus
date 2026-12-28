@@ -7,7 +7,7 @@
 ## 1. 项目
 
 - Minecraft **Forge 1.20.1**（47.4.10）、Java 17、Gradle；模组 ID `deltanexus`，指令前缀 `/dn`，网络协议 `dn6`（`network/PacketHandler.java` 的 `PROTOCOL`）。
-- 版本号在 `gradle.properties` 的 `mod_version`（当前 **0.6.33**，以文件为准）。
+- 版本号在 `gradle.properties` 的 `mod_version`（当前 **0.6.34**，以文件为准）。
 - 包结构（`src/main/java/com/deltanexus/system/`）：`match`（core / raid / world / worldrule / bot）、`extract`、`loot`、`container`、`door`、`grid`、`menu`、`server`、`trade`、`spawner`、`compat`（DFS 软依赖）、`config`（含 `schema/`）、`client`（UI / 键位 / 地图 / 场景）、`network`（`packet/`、`registration/` 按域注册、`ClientPacketRegistry` / `ServerPacketRegistry`）、`server/handler/`（C2S 业务处理）、`tool`（标记棒）、`value`、`api`、`capability`、`common`、`init`、`mixin`、`test`。
 - 入口：服务端 `/dn` 根在 `server/CommandDN.java`；客户端同名根在 `client/DnClientCommands.java`（合并 `raid` / `hud` / `config` 子命令）。
 

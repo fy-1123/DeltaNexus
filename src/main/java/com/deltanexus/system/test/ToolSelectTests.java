@@ -2,6 +2,7 @@ package com.deltanexus.system.test;
 
 import java.util.List;
 
+import com.deltanexus.system.network.packet.S2CToolPanelPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
 import com.deltanexus.system.extract.ExtractNames;
@@ -59,6 +60,7 @@ public final class ToolSelectTests {
                     ToolSelectKinds.KIND_EXTRACT_SETTLEMENT,
                     ToolSelectKinds.KIND_EXTRACT_PROBABILITY,
                     ToolSelectKinds.KIND_EXTRACT_MAX_OPENS,
+                    ToolSelectKinds.KIND_EXTRACT_ENABLED,
             };
             check(helper, kinds.length == ToolSelectKinds.count(),
                     "count() 应等于新增 kind 数量 " + kinds.length);
@@ -98,6 +100,8 @@ public final class ToolSelectTests {
                     "概率选完应回到编辑菜单");
             check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_MAX_OPENS),
                     "开启次数选完应回到编辑菜单");
+            check(helper, ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_EXTRACT_ENABLED),
+                    "启用开关选完应留在标签页面板");
 
             check(helper, !ToolSelectKinds.isIntermediate(ToolSelectKinds.KIND_SPAWNER_MODE),
                     "刷兵录入模式选完就结束（不需要再推列表）");
@@ -245,6 +249,58 @@ public final class ToolSelectTests {
         }
     }
 
+    // ------------------------------------------------------------------
+    // 32期：标签页面板包编解码
+    // ------------------------------------------------------------------
+
+    private void run_panelPacketRoundTrip(GameTestHelper helper) {
+        try {
+            List<S2CToolPanelPacket.Tab> tabs = List.of(
+                    new S2CToolPanelPacket.Tab("point", "gui.dn.tool.tab.point",
+                            S2CToolSelectOptionsPacket.KIND_EXTRACT, "extract_1", List.of(
+                                    new Option("extract_1", "extract_1", ""),
+                                    new Option("new", "gui.dn.tool.option.new_extract", ""))),
+                    new S2CToolPanelPacket.Tab("enabled", "gui.dn.tool.tab.enabled",
+                            ToolSelectKinds.KIND_EXTRACT_ENABLED, "on", List.of(
+                                    new Option("on", "gui.dn.tool.enabled.on", "gui.dn.tool.enabled.on"),
+                                    new Option("off", "gui.dn.tool.enabled.off", "gui.dn.tool.enabled.off"))));
+            S2CToolPanelPacket packet = new S2CToolPanelPacket(1, "gui.dn.tool.panel.extract",
+                    "extract_1 · 矩形 · 10s", "enabled", tabs);
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            S2CToolPanelPacket.encode(packet, buf);
+            S2CToolPanelPacket decoded = S2CToolPanelPacket.decode(buf);
+            check(helper, decoded.hand() == 1, "hand 应原样往返，实际 " + decoded.hand());
+            check(helper, "gui.dn.tool.panel.extract".equals(decoded.titleKey()), "titleKey 应原样往返");
+            check(helper, "extract_1 · 矩形 · 10s".equals(decoded.summary()), "summary 应原样往返");
+            check(helper, "enabled".equals(decoded.activeTab()), "activeTab 应原样往返");
+            check(helper, decoded.tabCount() == 2, "标签页数量应往返，实际 " + decoded.tabCount());
+            S2CToolPanelPacket.Tab first = decoded.tabs().get(0);
+            check(helper, "point".equals(first.id()), "第一页 id 应往返");
+            check(helper, S2CToolSelectOptionsPacket.KIND_EXTRACT == first.kind(), "第一页 kind 应往返");
+            check(helper, "extract_1".equals(first.current()), "第一页 current 应往返");
+            check(helper, first.options().size() == 2, "第一页选项数量应往返");
+            check(helper, "new".equals(first.options().get(1).id()), "选项 id 应往返");
+            check(helper, "gui.dn.tool.option.new_extract".equals(first.options().get(1).labelKey()),
+                    "选项 labelKey 应往返");
+            S2CToolPanelPacket.Tab second = decoded.tab("enabled");
+            check(helper, second != null, "按 id 应能找到 enabled 页");
+            check(helper, second != null && ToolSelectKinds.KIND_EXTRACT_ENABLED == second.kind(),
+                    "第二页 kind 应往返");
+            check(helper, second != null && "gui.dn.tool.enabled.on".equals(second.options().get(0).value()),
+                    "选项 value 应往返");
+            // 防御：超长/空/找不到的 id 不炸
+            check(helper, decoded.tab(null) == null && decoded.tab("nope") == null,
+                    "找不到的标签页应返回 null");
+            S2CToolPanelPacket empty = new S2CToolPanelPacket(0, null, null, null, null);
+            check(helper, empty.tabCount() == 0 && "".equals(empty.titleKey())
+                    && "".equals(empty.summary()) && "".equals(empty.activeTab()),
+                    "null 字段应归一化为空");
+            buf.release();
+        } catch (Exception e) {
+            helper.fail("panelPacketRoundTrip: " + e);
+        }
+    }
+
     // ---------------- 合并后的用例（精简 @GameTest 数量） ----------------
 
     /** 合并用例：kindValuesAreDistinctAndExtended / intermediateKinds（断言原样保留，只是少开几次测试）。 */
@@ -261,6 +317,7 @@ public final class ToolSelectTests {
         run_uniquePointId(helper);
         run_optionListConstruction(helper);
         run_extendedKindSurvivesPacket(helper);
+        run_panelPacketRoundTrip(helper);
         helper.succeed();
     }
 }

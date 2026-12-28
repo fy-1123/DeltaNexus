@@ -1,7 +1,7 @@
 # 三角联结（DeltaNexus）
 
 Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩写 `dn`，兼容 Mohist。  
-当前版本 **`0.6.33`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
+当前版本 **`0.6.34`**（正式版）；模组 ID `deltanexus`；指令前缀 `/dn`；配置目录 `config/deltanexus/`；网络协议 `dn6`。
 
 ## 功能总览
 
@@ -19,7 +19,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 - **人机预设**：`match/bot_presets.json`（最多 128 个；干员 / 数量 / 权重 / 难度倍率 / 属性覆盖），`/dn botpreset` 管理；开局按权重从 `bot_pool` 抽，只填空队，改完下一局生效。
 - **刷兵 / 刷怪器**：数据层在配置目录 `spawner/`（`spawners.json` 刷兵器 + `groups.json` 点池：`points` 命名点、`groups` 点名组，刷兵器的 `points` 用点名或 `g:组名` 引用，`count` 只接受固定值 / 区间）；由战局 `spawner_*` 字段调度（`RaidSpawnerDriver`）。管理入口「设置 → 刷怪器管理」（OP2，三页签：刷兵器 / 点池 / 2D 画布，支持新建 / 删除 / 启用 / 试运行），旧指令 `/dn spawner help|list|info|run|dry-run|log` 保留并与管理页共用同一份数据。旧世界存档 `saves/<世界>/deltanexus/spawners.json` + `pointgroups.json` 首次加载时自动迁移进配置目录（内联点并入点池、旧 `point:` / `pointgroups` 拆成点组引用），旧文件原地只读保留不删不改名；坏配置拒绝加载并保留原文件，不会把原文件覆盖成空配置。
 - **门禁**：`/dn config door` 管理受管门与卡定义；耐久卡的发卡回执与动作栏提示正确显示「数量 + 卡名」，物品提示里显示「耐久：剩余/上限」（旧卡无上限时只显示剩余）。
-- **撤离点配置棒（重做）**：右键空气先选所属战局 → 再选该战局已有撤离点或新建 → 世界右键两次圈范围（平面两次为矩形 / 圆柱为中心+半径）→ 立刻写盘：更新 `points.json` 几何、挂进战局 `extract_points`、按概率写入 `extract_probabilities`（100% 时不写、至少保留 1 个必出）。编辑菜单可改形状 / 需求 / 三段+round 时间 / 结算方式 / 概率 / 每局次数 / 所属战局（时间 / 概率 / 次数支持点开输入任意数值）；潜行右键空气回选择列表；写盘后立即推送快照并刷新全息预览。
+- **撤离点配置棒（重做）**：右键空气打开**标签页面板**（撤离点 / 战局 / 形状 / 需求 / 时间 / 结算 / 概率 / 次数 / 启用；还没选战局时默认停在「战局」页，否则停在「撤离点」页）。选好所属战局与撤离点后，世界右键两次圈范围（平面两次为矩形 / 圆柱为中心+半径）→ 立刻写盘：更新 `points.json` 几何、挂进战局 `extract_points`、按概率写入 `extract_probabilities`（100% 时不写、至少保留 1 个必出）。面板里点选项立即生效并原地刷新、停在当前页；时间 / 概率 / 次数支持点开输入任意数值；世界规则棒（维度 / 功能页）和刷兵点棒（刷兵器 / 模式页）同样改为标签页面板。潜行右键空气回选择列表；写盘后立即推送快照并刷新全息预览。
 - **界面与入口**：`H` 打开**开始游戏**页。顶栏常驻五个页签：**开始游戏 / 仓库 / 干员（条件显示）/ 交易行 / 特勤处**，右侧齿轮「**设置**」（HUD 编辑器 + OP2 管理员：地图配置、物品属性、世界规则、基本设置、交易行管理、刷怪器管理、战利品表、门禁、DFS 联动、其他配置页）。开始游戏页左侧为当前战局详情，右侧为队伍面板（建队 / 申请 / 审批 / 准备 / 离开 / 分队 / 解散），右下「战局选择 / 战备 / 匹配」。交易行管理页的列表带实时搜索栏（按 id / 名称 / 物品 / 分类过滤，忽略大小写）；地图配置详情页有「图形编辑」按钮进入 2D 出生点 / 撤离点编辑器。深色主题，GUI 无文字阴影（HUD 叠层保留）。
 - **管理员物品属性**：设置 → 物品属性：搜索物品或 TACZ 变体（枪 / 子弹 / 配件，按 NBT 区分）、改占格尺寸（1–9）、登记 / 取消胸挂或背包容器、上架交易行（匹配方式 id / full_nbt / partial_nbt）；选中项 = 物品 id + 可编辑的 NBT 模板（「主手导入」/「应用」）；立即生效并同步在线客户端。
 - **世界规则**：`world_rules.json` 按维度启用 / 禁用 14 项功能（`warehouse` / `trade` / `workbench` / `special` / `safe_box` / `gear` / `lore` / `grid` / `raid` / `loot` / `extract` / `loot_search` / `container` / `manufacture`）；`/dn world ...` 或 `/dn config world`。
@@ -62,7 +62,7 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 /dn botpreset list|info|create|remove|character|count|weight|difficulty|name   人机预设（OP2）
 /dn dfs link [raid|home|special|reselect] [true|false]        DFS 联动开关（OP4）
 /dn lore ...                                                  全局 lore 规则
-/dn tool extract|raid|spawner|loot|value|rule|teleport|door_card ...    8 种配置标记棒（OP2）；撤离点棒：右键空气选战局→选/新建撤离点→世界右键两次圈范围，潜行右键空气回列表；门卡绑定棒（新物品）：右键受管门登记并绑定所选卡 / 潜行右键解除登记 / 右键空气选卡
+/dn tool extract|raid|spawner|loot|value|rule|teleport|door_card ...    8 种配置标记棒（OP2）；撤离点 / 世界规则 / 刷兵点棒右键空气打开标签页面板（全部属性一页可改）；撤离点棒选好战局与撤离点后世界右键两次圈范围，潜行右键空气回列表；门卡绑定棒（新物品）：右键受管门登记并绑定所选卡 / 潜行右键解除登记 / 右键空气选卡
 /dn spawner help|list|info|run|dry-run|log ...                刷兵运行入口（OP2）
 /dn migrate config                                            重跑旧配置分目录迁移（幂等）
 /dn reload / dn export / dn info / dn help                    热重载 / 导出备份 / 配置概览 / 帮助（OP4 等）
@@ -117,13 +117,15 @@ Minecraft 1.20.1 / Forge 47.4.x 的搜打撤 + 制造 + 仓储整合模组，缩
 gradlew build
 ```
 
-产物：`build/libs/deltanexus-0.6.33.jar`
+产物：`build/libs/deltanexus-0.6.34.jar`
 
 - 本项目以 **MIT License** 发布（保留版权声明，无担保）。
 - 第三方组件：**Rhino 1.7.15**（MPL 2.0 / GPL 双许可，交易行价格引擎 JS 沙箱，以已编译类内置）；Minecraft Forge / MCP 等 MDK 模板文件沿用原始授权。
 - 客户端**不需要**任何界面前置库（ModularUI 已移除）；DFS、Xaero 地图、TACZ 等为可选软依赖。
 
 ## 版本历史
+
+**0.6.34（2026-12-28）**：32 期配置棒标签页化——① 撤离点 / 世界规则 / 刷兵点三种需要多级菜单的配置棒改为「一块面板 + 顶部标签页」：撤离点棒（撤离点 / 战局 / 形状 / 需求 / 时间 / 结算 / 概率 / 次数 / 启用）、世界规则棒（维度 / 功能）、刷兵点棒（刷兵器 / 模式），右键一次即可切换所有页；② 点选项立即生效、面板原地刷新并停在当前页，数值项仍弹输入框；每行右侧显示当前值、当前项高亮；③ 新增 `S2CToolPanelPacket` 下发标签页与摘要（每页带独立 `kind` / `current`），`ToolSelectScreen` 同时支持标签页面板与旧单列表；新增 `KIND_EXTRACT_ENABLED`（启用 / 停用页）；窄窗口下标签栏自动折行；④ 默认页：撤离点棒未选战局停在「战局」，否则「撤离点」；中英文案与 `ToolSelectTests` 编解码用例同步补齐。
 
 **0.6.33（2026-12-28）**：31 期无用资产清理（调研文档 P0）——① 删除 4 个孤儿物品模型（`bomb_defuse_stick` / `bomb_plant_stick` / `c4` / `pliers`）与 3 个孤儿贴图（`lock_icon` / `slot_locked` / `warehouse_gui`）；② 清理死亡语言键 63 条（中英同步）：孤儿物品名、多余的 `cfg.field.*`、`gui.dn.*` 死文案等，语言键 2543 → 2480；③ 删除 MDK 残留（根 `README.txt` / `changelog.txt` / `META-INF/`）、`tools/*.class`（`.gitignore` 增加 `*.class`）、过期的根 `diagrams/`、空目录 `web/` / `grid/enchantment/` / `src/test/java|resources`、过期文档 `docs/ref-libs/REF-BOMBDEFUSE.md`；④ 17 期修改文档状态标注「已落地」。；⑤ **P1 客户端边界**：12 个 S2C 包不再直接 import 客户端类，改为 `ClientPacketRegistry` + 客户端 `ClientPacketHandlers` 分发；`GearMenu` / `GearEquipContainer` / `LoadoutMenu` / `WarehouseMenu` 改为服务端经工厂构造、不再持有客户端类；`PlayerLayout` / `DnUiLayout` 与 `GearClientState` 归位客户端，`DnTokens` 下沉 `common`，`SafeBoxSlot` 只依赖共享 `SafeBoxView`；`LockPuzzle` / `LockPuzzleFactory` 抽到 `lock` 共享包；⑥ **P2 网络包去业务化**：61 个 C2S 包只做编解码与转发，业务逻辑搬到 `server/handler/*` 与 `ServerPacketRegistry`；`PacketHandler` 按域拆分到 `network/registration/*`（仓库 / 交易 / 战局 / 工具 / 配置 / 战利品 / 刷兵）；大厅 / 组队列表广播迁到服务端 handler，`network.packet` 对 `server`、泛 domain 对 `client` 的依赖全部清零。
 

@@ -31,6 +31,7 @@ import com.deltanexus.system.match.worldrule.WorldRuleService;
 import com.deltanexus.system.network.PacketHandler;
 import com.deltanexus.system.network.packet.PointMarkersTypes;
 import com.deltanexus.system.network.packet.PointMarkersTypes.MarkerPoint;
+import com.deltanexus.system.network.packet.S2CToolPanelPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket.Option;
 import com.deltanexus.system.spawner.SpawnerManager;
@@ -78,14 +79,8 @@ public final class ToolSelectionService {
     /** 绑定器选择界面标题。 */
     public static final String KEY_TITLE_LOOT = "gui.dn.tool.select.loot";
 
-    /** 撤离点选择界面标题。 */
-    public static final String KEY_TITLE_EXTRACT = "gui.dn.tool.select.extract";
-
     /** 战局选择界面标题。 */
     public static final String KEY_TITLE_RAID = "gui.dn.tool.select.raid";
-
-    /** 刷兵器选择界面标题。 */
-    public static final String KEY_TITLE_SPAWNER = "gui.dn.tool.select.spawner";
 
     /** 选择成功（参数 = 选中的 id）。 */
     public static final String KEY_SELECTED = "msg.dn.tool.select.applied";
@@ -99,40 +94,54 @@ public final class ToolSelectionService {
     /** 网络包未注册的降级提示。 */
     public static final String KEY_NET_MISSING = "msg.dn.tool.select.net.missing";
 
-    // ---- W12 新增的界面标题（lang 由 Lead 补；缺键时客户端显示键名，不影响功能） ----
+    // ---- 32 期：带标签页的面板（撤离点 / 世界规则 / 刷兵点） ----
 
-    /** 撤离点编辑菜单（形状/需求/时间/启用/完成）。 */
-    public static final String KEY_TITLE_EXTRACT_EDIT = "gui.dn.tool.select.extract.edit";
+    /** 撤离点棒面板标题。 */
+    public static final String KEY_PANEL_EXTRACT = "gui.dn.tool.panel.extract";
 
-    /** 撤离点形状（box / cylinder）。 */
-    public static final String KEY_TITLE_EXTRACT_SHAPE = "gui.dn.tool.select.extract.shape";
+    /** 世界规则快捷棒面板标题。 */
+    public static final String KEY_PANEL_RULE = "gui.dn.tool.panel.rule";
 
-    /** 撤离点需求（none / lever / item / currency）。 */
-    public static final String KEY_TITLE_EXTRACT_REQUIREMENT = "gui.dn.tool.select.extract.requirement";
+    /** 刷兵点标记棒面板标题。 */
+    public static final String KEY_PANEL_SPAWNER = "gui.dn.tool.panel.spawner";
 
-    /** 撤离点时间（warmup / open / stay / round）。 */
-    public static final String KEY_TITLE_EXTRACT_TIME = "gui.dn.tool.select.extract.time";
+    /** 标签页 id：撤离点棒。 */
+    public static final String TAB_POINT = "point";
+    public static final String TAB_RAID = "raid";
+    public static final String TAB_SHAPE = "shape";
+    public static final String TAB_REQUIREMENT = "requirement";
+    public static final String TAB_TIME = "time";
+    public static final String TAB_SETTLEMENT = "settlement";
+    public static final String TAB_PROBABILITY = "probability";
+    public static final String TAB_MAX_OPENS = "maxopens";
+    public static final String TAB_ENABLED = "enabled";
 
-    /** 撤离点棒：选所属战局（战局绑定式第一跳）。 */
-    public static final String KEY_TITLE_EXTRACT_RAID = "gui.dn.tool.select.extract.raid";
+    /** 标签页 id：世界规则棒。 */
+    public static final String TAB_DIM = "dim";
+    public static final String TAB_FEATURE = "feature";
 
-    /** 撤离点结算方式（stay / round_end）。 */
-    public static final String KEY_TITLE_EXTRACT_SETTLEMENT = "gui.dn.tool.select.extract.settlement";
+    /** 标签页 id：刷兵点棒。 */
+    public static final String TAB_SPAWNER = "spawner";
+    public static final String TAB_MODE = "mode";
 
-    /** 撤离点出现概率。 */
-    public static final String KEY_TITLE_EXTRACT_PROBABILITY = "gui.dn.tool.select.extract.probability";
+    /** 标签页标题语言键。 */
+    public static final String KEY_TAB_POINT = "gui.dn.tool.tab.point";
+    public static final String KEY_TAB_RAID = "gui.dn.tool.tab.raid";
+    public static final String KEY_TAB_SHAPE = "gui.dn.tool.tab.shape";
+    public static final String KEY_TAB_REQUIREMENT = "gui.dn.tool.tab.requirement";
+    public static final String KEY_TAB_TIME = "gui.dn.tool.tab.time";
+    public static final String KEY_TAB_SETTLEMENT = "gui.dn.tool.tab.settlement";
+    public static final String KEY_TAB_PROBABILITY = "gui.dn.tool.tab.probability";
+    public static final String KEY_TAB_MAX_OPENS = "gui.dn.tool.tab.maxopens";
+    public static final String KEY_TAB_ENABLED = "gui.dn.tool.tab.enabled";
+    public static final String KEY_TAB_DIM = "gui.dn.tool.tab.dim";
+    public static final String KEY_TAB_FEATURE = "gui.dn.tool.tab.feature";
+    public static final String KEY_TAB_SPAWNER = "gui.dn.tool.tab.spawner";
+    public static final String KEY_TAB_MODE = "gui.dn.tool.tab.mode";
 
-    /** 撤离点每局最多开启次数。 */
-    public static final String KEY_TITLE_EXTRACT_MAX_OPENS = "gui.dn.tool.select.extract.max_opens";
-
-    /** 刷兵点录入模式（单点 / 矩形区域）。 */
-    public static final String KEY_TITLE_SPAWNER_MODE = "gui.dn.tool.select.spawner.mode";
-
-    /** 世界规则棒第一步：选维度。 */
-    public static final String KEY_TITLE_RULE_DIM = "gui.dn.tool.select.rule.dim";
-
-    /** 世界规则棒第二步：选功能。 */
-    public static final String KEY_TITLE_RULE_FEATURE = "gui.dn.tool.select.rule.feature";
+    /** 启用 / 停用选项 id（撤离点 启用 页）。 */
+    public static final String ENABLED_ON = "on";
+    public static final String ENABLED_OFF = "off";
 
     /** 传送/观察点棒：选点位。 */
     public static final String KEY_TITLE_TELEPORT = "gui.dn.tool.select.teleport";
@@ -153,9 +162,6 @@ public final class ToolSelectionService {
     public static final int MAX_OPENS_LIMIT = 99;
 
     /** 选择界面新增文案用的语言键（都走 {@link ToolText} 的回退，缺键也显示中文）。 */
-    public static final String KEY_EXTRACT_EDIT_DONE = "msg.dn.tool.select.extract.done";
-
-    /** 新建撤离点成功（参数 = 自动生成的 id）。 */
     public static final String KEY_EXTRACT_CREATED = "msg.dn.tool.select.extract.created";
 
     /** 形状/需求/时间/启用已更新（参数 = 字段=值）。 */
@@ -211,13 +217,13 @@ public final class ToolSelectionService {
         }
         if (stack.getItem() instanceof ToolStickItem stick) {
             switch (stick.mode()) {
-                case EXTRACT -> openExtractRaid(player, effective, stack);
+                case EXTRACT -> openExtractPanel(player, effective, stack, "");
                 case RAID_SPAWN -> openRaid(player, effective, stack);
-                case SPAWNER_POINT -> openSpawner(player, effective, stack);
+                case SPAWNER_POINT -> openSpawnerPanel(player, effective, stack, "");
                 case LOOT_ROLL -> openLootRoll(player, effective, stack);
                 case VALUE -> player.displayClientMessage(ToolText.info(KEY_VALUE_HINT,
                         "价值棒：对着物品/方块/掉落物右键查看价值。"), true);
-                case WORLD_RULE -> openRuleDimension(player, effective, stack);
+                case WORLD_RULE -> openRulePanel(player, effective, stack, "");
                 case TELEPORT -> openTeleport(player, effective, stack);
                 case DOOR_CARD -> openDoorCard(player, effective, stack);
             }
@@ -238,20 +244,12 @@ public final class ToolSelectionService {
                 KEY_TITLE_LOOT, current, options);
     }
 
-    /** 撤离点棒第一跳：先选所属战局（战局绑定式）。 */
-    private static void openExtractRaid(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<String> ids = sorted(MatchRegistry.all().keySet());
-        List<Option> options = new ArrayList<>(ids.size());
-        for (String id : ids) {
-            RaidDefinition raid = MatchRegistry.all().get(id);
-            options.add(new Option(id, raid == null ? "" : raid.displayNameKey()));
-        }
-        send(player, ToolSelectKinds.KIND_EXTRACT_RAID, hand.ordinal(), KEY_TITLE_EXTRACT_RAID,
-                ToolStickItem.raidOf(stack), options);
-    }
+    // ------------------------------------------------------------------
+    // 32 期：标签页式面板（撤离点 / 世界规则 / 刷兵点）
+    // ------------------------------------------------------------------
 
-    /** 撤离点：列出该战局 extract_points 里的点 + 其它全局点 + 「＋ 新建」。 */
-    private static void openExtract(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    /** 撤离点棒：点列表（该局 extract_points + 其它全局点 + 「＋ 新建」）。 */
+    private static List<Option> extractPointOptions(ItemStack stack) {
         String raidId = ToolStickItem.raidOf(stack);
         RaidDefinition raid = raidId.isEmpty() ? null : MatchRegistry.byId(raidId).orElse(null);
         List<String> ids = new ArrayList<>();
@@ -269,86 +267,60 @@ public final class ToolSelectionService {
             options.add(new Option(id, ExtractNames.readable(point == null ? null : point.displayNameKey(), id)));
         }
         options.add(new Option(OPTION_NEW, "gui.dn.tool.option.new_extract"));
-        String currentId = targetOf(stack);
-        ExtractPoint currentPoint = ExtractConfig.points().get(currentId);
-        send(player, S2CToolSelectOptionsPacket.KIND_EXTRACT, hand.ordinal(), KEY_TITLE_EXTRACT,
-                ExtractNames.readable(currentPoint == null ? null : currentPoint.displayNameKey(), currentId), options);
+        return options;
     }
 
-    /**
-     * 撤离点编辑菜单：形状 / 需求 / 时间 / 结算方式 / 概率 / 最大开启次数 / 启用 /
-     * 所属战局 / 完成。
-     *
-     * <p>每一步都是「写 NBT 后原地重开本菜单」，最后一行的「完成」才收尾——
-     * 因为选择界面一次只显示一列选项，用菜单套菜单比塞一堆复选框更简单可靠。</p>
-     */
-    private static void openExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        int[] time = ToolStickItem.timeOf(stack);
-        String raid = ToolStickItem.raidOf(stack);
-        List<Option> options = new ArrayList<>(9);
-        options.add(new Option("shape", "gui.dn.tool.option.shape", shapeLabel(ToolStickItem.shapeOf(stack))));
-        options.add(new Option("requirement", "gui.dn.tool.option.requirement",
-                requirementLabel(ToolStickItem.requirementOf(stack))));
-        options.add(new Option("time", "gui.dn.tool.option.time", timeSummary(time)));
-        options.add(new Option("settlement", "gui.dn.tool.option.settlement",
-                settlementLabel(ToolStickItem.settlementOf(stack))));
-        options.add(new Option("probability", "gui.dn.tool.option.probability",
-                Math.round(ToolStickItem.probabilityOf(stack) * 100.0D) + "%"));
-        options.add(new Option("maxopens", "gui.dn.tool.option.maxopens",
-                maxOpensSummary(ToolStickItem.maxOpensOf(stack))));
-        options.add(new Option("enabled", "gui.dn.tool.option.enabled",
-                ToolStickItem.enabledOf(stack) ? "启用" : "停用"));
-        options.add(new Option("raid", "gui.dn.tool.option.raid", raid.isEmpty() ? "未绑定" : raid));
-        options.add(new Option("done", "gui.dn.tool.option.done"));
-        send(player, ToolSelectKinds.KIND_EXTRACT_EDIT, hand.ordinal(), KEY_TITLE_EXTRACT_EDIT,
-                extractSummary(stack), options);
+    /** 撤离点棒：所属战局（{@code MatchRegistry.all}，按 id 字典序）。 */
+    private static List<Option> extractRaidOptions() {
+        List<String> ids = sorted(MatchRegistry.all().keySet());
+        List<Option> options = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            RaidDefinition raid = MatchRegistry.all().get(id);
+            options.add(new Option(id, raid == null ? "" : raid.displayNameKey()));
+        }
+        return options;
     }
 
-    /** 撤离点形状：box / cylinder。 */
-    private static void openExtractShape(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>(2);
+    /** 撤离点棒：形状。 */
+    private static List<Option> extractShapeOptions() {
+        List<Option> options = new ArrayList<>(ExtractShape.values().length);
         for (ExtractShape shape : ExtractShape.values()) {
             options.add(new Option(shape.id(), "gui.dn.tool.shape." + shape.id()));
         }
-        send(player, ToolSelectKinds.KIND_EXTRACT_SHAPE, hand.ordinal(), KEY_TITLE_EXTRACT_SHAPE,
-                ToolStickItem.shapeOf(stack), options);
+        return options;
     }
 
-    /** 撤离点需求模式：none / lever / item / currency。 */
-    private static void openExtractRequirement(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>(4);
+    /** 撤离点棒：需求模式。 */
+    private static List<Option> extractRequirementOptions() {
+        List<Option> options = new ArrayList<>(ExtractRequirement.Mode.values().length);
         for (ExtractRequirement.Mode mode : ExtractRequirement.Mode.values()) {
             options.add(new Option(mode.id(), "gui.dn.tool.req." + mode.id()));
         }
-        send(player, ToolSelectKinds.KIND_EXTRACT_REQUIREMENT, hand.ordinal(), KEY_TITLE_EXTRACT_REQUIREMENT,
-                ToolStickItem.requirementOf(stack), options);
+        return options;
     }
 
-    /** 撤离点时间：等待 / 开启 / 停留 / 倒计时（点开弹输入框填任意秒数），reset 回默认。 */
-    private static void openExtractTime(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        int[] time = ToolStickItem.timeOf(stack);
+    /** 撤离点棒：时间（点开弹输入框填任意秒数），reset 回默认。 */
+    private static List<Option> extractTimeOptions(int[] time) {
         List<Option> options = new ArrayList<>(5);
         options.add(new Option(numberOption("warmup", time[0], 0, TIME_MAX_SECONDS), "gui.dn.tool.time.warmup"));
         options.add(new Option(numberOption("open", time[1], 1, TIME_MAX_SECONDS), "gui.dn.tool.time.open"));
         options.add(new Option(numberOption("stay", time[2], 1, TIME_MAX_SECONDS), "gui.dn.tool.time.stay"));
         options.add(new Option(numberOption("round", time[3], 0, TIME_MAX_SECONDS), "gui.dn.tool.time.round"));
         options.add(new Option("reset", "gui.dn.tool.time.reset"));
-        send(player, ToolSelectKinds.KIND_EXTRACT_TIME, hand.ordinal(), KEY_TITLE_EXTRACT_TIME,
-                timeSummary(time), options);
+        return options;
     }
 
-    /** 撤离点结算方式：stay / round_end。 */
-    private static void openExtractSettlement(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>(2);
+    /** 撤离点棒：结算方式。 */
+    private static List<Option> extractSettlementOptions() {
+        List<Option> options = new ArrayList<>(ExtractSettlementMode.values().length);
         for (ExtractSettlementMode mode : ExtractSettlementMode.values()) {
             options.add(new Option(mode.id(), "gui.dn.tool.settlement." + mode.id()));
         }
-        send(player, ToolSelectKinds.KIND_EXTRACT_SETTLEMENT, hand.ordinal(), KEY_TITLE_EXTRACT_SETTLEMENT,
-                ToolStickItem.settlementOf(stack), options);
+        return options;
     }
 
-    /** 撤离点出现概率：100 / 75 / 50 / 25 / 10% 快捷项 + 自定义百分比输入。 */
-    private static void openExtractProbability(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    /** 撤离点棒：出现概率（5 个快捷档位 + 自定义百分比输入）。 */
+    private static List<Option> extractProbabilityOptions(ItemStack stack) {
         double[] choices = {1.0D, 0.75D, 0.5D, 0.25D, 0.1D};
         List<Option> options = new ArrayList<>(choices.length + 1);
         for (double p : choices) {
@@ -356,19 +328,23 @@ public final class ToolSelectionService {
         }
         int percent = (int) Math.round(ToolStickItem.probabilityOf(stack) * 100.0D);
         options.add(new Option(numberOption("probability", percent, 0, 100), "gui.dn.tool.prob.custom"));
-        String current = percent + "%";
-        for (double p : choices) {
-            if (Math.round(p * 100.0D) == percent) {
-                current = String.valueOf(p);
-                break;
-            }
-        }
-        send(player, ToolSelectKinds.KIND_EXTRACT_PROBABILITY, hand.ordinal(), KEY_TITLE_EXTRACT_PROBABILITY,
-                current, options);
+        return options;
     }
 
-    /** 撤离点每局最多开启次数：1 / 2 / 3 / 不限（0）+ 自定义次数输入。 */
-    private static void openExtractMaxOpens(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    /** 概率页的当前值：命中快捷档位用档位 id，否则 "NN%"。 */
+    private static String probabilityCurrent(ItemStack stack) {
+        double[] choices = {1.0D, 0.75D, 0.5D, 0.25D, 0.1D};
+        int percent = (int) Math.round(ToolStickItem.probabilityOf(stack) * 100.0D);
+        for (double p : choices) {
+            if (Math.round(p * 100.0D) == percent) {
+                return String.valueOf(p);
+            }
+        }
+        return percent + "%";
+    }
+
+    /** 撤离点棒：每局最多开启次数（1/2/3/不限 + 自定义）。 */
+    private static List<Option> extractMaxOpensOptions(ItemStack stack) {
         int maxOpens = ToolStickItem.maxOpensOf(stack);
         List<Option> options = new ArrayList<>(5);
         options.add(new Option("1", "gui.dn.tool.maxopens.1"));
@@ -377,42 +353,149 @@ public final class ToolSelectionService {
         options.add(new Option("0", "gui.dn.tool.maxopens.unlimited"));
         options.add(new Option(numberOption("maxopens", maxOpens, 0, MAX_OPENS_LIMIT),
                 "gui.dn.tool.maxopens.custom"));
-        String current = (maxOpens == 0 || (maxOpens >= 1 && maxOpens <= 3))
+        return options;
+    }
+
+    /** 次数页的当前值：0..3 用数字，其余用可读摘要。 */
+    private static String maxOpensCurrent(ItemStack stack) {
+        int maxOpens = ToolStickItem.maxOpensOf(stack);
+        return (maxOpens == 0 || (maxOpens >= 1 && maxOpens <= 3))
                 ? String.valueOf(maxOpens) : maxOpensSummary(maxOpens);
-        send(player, ToolSelectKinds.KIND_EXTRACT_MAX_OPENS, hand.ordinal(), KEY_TITLE_EXTRACT_MAX_OPENS,
-                current, options);
     }
 
-    /** 刷兵点录入模式：单点 / 矩形区域。 */
-    private static void openSpawnerMode(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+    /** 撤离点棒：启用 / 停用选项。 */
+    private static List<Option> extractEnabledOptions() {
         List<Option> options = new ArrayList<>(2);
-        options.add(new Option("single", "gui.dn.tool.option.single"));
-        options.add(new Option("area", "gui.dn.tool.option.area"));
-        send(player, ToolSelectKinds.KIND_SPAWNER_MODE, hand.ordinal(), KEY_TITLE_SPAWNER_MODE,
-                ToolStickItem.areaOf(stack) ? "area" : "single", options);
+        options.add(new Option(ENABLED_ON, "gui.dn.tool.enabled.on"));
+        options.add(new Option(ENABLED_OFF, "gui.dn.tool.enabled.off"));
+        return options;
     }
 
-    /** 世界规则第一步：维度（列出服务端当前已加载的所有维度）。 */
-    private static void openRuleDimension(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        List<Option> options = new ArrayList<>();
+    /** 撤离点棒：打开 9 页标签面板，停在 {@code requestedTab}（空则按默认页）。 */
+    private static void openExtractPanel(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                         String requestedTab) {
+        int[] time = ToolStickItem.timeOf(stack);
+        String raid = ToolStickItem.raidOf(stack);
+        List<S2CToolPanelPacket.Tab> tabs = new ArrayList<>(9);
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_POINT, KEY_TAB_POINT,
+                S2CToolSelectOptionsPacket.KIND_EXTRACT, targetOf(stack), extractPointOptions(stack)));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_RAID, KEY_TAB_RAID,
+                ToolSelectKinds.KIND_EXTRACT_RAID, raid, extractRaidOptions()));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_SHAPE, KEY_TAB_SHAPE,
+                ToolSelectKinds.KIND_EXTRACT_SHAPE, ToolStickItem.shapeOf(stack), extractShapeOptions()));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_REQUIREMENT, KEY_TAB_REQUIREMENT,
+                ToolSelectKinds.KIND_EXTRACT_REQUIREMENT, ToolStickItem.requirementOf(stack),
+                extractRequirementOptions()));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_TIME, KEY_TAB_TIME,
+                ToolSelectKinds.KIND_EXTRACT_TIME, timeSummary(time), extractTimeOptions(time)));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_SETTLEMENT, KEY_TAB_SETTLEMENT,
+                ToolSelectKinds.KIND_EXTRACT_SETTLEMENT, ToolStickItem.settlementOf(stack),
+                extractSettlementOptions()));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_PROBABILITY, KEY_TAB_PROBABILITY,
+                ToolSelectKinds.KIND_EXTRACT_PROBABILITY, probabilityCurrent(stack),
+                extractProbabilityOptions(stack)));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_MAX_OPENS, KEY_TAB_MAX_OPENS,
+                ToolSelectKinds.KIND_EXTRACT_MAX_OPENS, maxOpensCurrent(stack),
+                extractMaxOpensOptions(stack)));
+        tabs.add(new S2CToolPanelPacket.Tab(TAB_ENABLED, KEY_TAB_ENABLED,
+                ToolSelectKinds.KIND_EXTRACT_ENABLED,
+                ToolStickItem.enabledOf(stack) ? ENABLED_ON : ENABLED_OFF, extractEnabledOptions()));
+        String fallback = raid.isEmpty() ? TAB_RAID : TAB_POINT;
+        sendPanel(player, hand.ordinal(), KEY_PANEL_EXTRACT, extractSummary(stack),
+                resolveTab(requestedTab, tabs, fallback), tabs);
+    }
+
+    /** 世界规则棒：维度页选项（服务端当前已加载的所有维度）。 */
+    private static List<Option> ruleDimensionOptions(ServerPlayer player) {
+        List<String> ids = new ArrayList<>();
         if (player.getServer() != null) {
             for (var level : player.getServer().getAllLevels()) {
                 String id = PointMarkerService.dimensionId(level);
                 if (!id.isEmpty()) {
-                    options.add(new Option(id, ""));
+                    ids.add(id);
                 }
             }
         }
-        Collections.sort(options, (left, right) -> left.id().compareTo(right.id()));
-        send(player, ToolSelectKinds.KIND_RULE_DIM, hand.ordinal(), KEY_TITLE_RULE_DIM,
-                ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM), options);
+        return idOptions(ids, "");
     }
 
-    /** 世界规则第二步：功能（{@link WorldFeature#ids()}）。 */
-    private static void openRuleFeature(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        send(player, ToolSelectKinds.KIND_RULE_FEATURE, hand.ordinal(), KEY_TITLE_RULE_FEATURE,
-                ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE),
-                idOptions(WorldFeature.ids(), "gui.dn.tool.feature."));
+    /** 世界规则棒：摘要「维度 / 功能」。 */
+    private static String ruleSummary(ItemStack stack) {
+        String dim = ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM);
+        String feature = ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE);
+        return (dim.isEmpty() ? "未选择维度" : dim) + " / "
+                + (feature.isEmpty() ? "未选择功能" : feature);
+    }
+
+    /** 世界规则棒：打开 2 页标签面板（维度 / 功能）。 */
+    private static void openRulePanel(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                      String requestedTab) {
+        List<S2CToolPanelPacket.Tab> tabs = List.of(
+                new S2CToolPanelPacket.Tab(TAB_DIM, KEY_TAB_DIM, ToolSelectKinds.KIND_RULE_DIM,
+                        ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM), ruleDimensionOptions(player)),
+                new S2CToolPanelPacket.Tab(TAB_FEATURE, KEY_TAB_FEATURE, ToolSelectKinds.KIND_RULE_FEATURE,
+                        ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE),
+                        idOptions(WorldFeature.ids(), "gui.dn.tool.feature.")));
+        sendPanel(player, hand.ordinal(), KEY_PANEL_RULE, ruleSummary(stack),
+                resolveTab(requestedTab, tabs, TAB_DIM), tabs);
+    }
+
+    /** 刷兵点棒：录入模式选项。 */
+    private static List<Option> spawnerModeOptions() {
+        List<Option> options = new ArrayList<>(2);
+        options.add(new Option("single", "gui.dn.tool.option.single"));
+        options.add(new Option("area", "gui.dn.tool.option.area"));
+        return options;
+    }
+
+    /** 刷兵点棒：打开 2 页标签面板（刷兵器 / 录入模式）。 */
+    private static void openSpawnerPanel(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                         String requestedTab) {
+        SpawnerWorldStore store = storeOf(player);
+        boolean area = ToolStickItem.areaOf(stack);
+        String target = targetOf(stack);
+        List<S2CToolPanelPacket.Tab> tabs = List.of(
+                new S2CToolPanelPacket.Tab(TAB_SPAWNER, KEY_TAB_SPAWNER,
+                        S2CToolSelectOptionsPacket.KIND_SPAWNER, target, spawnerOptions(store)),
+                new S2CToolPanelPacket.Tab(TAB_MODE, KEY_TAB_MODE,
+                        ToolSelectKinds.KIND_SPAWNER_MODE, area ? "area" : "single", spawnerModeOptions()));
+        String summary = (target.isEmpty() ? "未选择刷兵器" : target) + " · " + (area ? "矩形区域" : "单点");
+        sendPanel(player, hand.ordinal(), KEY_PANEL_SPAWNER, summary,
+                resolveTab(requestedTab, tabs, TAB_SPAWNER), tabs);
+    }
+
+    /** 选标签页：请求的 id 存在就用它，否则退回默认页，再否则第一页。 */
+    private static String resolveTab(String requested, List<S2CToolPanelPacket.Tab> tabs, String fallback) {
+        if (requested != null && !requested.isEmpty()) {
+            for (S2CToolPanelPacket.Tab tab : tabs) {
+                if (tab.id().equals(requested)) {
+                    return requested;
+                }
+            }
+        }
+        if (fallback != null) {
+            for (S2CToolPanelPacket.Tab tab : tabs) {
+                if (tab.id().equals(fallback)) {
+                    return fallback;
+                }
+            }
+        }
+        return tabs.isEmpty() ? "" : tabs.get(0).id();
+    }
+
+    /** 发标签页面板；网络包未注册时降级为可读提示（只 WARN 一次）。 */
+    private static void sendPanel(ServerPlayer player, int hand, String titleKey, String summary,
+                                  String activeTab, List<S2CToolPanelPacket.Tab> tabs) {
+        if (player == null) {
+            return;
+        }
+        try {
+            PacketHandler.sendToPlayer(player, new S2CToolPanelPacket(hand, titleKey,
+                    summary == null ? "" : summary, activeTab == null ? "" : activeTab, tabs));
+        } catch (RuntimeException e) {
+            warnNetwork(e);
+            present(player, KEY_NET_MISSING, null, ChatFormatting.RED);
+        }
     }
 
     /** 传送/观察点：列出当前维度的所有点位（值里编好维度与坐标）。 */
@@ -538,13 +621,6 @@ public final class ToolSelectionService {
                 targetOf(stack), options);
     }
 
-    /** 刷兵点棒：本世界刷兵器名（刷兵器没有独立显示名，labelKey 留空）。 */
-    private static void openSpawner(ServerPlayer player, InteractionHand hand, ItemStack stack) {
-        SpawnerWorldStore store = storeOf(player);
-        send(player, S2CToolSelectOptionsPacket.KIND_SPAWNER, hand.ordinal(), KEY_TITLE_SPAWNER,
-                targetOf(stack), spawnerOptions(store));
-    }
-
     private static List<Option> spawnerOptions(SpawnerWorldStore store) {
         if (store == null) {
             return List.of();
@@ -585,7 +661,6 @@ public final class ToolSelectionService {
             case S2CToolSelectOptionsPacket.KIND_EXTRACT -> applyExtract(player, hand, stack, selected);
             case S2CToolSelectOptionsPacket.KIND_RAID -> applyRaid(player, stack, selected);
             case S2CToolSelectOptionsPacket.KIND_SPAWNER -> applySpawner(player, hand, stack, selected);
-            case ToolSelectKinds.KIND_EXTRACT_EDIT -> applyExtractEdit(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_SHAPE -> applyExtractShape(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_REQUIREMENT -> applyExtractRequirement(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_TIME -> applyExtractTime(player, hand, stack, selected);
@@ -593,6 +668,7 @@ public final class ToolSelectionService {
             case ToolSelectKinds.KIND_EXTRACT_SETTLEMENT -> applyExtractSettlement(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_PROBABILITY -> applyExtractProbability(player, hand, stack, selected);
             case ToolSelectKinds.KIND_EXTRACT_MAX_OPENS -> applyExtractMaxOpens(player, hand, stack, selected);
+            case ToolSelectKinds.KIND_EXTRACT_ENABLED -> applyExtractEnabled(player, hand, stack, selected);
             case ToolSelectKinds.KIND_SPAWNER_MODE -> applySpawnerMode(player, hand, stack, selected);
             case ToolSelectKinds.KIND_RULE_DIM -> applyRuleDimension(player, hand, stack, selected);
             case ToolSelectKinds.KIND_RULE_FEATURE -> applyRuleFeature(player, hand, stack, selected);
@@ -636,7 +712,7 @@ public final class ToolSelectionService {
                     createdPoint == null ? null : createdPoint.displayNameKey(), created);
             player.displayClientMessage(ToolText.ok(KEY_EXTRACT_CREATED,
                     "已新建撤离点 %s，接着设形状/需求/时间，然后右键两个角点圈区域。", createdLabel), true);
-            openExtractEdit(player, hand, stack);
+            openExtractPanel(player, hand, stack, TAB_POINT);
             return;
         }
         if (!ExtractConfig.points().containsKey(pointId)) {
@@ -649,35 +725,7 @@ public final class ToolSelectionService {
         present(player, KEY_SELECTED,
                 ExtractNames.readable(selectedPoint == null ? null : selectedPoint.displayNameKey(), pointId),
                 ChatFormatting.GREEN);
-        openExtractEdit(player, hand, stack);
-    }
-
-    /** 撤离点编辑菜单的分发。 */
-    private static void applyExtractEdit(ServerPlayer player, InteractionHand hand, ItemStack stack, String value) {
-        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
-            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
-            return;
-        }
-        switch (value) {
-            case "shape" -> openExtractShape(player, hand, stack);
-            case "requirement" -> openExtractRequirement(player, hand, stack);
-            case "time" -> openExtractTime(player, hand, stack);
-            case "settlement" -> openExtractSettlement(player, hand, stack);
-            case "probability" -> openExtractProbability(player, hand, stack);
-            case "maxopens" -> openExtractMaxOpens(player, hand, stack);
-            case "raid" -> openExtractRaid(player, hand, stack);
-            case "enabled" -> {
-                boolean next = !ToolStickItem.enabledOf(stack);
-                stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_ENABLED, next);
-                syncHand(player);
-                player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED,
-                        "已设置 %s", "启用状态：" + (next ? "启用" : "停用")), true);
-                openExtractEdit(player, hand, stack);
-            }
-            case "done" -> player.displayClientMessage(ToolText.ok(KEY_EXTRACT_EDIT_DONE,
-                    "设置完成：现在对着两个角点右键圈区域（圆柱模式先右键中心，再右键定半径）。"), true);
-            default -> present(player, KEY_INVALID, value, ChatFormatting.RED);
-        }
+        openExtractPanel(player, hand, stack, TAB_POINT);
     }
 
     private static void applyExtractShape(ServerPlayer player, InteractionHand hand, ItemStack stack, String shape) {
@@ -689,7 +737,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "形状：" + shapeLabel(shape)), true);
-        openExtractEdit(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_SHAPE);
     }
 
     private static void applyExtractRequirement(ServerPlayer player, InteractionHand hand, ItemStack stack,
@@ -702,7 +750,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "需求：" + requirementLabel(mode)), true);
-        openExtractEdit(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_REQUIREMENT);
     }
 
     /**
@@ -754,7 +802,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "时间：" + timeSummary(time)), true);
-        openExtractTime(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_TIME);
     }
 
     /** 撤离点棒：选所属战局后进入撤离点列表（战局绑定式第一跳的落点）。 */
@@ -774,7 +822,7 @@ public final class ToolSelectionService {
         RaidDefinition selectedRaid = MatchRegistry.byId(raidId).orElse(null);
         present(player, KEY_SELECTED, selectedRaid == null ? raidId : selectedRaid.displayNameKey(),
                 ChatFormatting.GREEN);
-        openExtract(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_RAID);
     }
 
     private static void applyExtractSettlement(ServerPlayer player, InteractionHand hand, ItemStack stack,
@@ -788,7 +836,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "结算方式：" + settlementLabel(settlement)), true);
-        openExtractEdit(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_SETTLEMENT);
     }
 
     private static void applyExtractProbability(ServerPlayer player, InteractionHand hand, ItemStack stack,
@@ -806,7 +854,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "出现概率：" + Math.round(parsed * 100.0D) + "%"), true);
-        openExtractEdit(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_PROBABILITY);
     }
 
     private static void applyExtractMaxOpens(ServerPlayer player, InteractionHand hand, ItemStack stack,
@@ -824,7 +872,30 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
                 "每局次数：" + maxOpensSummary(parsed)), true);
-        openExtractEdit(player, hand, stack);
+        openExtractPanel(player, hand, stack, TAB_MAX_OPENS);
+    }
+
+    /** 撤离点启用 / 停用。 */
+    private static void applyExtractEnabled(ServerPlayer player, InteractionHand hand, ItemStack stack,
+                                            String value) {
+        if (!isMode(stack, ToolStickItem.Mode.EXTRACT)) {
+            present(player, KEY_ITEM_MISSING, null, ChatFormatting.RED);
+            return;
+        }
+        boolean next;
+        if (ENABLED_ON.equals(value) || "true".equalsIgnoreCase(value)) {
+            next = true;
+        } else if (ENABLED_OFF.equals(value) || "false".equalsIgnoreCase(value)) {
+            next = false;
+        } else {
+            present(player, KEY_INVALID, value, ChatFormatting.RED);
+            return;
+        }
+        stack.getOrCreateTag().putBoolean(ToolStickItem.TAG_ENABLED, next);
+        syncHand(player);
+        player.displayClientMessage(ToolText.ok(KEY_SETTING_UPDATED, "已设置 %s",
+                "启用状态：" + (next ? "启用" : "停用")), true);
+        openExtractPanel(player, hand, stack, TAB_ENABLED);
     }
 
     private static void applyRaid(ServerPlayer player, ItemStack stack, String raidId) {
@@ -853,7 +924,7 @@ public final class ToolSelectionService {
         stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, spawnerName);
         syncHand(player);
         present(player, KEY_SELECTED, spawnerName, ChatFormatting.GREEN);
-        openSpawnerMode(player, hand, stack);
+        openSpawnerPanel(player, hand, stack, TAB_SPAWNER);
     }
 
     /** 刷兵点录入模式：单点 / 矩形区域（矩形先右键 A 再右键 B，按步长铺网格）。 */
@@ -875,6 +946,7 @@ public final class ToolSelectionService {
         syncHand(player);
         player.displayClientMessage(ToolText.ok(KEY_SPAWNER_MODE_SET,
                 area ? "录入模式：矩形区域（右键 A 再右键 B）" : "录入模式：单点（每右键一次加一个点）"), true);
+        openSpawnerPanel(player, hand, stack, TAB_MODE);
     }
 
     /** 世界规则第一步：写维度，然后推功能列表。 */
@@ -900,7 +972,7 @@ public final class ToolSelectionService {
         stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_DIM, normalized);
         syncHand(player);
         present(player, KEY_SELECTED, normalized, ChatFormatting.GREEN);
-        openRuleFeature(player, hand, stack);
+        openRulePanel(player, hand, stack, TAB_DIM);
     }
 
     private static void applyRuleFeature(ServerPlayer player, InteractionHand hand, ItemStack stack, String featureId) {
@@ -918,6 +990,7 @@ public final class ToolSelectionService {
         player.displayClientMessage(ToolText.ok(KEY_RULE_SET,
                 "已选 %s / %s：现在对着任意方块右键切换开/关。",
                 ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_DIM), feature.id()), true);
+        openRulePanel(player, hand, stack, TAB_FEATURE);
     }
 
     /** 传送/观察点：把 {@code dim|x|y|z|label} 写进 NBT。 */
@@ -1195,13 +1268,18 @@ public final class ToolSelectionService {
             PacketHandler.sendToPlayer(player, new S2CToolSelectOptionsPacket(kind, hand, titleKey,
                     current == null ? "" : current, options));
         } catch (RuntimeException e) {
-            if (!networkWarned) {
-                networkWarned = true;
-                DeltaNexus.LOGGER.warn("[DN] 辅助物品选择界面的网络包未注册"
-                        + "（S2CToolSelectOptionsPacket / C2SToolSelectPacket），"
-                        + "请在 PacketHandler#register() 追加注册行：{}", e.toString());
-            }
+            warnNetwork(e);
             present(player, KEY_NET_MISSING, null, ChatFormatting.RED);
+        }
+    }
+
+    /** 网络包未注册时只 WARN 一次，避免每次右键都刷日志。 */
+    private static void warnNetwork(RuntimeException e) {
+        if (!networkWarned) {
+            networkWarned = true;
+            DeltaNexus.LOGGER.warn("[DN] 辅助物品配置界面的网络包未注册"
+                    + "（S2CToolSelectOptionsPacket / S2CToolPanelPacket / C2SToolSelectPacket），"
+                    + "请在 ToolPackets#register() 追加注册行：{}", e.toString());
         }
     }
 
