@@ -494,7 +494,7 @@ public final class CfgJsonPath {
      *       {@code points.<id>.display_name}），取最后一段叶子名拼到父路径后面 →
      *       {@code spawns[3].x}、{@code points.example.display_name}。</li>
      *   <li><b>标量元素 / 字典值本身</b>：声明路径<b>没有点</b>（{@code extract_points[0]}、
-     *       {@code by_id[]}、{@code team_extract_points[]}），它自己就是「容器路径 + 占位符」，
+     *       {@code by_id[]}、{@code spawns[0].extract_points[]}），它自己就是「容器路径 + 占位符」，
      *       父路径就是它的最终路径，<b>不能再拼一层</b>。</li>
      * </ul>
      *

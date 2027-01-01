@@ -102,7 +102,7 @@ public final class CfgSuggests {
             // 维度 id：所有已注册维度（含 mod 加的）。这是最典型的「有确定内容」字段。
             case "dimension" -> dimensions(server);
             // 战局的撤离点列表 / 队伍专属撤离点：候选就是 ExtractConfig 里现存的点 id。
-            case "extract_points", "team_extract_points" -> extractPointIds();
+            case "extract_points", "spawns.extract_points" -> extractPointIds();
             // 刷兵世界：与 dimension 同源（刷兵也是往某个维度刷）。
             case "spawner_world" -> dimensions(server);
             // 战局 id（进战局 id 相关的字段，比如 raid 页里的引用）。

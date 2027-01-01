@@ -53,6 +53,7 @@ import com.deltanexus.system.network.packet.C2SSetWorldRulePacket;
 import com.deltanexus.system.network.packet.C2SSpawnerAdminActionPacket;
 import com.deltanexus.system.network.packet.C2SSpawnerAdminRequestPacket;
 import com.deltanexus.system.network.packet.C2SStartTaskPacket;
+import com.deltanexus.system.network.packet.C2SToolFormActionPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
 import com.deltanexus.system.network.packet.C2STradeAdminActionPacket;
 import com.deltanexus.system.network.packet.C2STradeAdminRequestPacket;
@@ -121,6 +122,7 @@ public final class ServerHandlers {
         ServerPacketRegistry.register(C2SRequestWorkbenchDataPacket.class, TaskHandlers::handleRequestWorkbenchData);
         ServerPacketRegistry.register(C2SStartTaskPacket.class, TaskHandlers::handleStartTask);
         ServerPacketRegistry.register(C2SToolSelectPacket.class, ToolHandlers::handleToolSelect);
+        ServerPacketRegistry.register(C2SToolFormActionPacket.class, ToolHandlers::handleToolFormAction);
         ServerPacketRegistry.register(C2STradeOpenPacket.class, TradeHandlers::handleTradeOpen);
         ServerPacketRegistry.register(C2STradeBuyPacket.class, TradeHandlers::handleTradeBuy);
         ServerPacketRegistry.register(C2STradeSellPacket.class, TradeHandlers::handleTradeSell);

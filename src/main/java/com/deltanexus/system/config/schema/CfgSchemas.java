@@ -120,20 +120,14 @@ public final class CfgSchemas {
                         CfgField.decimal("yaw", "spawns[0].yaw", "cfg.raid.spawn.yaw"),
                         CfgField.decimal("pitch", "spawns[0].pitch", "cfg.raid.spawn.pitch"),
                         CfgField.decimal("weight", "spawns[0].weight", "cfg.raid.spawn.weight",
-                                "cfg.raid.spawn.weight.hint", 0.0D, null)))));
+                                "cfg.raid.spawn.weight.hint", 0.0D, null),
+                        CfgField.list("extract_points", "spawns[0].extract_points",
+                                "cfg.raid.spawn.extract_points", "cfg.raid.spawn.extract_points.hint",
+                                CfgField.text(null, "spawns[0].extract_points[0]", ""))))));
 
         // 撤离点 id 列表
         fields.add(CfgField.list("extract_points", "extract_points", "cfg.raid.extract_points",
                 "cfg.raid.extract_points.hint", CfgField.text(null, "extract_points[0]", "")));
-
-        // 队伍专属撤离点（D4）：键是 team-1 / team-2…，值是撤离点 id 数组，与上面的全局取并集。
-        //
-        // B10 修：这个字段一直在 defaultJson 里写出，但从来没进过 schema，
-        // 所以游戏内编辑器看不到也改不了（旧 Web 编辑器有）。补齐。
-        fields.add(CfgField.map("team_extract_points", "team_extract_points",
-                "cfg.raid.team_extract_points", "cfg.raid.team_extract_points.hint",
-                CfgField.list(null, "team_extract_points[]", "", "",
-                        CfgField.text(null, "team_extract_points[][]", ""))));
 
         // 26 期：撤离点出现概率（点 id -> 0..1；缺省 1.0 必出，每局开局掷一次）
         fields.add(CfgField.map("extract_probabilities", "extract_probabilities",

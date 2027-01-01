@@ -354,7 +354,7 @@ public class RaidDetailConfigScreen extends Screen {
                 Component.translatableWithFallback("gui.dn.raidcfg.additem", "+ 新增一项"), -1, ""));
     }
 
-    /** 字典（team_extract_points：键 → 撤离点 id 数组）。 */
+    /** 字典（键 → 字符串数组）。 */
     private void appendMap(CfgField field, int depth) {
         List<String> keys = CfgJsonPath.mapKeys(draft, field.path());
         rows.add(new Row(K_LIST_HEADER, depth, field,

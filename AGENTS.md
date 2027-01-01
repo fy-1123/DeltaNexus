@@ -7,7 +7,7 @@
 ## 1. 项目
 
 - Minecraft **Forge 1.20.1**（47.4.10）、Java 17、Gradle；模组 ID `deltanexus`，指令前缀 `/dn`，网络协议 `dn6`（`network/PacketHandler.java` 的 `PROTOCOL`）。
-- 版本号在 `gradle.properties` 的 `mod_version`（当前 **0.6.34**，以文件为准）。
+- 版本号在 `gradle.properties` 的 `mod_version`（当前 **0.6.38**，以文件为准）。
 - 包结构（`src/main/java/com/deltanexus/system/`）：`match`（core / raid / world / worldrule / bot）、`extract`、`loot`、`container`、`door`、`grid`、`menu`、`server`、`trade`、`spawner`、`compat`（DFS 软依赖）、`config`（含 `schema/`）、`client`（UI / 键位 / 地图 / 场景）、`network`（`packet/`、`registration/` 按域注册、`ClientPacketRegistry` / `ServerPacketRegistry`）、`server/handler/`（C2S 业务处理）、`tool`（标记棒）、`value`、`api`、`capability`、`common`、`init`、`mixin`、`test`。
 - 入口：服务端 `/dn` 根在 `server/CommandDN.java`；客户端同名根在 `client/DnClientCommands.java`（合并 `raid` / `hud` / `config` 子命令）。
 
@@ -40,7 +40,7 @@
 9. 软依赖 Mixin（DFS / Xaero 等）：`@Pseudo` + `@Mixin(targets = "全限定名", remap = false)` + `require = 0` + 方法体 `try { ... } catch (Throwable ignored) {}`。字符串 `targets` 下不能 `@Shadow` 字段，一律反射（`Field` 缓存 + `RESOLVED`/`FAILED` 双标志）。不要在 `INVOKE ... shift = AFTER` 处用 `cir.getReturnValue()` 判命中。服务端也要看到的注入放 `mixins` 数组，纯客户端界面放 `client`。
 10. **API / 引擎行为不许凭记忆判断，必须取证**：① 反编译字节码（Forge jar 在 `build/fg_cache/...`，单解 class 到 `build/javap/` 跑 `javap -p -c`；第三方 mod 解到 `build/javap-<modid>/`）；② 本地文档 `C:\CodeSpace\Java\forgedocs`（入口 `knowledge/forge-1.20.1/_INDEX.md`）与 `docs/ref-libs/`；③ 联网查官方文档 / GitHub。没有证据就立刻停下来取证。
 11. 配置目录：`run/config/deltanexus/`，清单见 [README.md](README.md)「配置目录」；刷兵数据在 `saves/<世界>/deltanexus/spawners.json` + `pointgroups.json`；战利品绑定是方块实体 capability `deltanexus:loot_binding`。
-12. 已删除 / 不存在（防复活）：Web 编辑器（`web/` 空目录、`assets/deltanexus/web/index.html` 已删）、P 键终端 / Terminal 子系统、ModularUI、子弹分级与弹甲（`bullet/` / `ballistic/` / `compat/tacz/` 已删，不要再写 `dn.BulletTier` 等）、`warehouse/` `gear/` `workbench/` `recipe/` `tree/` `class/` `hud/` 这些包（已并入 `menu/server/grid/config/common`，`client/hud/` 在外）。核验：`ls src/main/java/com/deltanexus/system/<包>`、`grep -rn "<类名>" src/main/java`。
+12. 已删除 / 不存在（防复活）：Web 编辑器（`web/` 空目录、`assets/deltanexus/web/index.html` 已删）、P 键终端 / Terminal 子系统、ModularUI、队伍专属撤离点 `team_extract_points`（35 期已删，改用出生点白名单 `spawns[*].extract_points`）、子弹分级与弹甲（`bullet/` / `ballistic/` / `compat/tacz/` 已删，不要再写 `dn.BulletTier` 等）、`warehouse/` `gear/` `workbench/` `recipe/` `tree/` `class/` `hud/` 这些包（已并入 `menu/server/grid/config/common`，`client/hud/` 在外）。核验：`ls src/main/java/com/deltanexus/system/<包>`、`grep -rn "<类名>" src/main/java`。
 
 ## 4. 工作方式
 

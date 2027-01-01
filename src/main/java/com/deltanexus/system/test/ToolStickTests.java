@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
  * 配置辅助物品（标记棒）的纯逻辑 / 配置测试（0.6.0Beta W12）。
  *
  * <p>覆盖：矩形区域点位网格、NBT 设定项的默认值与往返、点位组去重追加、
- * 8 个工具模式的 id 与「是否需要目标」。</p>
+ * 4 个工具模式的 id 与「是否需要目标」。</p>
  *
  * <p>★ B13-A 删爆破后：{@code BOMB_PLANT} / {@code BOMB_DEFUSE} 两个模式与
  * {@code BombDefinition.defuse_points} 往返用例一并删除。</p>
@@ -153,12 +153,9 @@ public final class ToolStickTests {
             tag.putInt(ToolStickItem.TAG_STEP, 999);
             check(helper, ToolStickItem.areaStepOf(stack) == 32, "步长 999 应夹到 32");
 
-            // 目标 / 点位组 / 传送点 / 世界规则也走同一套 NBT 读写
+            // 目标 / 点位组 / 撤离点设置也走同一套 NBT 读写
             tag.putString(ToolStickItem.TAG_TARGET, "raid_a");
             tag.putString(ToolStickItem.TAG_GROUP, "site_a");
-            tag.putString(ToolStickItem.TAG_RULE_DIM, "minecraft:overworld");
-            tag.putString(ToolStickItem.TAG_RULE_FEATURE, "raid");
-            tag.putString(ToolStickItem.TAG_TELEPORT, "minecraft:overworld|1.0|2.0|3.0|site_a");
             tag.putString(ToolStickItem.TAG_RAID, "raid_a");
             tag.putDouble(ToolStickItem.TAG_PROBABILITY, 0.25D);
             tag.putInt(ToolStickItem.TAG_MAX_OPENS, 3);
@@ -171,8 +168,6 @@ public final class ToolStickTests {
                     "target 往返失败");
             check(helper, "site_a".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_GROUP)),
                     "group 往返失败");
-            check(helper, "raid".equals(ToolStickItem.tagString(stack, ToolStickItem.TAG_RULE_FEATURE)),
-                    "rule feature 往返失败");
             helper.succeed();
         } catch (Exception e) {
             helper.fail("tagRoundTrip: " + e);
@@ -183,7 +178,7 @@ public final class ToolStickTests {
     public void modeIdsAndTargets(GameTestHelper helper) {
         try {
             ToolStickItem.Mode[] modes = ToolStickItem.Mode.values();
-            check(helper, modes.length == 8, "应有 8 个工具模式，实际 " + modes.length);
+            check(helper, modes.length == 4, "应有 4 个工具模式，实际 " + modes.length);
             java.util.Set<String> ids = new java.util.HashSet<>();
             for (ToolStickItem.Mode mode : modes) {
                 check(helper, mode.id() != null && !mode.id().isBlank(), mode + ".id() 不应为空");
@@ -193,20 +188,10 @@ public final class ToolStickTests {
                     "撤离点棒 id 应为 extract_stick");
             check(helper, ToolStickItem.Mode.RAID_SPAWN.id().equals("raid_spawn_stick"),
                     "战局出生点棒 id 应为 raid_spawn_stick");
-            check(helper, ToolStickItem.Mode.LOOT_ROLL.id().equals("loot_roll_stick"),
-                    "试抽棒 id 应为 loot_roll_stick");
-            check(helper, ToolStickItem.Mode.VALUE.id().equals("value_stick"),
-                    "价值棒 id 应为 value_stick");
-            check(helper, ToolStickItem.Mode.WORLD_RULE.id().equals("world_rule_stick"),
-                    "世界规则棒 id 应为 world_rule_stick");
-            check(helper, ToolStickItem.Mode.TELEPORT.id().equals("teleport_stick"),
-                    "传送棒 id 应为 teleport_stick");
             check(helper, ToolStickItem.Mode.DOOR_CARD.id().equals("door_card_stick"),
                     "门卡绑定棒 id 应为 door_card_stick");
-            // 价值棒右键即读，不需要目标；世界规则棒要选维度+功能、传送棒要选点位，都需要目标
-            check(helper, !ToolStickItem.Mode.VALUE.needsTarget(), "价值棒不需要目标");
-            check(helper, ToolStickItem.Mode.WORLD_RULE.needsTarget(), "世界规则棒需要目标（维度+功能）");
-            check(helper, ToolStickItem.Mode.TELEPORT.needsTarget(), "传送棒需要目标点位");
+            check(helper, ToolStickItem.Mode.SPAWNER_POINT.id().equals("spawner_point_stick"),
+                    "刷兵点棒 id 应为 spawner_point_stick");
             check(helper, ToolStickItem.Mode.EXTRACT.needsTarget(), "撤离点棒需要目标");
             check(helper, ToolStickItem.Mode.RAID_SPAWN.needsTarget(), "战局出生点棒需要目标");
             check(helper, ToolStickItem.Mode.SPAWNER_POINT.needsTarget(), "刷兵点棒需要目标");

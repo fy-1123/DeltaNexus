@@ -99,7 +99,7 @@ public final class ExtractSettlement {
             return Result.fail(LANG_FAIL_PHASE);
         }
         if (!point.enabled()
-                || !instance.allowedExtractsFor(instance.teamIdOf(playerId)).contains(point.id())) {
+                || !instance.allowedExtractsFor(playerId).contains(point.id())) {
             return Result.fail(LANG_FAIL_POINT);
         }
         String dimensionId = player.level().dimension().location().toString();

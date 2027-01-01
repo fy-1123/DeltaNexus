@@ -1,10 +1,11 @@
 package com.deltanexus.system.network.registration;
 
 import com.deltanexus.system.network.PacketHandler;
+import com.deltanexus.system.network.packet.C2SToolFormActionPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
 import com.deltanexus.system.network.packet.GiveItemPacket;
 import com.deltanexus.system.network.packet.OpenScreenPacket;
-import com.deltanexus.system.network.packet.S2CToolPanelPacket;
+import com.deltanexus.system.network.packet.S2CToolFormPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 
 /** 31期 P2：Tool 域的包表注册（由 {@link PacketHandler#register()} 调用）。 */
@@ -26,9 +27,12 @@ public final class ToolPackets {
         PacketHandler.s2c(S2CToolSelectOptionsPacket.class,
         S2CToolSelectOptionsPacket::encode, S2CToolSelectOptionsPacket::decode,
         S2CToolSelectOptionsPacket::handle);
-        PacketHandler.s2c(S2CToolPanelPacket.class,
-        S2CToolPanelPacket::encode, S2CToolPanelPacket::decode,
-        S2CToolPanelPacket::handle);
+        // 33期：配置棒单页表单（S2C 字段列表 / C2S 动作）
+        PacketHandler.c2s(C2SToolFormActionPacket.class,
+        C2SToolFormActionPacket::encode, C2SToolFormActionPacket::decode, C2SToolFormActionPacket::handle);
+        PacketHandler.s2c(S2CToolFormPacket.class,
+        S2CToolFormPacket::encode, S2CToolFormPacket::decode,
+        S2CToolFormPacket::handle);
 
     }
 }

@@ -10,9 +10,9 @@ import net.minecraftforge.registries.RegistryObject;
 /**
  * 配置辅助物品注册（W7 收尾，用户需求⑥：加更多物品来帮助配置）。
  *
- * <p>九根标记棒都是独立物品 id，<b>都进创造页</b> {@code deltanexus:items}（「三角联结：辅助工具」，
- * B10c 起该页同时放战利品绑定器与全部标记棒，按 绑定器 → 搜打撤 → 战利品 → 爆破 → 世界 排序；
- * 仍然保留 {@code /dn tool ...} 发放方式）。模型统一用原版木棍
+ * <p>36 期起只剩搜打撤组 4 根标记棒（撤离点 / 战局出生点 / 刷兵点 / 门卡绑定），
+ * 都是独立物品 id，<b>都进创造页</b> {@code deltanexus:items}（「三角联结：辅助工具」，
+ * 同时放战利品绑定器；仍然保留 {@code /dn tool ...} 发放方式）。模型统一用原版木棍
  * （{@code minecraft:item/stick}）：见 {@code assets/deltanexus/models/item/*_stick.json}。</p>
  *
  * <p>目标不必再用指令写：手持右键会弹选择界面（{@link ToolSelectionService}），
@@ -35,22 +35,6 @@ public final class ToolItems {
     /** 刷兵点标记棒。 */
     public static final RegistryObject<Item> SPAWNER_POINT_STICK = ITEMS.register("spawner_point_stick",
             () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.SPAWNER_POINT));
-
-    /** 战利品试抽棒（W12 新增：只 roll 不发放，聊天回显）。 */
-    public static final RegistryObject<Item> LOOT_ROLL_STICK = ITEMS.register("loot_roll_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.LOOT_ROLL));
-
-    /** 价值棒（W12 新增：读 ItemValue 配置回显价值）。 */
-    public static final RegistryObject<Item> VALUE_STICK = ITEMS.register("value_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.VALUE));
-
-    /** 世界规则快捷棒（W12 新增：选维度+功能后右键切换开关）。 */
-    public static final RegistryObject<Item> WORLD_RULE_STICK = ITEMS.register("world_rule_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.WORLD_RULE));
-
-    /** 传送/观察点棒（W12 新增：选点位后右键传送，Shift 旁观）。 */
-    public static final RegistryObject<Item> TELEPORT_STICK = ITEMS.register("teleport_stick",
-            () -> new ToolStickItem(new Item.Properties().stacksTo(1), ToolStickItem.Mode.TELEPORT));
 
     /** 门卡绑定棒（26期新增：选卡后右键门登记并绑定，潜行右键解除登记）。 */
     public static final RegistryObject<Item> DOOR_CARD_STICK = ITEMS.register("door_card_stick",

@@ -108,7 +108,7 @@ public final class ExtractLeverService {
                 continue;
             }
             // D4：只允许触发该玩家队伍可用且本局出现的撤离点拉杆（全局点 ∪ 队伍专属点 × 概率）
-            List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
+            List<String> pointRefs = raid.allowedExtractsFor(player.getUUID());
             if (pointRefs.isEmpty()) {
                 continue;
             }

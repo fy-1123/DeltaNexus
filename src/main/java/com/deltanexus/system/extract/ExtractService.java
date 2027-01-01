@@ -29,9 +29,9 @@ import java.util.concurrent.ConcurrentMap;
  *
  * <p>职责：</p>
  * <ul>
- *   <li>驱动每个「在局玩家 × 该玩家队伍可用的撤离点」的计时状态（{@link ExtractTimer}）。可用集合见
- *       {@link com.deltanexus.system.match.raid.RaidDefinition#allowedExtractPoints(String)}：
- *       全局 {@code extract_points} 对所有队伍开放，{@code team_extract_points} 只给指定队伍追加专属点（W15 D4）；</li>
+ *   <li>驱动每个「在局玩家 × 该玩家可用撤离点」的计时状态（{@link ExtractTimer}）。可用集合 = 战局
+ *       {@code extract_points} × 概率掷骰结果 ∩ 该玩家出生点的撤离点白名单（35 期，见
+ *       {@code RaidMatchInstance#allowedExtractsFor(java.util.UUID)}）；</li>
  *   <li>按判定节拍检查「是否在区域内」（维度 + 形状）与「前置需求是否满足」
  *       （{@link ExtractRequirementChecker} + {@link RaidInventoryService} + {@link CurrencyManager}）；</li>
  *   <li>计时待满后调用 {@link ExtractSettlement#settle} 结算；</li>
@@ -147,9 +147,8 @@ public final class ExtractService {
                 if (!raid.playersView().containsKey(player.getUUID())) {
                     continue;
                 }
-                // D4：可用点按玩家所在队伍过滤（全局 extract_points ∪ team_extract_points[teamId]）。
-                // 必须放到玩家循环内：同一战局不同队伍看到的点可能不同，且「只配了队伍点」时全局为空。
-                List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
+                // 35 期：可用点按玩家过滤（战局撤离点 × 概率 ∩ 该玩家出生点的撤离点白名单）。
+                List<String> pointRefs = raid.allowedExtractsFor(player.getUUID());
                 if (pointRefs.isEmpty()) {
                     continue;
                 }
@@ -236,7 +235,7 @@ public final class ExtractService {
             return List.of();
         }
         // D4：HUD 只下发该玩家队伍实际可用的点（否则客户端会显示不可用的撤离点）
-        List<String> pointRefs = raid.allowedExtractsFor(raid.teamIdOf(player.getUUID()));
+        List<String> pointRefs = raid.allowedExtractsFor(player.getUUID());
         if (pointRefs.isEmpty()) {
             return List.of();
         }
@@ -392,7 +391,7 @@ public final class ExtractService {
         ExtractPoint point = ExtractConfig.byId(pointId.trim());
         // D4：只有该玩家队伍可用的点才允许结算（全局点 ∪ 队伍专属点；队伍点为空时等价于旧的全局判断）
         if (point == null || !point.enabled()
-                || !raid.allowedExtractsFor(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+                || !raid.allowedExtractsFor(player.getUUID()).contains(point.id())) {
             return false;
         }
         if (point.settlement() == ExtractSettlementMode.ROUND_END) {
@@ -623,7 +622,7 @@ public final class ExtractService {
                 if (!raid.playersView().containsKey(player.getUUID())) {
                     continue;
                 }
-                if (!raid.allowedExtractsFor(raid.teamIdOf(player.getUUID())).contains(point.id())) {
+                if (!raid.allowedExtractsFor(player.getUUID()).contains(point.id())) {
                     continue;
                 }
                 if (!point.contains(dimensionId(player), player.getX(), player.getY(), player.getZ())) {

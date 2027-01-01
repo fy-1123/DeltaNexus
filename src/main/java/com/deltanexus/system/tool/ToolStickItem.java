@@ -16,8 +16,10 @@ import com.deltanexus.system.loot.LootBinding;
 import com.deltanexus.system.loot.LootConfig;
 import com.deltanexus.system.loot.LootRoll;
 import com.deltanexus.system.loot.LootTable;
+import com.deltanexus.system.match.core.ExtractOwnership;
 import com.deltanexus.system.match.core.MapConfigService;
 import com.deltanexus.system.match.core.MatchRegistry;
+import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.match.worldrule.WorldFeature;
 import com.deltanexus.system.match.worldrule.WorldRuleConfig;
 import com.deltanexus.system.match.worldrule.WorldRuleService;
@@ -77,10 +79,7 @@ import java.util.List;
  *   <tr><td>{@link Mode#RAID_SPAWN}</td><td>战局</td><td>{@code match/raids/<id>.json} 的 {@code spawns}</td></tr>
  *   <tr><td>{@link Mode#SPAWNER_POINT}</td><td>刷兵器 + 录入模式</td>
  *       <td>{@code spawners.json} 的 {@code points}（支持矩形区域批量）</td></tr>
- *   <tr><td>{@link Mode#LOOT_ROLL}</td><td>战利品表</td><td><b>只 roll 不发放</b>，聊天回显</td></tr>
- *   <tr><td>{@link Mode#VALUE}</td><td>无（右键即读）</td><td>无（回显价值）</td></tr>
- *   <tr><td>{@link Mode#WORLD_RULE}</td><td>维度 + 功能</td><td>{@code world_rules.json} 开关</td></tr>
- *   <tr><td>{@link Mode#TELEPORT}</td><td>点位</td><td>传送（OP2）/ 旁观视角</td></tr>
+ *   <tr><td>{@link Mode#DOOR_CARD}</td><td>门禁卡定义</td><td>受管门登记 / 绑定 / 潜行右键解除</td></tr>
  * </table>
  *
  * <p><b>服务端语义</b>：写盘只在服务端做，客户端只回成功以播放挥手动画；写盘后一律回读校验
@@ -102,14 +101,6 @@ public class ToolStickItem extends Item {
         RAID_SPAWN("raid_spawn_stick", ToolGroup.RAID),
         /** 刷兵点棒（搜打撤组）。 */
         SPAWNER_POINT("spawner_point_stick", ToolGroup.RAID),
-        /** 战利品试抽棒（战利品组）。 */
-        LOOT_ROLL("loot_roll_stick", ToolGroup.LOOT),
-        /** 价值棒（战利品组）。 */
-        VALUE("value_stick", ToolGroup.LOOT),
-        /** 世界规则快捷棒（世界组）。 */
-        WORLD_RULE("world_rule_stick", ToolGroup.WORLD),
-        /** 传送/观察点棒（世界组）。 */
-        TELEPORT("teleport_stick", ToolGroup.WORLD),
         /** 门卡绑定棒（搜打撤组，26期）：选卡后对门右键登记并绑定，潜行右键解除登记。 */
         DOOR_CARD("door_card_stick", ToolGroup.RAID);
 
@@ -133,8 +124,7 @@ public class ToolStickItem extends Item {
 
         /** @return 该模式右键时是否必须先有 NBT 目标 */
         public boolean needsTarget() {
-            return this == EXTRACT || this == RAID_SPAWN || this == SPAWNER_POINT
-                    || this == WORLD_RULE || this == TELEPORT || this == DOOR_CARD;
+            return this == EXTRACT || this == RAID_SPAWN || this == SPAWNER_POINT || this == DOOR_CARD;
         }
     }
 
@@ -180,18 +170,6 @@ public class ToolStickItem extends Item {
     /** NBT：矩形区域步长（格）。 */
     public static final String TAG_STEP = "dn.tool.step";
 
-    /** NBT：世界规则棒的维度 id。 */
-    public static final String TAG_RULE_DIM = "dn.tool.rule.dim";
-
-    /** NBT：世界规则棒的功能 id。 */
-    public static final String TAG_RULE_FEATURE = "dn.tool.rule.feature";
-
-    /** NBT：传送棒的目标点位（{@code dim|x|y|z|label}）。 */
-    public static final String TAG_TELEPORT = "dn.tool.teleport";
-
-    /** NBT：旁观前保存的游戏模式（{@code GameType.name()}）。 */
-    public static final String TAG_PREV_GAMEMODE = "dn.tool.prev.gamemode";
-
     /** 矩形区域批量录入的最大点数（防止手滑画 200x200 卡死服务端）。 */
     public static final int MAX_AREA_POINTS = 128;
 
@@ -213,8 +191,6 @@ public class ToolStickItem extends Item {
     private static final String KEY_STATE_DISABLED = "tooltip.dn.tool.state.disabled";
     private static final String KEY_STATE_SPAWNER_AREA = "tooltip.dn.tool.state.spawner_area";
     private static final String KEY_STATE_SPAWNER_SINGLE = "tooltip.dn.tool.state.spawner_single";
-    private static final String KEY_STATE_WORLD_RULE = "tooltip.dn.tool.state.world_rule";
-    private static final String KEY_STATE_TELEPORT = "tooltip.dn.tool.state.teleport";
     private static final String KEY_EXTRACT_POS1 = "msg.dn.tool.extract.pos1";
     private static final String KEY_EXTRACT_CENTER = "msg.dn.tool.extract.center";
     private static final String KEY_EXTRACT_RADIUS = "msg.dn.tool.extract.radius";
@@ -230,28 +206,11 @@ public class ToolStickItem extends Item {
     private static final String KEY_SPAWNER_MISSING = "msg.dn.tool.spawner.missing";
     private static final String KEY_POINT_ADDED = "msg.dn.tool.point.added";
     private static final String KEY_POINT_AREA = "msg.dn.tool.point.area";
-    private static final String KEY_LOOT_MISSING = "msg.dn.tool.loot.missing";
-    private static final String KEY_LOOT_DRY_RUN = "msg.dn.tool.loot.dry.run";
-    private static final String KEY_LOOT_EMPTY = "msg.dn.tool.loot.empty";
-    private static final String KEY_VALUE_ITEM = "msg.dn.tool.value.item";
-    private static final String KEY_VALUE_BLOCK = "msg.dn.tool.value.block";
-    private static final String KEY_VALUE_NONE = "msg.dn.tool.value.none";
-    private static final String KEY_RULE_MISSING = "msg.dn.tool.rule.missing";
-    private static final String KEY_RULE_TOGGLED = "msg.dn.tool.rule.toggled";
-    private static final String KEY_TELEPORT_NO_POINT = "msg.dn.tool.teleport.none";
-    private static final String KEY_TELEPORT_DENIED = "msg.dn.tool.teleport.denied";
-    private static final String KEY_TELEPORT_DONE = "msg.dn.tool.teleport.done";
-    private static final String KEY_TELEPORT_SPECTATE = "msg.dn.tool.teleport.spectate";
-    private static final String KEY_TELEPORT_RESTORE = "msg.dn.tool.teleport.restore";
     private static final String KEY_WRITE_FAILED = "msg.dn.tool.write.failed";
     /** 没有可写入的刷兵器（无 %s，与 {@link #KEY_SPAWNER_MISSING} 分开避免占位符错位）。 */
     private static final String KEY_SPAWNER_NONE = "msg.dn.tool.spawner.none";
     /** 区域录入完成（4 参数，与失败提示 {@link #KEY_POINT_AREA} 分开）。 */
     private static final String KEY_POINT_AREA_DONE = "msg.dn.tool.point.area.done";
-    /** 战利品表不存在（1 参数，与 {@link #KEY_LOOT_MISSING} 分开）。 */
-    private static final String KEY_LOOT_TABLE_MISSING = "msg.dn.tool.loot.table.missing";
-    /** 手上没有可估值物品（无参数，与 {@link #KEY_VALUE_NONE} 分开）。 */
-    private static final String KEY_VALUE_NONE_HAND = "msg.dn.tool.value.none.hand";
 
     private final Mode mode;
 
@@ -274,10 +233,7 @@ public class ToolStickItem extends Item {
     // ------------------------------------------------------------------
 
     /**
-     * 手持右键（不点方块）。
-     *
-     * <p>{@link Mode#TELEPORT} 有目标点位时直接传送；{@link Mode#VALUE} 回显手持物品价值；
-     * 其余模式一律打开选择界面。</p>
+     * 手持右键（不点方块）：打开对应的选择界面或单页表单。
      */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
@@ -289,19 +245,7 @@ public class ToolStickItem extends Item {
             return InteractionResultHolder.pass(stack);
         }
         try {
-            switch (mode) {
-                case TELEPORT -> {
-                    if (tagString(stack, TAG_TELEPORT).isEmpty()) {
-                        ToolSelectionService.openFor(serverPlayer, hand);
-                    } else if (serverPlayer.isShiftKeyDown()) {
-                        toggleSpectate(serverPlayer, stack);
-                    } else {
-                        teleportToPoint(serverPlayer, stack);
-                    }
-                }
-                case VALUE -> showValue(serverPlayer, stack, null);
-                default -> ToolSelectionService.openFor(serverPlayer, hand);
-            }
+            ToolSelectionService.openFor(serverPlayer, hand);
         } catch (RuntimeException e) {
             warnFailure(serverPlayer, stack, e);
         }
@@ -326,10 +270,14 @@ public class ToolStickItem extends Item {
         BlockPos pos = context.getClickedPos();
         String target = tagString(stack, TAG_TARGET);
         try {
-            if (mode == Mode.EXTRACT && (target.isEmpty() || raidOf(stack).isEmpty())) {
-                // 战局绑定式：先选战局再选撤离点，任一未选都直接弹选择界面
-                ToolSelectionService.openFor(player, context.getHand());
-                return InteractionResult.SUCCESS;
+            if (mode == Mode.EXTRACT) {
+                // 34 期：撤离点归属当前战局；未选战局 / 没选点 / 点不属于该战局都先弹选择表单
+                RaidDefinition raid = raidOf(stack).isEmpty() ? null
+                        : MatchRegistry.byId(raidOf(stack)).orElse(null);
+                if (raid == null || target.isEmpty() || !ExtractOwnership.references(raid, target)) {
+                    ToolSelectionService.openFor(player, context.getHand());
+                    return InteractionResult.SUCCESS;
+                }
             }
             if (mode.needsTarget() && target.isEmpty()) {
                 // 还没选目标：直接弹选择界面（用户反馈：不再让人去敲 /dn tool ...）
@@ -341,17 +289,6 @@ public class ToolStickItem extends Item {
                 case RAID_SPAWN -> useRaidSpawn(player, serverLevel, pos, target);
                 case DOOR_CARD -> useDoorCard(player, stack, pos, target, serverLevel);
                 case SPAWNER_POINT -> useSpawnerPoint(player, stack, serverLevel, pos, target);
-                case LOOT_ROLL -> useLootRoll(player, stack, serverLevel, pos, target);
-                case VALUE -> showValue(player, stack, pos);
-                case WORLD_RULE -> useWorldRule(player, stack);
-                case TELEPORT -> {
-                    if (player.isShiftKeyDown()) {
-                        toggleSpectate(player, stack);
-                    } else {
-                        teleportToPoint(player, stack);
-                    }
-                    yield InteractionResult.CONSUME;
-                }
             };
         } catch (RuntimeException e) {
             warnFailure(player, stack, e);
@@ -483,7 +420,20 @@ public class ToolStickItem extends Item {
     private InteractionResult useExtract(ServerPlayer player, ItemStack stack, BlockPos pos,
                                          String pointId, ServerLevel level) {
         CompoundTag tag = stack.getOrCreateTag();
+        RaidDefinition raid = MatchRegistry.byId(raidOf(stack)).orElse(null);
+        if (raid == null) {
+            player.displayClientMessage(ToolText.fail(KEY_RAID_MISSING,
+                    "找不到战局 %s 的定义文件。", raidOf(stack)), false);
+            return InteractionResult.FAIL;
+        }
         String dimension = level.dimension().location().toString();
+        if (!raid.dimension().equals(dimension)) {
+            player.displayClientMessage(ToolText.fail("msg.dn.tool.extract.wrong_dimension",
+                    "必须在战局所属维度（%s）里圈选撤离点。", raid.dimension()), false);
+            return InteractionResult.FAIL;
+        }
+        pointId = ExtractOwnership.ensureOwned(raid.id(), pointId);
+        tag.putString(TAG_TARGET, pointId);
         boolean cylinder = ExtractShape.CYLINDER.id().equals(shapeOf(stack));
         int[] first = tag.contains(TAG_P1) ? tag.getIntArray(TAG_P1) : new int[0];
         boolean sameDim = dimension.equals(tag.getString(TAG_DIM));
@@ -504,13 +454,20 @@ public class ToolStickItem extends Item {
         }
         JsonObject points = root.has("points") && root.get("points").isJsonObject()
                 ? root.getAsJsonObject("points") : new JsonObject();
-        // 保底：文件里已有同 id 点位时保留它的需求/时间等字段，只覆盖几何信息
-        JsonObject point = points.has(pointId) && points.get(pointId).isJsonObject()
-                ? points.getAsJsonObject(pointId).deepCopy()
+        // 33 期：文件里已有同 id 点位时保留它的启用/需求/时间/结算/次数等配置，只覆盖几何信息
+        JsonObject existingPoint = points.has(pointId) && points.get(pointId).isJsonObject()
+                ? points.getAsJsonObject(pointId) : null;
+        JsonObject point = existingPoint != null
+                ? existingPoint.deepCopy()
                 : ExtractPoint.defaultJson(pointId);
         point.addProperty("dimension", dimension);
-        point.addProperty("enabled", enabledOf(stack));
-        applyTagSettings(point, stack);
+        if (existingPoint != null) {
+            // 形状以点位自身真实配置为准（表单改形状会同步写回 points.json 与棒 NBT）
+            ExtractPoint parsed = ExtractPoint.fromJson(pointId, existingPoint);
+            if (parsed != null) {
+                cylinder = parsed.shape() == ExtractShape.CYLINDER;
+            }
+        }
 
         String summary;
         if (cylinder) {
@@ -572,8 +529,8 @@ public class ToolStickItem extends Item {
 
     /**
      * 几何写盘后的收尾：按 NBT 上绑定的战局把点挂进 {@code raids/<id>.json} 的
-     * {@code extract_points}，并按 NBT 概率写 {@code extract_probabilities}
-     * （≥0.999 视为必出，去掉该键）。
+     * {@code extract_points}（33 期起出现概率由单页表单直接写 {@code extract_probabilities}，
+     * 这里不再用棒 NBT 覆盖）。
      *
      * @param summary 几何摘要（写成功消息用）
      * @return 成功 CONSUME；战局文件缺失或写盘校验失败返回 FAIL
@@ -604,20 +561,6 @@ public class ToolStickItem extends Item {
                 extracts.add(pointId);
             }
             raidRoot.add("extract_points", extracts);
-            double probability = probabilityOf(stack);
-            JsonObject probabilities = raidRoot.has("extract_probabilities")
-                    && raidRoot.get("extract_probabilities").isJsonObject()
-                    ? raidRoot.getAsJsonObject("extract_probabilities") : new JsonObject();
-            if (probability >= 0.999D) {
-                probabilities.remove(pointId);
-            } else {
-                probabilities.addProperty(pointId, probability);
-            }
-            if (probabilities.size() == 0) {
-                raidRoot.remove("extract_probabilities");
-            } else {
-                raidRoot.add("extract_probabilities", probabilities);
-            }
             if (!writeVerified(player, raidFile, raidRoot)) {
                 return InteractionResult.FAIL;
             }
@@ -628,31 +571,6 @@ public class ToolStickItem extends Item {
         }
         player.displayClientMessage(ToolText.ok(KEY_EXTRACT_DONE, "撤离点 %s 已写入：%s", pointId, summary), false);
         return InteractionResult.CONSUME;
-    }
-
-    /**
-     * 把 NBT 上的需求/时间/启用写进撤离点 JSON（选择界面编辑的字段）。
-     *
-     * @param point 撤离点 JSON（就地修改）
-     * @param stack 撤离点棒
-     */
-    private static void applyTagSettings(JsonObject point, ItemStack stack) {
-        point.addProperty("enabled", enabledOf(stack));
-        String requirement = requirementOf(stack);
-        JsonObject req = point.has("requirement") && point.get("requirement").isJsonObject()
-                ? point.getAsJsonObject("requirement") : new JsonObject();
-        req.addProperty("mode", requirement);
-        point.add("requirement", req);
-        int[] time = timeOf(stack);
-        JsonObject timeJson = point.has("time") && point.get("time").isJsonObject()
-                ? point.getAsJsonObject("time") : ExtractTime.defaults().toJson();
-        timeJson.addProperty("warmup_seconds", time[0]);
-        timeJson.addProperty("open_seconds", time[1]);
-        timeJson.addProperty("stay_seconds", time[2]);
-        timeJson.addProperty("round_seconds", time[3]);
-        point.add("time", timeJson);
-        point.addProperty("settlement", settlementOf(stack));
-        point.addProperty("max_opens", maxOpensOf(stack));
     }
 
     /**
@@ -941,199 +859,6 @@ public class ToolStickItem extends Item {
     }
 
     // ------------------------------------------------------------------
-    // 战利品试抽：只 roll 不发放
-    // ------------------------------------------------------------------
-
-    private InteractionResult useLootRoll(ServerPlayer player, ItemStack stack, ServerLevel level,
-                                          BlockPos pos, String target) {
-        String tableId = target;
-        if (tableId.isEmpty()) {
-            tableId = LootBinding.tableAt(level, pos);
-        }
-        if (tableId == null || tableId.isBlank()) {
-            player.displayClientMessage(ToolText.fail(KEY_LOOT_MISSING,
-                    "这个方块没绑定战利品表，也没在棒上选表。"), false);
-            return InteractionResult.FAIL;
-        }
-        LootTable table = LootConfig.table(tableId.trim());
-        if (table == null) {
-            player.displayClientMessage(ToolText.fail(KEY_LOOT_TABLE_MISSING,
-                    "找不到战利品表 %s。", tableId), false);
-            return InteractionResult.FAIL;
-        }
-        // 只 roll，不调 LootService.grant（试抽不发放任何东西）
-        List<LootRoll.LootDrop> drops = LootRoll.roll(table, player.getRandom());
-        player.sendSystemMessage(ToolText.raw(KEY_LOOT_DRY_RUN,
-                "试抽战利品表 %s（%s 个条目，本次 %s 条，未发放）：",
-                table.id(), table.entryCount(), drops.size()).withStyle(ChatFormatting.AQUA));
-        if (drops.isEmpty()) {
-            player.sendSystemMessage(ToolText.info(KEY_LOOT_EMPTY, "（空结果）"));
-            return InteractionResult.CONSUME;
-        }
-        int shown = 0;
-        for (LootRoll.LootDrop drop : drops) {
-            if (shown++ >= 16) {
-                player.sendSystemMessage(Component.literal("…").withStyle(ChatFormatting.DARK_GRAY));
-                break;
-            }
-            player.sendSystemMessage(Component.literal("· " + drop.describe())
-                    .withStyle(ChatFormatting.GRAY));
-        }
-        return InteractionResult.CONSUME;
-    }
-
-    // ------------------------------------------------------------------
-    // 价值棒
-    // ------------------------------------------------------------------
-
-    /**
-     * 回显价值（读 {@link ItemValueService}，即 ItemValue 配置）。
-     *
-     * @param player 玩家
-     * @param held   手持的物品棒（用于读 NBT 备份路径）
-     * @param pos    右键的方块（null = 手持/看向的物品）
-     * @return 交互结果
-     */
-    private InteractionResult showValue(ServerPlayer player, ItemStack held, BlockPos pos) {
-        if (pos != null) {
-            var state = player.serverLevel().getBlockState(pos);
-            ItemStack asItem = new ItemStack(state.getBlock().asItem());
-            if (asItem.isEmpty()) {
-                player.displayClientMessage(ToolText.info(KEY_VALUE_NONE,
-                        "%s 没有对应物品，无法估值。", state.getBlock().getName().getString()), false);
-                return InteractionResult.CONSUME;
-            }
-            long value = ItemValueService.valueOf(asItem);
-            player.displayClientMessage(ToolText.value(KEY_VALUE_BLOCK,
-                    "%s 价值 %s（单价 %s）", asItem.getHoverName().getString(),
-                    formatValue(value), formatValue(ItemValueService.unitValue(asItem))), false);
-            return InteractionResult.CONSUME;
-        }
-        ItemStack inHand = player.getMainHandItem().is(held.getItem())
-                ? player.getOffhandItem() : player.getMainHandItem();
-        if (inHand.isEmpty()) {
-            player.displayClientMessage(ToolText.info(KEY_VALUE_NONE_HAND, "手上没有可估值的物品。"), false);
-            return InteractionResult.CONSUME;
-        }
-        long value = ItemValueService.valueOf(inHand);
-        player.displayClientMessage(ToolText.value(KEY_VALUE_ITEM,
-                "%s ×%s 价值 %s（单价 %s）", inHand.getHoverName().getString(), inHand.getCount(),
-                formatValue(value), formatValue(ItemValueService.unitValue(inHand))), false);
-        return InteractionResult.CONSUME;
-    }
-
-    private static String formatValue(long value) {
-        return java.text.NumberFormat.getIntegerInstance(java.util.Locale.ROOT).format(value);
-    }
-
-    // ------------------------------------------------------------------
-    // 世界规则快捷棒
-    // ------------------------------------------------------------------
-
-    private InteractionResult useWorldRule(ServerPlayer player, ItemStack stack) {
-        String dimensionId = tagString(stack, TAG_RULE_DIM);
-        String featureId = tagString(stack, TAG_RULE_FEATURE);
-        WorldFeature feature = WorldFeature.byId(featureId);
-        if (dimensionId.isEmpty() || feature == null) {
-            player.displayClientMessage(ToolText.fail(KEY_RULE_MISSING,
-                    "还没选维度+功能：手持右键重新选一次。"), false);
-            return InteractionResult.FAIL;
-        }
-        WorldRuleConfig config = WorldRuleConfig.get();
-        boolean next = !config.enabled(dimensionId, feature);
-        config.setDimension(dimensionId, feature, next);
-        config.save();
-        WorldRuleService.reload();
-        WorldRuleService.sendTo(player);
-        player.displayClientMessage(ToolText.ok(KEY_RULE_TOGGLED,
-                "%s 的 %s 已%s", dimensionId, feature.id(), next ? "开启" : "关闭"), false);
-        return InteractionResult.CONSUME;
-    }
-
-    // ------------------------------------------------------------------
-    // 传送/观察点棒
-    // ------------------------------------------------------------------
-
-    private void teleportToPoint(ServerPlayer player, ItemStack stack) {
-        String raw = tagString(stack, TAG_TELEPORT);
-        if (raw.isEmpty()) {
-            ToolSelectionService.openFor(player, player.getMainHandItem() == stack
-                    ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
-            return;
-        }
-        String[] parts = raw.split("\\|", 5);
-        if (parts.length < 4) {
-            player.displayClientMessage(ToolText.fail(KEY_TELEPORT_NO_POINT,
-                    "点位数据损坏：%s", raw), false);
-            return;
-        }
-        if (!player.hasPermissions(2)) {
-            player.displayClientMessage(ToolText.fail(KEY_TELEPORT_DENIED,
-                    "传送需要 OP2 权限。"), false);
-            return;
-        }
-        double x;
-        double y;
-        double z;
-        try {
-            x = Double.parseDouble(parts[1]);
-            y = Double.parseDouble(parts[2]);
-            z = Double.parseDouble(parts[3]);
-        } catch (NumberFormatException e) {
-            player.displayClientMessage(ToolText.fail(KEY_TELEPORT_NO_POINT,
-                    "点位数据损坏：%s", raw), false);
-            return;
-        }
-        String label = parts.length >= 5 ? parts[4] : "";
-        ServerLevel target = resolveLevel(player, parts[0]);
-        if (target == null) {
-            player.displayClientMessage(ToolText.fail(KEY_TELEPORT_NO_POINT,
-                    "维度 %s 未加载。", parts[0]), false);
-            return;
-        }
-        player.teleportTo(target, x, y, z, player.getYRot(), player.getXRot());
-        player.displayClientMessage(ToolText.ok(KEY_TELEPORT_DONE,
-                "已传送到 %s（%s, %s, %s）", label.isEmpty() ? parts[0] : label,
-                String.format("%.1f", x), String.format("%.1f", y), String.format("%.1f", z)), false);
-    }
-
-    /** 旁观视角：进入时记住原游戏模式，再按一次恢复并回到原位置。 */
-    private void toggleSpectate(ServerPlayer player, ItemStack stack) {
-        CompoundTag tag = stack.getOrCreateTag();
-        GameType previous = player.gameMode.getGameModeForPlayer();
-        if (previous == GameType.SPECTATOR && tag.contains(TAG_PREV_GAMEMODE)) {
-            GameType restore;
-            try {
-                restore = GameType.valueOf(tag.getString(TAG_PREV_GAMEMODE));
-            } catch (RuntimeException e) {
-                restore = GameType.SURVIVAL;
-            }
-            player.setGameMode(restore);
-            tag.remove(TAG_PREV_GAMEMODE);
-            player.displayClientMessage(ToolText.ok(KEY_TELEPORT_RESTORE,
-                    "已退出旁观视角（恢复 %s）。", restore.name().toLowerCase(java.util.Locale.ROOT)), false);
-            return;
-        }
-        tag.putString(TAG_PREV_GAMEMODE, previous.name());
-        player.setGameMode(GameType.SPECTATOR);
-        player.displayClientMessage(ToolText.step(KEY_TELEPORT_SPECTATE,
-                "已切到旁观视角；对着点位目标再按一次 Shift+右键可恢复。"), false);
-        teleportToPoint(player, stack);
-    }
-
-    private static ServerLevel resolveLevel(ServerPlayer player, String dimensionId) {
-        MinecraftServer server = player.getServer();
-        if (server == null || dimensionId == null || dimensionId.isBlank()) {
-            return null;
-        }
-        ResourceLocation key = ResourceLocation.tryParse(dimensionId);
-        if (key == null) {
-            return null;
-        }
-        return server.getLevel(ResourceKey.create(Registries.DIMENSION, key));
-    }
-
-    // ------------------------------------------------------------------
     // 通用工具
     // ------------------------------------------------------------------
 
@@ -1190,11 +915,11 @@ public class ToolStickItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
-        // B6（§6-6）：先报「这根棒属于哪个场景组」——9 根棒分成四组后，玩家先认组再认棒。
+        // B6（§6-6）：先报「这根棒属于哪个场景组」——36 期起只剩搜打撤组。
         // 组名走语言键 gui.dn.tool.group.<id>，缺键时 translatableWithFallback 显示中文兜底。
         tooltip.add(Component.translatableWithFallback(mode.group().langKey(), groupFallback())
                 .withStyle(ChatFormatting.DARK_AQUA));
-        // 第二行说「这根棒怎么用」——9 根棒外观相近，靠用途行区分（W14 用户反馈）
+        // 第二行说「这根棒怎么用」——4 根棒外观相近，靠用途行区分（W14 用户反馈）
         tooltip.add(usageLine());
         CompoundTag tag = stack.getTag();
         if (tag != null) {
@@ -1231,11 +956,7 @@ public class ToolStickItem extends Item {
 
     /** @return 分组名的内置中文兜底（语言键缺失时使用，保证不出现裸键名） */
     private String groupFallback() {
-        return switch (mode.group()) {
-            case RAID -> "搜打撤组";
-            case LOOT -> "战利品组";
-            case WORLD -> "世界组";
-        };
+        return "搜打撤组";
     }
 
     /** @return 用途行的内置中文兜底（语言键缺失时使用，保证不出现裸键名） */
@@ -1244,10 +965,6 @@ public class ToolStickItem extends Item {
             case EXTRACT -> "右键空气：选所属战局与撤离点 / 右键方块两次：圈出撤离点区域";
             case RAID_SPAWN -> "右键方块：追加战局出生点 / 右键空气：选择战局";
             case SPAWNER_POINT -> "右键方块：录入刷兵点 / 右键空气：选择刷兵器";
-            case LOOT_ROLL -> "右键方块：试抽战利品（只回显，不发放）/ 右键空气：选择战利品表";
-            case VALUE -> "右键方块：估算方块价值 / 右键空气：估算手持物品价值";
-            case WORLD_RULE -> "右键方块：切换该维度下选中的功能开关";
-            case TELEPORT -> "右键：传送到标记点 / 潜行右键：切换旁观视角";
             case DOOR_CARD -> "右键门：登记并绑定所选卡 / 潜行右键：解除登记 / 右键空气：选择卡";
         };
     }
@@ -1255,37 +972,23 @@ public class ToolStickItem extends Item {
     /** @return 一行状态摘要（形状/区域/规则/点位），没有可显示的返回空组件 */
     private Component stateLine(ItemStack stack) {
         return switch (mode) {
-            case EXTRACT -> ToolText.info(KEY_STATE_EXTRACT, "形状：%s · %s · 需求：%s",
-                    shapeLabel(shapeOf(stack)),
-                    enabledOf(stack)
-                            ? Component.translatableWithFallback(KEY_STATE_ENABLED, "启用")
-                            : Component.translatableWithFallback(KEY_STATE_DISABLED, "停用"),
-                    requirementLabel(requirementOf(stack)));
+            case EXTRACT -> {
+                // 33 期：tooltip 状态读点位真实配置（缺目标 / 点位不存在时回退棒 NBT 旧值）
+                String pointId = tagString(stack, TAG_TARGET);
+                ExtractPoint point = pointId.isEmpty() ? null : ExtractConfig.byId(pointId);
+                String shape = point != null ? point.shape().id() : shapeOf(stack);
+                boolean enabled = point != null ? point.enabled() : enabledOf(stack);
+                String requirement = point != null ? point.requirement().mode().id() : requirementOf(stack);
+                yield ToolText.info(KEY_STATE_EXTRACT, "形状：%s · %s · 需求：%s",
+                        shapeLabel(shape),
+                        enabled
+                                ? Component.translatableWithFallback(KEY_STATE_ENABLED, "启用")
+                                : Component.translatableWithFallback(KEY_STATE_DISABLED, "停用"),
+                        requirementLabel(requirement));
+            }
             case SPAWNER_POINT -> areaOf(stack)
                     ? ToolText.info(KEY_STATE_SPAWNER_AREA, "录入：矩形区域（步长 %s）", areaStepOf(stack))
                     : ToolText.info(KEY_STATE_SPAWNER_SINGLE, "录入：单点");
-            case WORLD_RULE -> {
-                String dimension = tagString(stack, TAG_RULE_DIM);
-                String feature = tagString(stack, TAG_RULE_FEATURE);
-                String featureLabel = feature.isEmpty() ? ""
-                        : Component.translatableWithFallback("gui.dn.tool.feature." + feature, feature).getString();
-                yield dimension.isEmpty() && feature.isEmpty()
-                        ? Component.empty()
-                        : ToolText.info(KEY_STATE_WORLD_RULE, "维度 %s · 功能 %s", dimension, featureLabel);
-            }
-            case TELEPORT -> {
-                String point = tagString(stack, TAG_TELEPORT);
-                if (point.isEmpty()) {
-                    yield Component.empty();
-                }
-                PointMarkerService.TeleportTarget target = PointMarkerService.decodeOption(point);
-                String shown = target == null
-                        ? point
-                        : String.format("%s（%.1f, %.1f, %.1f）",
-                                target.label().isEmpty() ? target.dimension() : target.label(),
-                                target.x(), target.y(), target.z());
-                yield ToolText.info(KEY_STATE_TELEPORT, "目标点位 %s", shown);
-            }
             default -> Component.empty();
         };
     }

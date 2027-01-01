@@ -7,6 +7,7 @@ import com.deltanexus.system.extract.ExtractPoint;
 import com.deltanexus.system.extract.ExtractShape;
 import com.deltanexus.system.match.raid.RaidDefinition;
 import com.deltanexus.system.network.packet.S2CMapConfigPacket;
+import com.deltanexus.system.tool.ToolFormService;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -25,7 +26,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -42,8 +45,9 @@ import java.util.regex.Pattern;
  */
 public final class MapConfigService {
 
-    /** 面板一行出生点。 */
-    public record SpawnView(double x, double y, double z, float yaw, float pitch, int weight) {
+    /** 面板一行出生点；{@code extractPoints} 为空 = 不限制可用撤离点。 */
+    public record SpawnView(double x, double y, double z, float yaw, float pitch, int weight,
+                            List<String> extractPoints) {
     }
 
     /** 面板一行撤离点。 */
@@ -97,13 +101,15 @@ public final class MapConfigService {
     // ------------------------------------------------------------------
 
     public static List<MapEntry> list() {
+        // 34 期：先把共享撤离点按战局拆成独立副本，管理员页 / 棒看到的都是各战局自己的点
+        ExtractOwnership.migrateShared();
         List<MapEntry> out = new ArrayList<>();
         for (RaidDefinition definition : MatchRegistry.all().values()) {
             MatchDefinition.Bounds bounds = definition.bounds();
             List<SpawnView> spawns = new ArrayList<>();
             for (RaidDefinition.SpawnPoint spawn : definition.spawns()) {
                 spawns.add(new SpawnView(spawn.x(), spawn.y(), spawn.z(),
-                        spawn.yaw(), spawn.pitch(), spawn.weight()));
+                        spawn.yaw(), spawn.pitch(), spawn.weight(), spawn.extractPoints()));
             }
             List<ExtractView> extracts = new ArrayList<>();
             for (String pointId : definition.extractPoints()) {
@@ -174,7 +180,10 @@ public final class MapConfigService {
         String verb = action == null ? "" : action.trim().toLowerCase(Locale.ROOT);
         String id = normalizeId(mapId);
         try {
+            ExtractOwnership.migrateShared();
             return switch (verb) {
+                case "extract_detail_open" -> openExtractDetail(player, id, pointId);
+                case "spawn_extract_open" -> openSpawnExtract(player, id, index);
                 case "list" -> ok("msg.dn.mapcfg.loaded", "", list());
                 case "create" -> create(id, name, dimension);
                 case "delete" -> delete(id);
@@ -628,7 +637,7 @@ public final class MapConfigService {
         if (pointId == null) {
             return fail("msg.dn.mapcfg.extract_full", id);
         }
-        String dimension = player.level().dimension().location().toString();
+        String dimension = definition.dimension();
         double x = player.getX();
         double y = player.getY();
         double z = player.getZ();
@@ -714,14 +723,11 @@ public final class MapConfigService {
         }
         if (!writeRaid(id, json -> {
             removeString(json.getAsJsonArray("extract_points"), pointId);
-            JsonObject teams = json.has("team_extract_points")
-                    && json.get("team_extract_points").isJsonObject()
-                    ? json.getAsJsonObject("team_extract_points") : null;
-            if (teams != null) {
-                for (Map.Entry<String, JsonElement> entry : teams.entrySet()) {
-                    if (entry.getValue() != null && entry.getValue().isJsonArray()) {
-                        removeString(entry.getValue().getAsJsonArray(), pointId);
-                    }
+            if (json.has("extract_probabilities") && json.get("extract_probabilities").isJsonObject()) {
+                JsonObject probs = json.getAsJsonObject("extract_probabilities");
+                probs.remove(pointId);
+                if (probs.size() == 0) {
+                    json.remove("extract_probabilities");
                 }
             }
         })) {
@@ -733,17 +739,35 @@ public final class MapConfigService {
         return ok("msg.dn.mapcfg.extract_deleted", pointId, list());
     }
 
-    /** 撤离点是否被这张地图引用：全局列表或任一队伍专属列表。 */
+    /** 35 期：打开某个出生点的「可用撤离点」开关表单。 */
+    private static Result openSpawnExtract(ServerPlayer player, String id, int index) {
+        if (id == null || MatchRegistry.byId(id).isEmpty()) {
+            return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
+        }
+        RaidDefinition definition = MatchRegistry.byId(id).orElse(null);
+        if (definition == null || index < 0 || index >= definition.spawns().size()) {
+            return fail("msg.dn.mapcfg.bad_spawn", String.valueOf(index));
+        }
+        ToolFormService.openAdminSpawn(player, id, index, "", "");
+        return ok("msg.dn.mapcfg.loaded", "", list());
+    }
+
+    /** 34 期：打开管理员页的撤离点详细配置表单（保证该点只属于这个战局）。 */
+    private static Result openExtractDetail(ServerPlayer player, String id, String pointId) {
+        if (id == null || MatchRegistry.byId(id).isEmpty()) {
+            return fail("msg.dn.mapcfg.not_found", id == null ? "" : id);
+        }
+        if (pointId == null || pointId.isBlank() || !belongsTo(id, pointId)) {
+            return fail("msg.dn.mapcfg.bad_extract", pointId == null ? "" : pointId);
+        }
+        String owned = ExtractOwnership.ensureOwned(id, pointId);
+        ToolFormService.openAdminExtract(player, id, owned, "", "");
+        return ok("msg.dn.mapcfg.loaded", "", list());
+    }
+
+    /** 撤离点是否被这张地图引用。 */
     private static boolean referencesExtract(RaidDefinition definition, String pointId) {
-        if (definition.extractPoints().contains(pointId)) {
-            return true;
-        }
-        for (List<String> teamPoints : definition.teamExtractPoints().values()) {
-            if (teamPoints != null && teamPoints.contains(pointId)) {
-                return true;
-            }
-        }
-        return false;
+        return definition.extractPoints().contains(pointId);
     }
 
     /**
@@ -1243,11 +1267,6 @@ public final class MapConfigService {
             if (definition.extractPoints().contains(pointId)) {
                 return true;
             }
-            for (List<String> teamPoints : definition.teamExtractPoints().values()) {
-                if (teamPoints != null && teamPoints.contains(pointId)) {
-                    return true;
-                }
-            }
         }
         return false;
     }
@@ -1324,7 +1343,8 @@ public final class MapConfigService {
                 java.util.List<S2CMapConfigPacket.SpawnInfo> spawns = new java.util.ArrayList<>();
                 for (MapConfigService.SpawnView spawn : entry.spawnList()) {
                     spawns.add(new S2CMapConfigPacket.SpawnInfo(
-                            spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch(), spawn.weight()));
+                            spawn.x(), spawn.y(), spawn.z(), spawn.yaw(), spawn.pitch(), spawn.weight(),
+                            spawn.extractPoints()));
                 }
                 java.util.List<S2CMapConfigPacket.ExtractInfo> extracts = new java.util.ArrayList<>();
                 for (MapConfigService.ExtractView extract : entry.extractList()) {

@@ -53,8 +53,7 @@ public final class ModCreativeTabs {
     /**
      * DeltaNexus 辅助工具页：战利品绑定器 + 9 根配置辅助标记棒。
      *
-     * <p>顺序：绑定器（玩法物品，图标）→ 搜打撤组 → 战利品组 → 爆破组 → 世界组。
-     * 组内保持 {@code ToolItems} 的原注册顺序。</p>
+     * <p>36 期起只剩：绑定器（玩法物品，图标）→ 搜打撤组 4 根配置棒。</p>
      */
     public static final RegistryObject<CreativeModeTab> ITEMS = TABS.register(REGISTRY_ID,
             () -> CreativeModeTab.builder()
@@ -68,12 +67,6 @@ public final class ModCreativeTabs {
                         accept(output, ToolItems.RAID_SPAWN_STICK);
                         accept(output, ToolItems.SPAWNER_POINT_STICK);
                         accept(output, ToolItems.DOOR_CARD_STICK);
-                        // 战利品组
-                        accept(output, ToolItems.LOOT_ROLL_STICK);
-                        accept(output, ToolItems.VALUE_STICK);
-                        // 世界组
-                        accept(output, ToolItems.WORLD_RULE_STICK);
-                        accept(output, ToolItems.TELEPORT_STICK);
                     })
                     .build());
 

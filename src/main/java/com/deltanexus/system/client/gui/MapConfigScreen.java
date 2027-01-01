@@ -54,6 +54,18 @@ public class MapConfigScreen extends Screen {
     private boolean pendingCreateExtract;
     private EditBox radiusBox;
 
+    /** 从撤离点棒 / 其他界面直接打开某战局某撤离点的详细配置（34 期）。 */
+    private static String pendingDetailRaid = "";
+    private static String pendingDetailPoint = "";
+    private String detailPendingPoint = "";
+
+    /** 打开管理员页并直接进入该撤离点的「详细配置」表单。 */
+    public static void openExtractDetail(String raidId, String pointId) {
+        pendingDetailRaid = raidId == null ? "" : raidId;
+        pendingDetailPoint = pointId == null ? "" : pointId;
+        Minecraft.getInstance().setScreen(new MapConfigScreen());
+    }
+
     // ------------------------------------------------------------------
     // 坐标编辑浮层（用户 m13190 反馈 1 期第 2 条：「这些我想要可以直接编辑坐标」）
     //
@@ -109,6 +121,13 @@ public class MapConfigScreen extends Screen {
         coordXBox = newCoordBox();
         coordYBox = newCoordBox();
         coordZBox = newCoordBox();
+        if (!pendingDetailRaid.isEmpty()) {
+            detailId = pendingDetailRaid;
+            detailPendingPoint = pendingDetailPoint;
+            pendingDetailRaid = "";
+            pendingDetailPoint = "";
+            send("extract_detail_open", -1, detailPendingPoint, "", 0.0D);
+        }
         send("list");
     }
 
@@ -515,20 +534,26 @@ public class MapConfigScreen extends Screen {
             int rowY = startY + i * (ROW_H + 2);
             boolean hover = DnConfigChrome.inRect(mouseX, mouseY, x, rowY, COL_W, ROW_H);
             gg.fill(x, rowY, x + COL_W, rowY + ROW_H, hover ? DnTokens.GLASS_CARD_HOVER : DnTokens.GLASS_CARD);
-            String label = (index + 1) + ". " + fmt(spawn.x()) + ", " + fmt(spawn.y()) + ", " + fmt(spawn.z());
-            gg.drawString(font, DnConfigChrome.ellipsize(font, label, COL_W - 152), x + 4, rowY + 5,
+            String label = (index + 1) + ". " + fmt(spawn.x()) + ", " + fmt(spawn.y()) + ", " + fmt(spawn.z())
+                    + spawnWhitelistLabel(entry, spawn);
+            gg.drawString(font, DnConfigChrome.ellipsize(font, label, COL_W - 158), x + 4, rowY + 5,
                     DnTokens.GLASS_TEXT, false);
-            int tw = 42;
-            int editX = x + COL_W - 134;
-            DnConfigChrome.glassButton(gg, font, editX, rowY, tw, ROW_H,
+            int whiteX = x + COL_W - 150;
+            DnConfigChrome.glassButton(gg, font, whiteX, rowY, 32, ROW_H,
+                    text("gui.dn.mapcfg.spawn_extract", "撤离"),
+                    DnConfigChrome.inRect(mouseX, mouseY, whiteX, rowY, 32, ROW_H), true);
+            int editX = x + COL_W - 114;
+            DnConfigChrome.glassButton(gg, font, editX, rowY, 42, ROW_H,
                     text("gui.dn.mapcfg.edit_coords", "改坐标"),
-                    DnConfigChrome.inRect(mouseX, mouseY, editX, rowY, tw, ROW_H), true);
-            DnConfigChrome.glassButton(gg, font, x + COL_W - 92, rowY, tw, ROW_H,
+                    DnConfigChrome.inRect(mouseX, mouseY, editX, rowY, 42, ROW_H), true);
+            int tpX = x + COL_W - 68;
+            DnConfigChrome.glassButton(gg, font, tpX, rowY, 30, ROW_H,
                     text("gui.dn.mapcfg.tp", "传送"),
-                    DnConfigChrome.inRect(mouseX, mouseY, x + COL_W - 92, rowY, tw, ROW_H), true);
-            DnConfigChrome.glassButton(gg, font, x + COL_W - 46, rowY, tw, ROW_H,
+                    DnConfigChrome.inRect(mouseX, mouseY, tpX, rowY, 30, ROW_H), true);
+            int delX = x + COL_W - 34;
+            DnConfigChrome.glassButton(gg, font, delX, rowY, 30, ROW_H,
                     text("gui.dn.mapcfg.del", "删除"),
-                    DnConfigChrome.inRect(mouseX, mouseY, x + COL_W - 46, rowY, tw, ROW_H), true);
+                    DnConfigChrome.inRect(mouseX, mouseY, delX, rowY, 30, ROW_H), true);
         }
         if (spawns.isEmpty()) {
             gg.drawString(font, text("gui.dn.mapcfg.no_spawns", "没有出生点").getString(),
@@ -538,6 +563,30 @@ public class MapConfigScreen extends Screen {
             gg.drawString(font, text("gui.dn.mapcfg.scroll", "滚轮滚动").getString(),
                     x + COL_W - 56, y + 6, DnTokens.GLASS_TEXT_FAINT, false);
         }
+    }
+
+    /** 出生点行的撤离点白名单摘要：空 = 不限制（不显示），否则 [名称/名称]。 */
+    private String spawnWhitelistLabel(S2CMapConfigPacket.Entry entry,
+                                       S2CMapConfigPacket.SpawnInfo spawn) {
+        if (spawn.extractPoints().isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(" [");
+        for (int i = 0; i < spawn.extractPoints().size(); i++) {
+            if (i > 0) {
+                sb.append('/');
+            }
+            String id = spawn.extractPoints().get(i);
+            String name = id;
+            for (S2CMapConfigPacket.ExtractInfo extract : entry.extractList()) {
+                if (extract.id().equals(id)) {
+                    name = extract.name();
+                    break;
+                }
+            }
+            sb.append(name);
+        }
+        return sb.append(']').toString();
     }
 
     private void renderExtracts(GuiGraphics gg, double mouseX, double mouseY,
@@ -603,6 +652,10 @@ public class MapConfigScreen extends Screen {
     private void renderExtractParams(GuiGraphics gg, double mouseX, double mouseY,
                                      S2CMapConfigPacket.ExtractInfo extract, int x, int y) {
         boolean box = !"cylinder".equals(extract.shape());
+        // 34 期：详细配置入口（名称 / 启用 / 需求 / 结算 / 时间 / 次数 / 概率 / 坐标）
+        DnConfigChrome.glassButton(gg, font, x, y + ROW_H + 2, 64, 15,
+                text("gui.dn.mapcfg.extract_detail", "详细配置"),
+                DnConfigChrome.inRect(mouseX, mouseY, x, y + ROW_H + 2, 64, 15), true);
         if (box) {
             int bw = 60;
             DnConfigChrome.glassButton(gg, font, x, y, bw, ROW_H,
@@ -624,8 +677,8 @@ public class MapConfigScreen extends Screen {
             String coords = text("gui.dn.mapcfg.extract_ab_coords", "A: %s, %s, %s   B: %s, %s, %s",
                     fmt(extract.minX()), fmt(extract.minY()), fmt(extract.minZ()),
                     fmt(extract.maxX()), fmt(extract.maxY()), fmt(extract.maxZ())).getString();
-            gg.drawString(font, DnConfigChrome.ellipsize(font, coords, COL_W - 4),
-                    x + 2, y + ROW_H + 4, DnTokens.GLASS_TEXT_FAINT, false);
+            gg.drawString(font, DnConfigChrome.ellipsize(font, coords, COL_W - 70),
+                    x + 68, y + ROW_H + 6, DnTokens.GLASS_TEXT_FAINT, false);
             radiusBox.setVisible(false);
             return;
         }
@@ -660,8 +713,8 @@ public class MapConfigScreen extends Screen {
         String center = text("gui.dn.mapcfg.extract_center_coords", "中心: %s, %s, %s   半径: %s",
                 fmt(extract.centerX()), fmt(extract.centerY()), fmt(extract.centerZ()),
                 fmt(extract.radius())).getString();
-        gg.drawString(font, DnConfigChrome.ellipsize(font, center, COL_W - 4),
-                x + 2, y + ROW_H + 4, DnTokens.GLASS_TEXT_FAINT, false);
+        gg.drawString(font, DnConfigChrome.ellipsize(font, center, COL_W - 70),
+                x + 68, y + ROW_H + 6, DnTokens.GLASS_TEXT_FAINT, false);
     }
 
     @Override
@@ -832,20 +885,26 @@ public class MapConfigScreen extends Screen {
                 break;
             }
             int rowY = startY + i * (ROW_H + 2);
-            int tw = 42;
-            int editX = x + COL_W - 134;
-            if (DnConfigChrome.inRect(mouseX, mouseY, editX, rowY, tw, ROW_H)) {
+            int whiteX = x + COL_W - 150;
+            if (DnConfigChrome.inRect(mouseX, mouseY, whiteX, rowY, 32, ROW_H)) {
+                send("spawn_extract_open", index, "", "", 0.0D);
+                return true;
+            }
+            int editX = x + COL_W - 114;
+            if (DnConfigChrome.inRect(mouseX, mouseY, editX, rowY, 42, ROW_H)) {
                 S2CMapConfigPacket.SpawnInfo spawn = spawns.get(index);
                 openCoordEditor("spawn_set", index, "",
                         text("gui.dn.mapcfg.spawn_index", "出生点 %s", String.valueOf(index + 1)).getString(),
                         spawn.x(), spawn.y(), spawn.z());
                 return true;
             }
-            if (DnConfigChrome.inRect(mouseX, mouseY, x + COL_W - 92, rowY, tw, ROW_H)) {
+            int tpX = x + COL_W - 68;
+            if (DnConfigChrome.inRect(mouseX, mouseY, tpX, rowY, 30, ROW_H)) {
                 send("tp_spawn", index, "", "", 0.0D);
                 return true;
             }
-            if (DnConfigChrome.inRect(mouseX, mouseY, x + COL_W - 46, rowY, tw, ROW_H)) {
+            int delX = x + COL_W - 34;
+            if (DnConfigChrome.inRect(mouseX, mouseY, delX, rowY, 30, ROW_H)) {
                 send("del_spawn", index, "", "", 0.0D);
                 return true;
             }
@@ -897,6 +956,10 @@ public class MapConfigScreen extends Screen {
             slot++;
             if (index == selectedExtract) {
                 int py = startY + slot * (ROW_H + 2);
+                if (DnConfigChrome.inRect(mouseX, mouseY, x, py + ROW_H + 2, 64, 15)) {
+                    send("extract_detail_open", -1, extract.id(), "", 0.0D);
+                    return true;
+                }
                 boolean box = !"cylinder".equals(extract.shape());
                 if (box) {
                     int bw = 60;

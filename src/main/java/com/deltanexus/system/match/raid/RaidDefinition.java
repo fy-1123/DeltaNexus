@@ -3,7 +3,6 @@ package com.deltanexus.system.match.raid;
 import com.deltanexus.system.DeltaNexus;
 import com.deltanexus.system.match.core.MatchDefinition;
 import com.deltanexus.system.match.core.MatchPermissions;
-import com.deltanexus.system.match.core.MatchTeam;
 import com.deltanexus.system.match.core.MatchType;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -23,8 +22,8 @@ import java.util.Set;
  * {@code config/deltanexus/match/raids/<id>.json}。
  *
  * <p>继承 W1 的 {@link MatchDefinition}（公共字段：id/displayNameKey/enabled/dimension/人数/时长/
- * 出生点），追加 raid 专属字段：多出生点、撤离点引用（全局 {@code extract_points} + 按队伍追加的
- * {@code team_extract_points}，见 {@link #allowedExtractPoints(String)}）、开局无敌、中途加入、死亡重入、
+ * 出生点），追加 raid 专属字段：多出生点（35 期起每个出生点可带自己的撤离点白名单）、
+ * 撤离点引用（{@code extract_points}）、开局无敌、中途加入、死亡重入、
  * 组队规则、多开限制、带入带出规则与指令钩子。</p>
  *
  * <p><b>容错原则</b>：所有字段都可缺省（用默认值），解析全程 {@code try/catch}，任何异常都返回
@@ -43,11 +42,8 @@ public class RaidDefinition extends MatchDefinition {
     /** 刷兵秒数字段上限（7 天）：防止病态配置把战局时长/间隔写成天文数字。 */
     public static final int SPAWNER_MAX_SECONDS = 7 * 24 * 60 * 60;
 
-    /** {@code team_extract_points} 的队伍数上限（与最大队伍数同量级，防止病态配置）。 */
-    public static final int MAX_TEAM_EXTRACT_TEAMS = 64;
-
-    /** {@code team_extract_points} 中单个队伍的撤离点数量上限。 */
-    public static final int MAX_TEAM_EXTRACT_POINTS = 64;
+    /** 单个出生点撤离点白名单的数量上限（防畸形配置）。 */
+    public static final int MAX_SPAWN_EXTRACT_POINTS = 64;
 
     /** {@code bot_pool} 的预设 id 数量上限（防手滑写几百条把开局解析拖慢）。 */
     public static final int MAX_BOT_POOL = 32;
@@ -59,14 +55,30 @@ public class RaidDefinition extends MatchDefinition {
     /**
      * 出生点。
      *
-     * @param x      X 坐标
-     * @param y      Y 坐标
-     * @param z      Z 坐标
-     * @param yaw    朝向 yaw
-     * @param pitch  朝向 pitch
-     * @param weight 权重（&lt;=0 由分配器按 1 处理）
+     * @param x             X 坐标
+     * @param y             Y 坐标
+     * @param z             Z 坐标
+     * @param yaw           朝向 yaw
+     * @param pitch         朝向 pitch
+     * @param weight        权重（&lt;=0 由分配器按 1 处理）
+     * @param extractPoints 出生点撤离点白名单（35 期：玩家从此点出生后只能使用这些撤离点；空 = 不限制）
      */
-    public record SpawnPoint(double x, double y, double z, float yaw, float pitch, int weight) {
+    public record SpawnPoint(double x, double y, double z, float yaw, float pitch, int weight,
+                             List<String> extractPoints) {
+        public SpawnPoint {
+            extractPoints = extractPoints == null || extractPoints.isEmpty()
+                    ? List.of() : List.copyOf(extractPoints);
+        }
+
+        /** 旧签名：未配置撤离点白名单（不限制）。 */
+        public SpawnPoint(double x, double y, double z, float yaw, float pitch, int weight) {
+            this(x, y, z, yaw, pitch, weight, List.of());
+        }
+
+        /** @return 是否设了撤离点白名单（空 = 不限制） */
+        public boolean hasExtractWhitelist() {
+            return !extractPoints.isEmpty();
+        }
     }
 
     /** 中途加入规则。 */
@@ -201,16 +213,6 @@ public class RaidDefinition extends MatchDefinition {
 
     private final List<SpawnPoint> spawns;
     private final List<String> extractPoints;
-    /** 队伍专属撤离点：teamId（已归一化小写）-> 该队追加可用的撤离点 id（保序、不可变、可为空表）。 */
-    private final Map<String, List<String>> teamExtractPoints;
-    /**
-     * 按队伍预计算的可用撤离点（键为归一化 teamId，值为「全局 ∪ 该队专属」去重后的不可变列表）。
-     *
-     * <p>{@link #allowedExtractPoints(String)} 原本每次调用都新建 {@code ArrayList + HashSet +
-     * List.copyOf}，而它在 tick 里按队伍、按玩家被反复调用（撤离点状态与 HUD），战局定义却是不变
-     * 对象——结果天然可在构造期算好。未配置队伍专属点的队伍不进这张表，直接回落全局列表。</p>
-     */
-    private final Map<String, List<String>> teamAllowedExtractPoints;
     /** 撤离点出现概率（点 id -> 0..1）；缺省 1.0，每局开局按 roundSeedMs 掷一次，掷没的点本局不显示、不可用。 */
     private final Map<String, Double> extractProbabilities;
     private final int invulnerableSeconds;
@@ -250,7 +252,6 @@ public class RaidDefinition extends MatchDefinition {
                            SpawnPoint primarySpawn,
                            List<SpawnPoint> spawns,
                            List<String> extractPoints,
-                           Map<String, List<String>> teamExtractPoints,
                            Map<String, Double> extractProbabilities,
                            int invulnerableSeconds,
                            MidJoin midJoin,
@@ -271,8 +272,6 @@ public class RaidDefinition extends MatchDefinition {
                 primarySpawn.yaw(), primarySpawn.pitch(), bounds);
         this.spawns = spawns;
         this.extractPoints = extractPoints;
-        this.teamExtractPoints = teamExtractPoints == null ? Map.of() : teamExtractPoints;
-        this.teamAllowedExtractPoints = buildTeamAllowed(extractPoints, this.teamExtractPoints);
         this.extractProbabilities = extractProbabilities == null ? Map.of() : Map.copyOf(extractProbabilities);
         this.invulnerableSeconds = invulnerableSeconds;
         this.midJoin = midJoin;
@@ -398,8 +397,6 @@ public class RaidDefinition extends MatchDefinition {
                 accessMax = Long.MAX_VALUE;
             }
 
-            // ---- 队伍专属撤离点（D4：全局 extract_points 之外，按 teamId 追加可用点） ----
-            Map<String, List<String>> teamExtractPoints = parseTeamExtractPoints(json);
             Map<String, Double> extractProbabilities = parseExtractProbabilities(json);
 
             return new RaidDefinition(
@@ -414,7 +411,6 @@ public class RaidDefinition extends MatchDefinition {
                     primary,
                     spawns,
                     stringList(json, "extract_points"),
-                    teamExtractPoints,
                     extractProbabilities,
                     invulnerableSeconds,
                     midJoin,
@@ -493,8 +489,6 @@ public class RaidDefinition extends MatchDefinition {
         json.add("extract_points", new JsonArray());
         // 26 期：撤离点出现概率（点 id -> 0..1），缺省空对象 = 所有配置的撤离点必出。
         json.add("extract_probabilities", new JsonObject());
-        // D4：队伍专属撤离点（缺省空对象 = 所有队伍都只用上面的全局撤离点）
-        json.add("team_extract_points", new JsonObject());
         json.addProperty("duration_seconds", DEFAULT_DURATION_SECONDS);
         json.addProperty("invulnerable_seconds", 0);
 
@@ -571,6 +565,13 @@ public class RaidDefinition extends MatchDefinition {
             spawn.addProperty("yaw", point.yaw());
             spawn.addProperty("pitch", point.pitch());
             spawn.addProperty("weight", point.weight());
+            if (point.hasExtractWhitelist()) {
+                JsonArray white = new JsonArray();
+                for (String id : point.extractPoints()) {
+                    white.add(id);
+                }
+                spawn.add("extract_points", white);
+            }
             spawnArray.add(spawn);
         }
         json.add("spawns", spawnArray);
@@ -582,13 +583,6 @@ public class RaidDefinition extends MatchDefinition {
             extractArray.add(point);
         }
         json.add("extract_points", extractArray);
-
-        // D4：队伍专属撤离点，形状 { "team-1": ["extract_a","extract_b"] }（保序写出）
-        JsonObject teamExtractJson = new JsonObject();
-        for (Map.Entry<String, List<String>> entry : teamExtractPoints.entrySet()) {
-            teamExtractJson.add(entry.getKey(), toArray(entry.getValue()));
-        }
-        json.add("team_extract_points", teamExtractJson);
 
         // 26 期：撤离点出现概率（恒写出，空表也写，方便管理员在文件里看见这个字段）
         JsonObject extractProbJson = new JsonObject();
@@ -670,14 +664,6 @@ public class RaidDefinition extends MatchDefinition {
         return extractPoints;
     }
 
-    /**
-     * @return 队伍专属撤离点表（{@code team_extract_points}；键为归一化小写 teamId，值为该队追加的点 id，
-     *         均保序且不可变；未配置时为空表）
-     */
-    public Map<String, List<String>> teamExtractPoints() {
-        return teamExtractPoints;
-    }
-
     /** @return 撤离点出现概率表（点 id -> 0..1；缺省 1.0，不可变）。 */
     public Map<String, Double> extractProbabilities() {
         return extractProbabilities;
@@ -687,67 +673,6 @@ public class RaidDefinition extends MatchDefinition {
     public double extractProbability(String pointId) {
         Double probability = pointId == null ? null : extractProbabilities.get(pointId);
         return probability == null ? 1.0D : probability;
-    }
-
-    /**
-     * 该队伍在战局内实际可用的撤离点集合（D4）。
-     *
-     * <p>语义：{@code extract_points} 是全局点，所有队伍都能用；{@code team_extract_points} 只给指定队伍
-     * <b>追加</b>专属点。因此结果是「全局 ∪ 该队专属」，先去全局（按配置顺序）、再队伍专属（按配置顺序），
-     * 重复 id 只保留第一次出现的位置。</p>
-     *
-     * <p>回归约定：{@code team_extract_points} 未配置（或该队没配）时返回值与 {@link #extractPoints()}
-     * 内容完全一致，旧战局行为零变化。</p>
-     *
-     * <p><b>性能</b>：结果在构造期按队伍预计算（{@link #teamAllowedExtractPoints}），同一 teamId
-     * 多次调用返回<b>同一实例</b>；调用方不得修改返回的列表。该方法原本每次调用都新建
-     * {@code ArrayList + HashSet + List.copyOf}，而它在 tick 里按玩家、按帧被反复调用。</p>
-     *
-     * @param teamId 玩家所在队伍 id（可为 null/空白；不做 trim 以外的额外校验，大小写不敏感）
-     * @return 可用撤离点 id（不可变；队伍未配置时直接返回全局列表）
-     */
-    public List<String> allowedExtractPoints(String teamId) {
-        String key = normalizeTeamId(teamId);
-        if (key == null) {
-            return extractPoints;
-        }
-        List<String> cached = teamAllowedExtractPoints.get(key);
-        return cached == null ? extractPoints : cached;
-    }
-
-    /**
-     * 构造期按队伍预计算「全局 ∪ 该队专属」的去重合并列表。
-     *
-     * @param global    全局撤离点（按配置顺序）
-     * @param teamExtra 队伍专属撤离点（键为归一化 teamId）
-     * @return 归一化 teamId → 不可变合并列表；无队伍专属点时为空表
-     */
-    private static Map<String, List<String>> buildTeamAllowed(List<String> global,
-                                                              Map<String, List<String>> teamExtra) {
-        if (teamExtra == null || teamExtra.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, List<String>> out = new HashMap<>(teamExtra.size() * 2);
-        for (Map.Entry<String, List<String>> entry : teamExtra.entrySet()) {
-            List<String> extra = entry.getValue();
-            if (extra == null || extra.isEmpty()) {
-                continue;
-            }
-            List<String> merged = new ArrayList<>(global.size() + extra.size());
-            Set<String> seen = new HashSet<>();
-            for (String point : global) {
-                if (seen.add(point)) {
-                    merged.add(point);
-                }
-            }
-            for (String point : extra) {
-                if (seen.add(point)) {
-                    merged.add(point);
-                }
-            }
-            out.put(entry.getKey(), List.copyOf(merged));
-        }
-        return Map.copyOf(out);
     }
 
     /** @return 开局无敌秒数。 */
@@ -861,7 +786,8 @@ public class RaidDefinition extends MatchDefinition {
                         doubleOr(spawn, "z", 0.5D),
                         floatOr(spawn, "yaw", 0.0F),
                         floatOr(spawn, "pitch", 0.0F),
-                        intOr(spawn, "weight", 1)));
+                        intOr(spawn, "weight", 1),
+                        parseSpawnExtractPoints(spawn)));
             }
         }
         if (points.isEmpty()) {
@@ -957,96 +883,37 @@ public class RaidDefinition extends MatchDefinition {
     }
 
     /**
-     * 解析 {@code team_extract_points}（D4）。
+     * 解析单个出生点的 {@code extract_points} 白名单（35 期）。
      *
-     * <p>结构：JSON 对象，键为 teamId、值为撤离点 id 字符串数组。全程容错——字段缺失、不是对象、
-     * 成员值不是数组、数组里混入非字符串/空白，一律跳过；任何异常都兜底空表，绝不抛出。</p>
-     *
-     * <p>归一化：teamId 走 {@link MatchTeam#normalizeId(String)}（trim + 小写，与运行时队伍 id 同口径），
-     * 空白键丢弃；点 id 去首尾空白、丢弃空串、同一队内去重保序。上限：
-     * 队伍数 {@value #MAX_TEAM_EXTRACT_TEAMS}、单队点数 {@value #MAX_TEAM_EXTRACT_POINTS}。</p>
-     *
-     * @param json 战局定义 JSON（可为 null）
-     * @return 不可变保序映射；未配置/全部非法时为空表
+     * <p>容错：不是数组 / 混入非字符串 / 空白 / 重复一律跳过；上限 {@value #MAX_SPAWN_EXTRACT_POINTS}。</p>
      */
-    private static Map<String, List<String>> parseTeamExtractPoints(JsonObject json) {
-        if (json == null) {
-            return Map.of();
+    private static List<String> parseSpawnExtractPoints(JsonObject spawn) {
+        if (spawn == null) {
+            return List.of();
         }
-        try {
-            JsonElement element = json.get("team_extract_points");
-            if (element == null || !element.isJsonObject()) {
-                return Map.of();
+        JsonElement element = spawn.get("extract_points");
+        if (element == null || !element.isJsonArray()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (JsonElement item : element.getAsJsonArray()) {
+            if (out.size() >= MAX_SPAWN_EXTRACT_POINTS) {
+                break;
             }
-            Map<String, List<String>> parsed = new LinkedHashMap<>();
-            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
-                if (parsed.size() >= MAX_TEAM_EXTRACT_TEAMS) {
-                    break;
-                }
-                String teamId = normalizeTeamId(entry.getKey());
-                if (teamId == null) {
-                    continue;
-                }
-                JsonElement value = entry.getValue();
-                if (value == null || !value.isJsonArray()) {
-                    continue;
-                }
-                List<String> points = new ArrayList<>();
-                Set<String> seen = new HashSet<>();
-                for (JsonElement item : value.getAsJsonArray()) {
-                    if (points.size() >= MAX_TEAM_EXTRACT_POINTS) {
-                        break;
-                    }
-                    if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
-                        continue;
-                    }
-                    String pointId = item.getAsString();
-                    if (pointId == null) {
-                        continue;
-                    }
-                    pointId = pointId.trim();
-                    if (pointId.isEmpty() || !seen.add(pointId)) {
-                        continue;
-                    }
-                    points.add(pointId);
-                }
-                if (points.isEmpty()) {
-                    continue;
-                }
-                // 归一化后同名的键（如 "team-1" 与 "Team-1"）合并去重，仍守单队上限
-                List<String> previous = parsed.get(teamId);
-                if (previous != null) {
-                    List<String> merged = new ArrayList<>(previous);
-                    for (String point : points) {
-                        if (merged.size() >= MAX_TEAM_EXTRACT_POINTS) {
-                            break;
-                        }
-                        if (!merged.contains(point)) {
-                            merged.add(point);
-                        }
-                    }
-                    points = merged;
-                }
-                parsed.put(teamId, List.copyOf(points));
+            if (item == null || !item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                continue;
             }
-            return parsed.isEmpty() ? Map.of() : Collections.unmodifiableMap(parsed);
-        } catch (RuntimeException ignored) {
-            // 结构非法按未配置处理
-            return Map.of();
+            String id = item.getAsString();
+            if (id == null) {
+                continue;
+            }
+            id = id.trim();
+            if (!id.isEmpty() && seen.add(id)) {
+                out.add(id);
+            }
         }
-    }
-
-    /** @return 归一化 teamId（trim + 小写，复用运行时口径）；null/空白返回 null */
-    private static String normalizeTeamId(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        try {
-            return MatchTeam.normalizeId(raw);
-        } catch (RuntimeException ignored) {
-            // 空白 id：按未分队处理
-            return null;
-        }
+        return out.isEmpty() ? List.of() : List.copyOf(out);
     }
 
     private static JsonArray toArray(List<String> values) {

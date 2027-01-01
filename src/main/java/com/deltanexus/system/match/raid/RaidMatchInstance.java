@@ -773,18 +773,32 @@ public class RaidMatchInstance extends MatchInstance {
     }
 
     /**
-     * 本局该队伍实际可用且确实出现的撤离点：定义白名单（全局 ∪ 队伍专属）× 本局概率掷骰结果。
+     * 本局该玩家实际可用且确实出现的撤离点：
+     * （战局 {@code extract_points} × 本局概率掷骰结果）∩ 该玩家出生点的撤离点白名单。
+     *
+     * <p>35 期：出生点白名单为空 = 不限制，直接返回战局结果；玩家尚未分配出生点时也不限制。</p>
      */
-    public List<String> allowedExtractsFor(String teamId) {
-        List<String> base = raid.allowedExtractPoints(teamId);
+    public List<String> allowedExtractsFor(UUID playerId) {
+        List<String> base = raid.extractPoints();
         Set<String> rolled = availableExtracts();
+        List<String> allowed;
         if (rolled.size() == base.size()) {
-            // 全必出（未配置概率）时直接返回白名单本身，保持旧实例语义与零分配。
-            return base;
+            allowed = base;
+        } else {
+            allowed = new ArrayList<>(base.size());
+            for (String id : base) {
+                if (rolled.contains(id)) {
+                    allowed.add(id);
+                }
+            }
         }
-        List<String> out = new ArrayList<>(base.size());
-        for (String id : base) {
-            if (rolled.contains(id)) {
+        RaidDefinition.SpawnPoint spawn = playerId == null ? null : spawnPoints.get(playerId);
+        if (spawn == null || !spawn.hasExtractWhitelist() || allowed.isEmpty()) {
+            return allowed;
+        }
+        List<String> out = new ArrayList<>(Math.min(allowed.size(), spawn.extractPoints().size()));
+        for (String id : allowed) {
+            if (spawn.extractPoints().contains(id)) {
                 out.add(id);
             }
         }
@@ -794,9 +808,6 @@ public class RaidMatchInstance extends MatchInstance {
     /** 对全部被引用的撤离点按概率掷骰；1.0 必出、0 必不出，其它值输出 [0,1)。 */
     private Set<String> rollAvailableExtracts() {
         Set<String> candidates = new LinkedHashSet<>(raid.extractPoints());
-        for (List<String> teamPoints : raid.teamExtractPoints().values()) {
-            candidates.addAll(teamPoints);
-        }
         Set<String> out = new LinkedHashSet<>();
         int index = 0;
         for (String id : candidates) {

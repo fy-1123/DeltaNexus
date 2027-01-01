@@ -16,8 +16,24 @@ import java.util.function.Supplier;
  */
 public final class S2CMapConfigPacket {
 
-    /** 出生点参数。 */
-    public record SpawnInfo(double x, double y, double z, float yaw, float pitch, int weight) {
+    /** 出生点参数；{@code extractPoints} 为 35 期新增的出生点撤离点白名单（空 = 不限制）。 */
+    public record SpawnInfo(double x, double y, double z, float yaw, float pitch, int weight,
+                            List<String> extractPoints) {
+        public SpawnInfo {
+            if (extractPoints == null || extractPoints.isEmpty()) {
+                extractPoints = List.of();
+            } else {
+                int count = Math.min(extractPoints.size(), MAX_POINTS);
+                List<String> kept = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    String id = extractPoints.get(i);
+                    if (id != null && !id.isBlank()) {
+                        kept.add(id);
+                    }
+                }
+                extractPoints = List.copyOf(kept);
+            }
+        }
     }
 
     /** 撤离点参数；{@code shape=box} 时用 min/max，{@code cylinder} 时用 center/radius/height。 */
@@ -153,6 +169,10 @@ public final class S2CMapConfigPacket {
                 buf.writeFloat(spawn.yaw());
                 buf.writeFloat(spawn.pitch());
                 buf.writeVarInt(spawn.weight());
+                buf.writeVarInt(spawn.extractPoints().size());
+                for (String id : spawn.extractPoints()) {
+                    buf.writeUtf(id, MAX_ID);
+                }
             }
             buf.writeVarInt(entry.extractList().size());
             for (ExtractInfo extract : entry.extractList()) {
@@ -204,8 +224,18 @@ public final class S2CMapConfigPacket {
             int spawnSize = Math.min(buf.readVarInt(), MAX_POINTS);
             List<SpawnInfo> spawnList = new ArrayList<>(spawnSize);
             for (int s = 0; s < spawnSize; s++) {
-                spawnList.add(new SpawnInfo(buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                        buf.readFloat(), buf.readFloat(), buf.readVarInt()));
+                double sx = buf.readDouble();
+                double sy = buf.readDouble();
+                double sz = buf.readDouble();
+                float syaw = buf.readFloat();
+                float spitch = buf.readFloat();
+                int sweight = buf.readVarInt();
+                int whiteSize = Math.min(buf.readVarInt(), MAX_POINTS);
+                List<String> white = new ArrayList<>(whiteSize);
+                for (int w = 0; w < whiteSize; w++) {
+                    white.add(buf.readUtf(MAX_ID));
+                }
+                spawnList.add(new SpawnInfo(sx, sy, sz, syaw, spitch, sweight, white));
             }
             int extractSize = Math.min(buf.readVarInt(), MAX_POINTS);
             List<ExtractInfo> extractList = new ArrayList<>(extractSize);

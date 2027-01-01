@@ -19,21 +19,17 @@ import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
 /**
- * {@code /dn tool ...}：发放「配置辅助物品」（W7 收尾，W14 扩展到 9 根标记棒，
- * B13-A 删掉爆破的两根后共 7 根）。
+ * {@code /dn tool ...}：发放「配置辅助物品」（36 期只保留搜打撤组 4 根标记棒）。
  *
- * <p>7 根标记棒都写同一个物品基类 {@link ToolStickItem}，本类只负责把目标 id
+ * <p>4 根标记棒都写同一个物品基类 {@link ToolStickItem}，本类只负责把目标 id
  * 写进物品 NBT 并放进玩家背包。两种写法等价：</p>
  * <ul>
- *   <li>结构化快捷子指令（老写法，保留兼容）：
- *     {@code /dn tool extract <pointId>}、{@code /dn tool raid <raidId>}、
- *     {@code /dn tool spawner <spawner>}、{@code /dn tool loot <lootTable>}、
- *     {@code /dn tool value}、{@code /dn tool rule <dimension> <feature>}、
- *     {@code /dn tool teleport <pointId>}；</li>
- *   <li>通用写法（7 种物品 id 全支持，带 Tab 补全）：
- *     {@code /dn tool give <stick_id> [target] [group]}，{@code stick_id} 为
- *     {@code deltanexus:extract_stick} 等 7 种之一（可省略命名空间，也可写短名
- *     {@code extract}/{@code raid}/{@code spawner}）。</li>
+ *   <li>结构化快捷子指令：{@code /dn tool extract <pointId>}、{@code /dn tool raid <raidId>}、
+ *       {@code /dn tool spawner <spawner>}；</li>
+ *   <li>通用写法（4 种物品 id 全支持，带 Tab 补全）：
+ *       {@code /dn tool give <stick_id> [target] [group]}，{@code stick_id} 为
+ *       {@code extract_stick} / {@code raid_spawn_stick} / {@code spawner_point_stick} /
+ *       {@code door_card_stick} 之一（可省略命名空间，也可写短名）。</li>
  * </ul>
  *
  * <p>仅 OP（权限 2+）可用；注册入口见 {@code CommandDN}。</p>
@@ -45,15 +41,11 @@ public final class ToolCommand {
     private static final String KEY_TARGET_MISSING = "msg.dn.tool.target.missing";
     private static final String KEY_STICK_UNKNOWN = "msg.dn.tool.stick.unknown";
 
-    /** 通用 {@code give} 的 8 种物品 id（与 {@link ToolItems} 一一对应）。 */
+    /** 通用 {@code give} 的 4 种物品 id（与 {@link ToolItems} 一一对应）。 */
     private static final List<String> STICK_IDS = List.of(
             "extract_stick",
             "raid_spawn_stick",
             "spawner_point_stick",
-            "loot_roll_stick",
-            "value_stick",
-            "world_rule_stick",
-            "teleport_stick",
             "door_card_stick");
 
     private ToolCommand() {
@@ -75,19 +67,6 @@ public final class ToolCommand {
                 .then(Commands.literal("spawner")
                         .then(Commands.argument("spawner", StringArgumentType.word())
                                 .executes(ctx -> giveSpawner(ctx))))
-                .then(Commands.literal("loot")
-                        .then(Commands.argument("loot_table", StringArgumentType.string())
-                                .executes(ctx -> give(ctx, ToolItems.LOOT_ROLL_STICK.get(),
-                                        StringArgumentType.getString(ctx, "loot_table"), null))))
-                .then(Commands.literal("value")
-                        .executes(ctx -> giveBare(ctx, ToolItems.VALUE_STICK.get())))
-                .then(Commands.literal("rule")
-                        .then(Commands.argument("dimension", StringArgumentType.word())
-                                .then(Commands.argument("feature", StringArgumentType.word())
-                                        .executes(ctx -> giveWorldRule(ctx)))))
-                .then(Commands.literal("teleport")
-                        .then(Commands.argument("point_id", StringArgumentType.string())
-                                .executes(ctx -> giveTeleport(ctx))))
                 .then(Commands.literal("give")
                         .then(Commands.argument("stick_id", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(STICK_IDS, builder))
@@ -113,36 +92,10 @@ public final class ToolCommand {
         return give(ctx, ToolItems.SPAWNER_POINT_STICK.get(), name, null);
     }
 
-    private static int giveWorldRule(CommandContext<CommandSourceStack> ctx)
-            throws CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String dimension = StringArgumentType.getString(ctx, "dimension");
-        String feature = StringArgumentType.getString(ctx, "feature");
-        ItemStack stack = new ItemStack(ToolItems.WORLD_RULE_STICK.get());
-        stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_DIM, dimension.trim());
-        stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_FEATURE, feature.trim());
-        return handOut(ctx, player, stack, dimension + " / " + feature);
-    }
-
-    private static int giveTeleport(CommandContext<CommandSourceStack> ctx)
-            throws CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String pointId = StringArgumentType.getString(ctx, "point_id").trim();
-        if (pointId.isEmpty()) {
-            ctx.getSource().sendFailure(Component.translatable(KEY_TARGET_MISSING));
-            return 0;
-        }
-        ItemStack stack = new ItemStack(ToolItems.TELEPORT_STICK.get());
-        stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, pointId);
-        stack.getOrCreateTag().putString(ToolStickItem.TAG_TELEPORT, pointId);
-        return handOut(ctx, player, stack, pointId);
-    }
-
     /**
      * 通用发放：{@code /dn tool give <stick_id> [target] [group]}。
      *
-     * <p>世界规则棒把 {@code target} 当维度、{@code group} 当功能开关；传送棒把
-     * {@code target} 同时写进传送目标 NBT；其余棒写通用目标 / 点位组。</p>
+     * <p>{@code target} 写通用目标 NBT，{@code group} 写点位组 NBT。</p>
      */
     private static int giveGeneric(CommandContext<CommandSourceStack> ctx, String target, String group)
             throws CommandSyntaxException {
@@ -156,38 +109,17 @@ public final class ToolCommand {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         ItemStack stack = new ItemStack(itemFor(id));
         String trimmed = target == null ? "" : target.trim();
-        if ("world_rule_stick".equals(id)) {
-            String dimension = trimmed;
-            String feature = group == null ? "" : group.trim();
-            if (dimension.isEmpty() || feature.isEmpty()) {
-                ctx.getSource().sendFailure(Component.translatable(KEY_TARGET_MISSING));
-                return 0;
-            }
-            stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_DIM, dimension);
-            stack.getOrCreateTag().putString(ToolStickItem.TAG_RULE_FEATURE, feature);
-            return handOut(ctx, player, stack, dimension + " / " + feature);
-        }
         if (!trimmed.isEmpty()) {
             stack.getOrCreateTag().putString(ToolStickItem.TAG_TARGET, trimmed);
         }
         if (group != null && !group.isBlank()) {
             stack.getOrCreateTag().putString(ToolStickItem.TAG_GROUP, group.trim());
         }
-        if ("teleport_stick".equals(id) && !trimmed.isEmpty()) {
-            stack.getOrCreateTag().putString(ToolStickItem.TAG_TELEPORT, trimmed);
-        }
         if (trimmed.isEmpty()) {
-            // 价值棒不需要目标，其余棒缺目标时也给出去，玩家可再用右键选中
+            // 缺目标时也给出去，玩家可再用右键选中
             return handOut(ctx, player, stack, id);
         }
         return handOut(ctx, player, stack, trimmed);
-    }
-
-    private static int giveBare(CommandContext<CommandSourceStack> ctx, Item item)
-            throws CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        ItemStack stack = new ItemStack(item);
-        return handOut(ctx, player, stack, "");
     }
 
     private static int give(CommandContext<CommandSourceStack> ctx, Item item,
@@ -228,10 +160,6 @@ public final class ToolCommand {
             case "extract" -> "extract_stick";
             case "raid" -> "raid_spawn_stick";
             case "spawner" -> "spawner_point_stick";
-            case "loot" -> "loot_roll_stick";
-            case "value" -> "value_stick";
-            case "rule" -> "world_rule_stick";
-            case "teleport" -> "teleport_stick";
             case "door_card", "doorcard", "doorkey" -> "door_card_stick";
             default -> STICK_IDS.contains(id) ? id : null;
         };
@@ -242,10 +170,6 @@ public final class ToolCommand {
             case "extract_stick" -> ToolItems.EXTRACT_STICK.get();
             case "raid_spawn_stick" -> ToolItems.RAID_SPAWN_STICK.get();
             case "spawner_point_stick" -> ToolItems.SPAWNER_POINT_STICK.get();
-            case "loot_roll_stick" -> ToolItems.LOOT_ROLL_STICK.get();
-            case "value_stick" -> ToolItems.VALUE_STICK.get();
-            case "world_rule_stick" -> ToolItems.WORLD_RULE_STICK.get();
-            case "teleport_stick" -> ToolItems.TELEPORT_STICK.get();
             case "door_card_stick" -> ToolItems.DOOR_CARD_STICK.get();
             default -> ToolItems.EXTRACT_STICK.get();
         };

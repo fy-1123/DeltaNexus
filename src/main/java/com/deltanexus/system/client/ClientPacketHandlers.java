@@ -11,8 +11,10 @@ import com.deltanexus.system.client.door.ClientDoorConfigState;
 import com.deltanexus.system.client.extract.ClientExtractState;
 import com.deltanexus.system.client.gui.DnHubScreen;
 import com.deltanexus.system.client.gui.ManufactureScreen;
+import com.deltanexus.system.client.gui.MapConfigScreen;
 import com.deltanexus.system.client.gui.SafeBoxOverlay;
 import com.deltanexus.system.client.gui.SpecialOpsScreen;
+import com.deltanexus.system.client.gui.ToolFormScreen;
 import com.deltanexus.system.client.gui.ToolSelectScreen;
 import com.deltanexus.system.client.gui.TradeScreen;
 import com.deltanexus.system.client.gui.WarehouseScreen;
@@ -54,7 +56,7 @@ import com.deltanexus.system.network.packet.S2CPartyStatePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleChallengePacket;
 import com.deltanexus.system.network.packet.S2CPuzzleFailPacket;
 import com.deltanexus.system.network.packet.S2CSpawnerAdminPacket;
-import com.deltanexus.system.network.packet.S2CToolPanelPacket;
+import com.deltanexus.system.network.packet.S2CToolFormPacket;
 import com.deltanexus.system.network.packet.S2CToolSelectOptionsPacket;
 import com.deltanexus.system.network.packet.S2CTradeAdminStatePacket;
 import com.deltanexus.system.network.packet.S2CWorldRulesPacket;
@@ -194,8 +196,17 @@ public final class ClientPacketHandlers {
         ClientPacketRegistry.register(S2CPartyStatePacket.class, ClientPartyState::setSelf);
         ClientPacketRegistry.register(S2CToolSelectOptionsPacket.class,
                 msg -> Minecraft.getInstance().setScreen(new ToolSelectScreen(msg)));
-        ClientPacketRegistry.register(S2CToolPanelPacket.class,
-                msg -> Minecraft.getInstance().setScreen(new ToolSelectScreen(msg)));
+        ClientPacketRegistry.register(S2CToolFormPacket.class, msg -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (msg.formId().startsWith("admin_")) {
+                Object parent = mc.screen instanceof MapConfigScreen ? mc.screen
+                        : (mc.screen instanceof ToolFormScreen cur ? cur.returnScreen() : null);
+                mc.setScreen(parent instanceof MapConfigScreen admin
+                        ? new ToolFormScreen(msg, admin) : new ToolFormScreen(msg));
+            } else {
+                mc.setScreen(new ToolFormScreen(msg));
+            }
+        });
         ClientPacketRegistry.register(SyncGearPacket.class, msg -> {
             GearKind kind = GearKind.values()[msg.kindOrdinal];
             GearClientState.receive(kind, msg.width, msg.height, msg.grid, msg.gear);

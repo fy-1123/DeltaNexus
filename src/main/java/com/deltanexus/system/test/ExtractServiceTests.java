@@ -479,134 +479,141 @@ public class ExtractServiceTests {
     }
 
     // ------------------------------------------------------------------
-    // W15 D4：队伍专属撤离点（RaidDefinition.allowedExtractPoints 纯逻辑）
+    // 35 期：出生点撤离点白名单（纯逻辑 + 按玩家交集）
     // ------------------------------------------------------------------
 
     /**
-     * {@code allowedExtractPoints} 语义：全局点对所有队伍开放、队伍专属点只追加给该队、未配置队伍只有全局点；
-     * 非法结构/空白/重复一律兜底不抛异常。
+     * 出生点白名单解析 / 默认 / 往返：容错去重，旧战局（不写该字段）不限制。
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void extract_team_allowed_points(GameTestHelper helper) {
+    public void extract_spawn_whitelist_parse(GameTestHelper helper) {
         JsonObject json = new JsonObject();
-        json.addProperty("id", "team-exits");
-        JsonArray global = new JsonArray();
-        global.add("global_gate");
-        global.add("shared_gate");
-        json.add("extract_points", global);
-        JsonObject teams = new JsonObject();
-        JsonArray teamOne = new JsonArray();
-        teamOne.add("shared_gate");
-        teamOne.add(" vip_gate ");
-        teamOne.add("vip_gate");
-        teams.add("Team-1", teamOne);
-        JsonArray teamTwo = new JsonArray();
-        teamTwo.add("");
-        teamTwo.add("south_gate");
-        teams.add("team-2", teamTwo);
-        json.add("team_extract_points", teams);
+        json.addProperty("id", "spawn-white");
+        JsonArray extracts = new JsonArray();
+        extracts.add("ex_a");
+        extracts.add("ex_b");
+        json.add("extract_points", extracts);
+        JsonArray spawns = new JsonArray();
+        JsonObject s0 = new JsonObject();
+        s0.addProperty("x", 1.0D);
+        s0.addProperty("y", 64.0D);
+        s0.addProperty("z", 1.0D);
+        JsonArray w0 = new JsonArray();
+        w0.add(" ex_a ");
+        w0.add("");
+        w0.add("ex_a");
+        s0.add("extract_points", w0);
+        spawns.add(s0);
+        JsonObject s1 = new JsonObject();
+        s1.addProperty("x", 2.0D);
+        s1.addProperty("y", 64.0D);
+        s1.addProperty("z", 2.0D);
+        JsonArray w1 = new JsonArray();
+        w1.add("ex_b");
+        s1.add("extract_points", w1);
+        spawns.add(s1);
+        JsonObject s2 = new JsonObject();
+        s2.addProperty("x", 3.0D);
+        s2.addProperty("y", 64.0D);
+        s2.addProperty("z", 3.0D);
+        spawns.add(s2);
+        json.add("spawns", spawns);
 
         RaidDefinition def = RaidDefinition.fromJson(json);
-        if (def == null) {
-            helper.fail("战局定义应能解析成功");
+        if (def == null || def.spawns().size() != 3) {
+            helper.fail("战局定义应解析出 3 个出生点");
             return;
         }
-        if (!def.teamExtractPoints().containsKey("team-1")) {
-            helper.fail("队伍 id 应归一化为小写键，实际 " + def.teamExtractPoints().keySet());
+        if (!def.spawns().get(0).extractPoints().equals(List.of("ex_a"))) {
+            helper.fail("白名单应去空白/空串/去重，实际 " + def.spawns().get(0).extractPoints());
             return;
         }
-        if (!def.teamExtractPoints().get("team-1").equals(List.of("shared_gate", "vip_gate"))) {
-            helper.fail("点 id 应去空白/去空串/去重且保序，实际 " + def.teamExtractPoints().get("team-1"));
+        if (!def.spawns().get(1).extractPoints().equals(List.of("ex_b"))) {
+            helper.fail("出生点 1 白名单应为 [ex_b]，实际 " + def.spawns().get(1).extractPoints());
             return;
         }
-        if (!def.allowedExtractPoints("team-1").equals(List.of("global_gate", "shared_gate", "vip_gate"))) {
-            helper.fail("team-1 可用点应为全局 + 专属（去重保序），实际 " + def.allowedExtractPoints("team-1"));
+        if (def.spawns().get(2).hasExtractWhitelist()) {
+            helper.fail("没填白名单的出生点应为不限制");
             return;
         }
-        if (!def.allowedExtractPoints("TEAM-2").equals(List.of("global_gate", "shared_gate", "south_gate"))) {
-            helper.fail("teamId 应大小写不敏感，实际 " + def.allowedExtractPoints("TEAM-2"));
-            return;
-        }
-        if (!def.allowedExtractPoints("team-9").equals(def.extractPoints())) {
-            helper.fail("未配置队伍应只有全局点，实际 " + def.allowedExtractPoints("team-9"));
-            return;
-        }
-        if (!def.allowedExtractPoints(null).equals(def.extractPoints())
-                || !def.allowedExtractPoints("   ").equals(def.extractPoints())) {
-            helper.fail("未分队（null/空白 teamId）应只有全局点");
-            return;
-        }
-
-        // 结构非法：字段不是对象 / 成员值不是数组 → 兜底空表，不抛异常
-        JsonObject malformed = new JsonObject();
-        malformed.addProperty("id", "bad-teams");
-        malformed.add("team_extract_points", new JsonArray());
-        RaidDefinition bad = RaidDefinition.fromJson(malformed);
-        if (bad == null) {
-            helper.fail("非对象的 team_extract_points 不应导致解析失败");
-            return;
-        }
-        if (!bad.teamExtractPoints().isEmpty()) {
-            helper.fail("非对象的 team_extract_points 应被忽略，实际 " + bad.teamExtractPoints());
-            return;
-        }
-        JsonObject notArray = new JsonObject();
-        notArray.addProperty("id", "bad-member");
-        JsonObject memberTeams = new JsonObject();
-        memberTeams.addProperty("team-1", "not_an_array");
-        notArray.add("team_extract_points", memberTeams);
-        RaidDefinition noArr = RaidDefinition.fromJson(notArray);
-        if (noArr == null || !noArr.teamExtractPoints().isEmpty()) {
-            helper.fail("成员值不是数组时应被忽略，实际 " + (noArr == null ? "null" : noArr.teamExtractPoints()));
+        RaidDefinition rt = RaidDefinition.fromJson(def.toJson());
+        if (rt == null || !rt.spawns().get(0).extractPoints().equals(List.of("ex_a"))
+                || !rt.spawns().get(1).extractPoints().equals(List.of("ex_b"))
+                || rt.spawns().get(2).hasExtractWhitelist()) {
+            helper.fail("toJson/fromJson 往返后出生点白名单变化");
             return;
         }
         helper.succeed();
     }
 
-    // ------------------------------------------------------------------
-    // W23-perf：allowedExtractPoints 按队伍预计算缓存
-    // ------------------------------------------------------------------
-
     /**
-     * {@code allowedExtractPoints(teamId)} 必须返回<b>按队伍预计算并缓存</b>的不可变列表。
-     *
-     * <p>契约：同一 teamId（大小写不敏感）多次调用返回同一实例；未配置队伍 / null / 空白一律
-     * 直接返回 {@code extractPoints()} 那个实例本身。语义（全局在前、专属追加、去重保序）不变。</p>
+     * 按玩家出生点取交集：出生点 0 只能 ex_a、出生点 1 只能 ex_b、无白名单保持全部；
+     * 白名单里写不存在的撤离点被忽略；未分配出生点的玩家不限制。
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void extract_team_allowed_points_cached(GameTestHelper helper) {
+    public void extract_spawn_whitelist_intersection(GameTestHelper helper) {
         JsonObject json = new JsonObject();
-        json.addProperty("id", "cached_gates");
-        JsonArray global = new JsonArray();
-        global.add("global_gate");
-        global.add("shared_gate");
-        json.add("extract_points", global);
-        JsonObject teams = new JsonObject();
-        JsonArray teamOne = new JsonArray();
-        teamOne.add("shared_gate");
-        teamOne.add(" vip_gate ");
-        teamOne.add("vip_gate");
-        teams.add("Team-1", teamOne);
-        json.add("team_extract_points", teams);
+        json.addProperty("id", "spawn-intersect");
+        json.addProperty("spawn_strategy", "sequential");
+        JsonArray extracts = new JsonArray();
+        extracts.add("ex_a");
+        extracts.add("ex_b");
+        json.add("extract_points", extracts);
+        JsonArray spawns = new JsonArray();
+        JsonObject s0 = new JsonObject();
+        JsonArray w0 = new JsonArray();
+        w0.add("ex_a");
+        s0.add("extract_points", w0);
+        spawns.add(s0);
+        JsonObject s1 = new JsonObject();
+        JsonArray w1 = new JsonArray();
+        w1.add("ex_b");
+        s1.add("extract_points", w1);
+        spawns.add(s1);
+        JsonObject s2 = new JsonObject();
+        JsonArray w2 = new JsonArray();
+        w2.add("ghost_gate");
+        s2.add("extract_points", w2);
+        spawns.add(s2);
+        JsonObject s3 = new JsonObject();
+        spawns.add(s3);
+        json.add("spawns", spawns);
         RaidDefinition def = RaidDefinition.fromJson(json);
         if (def == null) {
-            helper.fail("战局定义不应解析失败");
+            helper.fail("战局定义应能解析");
             return;
         }
-        List<String> first = def.allowedExtractPoints("team-1");
-        List<String> second = def.allowedExtractPoints("TEAM-1");
-        if (!first.equals(List.of("global_gate", "shared_gate", "vip_gate"))) {
-            helper.fail("team-1 可用点应为全局 + 专属（去重保序），实际 " + first);
+        RaidMatchInstance match = new RaidMatchInstance(def, T0);
+        UUID p1 = new UUID(0L, 1L);
+        UUID p2 = new UUID(0L, 2L);
+        UUID p3 = new UUID(0L, 3L);
+        UUID p4 = new UUID(0L, 4L);
+        if (!match.join(p1, T0) || !match.join(p2, T0) || !match.join(p3, T0) || !match.join(p4, T0)) {
+            helper.fail("四名玩家应能加入战局");
             return;
         }
-        if (first != second) {
-            helper.fail("同一队伍多次调用应复用缓存实例（避免每 tick 每玩家重建）");
+        match.spawnFor(p1);
+        match.spawnFor(p2);
+        match.spawnFor(p3);
+        match.spawnFor(p4);
+        if (!match.allowedExtractsFor(p1).equals(List.of("ex_a"))) {
+            helper.fail("出生点 0 的玩家应只能用 ex_a，实际 " + match.allowedExtractsFor(p1));
             return;
         }
-        if (def.allowedExtractPoints("team-9") != def.extractPoints()
-                || def.allowedExtractPoints(null) != def.extractPoints()
-                || def.allowedExtractPoints("   ") != def.extractPoints()) {
-            helper.fail("未配置队伍 / null / 空白必须直接返回全局 extractPoints 实例");
+        if (!match.allowedExtractsFor(p2).equals(List.of("ex_b"))) {
+            helper.fail("出生点 1 的玩家应只能用 ex_b，实际 " + match.allowedExtractsFor(p2));
+            return;
+        }
+        if (!match.allowedExtractsFor(p3).isEmpty()) {
+            helper.fail("白名单全是无效点时应无可用撤离点，实际 " + match.allowedExtractsFor(p3));
+            return;
+        }
+        if (!match.allowedExtractsFor(p4).equals(List.of("ex_a", "ex_b"))) {
+            helper.fail("没填白名单应不限制，实际 " + match.allowedExtractsFor(p4));
+            return;
+        }
+        if (!match.allowedExtractsFor(new UUID(0L, 99L)).equals(List.of("ex_a", "ex_b"))) {
+            helper.fail("未分配出生点的玩家应不限制");
             return;
         }
         helper.succeed();

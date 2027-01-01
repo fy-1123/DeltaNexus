@@ -580,7 +580,7 @@ public final class CfgSchemaProvider {
      * 现在 {@code [n]} 只比<b>方括号之前的部分</b>，下标本身不参与比较。</p>
      *
      * <p><b>为什么放开下标是安全的</b>：段数仍然必须相等，下标之外的部分仍然逐字相等，
-     * 所以 {@code extract_points[0]} 依旧不会匹配 {@code team_extract_points[0]}
+     * 所以 {@code extract_points[0]} 依旧不会匹配 {@code spawns[0].extract_points[0]}
      * 或 {@code extract_points[0].shape}。数组元素本来就共用同一个 schema 模板，
      * 放开下标只是让模板对它真正管辖的所有元素生效。</p>
      *
@@ -624,8 +624,8 @@ public final class CfgSchemaProvider {
     /**
      * 取一个路径段里第一个 {@code [} 之前的部分；没有方括号返回 {@code null}。
      *
-     * <p>{@code extract_points[0]} → {@code "extract_points"}；{@code team_extract_points[][]} →
-     * {@code "team_extract_points"}；{@code shape} → {@code null}（不是下标段）。</p>
+     * <p>{@code extract_points[0]} → {@code "extract_points"}；{@code spawns[0].extract_points[][]} →
+     * {@code "spawns.extract_points"}；{@code shape} → {@code null}（不是下标段）。</p>
      */
     private static String indexBaseOf(String segment) {
         if (segment == null) {

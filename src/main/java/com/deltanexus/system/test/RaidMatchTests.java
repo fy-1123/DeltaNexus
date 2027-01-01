@@ -1035,101 +1035,82 @@ public class RaidMatchTests {
         helper.succeed();
     }
 
-    // ------------------------------------------------------------------
-    // D4（W15）：队伍专属撤离点 team_extract_points
-    // ------------------------------------------------------------------
-
     /**
-     * {@code team_extract_points} 契约：解析、全局 ∪ 队伍去重保序、缺省写盘、往返、
-     * 以及运行时 {@code team-<n>} 能直接命中配置。
+     * 出生点撤离点白名单（35 期）契约：解析容错、toJson 往返、旧战局不限制、默认不写该键、
+     * 运行时按玩家出生点取交集。
      */
     @GameTest(template = "empty", templateNamespace = "deltanexus", timeoutTicks = 1200)
-    public void raid_definition_team_extract_points(GameTestHelper helper) {
-        JsonObject json = baseJson("team-exits");
-        json.add("extract_points", array("global_gate"));
-        JsonObject teams = new JsonObject();
-        teams.add("team-1", array("vip_gate", "global_gate"));
-        teams.add("team-2", array("south_gate"));
-        json.add("team_extract_points", teams);
+    public void raid_definition_spawn_extract_whitelist(GameTestHelper helper) {
+        JsonObject json = baseJson("spawn-white");
+        json.addProperty("spawn_strategy", "sequential");
+        json.add("extract_points", array("ex_a", "ex_b"));
+        JsonArray spawns = new JsonArray();
+        JsonObject s0 = new JsonObject();
+        s0.addProperty("x", 1.0D);
+        s0.addProperty("y", 64.0D);
+        s0.addProperty("z", 1.0D);
+        JsonArray w0 = new JsonArray();
+        w0.add(" ex_a ");
+        w0.add("");
+        w0.add("ex_a");
+        s0.add("extract_points", w0);
+        spawns.add(s0);
+        JsonObject s1 = new JsonObject();
+        s1.addProperty("x", 2.0D);
+        s1.addProperty("y", 64.0D);
+        s1.addProperty("z", 2.0D);
+        JsonArray w1 = new JsonArray();
+        w1.add("ex_b");
+        s1.add("extract_points", w1);
+        spawns.add(s1);
+        json.add("spawns", spawns);
+
         RaidDefinition def = parse(json);
-
-        if (def.teamExtractPoints().size() != 2) {
-            helper.fail("team_extract_points 应解析出 2 支队伍，实际 " + def.teamExtractPoints());
+        if (def.spawns().size() != 2) {
+            helper.fail("应解析出 2 个出生点，实际 " + def.spawns().size());
             return;
         }
-        if (!def.teamExtractPoints().containsKey("team-1") || !def.teamExtractPoints().containsKey("team-2")) {
-            helper.fail("队伍 id 应归一化为小写键，实际 " + def.teamExtractPoints().keySet());
+        if (!def.spawns().get(0).extractPoints().equals(List.of("ex_a"))) {
+            helper.fail("出生点 0 白名单应去空白/空串/去重，实际 " + def.spawns().get(0).extractPoints());
             return;
         }
-        List<String> teamOne = def.allowedExtractPoints("team-1");
-        if (!teamOne.equals(List.of("global_gate", "vip_gate"))) {
-            helper.fail("team-1 可用点应为「先全局后专属、去重保序」，实际 " + teamOne);
+        if (!def.spawns().get(1).extractPoints().equals(List.of("ex_b"))) {
+            helper.fail("出生点 1 白名单应为 [ex_b]，实际 " + def.spawns().get(1).extractPoints());
             return;
         }
-        List<String> teamTwo = def.allowedExtractPoints("team-2");
-        if (!teamTwo.equals(List.of("global_gate", "south_gate"))) {
-            helper.fail("team-2 可用点解析错误，实际 " + teamTwo);
-            return;
-        }
-        if (!def.allowedExtractPoints("team-9").equals(List.of("global_gate"))) {
-            helper.fail("未配置队伍应只有全局点，实际 " + def.allowedExtractPoints("team-9"));
-            return;
-        }
-        if (!def.allowedExtractPoints(null).equals(List.of("global_gate"))
-                || !def.allowedExtractPoints("  ").equals(List.of("global_gate"))) {
-            helper.fail("未分队（null/空白 teamId）应只有全局点");
-            return;
-        }
-
-        // 缺省写盘：defaultJson 必须带空对象；读回后队伍点表为空且行为等同旧的全局语义
-        JsonObject defaults = RaidDefinition.defaultJson("default-exits", true);
-        var written = defaults.get("team_extract_points");
-        if (written == null || !written.isJsonObject() || written.getAsJsonObject().size() != 0) {
-            helper.fail("defaultJson 应写出空的 team_extract_points 对象，实际 " + written);
-            return;
-        }
-        RaidDefinition factory = parse(defaults);
-        if (!factory.teamExtractPoints().isEmpty()) {
-            helper.fail("默认定义读回后队伍点表应为空，实际 " + factory.teamExtractPoints());
-            return;
-        }
-        if (!factory.allowedExtractPoints("team-1").equals(factory.extractPoints())) {
-            helper.fail("队伍点表为空时 allowedExtractPoints 必须等于全局 extractPoints");
-            return;
-        }
-
-        // 往返：toJson -> fromJson 不丢队伍点表
         RaidDefinition roundTrip = parse(def.toJson());
-        if (!roundTrip.teamExtractPoints().equals(def.teamExtractPoints())) {
-            helper.fail("往返后队伍点表变化：" + roundTrip.teamExtractPoints());
-            return;
-        }
-        if (!roundTrip.allowedExtractPoints("team-1").equals(teamOne)) {
-            helper.fail("往返后 team-1 可用点变化：" + roundTrip.allowedExtractPoints("team-1"));
+        if (!roundTrip.spawns().get(0).extractPoints().equals(List.of("ex_a"))
+                || !roundTrip.spawns().get(1).extractPoints().equals(List.of("ex_b"))) {
+            helper.fail("toJson/fromJson 往返后出生点白名单丢失");
             return;
         }
 
-        // 运行时队伍 id（TeamAllocator 生成的 team-<n>）能直接命中配置键
+        RaidDefinition legacy = parse(baseJson("legacy-spawn"));
+        if (legacy.spawns().isEmpty() || legacy.spawns().get(0).hasExtractWhitelist()) {
+            helper.fail("旧战局 / 未填白名单的出生点应为不限制");
+            return;
+        }
+        JsonObject defaults = RaidDefinition.defaultJson("default-spawn-white", true);
+        JsonObject defaultSpawn = defaults.getAsJsonArray("spawns").get(0).getAsJsonObject();
+        if (defaultSpawn.has("extract_points")) {
+            helper.fail("defaultJson 的出生点不应写出白名单键");
+            return;
+        }
+
+        // 运行时：sequential 下 p1 落出生点 0、p2 落出生点 1，各自只能用自己的撤离点
         RaidMatchInstance match = new RaidMatchInstance(def, T0);
-        long runAt = advanceToRunning(match, def);
-        if (runAt < 0L) {
-            helper.fail("未能把战局推进到 RUNNING");
+        if (!match.join(uuid(1), T0) || !match.join(uuid(2), T0)) {
+            helper.fail("两名玩家应能加入战局");
             return;
         }
-        match.assignTeams();
-        String runtimeTeam = match.teamIdOf(uuid(1));
-        if (runtimeTeam == null) {
-            helper.fail("开局后玩家应已分队");
+        match.spawnFor(uuid(1));
+        match.spawnFor(uuid(2));
+        if (!match.allowedExtractsFor(uuid(1)).equals(List.of("ex_a"))) {
+            helper.fail("出生点 0 的玩家应只能用 ex_a，实际 " + match.allowedExtractsFor(uuid(1)));
             return;
         }
-        List<String> runtimeAllowed = def.allowedExtractPoints(runtimeTeam);
-        List<String> configured = def.teamExtractPoints().get(runtimeTeam);
-        if (!runtimeAllowed.contains("global_gate")) {
-            helper.fail("任何队伍的可用点都必须包含全局点，实际 " + runtimeTeam + " -> " + runtimeAllowed);
-            return;
-        }
-        if (configured != null && !runtimeAllowed.containsAll(configured)) {
-            helper.fail("运行时队伍 " + runtimeTeam + " 的可用点应包含其配置的专属点，实际 " + runtimeAllowed);
+        if (!match.allowedExtractsFor(uuid(2)).equals(List.of("ex_b"))) {
+            helper.fail("出生点 1 的玩家应只能用 ex_b，实际 " + match.allowedExtractsFor(uuid(2)));
             return;
         }
         helper.succeed();

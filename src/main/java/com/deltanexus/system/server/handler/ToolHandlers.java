@@ -1,6 +1,8 @@
 package com.deltanexus.system.server.handler;
 
+import com.deltanexus.system.network.packet.C2SToolFormActionPacket;
 import com.deltanexus.system.network.packet.C2SToolSelectPacket;
+import com.deltanexus.system.tool.ToolFormService;
 import com.deltanexus.system.tool.ToolSelectionService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,5 +24,15 @@ public final class ToolHandlers {
 
     public static void handleToolSelect(C2SToolSelectPacket msg, ServerPlayer player) {
         ToolSelectionService.applySelection(player, msg.kind, msg.hand, msg.value);
+    }
+
+    /**
+     * 33期：单页表单的动作（下拉/开关/保存/按钮）。
+     *
+     * @param msg    动作包
+     * @param player 玩家
+     */
+    public static void handleToolFormAction(C2SToolFormActionPacket msg, ServerPlayer player) {
+        ToolFormService.handleAction(player, msg);
     }
 }
